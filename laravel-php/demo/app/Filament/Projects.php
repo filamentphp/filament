@@ -105,7 +105,7 @@ class Projects extends Page
                                     ->hidden(static fn (?Project $subject): bool => $subject === null)
                                     ->refreshForm(),
                             ]),
-                            Timeline::make()->sources([History::record(ProjectResource::class)->recoveryAction('rename')]),
+                            Timeline::make()->sources([History::record(ProjectResource::class)->recoveryAction('rename')->realtime(static fn (Project $record): bool => $record->getKey() === $shared)]),
                         ])];
                 })]);
     }

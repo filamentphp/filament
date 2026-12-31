@@ -26,7 +26,7 @@ impl From<HeaderActionsPosition> for Prop<HeaderActionsPosition> {
 
 #[derive(Default)]
 pub(super) struct Header {
-    heading: Option<TextSetting>,
+    pub(super) heading: Option<TextSetting>,
     description: Option<TextSetting>,
     level: Option<Prop<HeadingLevel>>,
     position: Option<Prop<HeaderActionsPosition>>,

@@ -334,26 +334,128 @@ it('binds a retained selection to the active tab and rechecks its list and query
     ]);
 });
 
-it('rejects bulk actions on standalone tables at registration', function (): void {
+it('rechecks a frozen query selection before calling an inline bulk action once', function (): void {
+    $calls = [];
+    $policy = new class
+    {
+        public function view(GenericUser $user, Project $record): bool
+        {
+            return $record->id !== (int) request()->header('Denied');
+        }
+    };
+    Gate::policy(Project::class, $policy::class);
+    $table = Table::make()->query(static fn (): Builder => Project::query()->where('id', '<=', (int) request()->header('Limit', '9')))
+        ->columns([TextColumn::make('status')->searchable(), TextColumn::make('version')])
+        ->filters([TextFilter::make('version')])->paginated([2])
+        ->checkIfRecordIsSelectableUsing(static fn (Record $record): bool => $record->key !== (int) request()->header('Locked'))
+        ->toolbarActions([BulkAction::make('archive')->action(static function (Collection $records) use (&$calls): void {
+            $calls[] = $records->modelKeys();
+            $records->each(static fn (Project $project) => $project->forceFill(['status' => 'archived'])->saveOrFail());
+        })]);
+    Panel::make('admin')->pages([Page::make('overview')->content([$table])])->register();
+    $state = ['search' => 'open', 'filters' => ['version' => '1']];
+    $read = fn (array $arguments) => $this->postJson('/admin/overview', [
+        'component' => 'table', 'method' => 'getRecords', 'arguments' => $arguments + $state,
+    ], ['Denied' => '1', 'Locked' => '2']);
+    $read(['select' => ['1']])->assertUnprocessable();
+    $token = $read(['selectAll' => true])->assertOk()->assertJsonPath('result.recordSelection.count', 6)->json('result.recordSelection.token');
+    $selection = $read(['selection' => $token, 'page' => 2, 'deselect' => ['3']])->assertOk()
+        ->assertJsonPath('result.recordSelection.excluded', 1)->json('result.recordSelection.token');
+    Project::whereKey(4)->update(['version' => 2]);
+    Project::whereKey(5)->update(['status' => 'closed']);
+    Project::whereKey(9)->update(['status' => 'open']);
+    $run = fn (array $overrides) => $this->postJson('/admin/overview', [
+        'component' => 'table.toolbarActions.archive', 'method' => 'action', 'arguments' => ['records' => ['1', '9']],
+        'table' => ['component' => 'table', 'selection' => $selection] + $overrides + $state,
+    ], ['Denied' => '6', 'Limit' => '7']);
+    $run(['search' => 'closed'])->assertConflict();
+    $run([])->assertOk()->assertJsonPath('result.bulkResults.*.status', ['rejected', 'rejected', 'rejected', 'completed', 'rejected']);
+    expect($calls)->toBe([[7]])
+        ->and(Project::where('status', 'archived')->pluck('id')->all())->toBe([7]);
+});
+
+it('passes the selected models and validated form to a grouped query bulk action', function (): void {
+    $bulk = BulkAction::make('archive')->schema([TextInput::make('status')->required()])
+        ->action(static function (Collection $records, array $data): void {
+            $records->each(static fn (Project $project) => $project->forceFill(['status' => $data['status']])->saveOrFail());
+        });
+    $table = Table::make()->query(Project::query())->columns([TextColumn::make('status')])->paginated([2])
+        ->headerActions(ActionGroup::make('tools')->actions(static fn (): array => [$bulk]));
+    Panel::make('admin')->pages([Page::make('overview')->content([$table])])->register();
+    $action = TestAction::make('archive')->table()->bulk();
+    page($this, '/admin/overview')->selectTableRecords([1])->nextTablePage()->selectTableRecords([3])
+        ->callAction($action, data: ['status' => 'reviewed'])->assertActionOutcome('success')->assertActionHidden($action);
+    expect(Project::where('status', 'reviewed')->orderBy('id')->pluck('id')->all())->toBe([1, 3]);
+});
+
+it('keeps registered resource restrictions and record identity for inline bulk actions', function (): void {
+    $seen = [];
+    $this->projects->modifyQueryUsing(static fn (Builder $query) => $query->where('id', '<=', 4))
+        ->authorizeRecordUsing(static fn (Project $record): bool => $record->id !== (int) request()->header('Denied'))
+        ->generationUsing(static fn (Project $record): int => $record->version)
+        ->table(Table::make()->columns([TextColumn::make('status')])
+            ->toolbarActions([BulkAction::make('review')->action(static function (Collection $records) use (&$seen): void {
+                $seen = $records->modelKeys();
+            })]));
+    Panel::make('admin')->resources([$this->projects])->pages([Page::make('overview')->content([$this->projects->getTable()])])->register();
+    $token = $this->postJson('/admin/overview', [
+        'component' => 'projects', 'method' => 'getRecords', 'arguments' => ['selectAll' => true],
+    ], ['Denied' => '1'])->assertOk()->assertJsonPath('result.recordSelection.count', 3)->json('result.recordSelection.token');
+    Project::whereKey(3)->update(['version' => 2]);
+    $this->postJson('/admin/overview', [
+        'component' => 'projects.toolbarActions.review', 'method' => 'action',
+        'table' => ['component' => 'projects', 'selection' => $token],
+    ], ['Denied' => '2'])->assertOk()->assertJsonPath('result.bulkResults.*.status', ['rejected', 'rejected', 'completed']);
+    expect($seen)->toBe([4]);
+});
+
+it('binds a query selection to the model, connection and host', function (): void {
+    $alternate = new class extends Project
+    {
+        protected $table = 'projects';
+    };
+    config(['database.connections.archive' => config('database.connections.' . config('database.default'))]);
+    DB::connection('archive')->statement('create table projects (id integer primary key, status text)');
+    DB::connection('archive')->table('projects')->insert(['id' => 1, 'status' => 'open']);
+    $table = Table::make()->query(static fn (): Builder => match (request()->header('Source')) {
+        'archive' => Project::on('archive'),
+        'alternate' => $alternate->newQuery(),
+        default => Project::query(),
+    })->columns([TextColumn::make('status')])
+        ->toolbarActions([BulkAction::make('archive')->action(static fn (): never => throw new LogicException('Unexpected run.'))]);
+    Panel::make('admin')->pages([Page::make('overview')->content([$table])])->register();
+    $token = $this->postJson('/admin/overview', ['component' => 'table', 'method' => 'getRecords', 'arguments' => ['select' => ['1']]])
+        ->assertOk()->json('result.recordSelection.token');
+    $request = ['component' => 'table.toolbarActions.archive', 'method' => 'action', 'table' => ['component' => 'table', 'selection' => $token]];
+    $this->postJson('/admin/overview', $request, ['Source' => 'archive'])->assertConflict();
+    $this->postJson('/admin/overview', $request, ['Source' => 'alternate'])->assertConflict();
+    $this->postJson('http://other.example.test/admin/overview', $request)->assertConflict();
+});
+
+it('rejects bulk actions on custom records at registration', function (): void {
     Panel::make('admin')->pages([Page::make('overview')->content([
-        Table::make()->query(Project::query())->columns([TextColumn::make('status')])
+        Table::make()->records(static fn (): array => [])->columns([TextColumn::make('status')])
             ->toolbarActions([BulkAction::make('archive')]),
     ])])->register();
-})->throws(LogicException::class, 'Bulk actions require a resource table.');
+})->throws(LogicException::class, 'Bulk actions and list tabs require a table query.');
 
-it('rejects a bulk action when a standalone table resolves a dynamic group', function (): void {
+it('rejects a bulk action when a custom records table resolves a dynamic group', function (): void {
     $this->withoutExceptionHandling();
     Panel::make('admin')->pages([Page::make('overview')->content([
-        Table::make()->query(Project::query())->columns([TextColumn::make('status')])
+        Table::make()->records(static fn (): array => [])->columns([TextColumn::make('status')])
             ->headerActions(ActionGroup::make('tools')->actions(static fn (): array => [BulkAction::make('archive')])),
     ])])->register();
 
     $this->get('/admin/overview', ['X-Inertia' => 'true']);
-})->throws(LogicException::class, 'Bulk actions require a resource table.');
+})->throws(LogicException::class, 'Bulk actions and list tabs require a table query.');
 
 it('does not allow replacing the registered handler on a bulk placement', function (): void {
-    BulkAction::make('archive')->action(static fn () => null);
-})->throws(LogicException::class, 'Register the record handler on the resource');
+    $this->withoutExceptionHandling();
+    $this->projects->table(Table::make()->columns([TextColumn::make('status')])
+        ->toolbarActions([BulkAction::make('archive')->action(static fn () => null)]));
+    Panel::make('admin')->resources([$this->projects])->pages([Page::make('overview')->content([$this->projects->getTable()])])->register();
+    page($this, '/admin/overview')->selectTableRecords([1])->callAction(TestAction::make('archive')->table()->bulk());
+})->throws(LogicException::class, 'The bulk action cannot replace the registered action [archive].');
 
 it('returns committed results inside a modal even if the completion setting fails', function (): void {
     $this->projects->table(Table::make()->columns([TextColumn::make('status')])

@@ -71,6 +71,10 @@ type RecordList struct {
 	sizes            func(context.Context) ([]int, error)
 	defaultSize      func(context.Context) (int, error)
 	paginationMode   func(context.Context) (PaginationMode, error)
+	summarizers      []listSummary
+	pageSummary      func(context.Context) (bool, error)
+	allTableSummary  func(context.Context) (bool, error)
+	summarySource    *RecordList
 }
 
 type listCondition struct {
@@ -361,6 +365,7 @@ func (r RecordList) withDefaults(defaults *RecordList) *RecordList {
 	if r.paginationMode == nil {
 		r.paginationMode = defaults.paginationMode
 	}
+	r.inheritSummaries(defaults)
 	if r.filters == nil {
 		if r.amend == nil {
 			r.filters, r.amend, r.inheritedFilters = defaults.filters, defaults.amend, defaults.inheritedFilters
@@ -394,6 +399,7 @@ func (r *RecordList) narrowedBy(override *RecordList, declarations ...*RecordLis
 	// Narrow the resolved global targets after checking each marked attribute.
 	list.searchable = r.searchable
 	list.individual = intersectAllowed(override.individual, append([]string{}, r.individual...))
+	list.pageSummary, list.allTableSummary, list.summarySource = override.pageSummary, override.allTableSummary, r
 	if explicitSizes && override.sizes != nil {
 		list.sizes = func(ctx context.Context) ([]int, error) {
 			sizes, err := override.sizes(ctx)
@@ -435,6 +441,9 @@ func (r *RecordList) withOverride(ctx context.Context, read listRead, declaratio
 	override = cmp.Or(override, list)
 	if len(override.sortQueries) > 0 {
 		return nil, read, errors.New("filament: define named sorts on the source list and use Sorts to limit them")
+	}
+	if len(override.summarizers) > 0 {
+		return nil, read, errors.New("filament: define summaries on the source list and use Only to limit them")
 	}
 	read.only = intersectAllowed(read.only, override.only)
 	read.searchable = override.searchable
@@ -554,7 +563,10 @@ type listRead struct {
 	controls      bool
 	controlsOnly  bool // Resolve the filters, sorts and their forms without reading records.
 	bulkActions   bool
+	summarize     bool // Calculate summaries: tables only when rendering.
 	withSubjects  bool
+	// key limits a model query to the row a dialog link opens, on any page.
+	key           string
 	unpaginated   bool
 	describe      bool
 	fromAPI       bool
@@ -572,6 +584,8 @@ type listRead struct {
 	groupFields func([]string) (map[string]resourceField, error)
 	// A data source offers its attribute cases instead of the resource's attributes.
 	offered map[string]resourceField
+	// summaries holds the IDs an API read requests for each scope.
+	summaries map[string][]string
 }
 
 // No resolved settings live on the shared declarations.
@@ -590,6 +604,7 @@ type resolvedList struct {
 	actionSubjects     map[string]func(*Context) (*Context, error)
 	editor             *tableEditor
 	standaloneQuery    bool
+	scopeQueryKeys     bool
 	explicitConnection bool
 	filters            []ListFilter
 	options            ListOptions
@@ -611,12 +626,20 @@ type resolvedList struct {
 	fixedGrouping      bool
 	mode               PaginationMode
 	source             any
+	links              *db.Query
+	linkKeys           []string
 	position           cursorPosition
 	cursorColumn       string
 	cursorScope        string
 	previousCursor     *string
 	nextCursor         *string
 	hasMore            bool
+	summaries          *summaryPlan
+	summaryProps       map[string]any
+	apiSummaries       map[string]any
+	groupsOnly         bool
+	summarizesGroups   bool                     // Whether any offered group can be summarized.
+	summaryFields      map[string]resourceField // Related summary inputs, which records don't show.
 }
 
 func (r *RecordList) resolve(ctx context.Context, request ListOptions, fields map[string]resourceField, read listRead) (*resolvedList, error) {
@@ -1180,7 +1203,8 @@ func (s *resolvedList) listQuery[T any](ctx context.Context, query *model.Builde
 		if err != nil {
 			return nil, nil, err
 		}
-		if ownership != nil || len(s.definition.modifiers) > 0 || s.reordering != nil {
+		modifiers := s.definition.modifiersForTab(s.tab)
+		if ownership != nil || len(modifiers) > 0 || s.reordering != nil || s.tab != nil || s.scopeQueryKeys {
 			// WhereGroup starts a clean builder retaining On and With. Keep the
 			// source joins available to filters but all union branches inside the tenant scope.
 			query.WhereGroup(func(group *model.Builder[T]) *model.Builder[T] {
@@ -1193,11 +1217,11 @@ func (s *resolvedList) listQuery[T any](ctx context.Context, query *model.Builde
 			})
 			// Scope groups the source's WHERE clauses under the tenant condition, keeping its joins.
 			query = outer.Scope(func(*model.Builder[T]) *model.Builder[T] { return query })
-			if len(s.definition.modifiers) > 0 {
+			if len(modifiers) > 0 {
 				// A modifier can replace its builder or add an OR. Intersect its
 				// keys with the original source, including every union branch.
 				allowed := restrictQuery(outer, query.Reorder().Select(key), key, s.mode)
-				for _, modifier := range s.definition.modifiers {
+				for _, modifier := range modifiers {
 					modify, ok := modifier.(func(context.Context, *model.Builder[T]) *model.Builder[T])
 					if !ok {
 						return nil, nil, errors.New("filament: list query must use the table model")

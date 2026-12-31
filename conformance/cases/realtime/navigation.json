@@ -1,0 +1,111 @@
+{
+    "description": "A panel that opts in gives each viewer a navigation subscription per live list, rereads its navigation and rejects other scopes. A panel without the opt-in has no navigation methods.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/polling",
+                "headers": {
+                    "X-Inertia": "true"
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "panel": {
+                            "$etc": true,
+                            "realtimeNavigationBadges": [
+                                {
+                                    "channel": "$any",
+                                    "scope": "$any"
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/polling",
+                "json": {
+                    "method": "getNavigation",
+                    "component": "filament:navigation",
+                    "arguments": {}
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": "$any"
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/polling",
+                "json": {
+                    "method": "filament:authorizeRealtime",
+                    "component": "filament:navigation",
+                    "arguments": {
+                        "scope": "$navigationScope",
+                        "socketId": "invalid"
+                    }
+                }
+            },
+            "response": {
+                "status": 403
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/polling",
+                "json": {
+                    "method": "filament:authorizeRealtime",
+                    "component": "filament:navigation",
+                    "arguments": {
+                        "scope": "wrong",
+                        "socketId": "42.7"
+                    }
+                }
+            },
+            "response": {
+                "status": 404
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/polling",
+                "json": {
+                    "method": "refreshNavigation",
+                    "component": "filament:navigation",
+                    "arguments": {}
+                }
+            },
+            "response": {
+                "status": 404
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/navigation/billing",
+                "json": {
+                    "method": "getNavigation",
+                    "component": "filament:navigation",
+                    "arguments": {}
+                }
+            },
+            "response": {
+                "status": 404
+            }
+        }
+    ]
+}

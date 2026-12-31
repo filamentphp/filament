@@ -1,7 +1,9 @@
+use std::any::{Any, type_name};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
 
 use laravel::auth::Authenticatable;
+use laravel::db::Builder;
 use laravel::model::Model;
 use laravel::time::ToSpan;
 use laravel::{OrAbort, cache, str};
@@ -11,20 +13,25 @@ use serde_json::{Map, Value, json};
 
 use super::{Arguments, Caller, ColumnManager, Picker, SelectedRecords, Table, TableRequest};
 use crate::Context;
+use crate::actions::{BulkResult, BulkStatus};
+use crate::forms::BoxFuture;
 use crate::panel::tenancy::Verified;
 use crate::props::Prop;
 use crate::resources::{
-    AttributeName, Destinations, DisplayPlan, ListLayers, ListQuery, ListSource, Paginate, Record,
-    RecordPage, RecordSelection, ResolvedList, Resource, Selectable, SelectionValues, Targets,
-    invalid_selection, selection_limit,
+    AttributeName, Destinations, DisplayPlan, DisplaySource, ListLayers, ListQuery, ListSource,
+    Paginate, Record, RecordPage, RecordSelection, ResolvedList, Resource, Selectable,
+    SelectionValues, Targets, invalid_selection, selection_limit,
 };
 use crate::support::state::sha256_hex;
+use crate::tables::PaginationMode;
+
+pub(crate) type InlineSelection = (Box<dyn Any + Send>, Vec<BulkResult>);
 
 impl TableRequest {
     /// Resolve the table before pagination. Only validated list inputs travel to a worker.
-    pub(crate) async fn export_query<'a, M: Model + Serialize, A: Authenticatable>(
+    pub(crate) async fn export_query<'a, M: Model + Serialize, A: Sync + 'static>(
         &'a self,
-        resource: &'a Resource<M, A>,
+        resource: Option<&'a Resource<M, A>>,
         access: &A,
         selected: bool,
         visible_only: bool,
@@ -36,12 +43,15 @@ impl TableRequest {
         Option<&'a [AttributeName]>,
     )> {
         let table = self.owner::<A>()?;
-        let (slug, list) = table.component.resource_reads.first().or_abort(404)?;
-        if *slug != resource.slug || !selected && self.input.contains_key("selection") {
+        let list = table
+            .component
+            .resource_reads
+            .first()
+            .and_then(|(_, list)| list.as_deref());
+        if !selected && self.input.contains_key("selection") {
             return Err(laravel::abort(404));
         }
         let context = &self.context;
-        resource.authorize_view_any(access).await?;
         let mut input = self.input.clone();
         input.retain(|name, _| {
             matches!(
@@ -70,20 +80,20 @@ impl TableRequest {
             serde_json::from_value(Value::Object(input)).map_err(|_| laravel::abort(422))?;
         arguments.rendering = visible_only;
         let (source, display, mode) = table
-            .resource_source(resource, context, access, &arguments, list.as_deref())
+            .action_source(resource, context, access, &mut arguments)
             .await?;
-        let only = display.only;
-        let tab = display.tab;
+        let only = display.as_ref().and_then(|source| source.only);
+        let tab = table.tab(&arguments, context)?;
         let named = if tab.is_some() {
-            display.named
+            display.as_ref().and_then(|source| source.named)
         } else {
             table.named.as_deref()
         };
         let layers = table.layers(named);
-        let plan = DisplayPlan::new(context, Some(&display), access, table, &layers).await?;
+        let plan = DisplayPlan::new(context, display.as_ref(), access, table, &layers).await?;
         let source = ListSource::Query {
             table,
-            resource: Some(resource),
+            resource,
             query: Box::new(source),
             named,
             tab,
@@ -111,10 +121,7 @@ impl TableRequest {
                 json!(query.list.search.column_searches),
             );
         }
-        state.insert(
-            "list".to_owned(),
-            json!(tab.map_or(list.as_deref(), |(_, list)| list)),
-        );
+        state.insert("list".to_owned(), json!(tab.map_or(list, |(_, list)| list)));
         if let Some((key, _)) = tab {
             state.insert("tab".to_owned(), key.into());
         }
@@ -134,7 +141,7 @@ impl TableRequest {
         Ok((query, state, visible, layers, only))
     }
 
-    pub(crate) async fn selectable<M: Model + Serialize, A: Authenticatable>(
+    pub(crate) async fn selectable<M: Model + Serialize, A: 'static>(
         &self,
         query: &ListQuery<M, A>,
         model: &M,
@@ -221,6 +228,57 @@ impl Default for SelectionSettings {
 }
 
 impl<A> Table<A> {
+    pub(super) fn resource<'a, M: Model>(
+        &self,
+        context: &'a Context,
+    ) -> laravel::Result<Option<&'a Resource<M, A>>>
+    where
+        A: 'static,
+    {
+        self.component
+            .resource_reads
+            .first()
+            .map(|(slug, _)| context.resource(slug))
+            .transpose()
+    }
+
+    pub(super) fn tab(
+        &self,
+        arguments: &Arguments,
+        context: &Context,
+    ) -> laravel::Result<Option<(&str, Option<&str>)>> {
+        self.tabs
+            .as_ref()
+            .map(|tabs| {
+                let (key, tab) = arguments.active_tab(context, tabs)?;
+                Ok((key.as_str(), tab.list.as_deref()))
+            })
+            .transpose()
+    }
+
+    async fn action_source<'a, M: Model>(
+        &'a self,
+        resource: Option<&'a Resource<M, A>>,
+        context: &Context,
+        access: &A,
+        arguments: &mut Arguments,
+    ) -> laravel::Result<(Builder<M>, Option<DisplaySource<'a, M, A>>, PaginationMode)> {
+        match (resource, self.component.resource_reads.first()) {
+            (Some(resource), Some((slug, list))) if *slug == resource.slug => {
+                resource.authorize_view_any(access).await?;
+                let (source, display, mode) = self
+                    .resource_source(resource, context, access, arguments, list.as_deref())
+                    .await?;
+                Ok((source, Some(display), mode))
+            }
+            (None, None) => {
+                let (source, mode) = self.query_source(context, access, arguments).await?;
+                Ok((source, None, mode))
+            }
+            _ => Err(laravel::abort(404)),
+        }
+    }
+
     /// Checks a projected record both when selecting and before running the handler.
     #[must_use]
     pub fn check_if_record_is_selectable_using<Fut>(
@@ -311,7 +369,11 @@ impl<A> Table<A> {
         }
         Ok(SelectionScope {
             binding: self
-                .selection_binding(context, tab, Some(M::META.name))
+                .selection_binding(
+                    context,
+                    tab,
+                    (type_name::<M>(), M::META.table, M::META.connection),
+                )
                 .await?,
             maximum,
             page_only: self.selection.page_only.resolve(context).await?,
@@ -329,7 +391,7 @@ impl<A> Table<A> {
         &self,
         context: &Context,
         tab: Option<(&str, Option<&str>)>,
-        model: Option<&str>,
+        model: impl Serialize,
     ) -> laravel::Result<String> {
         let viewer = context.viewer_key().await?.or_abort(401)?;
         let resource = self.component.resource_reads.first();
@@ -343,7 +405,9 @@ impl<A> Table<A> {
             viewer,
             context.panel_id(),
             Verified::current().map(|tenant| tenant.identity),
+            context.request().host(),
             context.request().uri().path(),
+            context.table_definition_key.as_deref(),
             context.surface_path.as_ref(),
             context.component_key.as_deref(),
             context.container(),
@@ -364,8 +428,7 @@ impl<A> Table<A> {
     where
         A: Sync + 'static,
     {
-        let (slug, _) = self.component.resource_reads.first().or_abort(404)?;
-        let resource = context.panel.resource::<M, A>(slug)?;
+        let resource = self.resource::<M>(context)?;
         let scope = self
             .selection_scope(context, arguments, tab, page, query)
             .await?;
@@ -386,7 +449,7 @@ impl<A> Table<A> {
         };
         let available = query
             .collect_targets(
-                Some(resource),
+                resource,
                 access,
                 &keys,
                 all,
@@ -564,37 +627,25 @@ impl<A> Table<A> {
     }
 }
 
-impl<A: Authenticatable> Table<A> {
-    /// Resolves the owning table's selection for a bulk operation. A missing or expired
-    /// snapshot never falls back to all matches.
-    pub(crate) async fn resolve_selection<M: Model + Serialize>(
-        action: &Context,
-    ) -> laravel::Result<(&Resource<M, A>, Caller<'_, A>, RecordSelection<M, A>)> {
-        let request = action.table.as_ref().or_abort(404)?;
+impl<A: Sync + 'static> Table<A> {
+    async fn snapshot<M: Model + Serialize>(
+        request: &TableRequest,
+        resource: Option<&Resource<M, A>>,
+        access: &A,
+    ) -> laravel::Result<(ListQuery<M, A>, Snapshot<M::Key>, bool)> {
         let context = &request.context;
         let table = request.owner::<A>()?;
-        let (slug, list) = table.component.resource_reads.first().or_abort(404)?;
-        let resource = context.panel.resource::<M, A>(slug)?;
-        let access = table.access.or_abort(404)?(context).await?;
-        resource.authorize_view_any(&access).await?;
         let mut arguments: Arguments = serde_json::from_value(Value::Object(request.input.clone()))
             .map_err(|_| invalid_selection("selection"))?;
         if arguments.changes.selection.is_none() {
             return Err(laravel::abort(409));
         }
         let (source, display, mode) = table
-            .resource_source(resource, context, &access, &arguments, list.as_deref())
+            .action_source(resource, context, access, &mut arguments)
             .await?;
-        let tab = display.tab;
+        let tab = table.tab(&arguments, context)?;
         let SelectedRecords { page, query, .. } = table
-            .selected_records(
-                context,
-                source,
-                &mut arguments,
-                &access,
-                Some(display),
-                mode,
-            )
+            .selected_records(context, source, &mut arguments, access, display, mode)
             .await?;
         let scope = table
             .selection_scope(context, &arguments, tab, &page, &query)
@@ -614,6 +665,95 @@ impl<A: Authenticatable> Table<A> {
             return Err(laravel::abort(409));
         }
         scope.check_limit(&snapshot)?;
+        Ok((query, snapshot, !(scope.clear || scope.page_only)))
+    }
+
+    pub(crate) async fn export_targets<M: Model + Serialize>(
+        request: &TableRequest,
+        resource: Option<&Resource<M, A>>,
+        access: &A,
+    ) -> laravel::Result<(Targets<M::Key>, Destinations)> {
+        let (_, snapshot, _) = Self::snapshot(request, resource, access).await?;
+        Ok((snapshot.targets, snapshot.destinations))
+    }
+
+    pub(super) fn inline_selection<'a, M: Model + Serialize>(
+        request: &'a TableRequest,
+        name: &'a str,
+    ) -> BoxFuture<'a, InlineSelection>
+    where
+        A: Send,
+    {
+        Box::pin(async move {
+            let table = request.owner::<A>()?;
+            let context = &request.context;
+            let access = table.caller(context).await?;
+            let resource = table.resource::<M>(context)?;
+            if resource.is_some_and(|resource| resource.actions.definition(name).is_some()) {
+                return Err(laravel::Error::msg(format!(
+                    "a bulk callback cannot replace the registered action [{name}]"
+                )));
+            }
+            let (mut query, snapshot, retained) =
+                Self::snapshot(request, resource, &access).await?;
+            if retained {
+                query.without_filters()?;
+            }
+            let targets = snapshot.targets;
+            let keys = targets.keys.values().map(|(key, _)| key.clone()).collect();
+            let mut records = BTreeMap::new();
+            query
+                .matching_models(
+                    resource,
+                    &access,
+                    &keys,
+                    false,
+                    table.selection.check.as_ref().map(|check| (context, check)),
+                    |model, identifier| {
+                        if model.__connection().name() != targets.connection.as_deref() {
+                            return Err(laravel::abort(409));
+                        }
+                        let key = M::META.key.get(&model);
+                        let name = key.to_string();
+                        if targets.keys.get(&name).is_some_and(|(original, expected)| {
+                            original == key && *expected == identifier
+                        }) {
+                            records.insert(name, model);
+                        }
+                        Ok(())
+                    },
+                )
+                .await?;
+            let results = targets
+                .keys
+                .into_keys()
+                .map(|key| {
+                    let status = if records.contains_key(&key) {
+                        BulkStatus::Completed
+                    } else {
+                        BulkStatus::Rejected
+                    };
+                    BulkResult { key, status }
+                })
+                .collect();
+            Ok((
+                Box::new(records.into_values().collect::<Vec<_>>()) as Box<dyn Any + Send>,
+                results,
+            ))
+        })
+    }
+}
+
+impl<A: Authenticatable> Table<A> {
+    pub(crate) async fn resolve_selection<M: Model + Serialize>(
+        action: &Context,
+    ) -> laravel::Result<(&Resource<M, A>, Caller<'_, A>, RecordSelection<M, A>)> {
+        let request = action.table.as_ref().or_abort(404)?;
+        let context = &request.context;
+        let table = request.owner::<A>()?;
+        let resource = table.resource::<M>(context)?.or_abort(404)?;
+        let access = table.access.or_abort(404)?(context).await?;
+        let (query, snapshot, retained) = Self::snapshot(request, Some(resource), &access).await?;
         let selection = RecordSelection::for_table(
             resource,
             &access,
@@ -622,7 +762,7 @@ impl<A: Authenticatable> Table<A> {
             snapshot.destinations,
             // Keeping the original keys drops only the displayed filters and searches after they are
             // checked, never a resource, list or tenant restriction.
-            !(scope.clear || scope.page_only),
+            retained,
             snapshot.targets,
             table.selection.check.clone(),
         );

@@ -4,7 +4,7 @@ title: Editing records
 
 ## Registering an edit page
 
-Define your fields in `Form()`, register the [edit action](../actions/edit) and add `NewEditRecord()` to `Pages()`. The `{record}` route parameter identifies the project to edit:
+Define your fields in `Form()` and add `NewEditRecord()` to `Pages()`. The table's [edit action](../actions/edit) links to this page using the row's record:
 
 ```go
 import (
@@ -21,8 +21,9 @@ func Projects() *filament.Resource[models.Project] {
 		Form(filament.NewSchema(
 			forms.NewTextInput("name").Required(true),
 		)).
-		Table(tables.NewTable().Columns(tables.NewTextColumn("name"))).
-		Actions(actions.NewEditAction()).
+		Table(tables.NewTable().
+			Columns(tables.NewTextColumn("name")).
+			RecordActions(actions.NewEditAction())).
 		Pages(map[string]*filament.Page{
 			"index": filament.NewListRecords("/"),
 			"edit": filament.NewEditRecord("/{record}/edit"),
@@ -40,7 +41,7 @@ Filament resolves the record through the [resource query](overview#restricting-r
 
 ## Customizing the saving process
 
-The page and the modal use the same edit action. Configure it in `Actions()` to [change data before filling](../actions/edit#customizing-data-before-filling-the-form) or [saving](../actions/edit#customizing-data-before-saving), [replace the write](../actions/edit#customizing-the-saving-process), [run code after saving](../actions/edit#lifecycle-hooks) or [halt the save](../actions/edit#halting-the-saving-process).
+The page uses the resource form by default. Register `actions.NewEditAction()` in `Actions()` to [change data before filling](../actions/edit#customizing-data-before-filling-the-form) or [saving](../actions/edit#customizing-data-before-saving), [replace the write](../actions/edit#customizing-the-saving-process), [run code after saving](../actions/edit#lifecycle-hooks) or [halt the save](../actions/edit#halting-the-saving-process).
 
 **Save changes** (Ctrl+S or ⌘S) checks for [concurrent edits](../forms/persistence#resolving-concurrent-edits) before writing. If another user changed the same field, you can review both values before saving again.
 

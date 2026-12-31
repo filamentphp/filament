@@ -469,6 +469,9 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Exposed<M, A> {
                         async |parent| {
                             resource.authorize_view(&user, &parent).await?;
                             let bound = context.for_record(Some(parent));
+                            if !action.is_authorized(&bound).await? {
+                                return Err(laravel::abort(403));
+                            }
                             let input = api
                                 .validate(bound.clone(), form.as_ref(), request.input)
                                 .await?;
@@ -853,7 +856,7 @@ fn api_attempt<'a, A: Sync + 'static, M: Model + Serialize>(
     Ok(attempt)
 }
 
-struct Document {
+pub(crate) struct Document {
     input: Map<String, Value>,
     identifier: Option<String>,
     request_id: Option<String>,
@@ -914,18 +917,54 @@ fn document(
                     return Err(laravel::abort(409));
                 }
             }
-            if !data.is_empty()
-                || input
-                    .keys()
-                    .any(|name| name.trim().is_empty() || name.trim().parse::<f64>().is_ok())
-            {
+            if !data.is_empty() || !valid_input_names(&input) {
                 return Err(laravel::abort(400));
             }
             input
         }
     };
+    if !body.is_empty() || request.uri().query().is_some() {
+        return Err(laravel::abort(400));
+    }
+    document_from(
+        input,
+        meta,
+        retryable,
+        approval,
+        write.map(|(operation, _)| operation),
+    )
+}
+
+/// The document of an agent tool's resource write, checked as the API checks a request body.
+#[cfg(feature = "agents")]
+pub(crate) fn tool_document(
+    input: Map<String, Value>,
+    meta: Map<String, Value>,
+    retryable: bool,
+    approval: bool,
+    operation: Write,
+) -> laravel::Result<Document> {
+    if !valid_input_names(&input) {
+        return Err(laravel::abort(400));
+    }
+    document_from(input, meta, retryable, approval, Some(operation))
+}
+
+fn valid_input_names(input: &Map<String, Value>) -> bool {
+    !input
+        .keys()
+        .any(|name| name.trim().is_empty() || name.trim().parse::<f64>().is_ok())
+}
+
+fn document_from(
+    input: Map<String, Value>,
+    mut meta: Map<String, Value>,
+    retryable: bool,
+    approval: bool,
+    write: Option<Write>,
+) -> laravel::Result<Document> {
     let identifier = match meta.remove("readIdentifier") {
-        Some(Value::String(value)) if !matches!(write, Some((Write::Create, _))) => Some(value),
+        Some(Value::String(value)) if write != Some(Write::Create) => Some(value),
         None => None,
         _ => return Err(laravel::abort(400)),
     };
@@ -939,7 +978,7 @@ fn document(
         None => None,
         _ => return Err(laravel::abort(400)),
     };
-    if !body.is_empty() || !meta.is_empty() || request.uri().query().is_some() {
+    if !meta.is_empty() {
         return Err(laravel::abort(400));
     }
     Ok(Document {

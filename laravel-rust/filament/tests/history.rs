@@ -4,14 +4,17 @@
 mod common;
 
 use std::any::type_name;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use filament::forms::{Form, TextInput};
 use filament::history::{Change, Tracking, report_change};
 use filament::persistence::ModelPersistence;
 use filament::resources::{Attribute, Resource};
 use filament::schemas::Timeline;
-use filament::{Actor, History, Page, Panel, Subject};
+use filament::{Actor, History, Page, Panel, Realtime, Subject};
 use laravel::auth::{self, RememberToken};
+use laravel::broadcast::{self, BroadcastFake};
+use laravel::config::broadcasting::Reverb;
 use laravel::db::{self, col};
 use laravel::hash::PasswordHash;
 use laravel::model::{create, model};
@@ -372,5 +375,138 @@ async fn a_panel_form_save_is_performed_by_the_signed_in_user() -> laravel::Resu
         assert_eq!(entry["source"], "model");
         assert_eq!(entry["performedBy"], Value::Null);
     }
+    Ok(())
+}
+
+fn live_app(access: &'static AtomicBool) -> Application {
+    let resource = Resource::<_, User>::new(Article::query)
+        .slug("articles")
+        .attributes([Attribute::new(Article::headline)]);
+    let source = History::record::<Article, User>("articles")
+        .realtime(true)
+        .authorize_using(move |_: &User, _: &Article| access.load(Ordering::Relaxed));
+    let timeline = Timeline::new().sources([source]).subject(
+        Subject::of::<Article>().resolve_using(|_| async { Article::find_or_fail(1).await }),
+    );
+    let panel = Panel::new("admin")
+        .resources([resource])
+        .pages([Page::new("settings").content([timeline])]);
+    common::configure([panel])
+        .with_providers(|providers| {
+            providers.add(
+                History::new().observe::<Article>(Tracking::new().fields([Article::headline])),
+            );
+            providers.add(Realtime::new().observe::<Article>());
+        })
+        .with_config(|config, _| {
+            config.broadcasting.default = "reverb".to_owned();
+            config
+                .broadcasting
+                .add_connection("reverb", Reverb::new("app", "key", "secret"));
+        })
+        .with_migrations(migrations())
+        .with_migrations(history_migrations())
+        .create()
+}
+
+#[laravel::test]
+async fn a_live_timeline_is_signalled_after_its_entries_are_stored_and_rechecks_the_viewer_on_every_join()
+-> laravel::Result<()> {
+    static ACCESS: AtomicBool = AtomicBool::new(true);
+    let app = live_app(&ACCESS);
+    let mut article = app
+        .scope(async || {
+            // The timeline reads article 1, and PostgreSQL and MySQL don't reuse rolled-back keys.
+            create!(Article {
+                id: 1,
+                headline: "First",
+                owner: "Ada"
+            })
+            .quietly()
+            .await
+        })
+        .await?;
+    let page = app
+        .get(common::PAGE)
+        .acting_as(&user(1))
+        .await
+        .assert_ok()
+        .assert_inertia();
+    let subscription = page
+        .prop("page.schema.0.props.sources.0.props.realtime")
+        .unwrap()
+        .clone();
+    let channel = subscription["channel"].as_str().unwrap().to_owned();
+    let join = |scope: &Value| {
+        common::call(
+            "timeline",
+            "history:authorizeRealtime",
+            json!({"scope":scope, "socketId":"12.34"}),
+            json!({}),
+        )
+    };
+    app.post(common::PAGE)
+        .acting_as(&user(1))
+        .json(join(&subscription["scope"]))
+        .await
+        .assert_ok()
+        .assert_json_path_where("result.auth", |auth: String| auth.starts_with("key:"));
+
+    app.scope(async || {
+        let signals = |broadcasts: &BroadcastFake| {
+            broadcasts
+                .broadcast_named("filament.subject.changed")
+                .into_iter()
+                .filter(|message| message.channels == [channel.as_str()])
+                .count()
+        };
+        let broadcasts = broadcast::fake();
+        Box::pin(db::transaction(async |_| {
+            article.update().headline("Final").await?;
+            broadcasts.assert_nothing_broadcasted();
+            Ok(())
+        }))
+        .await?;
+        // The model's own signal may arrive first, but the history signal follows its entry.
+        assert_eq!(signals(&broadcasts), 2);
+        assert_eq!(stored().await?.len(), 1);
+        drop(broadcasts);
+
+        // A manual report has no model event to signal it.
+        let broadcasts = broadcast::fake();
+        report_change(
+            &article,
+            json!({"headline":"Final"}),
+            json!({"headline":"Imported"}),
+        )
+        .await?;
+        assert_eq!(signals(&broadcasts), 1);
+        assert_eq!(
+            broadcasts.broadcast_named("filament.subject.changed").len(),
+            1
+        );
+        assert_eq!(stored().await?.len(), 2);
+        Ok::<_, laravel::Error>(())
+    })
+    .await?;
+
+    app.post(common::PAGE)
+        .acting_as(&user(2))
+        .json(join(&subscription["scope"]))
+        .await
+        .assert_not_found();
+    ACCESS.store(false, Ordering::Relaxed);
+    let page = app
+        .get(common::PAGE)
+        .acting_as(&user(1))
+        .await
+        .assert_ok()
+        .assert_inertia();
+    assert_eq!(page.prop("page.schema.0.props.sources.0"), None);
+    app.post(common::PAGE)
+        .acting_as(&user(1))
+        .json(join(&json!("any")))
+        .await
+        .assert_not_found();
     Ok(())
 }

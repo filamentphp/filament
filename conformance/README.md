@@ -1,5 +1,7 @@
 # Filament conformance cases
 
+The [related record actions](related-record-actions.json) create, edit and delete a team's reports (has-many) and members (many-to-many). Check the link separately from the saved name. Reject edits and deletes through `otherParent` and after the link is removed. Deleting a member deletes the record itself.
+
 The [broadcast notification cases](broadcast-notifications.json) deliver one message to the same recipient in sequence. Check the signals for each step on the recipient's private channel, fetch each popup by its signal ID and check the cumulative unread count. The signals must not include message content. Another user must not be able to join or read the recipient's channel.
 
 The [resource write cases](api-writes.json) create, rename and delete a project in order. The resource declares a required `name`, `status` and a `budget` the caller can't update. Allow only `name` and `budget` on PATCH. Use the registered edit action to trim the name, reject `Reserved` with a general error and require the last read identifier. `original` uses the create response, `current` the last saved record. Deny the edit policy for `denied`. Assert the saved response and database state, including that rejected requests leave storage unchanged.
@@ -17,6 +19,8 @@ The [localization cases](localization.json) request the same panel in Arabic and
 The [presence cases](presence.json) use two signed-in sessions on one page. Ada (1) and Ben (2) each keep one tab open. Every request returns only other participants and their visible focused fields. Native HTTP tests resolve each participant's own subscription before replaying the steps.
 
 The [agent cases](agents.json) use each host's Laravel AI SDK fake for the `answer` to each `question`. Each new prompt is exactly the question. Fake `readContext` calls for the items in `reads` and check their returned values and answer coverage. Resolve scope, source and choice keys from the page.
+
+For `task`, delegate `request` and have the agent ask `question` through `askUser`. Check the `waiting` state, answer as the assignee and reject a second reply at the same revision with `replay`. Resume the original task with `answer` as the tool result and check its `completed` state and `result`. For `sync`, request the registered action through `requestAction` and check that continuing the task doesn't repeat the effect. Under `inbox`, each item state lists its action keys in order: a `question` for its assignee, a `confirmation` for the requester and a `review` once the approval has a decision.
 
 Start with project 1 (Atlas), then open the same conversation on project 2 (Orion). Keep the original agent and select only Atlas's name for `resume`. Retry that send at `replay.revision`, then explicitly select both names for `compare` and neither for `detach`. Revoke access to Orion after detaching it: check `list` against `revoked.items` and both `open` and `send` against `revoked.status`. Rejected requests must not prompt the agent.
 
@@ -60,6 +64,8 @@ The [standalone query table cases](query-table.json) use the same projects with 
 
 The list offers `status` and `active` as groupings, with no default. `active` isn't displayed. The [grouping case](cases/tables/grouping.json) uses the orders on `enum-presentation` with a collapsible `status` group, initially collapsed. Pass the chosen direction to the records callback and order by stored status, displaying the enum label as the title.
 
+The [table summary cases](table-summaries.json) use the same organization 7 projects in a standalone query table. It displays name, status and budget, sorts by name by default, searches names, offers page sizes 2 and 5 and groups by `status`. Its list summarizes the budget with `Sum`, `Average`, `Count` and `Range`, and the status with a `Count` labelled `Open` that only counts open projects. Each case configures the pagination `mode` (counted by default), calls `getRecords` and checks the page of keys and the exact `summaries` and `groupSummaries` props. A group's summary follows its last record, so the open group waits for the page that ends it. Cursor pages summarize only the page.
+
 The status column orders by status then budget. The standalone `status_then_name` query orders both fields in the requested direction, breaking ties by key. Cursor pagination excludes both sorts. The standalone `countries` provider below also accepts `region_then_name` by name.
 
 The [list search cases](list-search.json) use that table. Global search matches name, status and the undisplayed budget. Only name is individually searchable. Each `getRecords` call checks keys and total, or a 422 with `errorField`.
@@ -102,6 +108,8 @@ The [record page cases](record-pages.json) add a `statement` record page, a `con
 
 The [shared schema cases](shared-schema.json) build a project resource's form, create action schema and infolist from one function that takes the operation. It disables `budget` unless creating and hides `status` when viewing. Each host opens the create, edit and view pages, then the same three dialogs from the list page of a resource without those pages, and checks each field's state.
 
+The [relation manager cases](relation-managers.json) list Atlas's tasks on the record and on a separate page. The resource query excludes `Excluded`. The table lists and counts `Private`, but its record policy prevents opening it or running row actions. A second owner tests filter isolation. The many-to-many table sorts by name descending with two links per page, including ties across page boundaries and a link to the same task from another owner.
+
 The [rich editor import cases](rich-editor.json) check how each `RichContentRenderer` converts stored HTML to safe HTML. Browser requests use the compact document format in the [editor HTTP cases](cases/rich-editor).
 
 Shared HTTP cases keep Filament's implementations aligned with each other and with the props `ui/core/contract.ts` describes. Laravel PHP, Laravel Rust and Laravel Go discover and run every case. Native database tests in each implementation exercise actual persistence writes, authorization, ownership and rollback separately from the shared custom-save protocol fixture.
@@ -118,7 +126,7 @@ Shared HTTP cases keep Filament's implementations aligned with each other and wi
 - The apps have no middleware that trims text or turns empty text into `null`, so cases see Filament's own handling.
 - The `validation` page holds one form, `validation`, whose fields attach application rules, a validation attribute, built-in message overrides, a rules callback, a rule inside repeater items, a rule reading an item by its key and `validated(false)`, with `received` last.
 - The `lazy-entries` page loads `health`, `flag` and `rank` in one request, with `0`, `false` and `null` as results. Its `editor` form loads `report` independently when the current `period` allows it.
-- The `record-updates` page has a live `summary` and a `static` sibling. The `shipment` page displays a `status` from a non-model subject with an explicit key. In method arguments, `$realtimeScope` stands for the first component's `realtime.scope` from the page visit. Native tests cover signal publication and commit timing.
+- The `record-updates` page has a live `summary` and a `static` sibling. The `shipment` page displays a `status` from a non-model subject with an explicit key. In method arguments, `$realtimeScope` stands for the first component's `realtime.scope` from the page visit. The `live-list` page's `open` text follows the `posts` list, which `X-Hide-Posts` hides from the viewer. The `admin` panel refreshes its navigation badges from the same list, and `$navigationScope` stands for the first `panel.realtimeNavigationBadges` scope from the last Inertia GET. Native tests cover signal publication, commit timing and per-viewer badges.
 - The `lock-resolution` page exercises cyclic protection and a hidden controlling value. All three implementations reject unresolved protected state with `422`, while retaining browser edits when restoring the controlling value unlocks a field.
 - The `section-collapse` page exercises independent fixed, callback and expression collapse settings, default omission and replacement. Its collapsed section retains body, header and footer fields through fill, validation and submission; browser storage and interaction are covered by the shared UI tests.
 - The `tables` page has a standalone `recent` table with explicit headings for the name and custom status columns, and inferred headings for `owner.name` and `tasks_count`. Only `p7` is available, with name `Oak`, status `open` and destination `/projects/p7`. It has no filters, sorting or pagination.
@@ -129,6 +137,8 @@ The native database tests use [shared action cases](shared-actions.json) to rena
 The [reviewer-applied approval cases](reviewer-applied.json) request a price change through a registered action. Each host stores the request without changing the product and sends the popup identified by `notifications.requestId` to refresh the timeline. After a later stock edit, the reviewer approves and applies the change. Only the price changes on approval. Submitting unchanged values fails with the `unchanged` message.
 
 The [view action case](view-action.json) opens a stale project, checks the current title and readable values in the disabled form, and rejects a forged submission. Revoking view permission prevents the dialog from opening again.
+
+The [record dialog cases](record-dialogs.json) register a Manage page for projects, sorted by name with one per page, and leave archived projects out of the resource query. The page has no breadcrumbs. `getRecord` renders the `linked` project's row from page 1 with view and edit actions that open from a URL, and its edit dialog opens with that row as the table key. Each `unavailable` key returns no row and its dialog doesn't open. The header create action also opens from a URL. Searching for `search.query` links to the view dialog, to the edit dialog once the table has no view action, and to nothing once editing is denied.
 
 The [delete action cases](delete-action.json) check the confirmation dialog, the current tenant's list URL and the remaining projects after each deletion.
 
@@ -147,6 +157,8 @@ The [table selection cases](table-selection.json) use the same projects and page
 The [action API cases](api-actions.json) run in order against the same project. Post `meta.input` and, when specified, `meta.readIdentifier` to the named record action. `current` uses the latest read and `original` uses the first. The `rename` action requires an identifier and maps `display_name` to `name`. The `optional` action infers `name` and returns no application data. Check the stored name after each request, including rejections.
 
 The [approval cases](approval-rounds.json) request a refund of `input` on `target` as a support user, then decide it as a manager. `revision` changes the amount and needs another round, and `otherTarget` must reject the same approval. `requestId` is the retryable attempt. Under `timeline`, each step lists the entry data each viewer sees on the record timeline, with `null` for a viewer who sees nothing. Compare only the listed fields. The action's form labels `amount` as "Refund amount" and leaves `reason` unlabelled. It exposes both to reviewers, and the reviewer explains the approval with `explanation`. The requester and reviewer have the display `names`. `awaitingApproval` is the complete API document for running the action over HTTP with an `approvalId` that is still awaiting review.
+
+Under `inbox`, the requester also asks for an `Export orders` run without a record, a second later. The requester sees no inbox items. The reviewer sees `titles` newest first, each assigned to `assignee`, and the refund offers `reviewerActions`. A viewer who may only see requests gets `viewerActions` and isn't in Mine. A reviewer-applied request offers `appliedByReviewerActions`. Requesting changes with `explanation.submitted` stores `explanation.stored`, and the item then leaves the inbox.
 
 For `sharedPanels`, request in the first panel and decide in the second. Only the original panel allows the requester to run the approved action. A panel outside the set can't see or decide the request.
 

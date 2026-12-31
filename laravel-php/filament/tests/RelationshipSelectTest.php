@@ -189,6 +189,8 @@ class TagsTable
 
 it('reviews and confirms `ModalTableSelect` choices across pages and searches, then checks every link again on save', function (): void {
     $this->actingAs(new GenericUser(['id' => 1]));
+    // Choosing an authorized option does not require access to a separate resource page.
+    Gate::before(static fn (GenericUser $user, string $ability): ?bool => in_array($ability, ['viewAny', 'view'], true) ? false : null);
     $picker = $this->case['picker'];
     registerPostForm([
         ModalTableSelect::make('tags')->relationship(titleAttribute: 'name', modifyQueryUsing: static fn (Builder $query) => $query->where('active', true))

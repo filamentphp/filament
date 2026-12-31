@@ -6,10 +6,12 @@ use Closure;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Schemas\Components\Tabs\Tab;
+use Filament\Schemas\Concerns\EntanglesStateWithSingularRelationship;
 use Filament\Schemas\Concerns\HasTabLabel;
 
 class Tabs extends Component
 {
+    use EntanglesStateWithSingularRelationship;
     use HasTabLabel;
 
     /** @var int | Expression<int> | Closure(mixed ...): int */
@@ -17,6 +19,8 @@ class Tabs extends Component
 
     /** @var string | Expression<string | null> | Closure(mixed ...): ?string | null */
     protected string | Expression | Closure | null $tabQueryStringKey = null;
+
+    protected bool $hasTabQueryStringHistory = false;
 
     /** @var bool | Expression<bool> | Closure(mixed ...): bool */
     protected bool | Expression | Closure $isTabPersisted = false;
@@ -48,9 +52,10 @@ class Tabs extends Component
     }
 
     /** @param string | Expression<string | null> | Closure | null $key */
-    public function persistTabInQueryString(string | Expression | Closure | null $key = 'tab'): static
+    public function persistTabInQueryString(string | Expression | Closure | null $key = 'tab', bool $history = false): static
     {
         $this->tabQueryStringKey = $key;
+        $this->hasTabQueryStringHistory = $history;
 
         return $this;
     }
@@ -106,6 +111,7 @@ class Tabs extends Component
             ...$this->getLabelProps($context),
             ...($this->activeTab === 1 ? [] : ['activeTab' => $context->prop('activeTab', $this->activeTab, $this)]),
             ...($this->tabQueryStringKey === null ? [] : ['tabQueryStringKey' => $context->prop('tabQueryStringKey', $this->tabQueryStringKey, $this)]),
+            ...($this->tabQueryStringKey !== null && $this->hasTabQueryStringHistory ? ['tabQueryStringHistory' => true] : []),
             ...($this->isTabPersisted === false ? [] : ['persistTab' => $this->evaluateBoolean($this->isTabPersisted, $context, 'persistTab')]),
             ...($this->isVertical === false ? [] : ['vertical' => $this->evaluateBoolean($this->isVertical, $context, 'vertical')]),
             ...($this->isContained === true ? [] : ['contained' => $this->evaluateBoolean($this->isContained, $context, 'contained')]),

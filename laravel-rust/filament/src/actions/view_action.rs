@@ -5,18 +5,20 @@ use std::sync::Arc;
 use laravel::OrAbort;
 use laravel::auth::Authenticatable;
 use laravel::model::Model;
+use laravel::str::Str;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
 use super::action::{Fill, HandlerKind, ResourceAbility};
-use super::resource_action::Prebuilt;
+use super::resource_action::{ActionAccess, ActionRecord, Prebuilt, Standalone};
 use super::{Action, FormFill, Placement, RegisteredAction};
 use crate::forms::CallbackFuture;
 use crate::infolists::{DisplaySubject, ReadDisplay};
 use crate::props::Prop;
+use crate::resources::Resource;
 use crate::resources::pages::{disabled_view_form, has_fields};
-use crate::resources::{Resource, request_user_access};
 use crate::schemas::{ComponentSchema, ModalConfiguration};
+use crate::tables::Caller;
 use crate::tree;
 use crate::{Color, Context, Heroicon, Schema, Subject};
 
@@ -94,10 +96,11 @@ impl fmt::Debug for ViewForm {
     }
 }
 
-/// Displays a fresh resource record in a read-only modal.
+/// Displays a fresh record in a read-only modal.
 #[derive(Clone)]
 pub struct ViewAction {
-    action: Arc<Action>,
+    pub(super) action: Arc<Action>,
+    pub(super) standalone: Option<Standalone>,
     mutate: Option<Transform>,
 }
 
@@ -108,6 +111,7 @@ impl ViewAction {
         let action = Action::new("view")
             .label(Prop::translated("filament-actions::view.single.label"))
             .color(Color::Gray)
+            .open_from_url(true)
             .icon(|context: Context| async move {
                 Ok(if context.in_menu {
                     Heroicon::Eye.as_str().to_owned()
@@ -121,8 +125,34 @@ impl ViewAction {
             ));
         Self {
             action: Arc::new(action),
+            standalone: None,
             mutate: None,
         }
+    }
+
+    /// Displays this saved record instead of inheriting one from the host.
+    #[must_use]
+    pub fn record<M: Model + Serialize, Kind>(
+        mut self,
+        record: impl Into<ActionRecord<M, Kind>>,
+    ) -> Self {
+        self.action = Arc::new((*self.action).clone().with_record(record));
+        self.standalone = Some(Standalone::form::<M>());
+        self
+    }
+
+    /// Restricts this view in addition to the resource policy.
+    #[must_use]
+    pub fn authorize(mut self, authorized: impl Into<Prop<bool>>) -> Self {
+        self.action = Arc::new((*self.action).clone().authorize(authorized));
+        self
+    }
+
+    /// Navigates to this URL instead of opening a dialog.
+    #[must_use]
+    pub fn url(mut self, url: impl Into<Prop<String>>) -> Self {
+        Arc::make_mut(&mut self.action).destination = Some(url.into());
+        self
     }
 
     /// Changes the registered action name.
@@ -204,7 +234,14 @@ impl ViewAction {
         &self,
         resource: &Resource<M, A>,
     ) -> laravel::Result<Action> {
-        let (mut action, mut defaults) = Prebuilt::bind(
+        self.place(Some(resource))
+    }
+
+    pub(super) fn place<M: Model + Serialize, A: ActionAccess>(
+        &self,
+        resource: Option<&Resource<M, A>>,
+    ) -> laravel::Result<Action> {
+        let (mut action, mut defaults) = Prebuilt::bind_form(
             &self.action,
             resource,
             None,
@@ -217,35 +254,39 @@ impl ViewAction {
             },
             "filament-actions::view.single.notifications.failed.title",
         )?;
-        let slug = resource.slug.clone();
+        let resolve = Prebuilt::form_resolver(&self.action, resource);
+        let heading = resolve.clone();
         defaults.heading = Some(Prop::from(move |context: Context| {
-            let slug = slug.clone();
+            let owner = heading(&context);
             async move {
-                let user = context.request().user::<A>().await?.or_abort(404)?;
+                let user = A::caller(&context).await?.or_abort(404)?;
                 let record = context.subject::<M>()?.or_abort(404)?;
-                let title = context
-                    .resource::<M, A>(&slug)?
-                    .get_record_title(&user, &record)
-                    .await?;
+                let label = match owner? {
+                    Some(owner) => owner.get_record_title(&user, &record).await?,
+                    None => M::META.name.headline(),
+                };
                 Ok(crate::localization::replace(
                     "filament-actions::view.single.modal.heading",
-                    &[("label", title)],
+                    &[("label", label)],
                 ))
             }
         }));
 
-        let slug = resource.slug.clone();
         let display = Arc::new(move |fill: Option<Fill>, mutate: Option<Transform>| {
-            let slug = slug.clone();
+            let resolve = resolve.clone();
             Subject::of::<DisplaySubject>().resolve_using(move |context| {
-                let slug = slug.clone();
+                let resolve = resolve.clone();
                 let mutate = mutate.clone();
                 let fill = fill.clone();
                 async move {
                     let owner = context.mount_owner();
                     let record = owner.subject::<M>()?.or_abort(404)?;
-                    let resource = owner.resource::<M, A>(&slug)?;
-                    let mut source = resource.view_subject(record, request_user_access::<A>);
+                    let mut source =
+                        Resource::view_subject(resolve(&owner)?.as_deref(), record, |context| {
+                            Box::pin(async move {
+                                Ok(Caller::Owned(A::caller(context).await?.or_abort(401)?))
+                            })
+                        });
                     if fill.is_some() || mutate.is_some() {
                         let Value::Object(data) = source.read(&owner, None).await? else {
                             return Err(laravel::Error::msg("expected record attributes"));
@@ -265,19 +306,20 @@ impl ViewAction {
                 }
             })
         });
-        let mut schema = resource.get_infolist();
+        let mut schema = resource.map_or_else(Schema::default, Resource::get_infolist);
         let form = schema.components.is_empty();
         if form {
-            schema = resource.get_form();
+            schema = resource.map_or_else(Schema::default, Resource::get_form);
         }
         // The footer receives the original model, never the transformed display data.
         let record = Subject::of::<M>().resolve_using(|context| async move {
             Ok((*context.mount_owner().subject::<M>()?.or_abort(404)?).clone())
         });
-        let edit = if resource
-            .actions
-            .definition("edit")
-            .is_some_and(|action| action.is_edit())
+        let edit = if let Some(resource) = resource
+            && resource
+                .actions
+                .definition("edit")
+                .is_some_and(|action| action.is_edit())
         {
             Some(Box::new(resource.action("edit")?))
         } else {

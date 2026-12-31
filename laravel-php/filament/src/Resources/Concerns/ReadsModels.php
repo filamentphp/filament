@@ -11,9 +11,11 @@ use Filament\Resources\Filters\SelectFilter;
 use Filament\Resources\Filters\TrashedFilter;
 use Filament\Resources\InvalidSelection;
 use Filament\Resources\ListSelection;
+use Filament\Resources\ListSummaries;
 use Filament\Resources\Record;
 use Filament\Resources\RecordCursorPaginator;
 use Filament\Resources\Resource;
+use Filament\Tables\Columns\Summarizers\Summarizer;
 use Filament\Tables\Enums\PaginationMode;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -30,6 +32,7 @@ use Illuminate\Database\Query\Grammars\SqlServerGrammar;
 use Illuminate\Pagination\Cursor;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Pagination\Paginator;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use LogicException;
@@ -224,6 +227,11 @@ trait ReadsModels
         if (! in_array($key, $orderedColumns, true) && ! in_array($model->getKeyName(), $orderedColumns, true)) {
             $query->orderBy($key, $direction);
         }
+
+        if ($selection->hasDuplicateLinks) {
+            $lastOrder = Arr::last($query->getQuery()->orders ?? []);
+            $query->orderBy('filament_links.filament_link_key', is_array($lastOrder) && ($lastOrder['direction'] ?? null) === 'desc' ? 'desc' : 'asc');
+        }
     }
 
     /**
@@ -254,7 +262,7 @@ trait ReadsModels
                 }
             }
 
-            $item = $this->toRecord($record, $attributes, $aliases);
+            $item = $this->toRecord($record, $attributes, $aliases, $selection->hasDuplicateLinks);
 
             if ($selection->grouping === null) {
                 return $item;
@@ -264,7 +272,7 @@ trait ReadsModels
                 'key' => $item->key,
                 'attributes' => array_intersect_key($item->attributes, $output),
                 'readIdentifier' => $item->readIdentifier,
-                'group' => $selection->describeGroup($item->key, $item->attributes),
+                'group' => $selection->describeGroup(self::modelKey($record), $item->attributes),
             ]);
         };
 
@@ -307,6 +315,7 @@ trait ReadsModels
                     [$keyIsBlob, $sortIsBlob] = $blobs[count($items)] ?? [false, false];
                     $positions[$item->key] = [
                         'key' => $record->getRawOriginal($model->getKeyName()),
+                        ...($selection->hasDuplicateLinks ? ['link' => $item->key] : []),
                         'value' => $record->getRawOriginal($column),
                         'keyIsBlob' => $keyIsBlob,
                         'sortIsBlob' => $sortIsBlob,
@@ -364,6 +373,12 @@ trait ReadsModels
 
             return $blob ? $query->getQuery()->newQuery()->selectRaw('cast(? as blob)', [$value]) : $value;
         }, $position->parameters(['key', 'value']), $position->parameters(['keyIsBlob', 'sortIsBlob']));
+
+        if (isset($position->toArray()['link'])) {
+            $link = $position->parameter('link');
+            $ties = (clone $query)->where($key, $boundary)->where('filament_links.filament_link_key', $operator, is_string($link) ? base64_decode($link) : $link);
+            yield $sort === $key ? $ties : $ties->where($sort, $value);
+        }
 
         if ($sort === $key) {
             yield $query->where($key, $operator, $boundary);
@@ -508,9 +523,9 @@ trait ReadsModels
             }
 
             [$name, $field] = explode('.', $path, 2);
-            $relationships ??= $resource?->getRelationships() ?? [];
+            $relationships ??= $resource?->getRelationships();
 
-            if (! in_array($name, $relationships, true) || str_contains($field, '.')) {
+            if (($relationships !== null && ! in_array($name, $relationships, true)) || str_contains($field, '.')) {
                 unset($attributes[$path]);
 
                 continue;
@@ -629,6 +644,62 @@ trait ReadsModels
         $this->validateDisplayRelationship($model, $relationship);
 
         return $column === '*' || $this->visibleAttributes($query->getRelation($relationship)->getRelated(), [$column => Attribute::make($column)]);
+    }
+
+    /**
+     * Prepares the summaries of the attributes a selection may read. A summary needs an attribute the caller may view without a record, since a per-record check can't apply to a total.
+     *
+     * @param  Builder<Model>  $records  The matching records.
+     * @param  array<string, array{string, Summarizer}>  $summarizers
+     * @param  list<string> | null  $ids  The requested summaries, or `null` for every one.
+     */
+    private function listSummaries(Builder $records, ListSelection $selection, array $summarizers, ?array $ids, ?Resource $resource): ListSummaries
+    {
+        $available = [];
+        $related = [];
+        $relationships = null;
+
+        foreach ($summarizers as $id => [$attribute, $summarizer]) {
+            if ((($ids !== null) && ! in_array($id, $ids, true)) || $summarizer->isHidden() || ! $this->canSummarizeAttribute($selection, $attribute)) {
+                continue;
+            }
+
+            $target = $selection->aggregates[$attribute] ?? (str_contains($attribute, '.') ? [null, Str::before($attribute, '.'), Str::after($attribute, '.'), null] : null);
+
+            if ($target !== null) {
+                $relationships ??= $resource?->getRelationships() ?? [];
+                $relation = in_array($target[1], $relationships, true) && ! str_contains($target[2], '.') ? $records->getRelation($target[1]) : null;
+
+                // A related value must be one value per record, through a relationship the caller may read.
+                if (($relation === null) || (($target[0] === null) && ! ($relation instanceof BelongsTo || $relation instanceof HasOne)) || ! $this->canReadRelatedValue($records, $target, $resource)) {
+                    continue;
+                }
+
+                $related[$attribute] = fn (Builder $rows): Builder => $this->relatedQuery($rows, $target);
+            }
+
+            $available[$id] = [$attribute, $summarizer];
+        }
+
+        // Cursor pages don't know where a group starts or ends, and a per-record view rule on the group column can't apply to a group's key.
+        $column = $selection->grouping?->getColumn();
+        $isGroupKeyRestricted = ($column !== null) && array_any(
+            [$selection->groupingInputs[$column] ?? null, $selection->columnViewRules[$column] ?? null],
+            static fn (?Attribute $attribute): bool => $attribute?->getAttributeCase()?->getAttribute()->hasViewAuthorizationCallback() ?? false,
+        );
+        $grouping = (($selection->grouping?->canSummarize() ?? false) && ($selection->paginationMode !== PaginationMode::Cursor) && ! $isGroupKeyRestricted) ? $selection->grouping : null;
+
+        return new ListSummaries($records, $available, $related, $grouping, $selection->hasDuplicateLinks);
+    }
+
+    /** A summary needs an attribute the caller may view without a specific record, since a per-record rule can't apply to a total. */
+    private function canSummarizeAttribute(ListSelection $selection, string $attribute): bool
+    {
+        $definition = $selection->attributes[$attribute] ?? null;
+        $rule = $selection->columnViewRules[$attribute] ?? null;
+
+        return ($definition !== null) && $definition->canViewAttribute() && ! $definition->getAttributeCase()?->getAttribute()->hasViewAuthorizationCallback()
+            && ($rule?->canViewAttribute() !== false) && ! $rule?->getAttributeCase()?->getAttribute()->hasViewAuthorizationCallback();
     }
 
     private function validateDisplayRelationship(Model $model, string $name): void
@@ -811,18 +882,24 @@ trait ReadsModels
         return $values ? [$path => $values] : [];
     }
 
-    /**
-     * @param  array<string, Attribute>  $attributes
-     * @param  array<string, string>  $aliases
-     */
-    protected function toRecord(Model $record, array $attributes, array $aliases = []): Record
+    private static function modelKey(Model $record, bool $useLinkKey = false): int | string
     {
-        $key = $record->getKey();
+        $key = $useLinkKey ? $record->getRawOriginal('filament_link_key') : $record->getKey();
 
         if ((! is_int($key)) && (! is_string($key))) {
             throw new LogicException('The resource query must include an integer or string model key.');
         }
 
+        return $key;
+    }
+
+    /**
+     * @param  array<string, Attribute>  $attributes
+     * @param  array<string, string>  $aliases
+     */
+    protected function toRecord(Model $record, array $attributes, array $aliases = [], bool $useLinkKey = false): Record
+    {
+        $key = self::modelKey($record, $useLinkKey);
         $values = [];
 
         foreach ($this->viewableAttributes($this->visibleAttributes($record, $attributes), $record) as $definition) {

@@ -4,11 +4,14 @@ import (
 	"context"
 	"crypto/hmac"
 	"errors"
+	"fmt"
+	"net/http"
 	"strings"
 
 	laravel "go.laravel.com"
 	"go.laravel.com/auth"
 	"go.laravel.com/broadcast"
+	"go.laravel.com/web"
 
 	"github.com/filamentphp/filament-laravel-go/internal/keys"
 	"github.com/filamentphp/filament-laravel-go/internal/subjects"
@@ -63,7 +66,24 @@ func (c *componentSettings) hasRealtimeConfiguration() bool {
 	}
 	enabled, fixed := c.realtime.Value()
 
-	return enabled || !fixed
+	return enabled || !fixed || c.realtimeList != ""
+}
+
+// realtimeListProblem reports a RealtimeList that can't follow its resource's
+// list, or "" when it can.
+func (c *componentSettings) realtimeListProblem(component Component, panel *Panel) string {
+	if _, table := component.(*Table); table || c.subjectKey != nil {
+		return "use RealtimeList on a read-only component without SubjectKey; tables follow their own resource list"
+	}
+	resource := panel.resources[c.realtimeList]
+	if resource == nil {
+		return fmt.Sprintf("RealtimeList names no resource with slug %q", c.realtimeList)
+	}
+	if resource.sourceBacked() {
+		return fmt.Sprintf("RealtimeList needs a model-backed resource, not data source %q; poll the component instead", c.realtimeList)
+	}
+
+	return ""
 }
 
 func (t *tree) subscription(ctx *Context, index int) (*realtimeSubscription, error) {
@@ -74,6 +94,9 @@ func (t *tree) subscription(ctx *Context, index int) (*realtimeSubscription, err
 	}
 	if memoOf(ctx).owner != nil || !t.realtimeTarget(index) {
 		return nil, errors.New("filament: real-time updates require a keyed, read-only page component")
+	}
+	if settings.realtimeList != "" {
+		return realtimeListSubscription(ctx, entry.key, entry.kind(), settings, entry.component)
 	}
 
 	return subscription(ctx, entry.key, entry.kind(), settings.realtime, settings.subjectKey, entry.component)
@@ -104,17 +127,6 @@ func subscription(ctx *Context, key, kind string, realtime Prop[bool], subjectKe
 	}
 
 	registry := laravel.ServicesOf[*subjects.Registry[Context]](ctx)
-	viewer := auth.ID(ctx)
-	var scope string
-	if registry.Scope != nil {
-		scope, err = registry.Scope(ctx.Clone())
-		if err != nil {
-			return nil, err
-		}
-	}
-	if (registry.Scope != nil || viewer == "") && strings.TrimSpace(scope) == "" {
-		return nil, auth.Allow(false)
-	}
 	var channel broadcast.Channel
 	if resource != nil && subjectKey == nil {
 		channel, err = listChannel(ctx, registry, resource)
@@ -124,14 +136,59 @@ func subscription(ctx *Context, key, kind string, realtime Prop[bool], subjectKe
 	if err != nil {
 		return nil, err
 	}
-	memo := memoOf(ctx)
-	if memo.owner != nil {
+	if memo := memoOf(ctx); memo.owner != nil {
 		key = fingerprint(with(memo.surfacePath, key))
-		for memo.owner != nil {
-			memo = memoOf(memo.owner)
+	}
+
+	return bindSubscription(ctx, registry, channel, key, kind)
+}
+
+// realtimeListSubscription follows the list of the resource that
+// RealtimeList names. A viewer who can't view the list gets no subscription.
+func realtimeListSubscription(ctx *Context, key, kind string, settings *componentSettings, component Component) (*realtimeSubscription, error) {
+	panel := memoOf(ctx).panel
+	if problem := settings.realtimeListProblem(component, panel); problem != "" {
+		return nil, errors.New("filament: " + problem)
+	}
+	resource := panel.resources[settings.realtimeList]
+	// A list signal reveals when its model changes, so only viewers of the list may join.
+	allowed, err := resource.CanViewAny(ctx)
+	if err != nil || !allowed {
+		return nil, err
+	}
+	registry := laravel.ServicesOf[*subjects.Registry[Context]](ctx)
+	channel, err := listChannel(ctx, registry, resource)
+	if web.StatusOf(err) == http.StatusForbidden {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	return bindSubscription(ctx, registry, channel, key, kind)
+}
+
+// bindSubscription binds a private channel to the viewer, page and target, so
+// the browser can only join it through the same read.
+func bindSubscription(ctx *Context, registry *subjects.Registry[Context], channel broadcast.Channel, target ...string) (*realtimeSubscription, error) {
+	viewer := auth.ID(ctx)
+	var scope string
+	if registry.Scope != nil {
+		var err error
+		scope, err = registry.Scope(ctx.Clone())
+		if err != nil {
+			return nil, err
 		}
 	}
-	binding, err := subjects.Digest(ctx, "viewer", viewer, tenantSignature(ctx), scope, memo.panel.id, ctx.Request().FullURL(), key, kind, channel.String())
+	if (registry.Scope != nil || viewer == "") && strings.TrimSpace(scope) == "" {
+		return nil, auth.Allow(false)
+	}
+	memo := memoOf(ctx)
+	for memo.owner != nil {
+		memo = memoOf(memo.owner)
+	}
+	values := append([]string{"viewer", viewer, tenantSignature(ctx), scope, memo.panel.id, ctx.Request().FullURL()}, target...)
+	binding, err := subjects.Digest(ctx, append(values, channel.String())...)
 	if err != nil {
 		return nil, err
 	}

@@ -23,7 +23,7 @@ use stdClass;
 /**
  * @internal
  *
- * @phpstan-type Round object{id: string, origin: ?string, target: ?string, requester: string, snapshot: string, decision: ?string, explanation: ?string, reviewer: ?string, decided_at: ?string, requested_at: string, outcome: ?string, superseded_at: ?string}
+ * @phpstan-type Round object{id: string, origin: ?string, target: ?string, requester: string, agent: ?string, snapshot: string, decision: ?string, explanation: ?string, reviewer: ?string, decided_at: ?string, requested_at: string, outcome: ?string, superseded_at: ?string}
  * @phpstan-type Snapshot array{target: ?string, targets: list<array{string, ?string}> | null, generations?: array<int|string, string>, input: array<array-key, mixed>, readIdentifier: ?string, original?: array<string, mixed>, reviewed?: array<string, mixed>, recoveryOf?: string, fingerprint?: string}
  */
 class ApprovalRounds
@@ -111,10 +111,31 @@ class ApprovalRounds
         return $query->get()->all();
     }
 
+    /**
+     * Undecided rounds that no later round replaced, newest first.
+     *
+     * @return list<Round&stdClass>
+     */
+    public function pending(): array
+    {
+        /** @var list<Round&stdClass> */
+        return $this->rounds()->whereNull('decision')->whereNull('superseded_at')->orderByDesc('requested_at')->orderByDesc('id')->get()->all();
+    }
+
     /** @param Round&stdClass $row */
     public function isRequester(stdClass $row): bool
     {
         return Context::currentUser() !== null && $row->requester === $this->participant();
+    }
+
+    /**
+     * Whether an agent made the request on the requester's behalf.
+     *
+     * @param  Round&stdClass  $row
+     */
+    public static function isAgentRequest(stdClass $row): bool
+    {
+        return $row->agent !== null;
     }
 
     /** @param Round&stdClass $row */
@@ -227,8 +248,10 @@ class ApprovalRounds
         $requester = $this->participant();
         $data = $this->encode($snapshot);
         $id = (string) Str::uuid();
+        // A delegated task marks the requests it makes on the requester's behalf.
+        $agent = request()->attributes->get('filament.agent');
 
-        DB::transaction(function () use ($id, $requester, $data, $previous, $target): void {
+        DB::transaction(function () use ($id, $requester, $agent, $data, $previous, $target): void {
             $requestedAt = now()->format('Y-m-d H:i:s.u');
 
             if ($previous !== null) {
@@ -246,6 +269,7 @@ class ApprovalRounds
                 'previous_id' => $previous,
                 'target' => $target,
                 'requester' => $requester,
+                'agent' => is_string($agent) ? $agent : null,
                 'snapshot' => $data,
                 'requested_at' => $requestedAt,
             ]);

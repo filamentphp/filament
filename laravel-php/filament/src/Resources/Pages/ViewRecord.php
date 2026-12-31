@@ -14,6 +14,8 @@ use ReflectionMethod;
 
 class ViewRecord extends RecordPage
 {
+    use Concerns\HasRelationManagers;
+
     protected function getRecordAccessResponse(): Response
     {
         // A user who may restore or delete a trashed record can still view it.
@@ -54,13 +56,13 @@ class ViewRecord extends RecordPage
         $source = $this->record === null ? null : ViewSchema::subject($resource, $this->record);
         $schema = parent::getContent();
 
-        return ViewSchema::resolve(
+        return $this->withRelationManagers(ViewSchema::resolve(
             $resource,
             $source,
             $this->record === null ? null : app(Context::class, ['request' => request()]),
             override: $this->content === [] && $schema->getComponents() === [] ? null : $schema,
             formHook: $this->callFormHook(...),
-        );
+        ));
     }
 
     private function callFormHook(string $event, Context $context): void

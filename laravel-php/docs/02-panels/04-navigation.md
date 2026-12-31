@@ -67,6 +67,23 @@ Filament calculates the badge when it builds the navigation. On a page class, yo
 
 <DynamicSetting language="php" methods="navigationBadge() navigationBadgeColor() navigationBadgeTooltip()" expressions="none" />
 
+### Refreshing badges when records change
+
+Use `realtimeNavigationBadges()` to rebuild the navigation after a committed change to a resource's model. [Observe the model](../schemas/realtime#observing-model-changes) and pass each resource whose changes affect a badge:
+
+```php
+use App\Filament\Resources\Orders\OrderResource;
+use Filament\Panel;
+
+Panel::make('admin')
+    ->realtimeNavigationBadges([OrderResource::class])
+    ->register();
+```
+
+Filament recalculates the badges for each viewer. A viewer who can't view a resource's list doesn't receive its changes. You may pass a resource slug instead of its class.
+
+Each resource needs a model, not a [data source](../resources/data-sources), and follows the [live list](../tables/overview#refreshing-live-lists) requirements, including a direct relationship to the tenant on tenant panels.
+
 ## Sorting navigation items
 
 To move a page in the navigation, use `navigationSort()`. Items sort from the lowest number, and pages without a sort count as `-1`:

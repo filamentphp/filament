@@ -202,6 +202,8 @@ An `inbox` contains `inbox-item` components. Each item's `InboxItemProps` suppli
 
 The browser filters the items by assignee type and ID. **Mine** includes people and groups with `mine: true`. Only send items the viewer may see, including items outside **Mine**.
 
+To open a delegated task from an inbox item, link to `#filament-agent-task=<id>` on a page with an [assistant](#placing-the-assistant). `AgentScope` selects the conversation on page load and when the fragment changes. The assistant checks access before showing it.
+
 ### Rendering a collaboration center
 
 The `collaboration-center` component receives `CollaborationCenterProps` with `counts` for the four discussion tabs and the first page of **Joined** in `items`. **Joined** and **Following** show one item per discussion, while **Unread** and **Mentions** show individual messages.
@@ -210,7 +212,7 @@ Each item links to the discussion using its `url` without marking the message as
 
 Changing discussion tabs or pages calls `getDiscussions` with `tab` (`joined`, `following`, `unread` or `mentions`) and `page` (starting at `1`, with 25 items per page). Return the same props, limiting both counts and items to discussions the viewer can still access.
 
-When `panel.agent` is present, **Conversations** calls the assistant's `list` method separately. Selecting a conversation opens it in the assistant without prompting the agent again.
+When `panel.agent` is present, **Conversations** calls the assistant's `list` method separately. It shows [delegated tasks](custom-components#delegating-tasks) with their current `taskStatus`. Selecting a conversation opens it in the assistant without prompting the agent again.
 
 ### Rendering simple pages
 
@@ -304,7 +306,7 @@ void createInertiaApp({
 
 By default, `reverb()` uses the current hostname and HTTPS on port 443. Set `VITE_REVERB_HOST`, `VITE_REVERB_PORT` and `VITE_REVERB_SCHEME` to override the browser endpoint. Use `https` for secure pages.
 
-Without a client or a Reverb app key, components with real-time updates enabled still refresh when they mount and when you return to the tab. They won't receive change signals.
+Without a client or a Reverb app key, components with real-time updates enabled still refresh when they mount and when you return to the tab, but won't receive change signals. Read-only content also checks for changes every 30 seconds while it's visible.
 
 Read-only components show a warning when the connection drops or a refresh fails. You can retry the read while disconnected. The warning clears after the connection recovers and the component refreshes. If you lose access, Filament removes the content.
 

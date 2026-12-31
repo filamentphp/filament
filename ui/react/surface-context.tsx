@@ -32,3 +32,10 @@ export const SurfaceActivityContext = createContext<SurfaceActivity | null>(
 )
 export const MethodTransportContext = createContext<FormTransport | null>(null)
 export const RefreshScopeContext = createContext<string | null>(null)
+// Actions inside a table refresh that table through its own transport. Row
+// actions know their record, so a `tableActionRecord` link can open them. An
+// action in a dialog opened from the table has another surface activity.
+export const TableScopeContext = createContext<{
+    recordKey?: string
+    activity: SurfaceActivity | null
+} | null>(null)

@@ -51,6 +51,7 @@ async fn final_labels_and_state_paths_supply_keys_and_replaced_settings_do_not_r
         .active_tab(2)
         .active_tab(1)
         .persist_tab_in_query_string_key("old")
+        .persist_tab_in_query_string_history(true)
         .persist_tab_in_query_string()
         .contained(false)
         .contained(true)
@@ -88,7 +89,11 @@ async fn final_labels_and_state_paths_supply_keys_and_replaced_settings_do_not_r
             tabs,
             Tabs::default()
                 .persist_tab_in_query_string()
+                .persist_tab_in_query_string_history(true)
                 .without_tab_in_query_string(),
+            Tabs::default()
+                .persist_tab_in_query_string_key("settings")
+                .persist_tab_in_query_string_history(true),
         ]),
     );
     let page = app
@@ -114,6 +119,10 @@ async fn final_labels_and_state_paths_supply_keys_and_replaced_settings_do_not_r
     );
     assert_eq!(group["schema"][1]["props"], json!({"label":null}));
     assert_eq!(groups[1]["props"], json!({"label":null}));
+    assert_eq!(
+        groups[2]["props"],
+        json!({"label":null, "tabQueryStringKey":"settings", "tabQueryStringHistory":true})
+    );
 }
 
 #[laravel::test]

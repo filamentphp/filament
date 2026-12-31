@@ -76,6 +76,7 @@ func (r *Resource[T]) tableFields(ctx *Context, read *listRead, only []string) (
 	table := read.table
 	requested := map[string]*Attribute{}
 	projection := &tableProjection{bound: map[string]bool{}, columns: map[string]*columnSettings{}, related: map[string]*relatedValue{}, only: only}
+	projection.table = table
 	for attribute := range table.bindings {
 		projection.bound[attribute.name] = true
 		if table.defaults.only == nil || slices.Contains(table.defaults.only, attribute.name) {
@@ -218,7 +219,7 @@ func (p *tableProjection) resolveFields[T any](ctx *Context, resource *Resource[
 		return true
 	})
 	fields, err := resource.modelFields(ctx, attributes)
-	if err != nil || len(related) == 0 || resource == nil {
+	if err != nil || len(related) == 0 {
 		return fields, denied, err
 	}
 	for _, attribute := range related {
@@ -250,7 +251,10 @@ func (p *tableProjection) resolveFields[T any](ctx *Context, resource *Resource[
 
 func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[T], list *RecordList, only []string, read listRead, request ListOptions) (*RecordPage, *resolvedList, error) {
 	table := read.table
-	key, _ := modelKey[T]()
+	key, keyType := modelKey[T]()
+	if read.key != "" {
+		request.Page, request.Cursor = 1, ""
+	}
 	projection, err := resource.tableFields(ctx, &read, only)
 	if err != nil {
 		return nil, nil, err
@@ -281,6 +285,9 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 	selection, err := read.resolveTable(ctx, &table.defaults, request, public)
 	if err != nil || read.controlsOnly && table.picker == nil {
 		return nil, selection, err
+	}
+	if err := table.checkGroupsOnly(ctx, selection); err != nil {
+		return nil, nil, err
 	}
 	if resource != nil {
 		query, err = resource.tableQuery(ctx, list, read.tab, selection.mode)
@@ -344,6 +351,22 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 	}
 	selection.source = selection.tableCursorSource(ctx, read)
 	selection.standaloneQuery = resource == nil
+	selection.scopeQueryKeys = resource == nil && (read.bulkActions || read.unpaginated || len(table.relationships) > 0)
+	if selection.scopeQueryKeys && !reflect.DeepEqual(query, query.On(nil)) {
+		return nil, nil, errors.New("filament: selection, exports and related columns require a query on the request connection")
+	}
+	// Visible columns resolve their related values after sorts and searches chose theirs.
+	summaryValues := map[string]*relatedValue{}
+	for name, value := range projection.related {
+		if value != nil && !value.field.attribute.checksView() {
+			summaryValues[name] = value
+		}
+	}
+	if read.summarize {
+		if selection.summaries, err = table.tableSummaryPlan(ctx, selection, summaryValues); err != nil {
+			return nil, nil, err
+		}
+	}
 	if selection.columns != nil && selection.columns.hasEditable || read.reordering != nil && read.reordering.operation == saveOrder {
 		read.withSubjects = true
 		selection.editor = newTableEditor(resource, key.Column)
@@ -353,10 +376,27 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 		// On overrides the request connection, which registered handlers use to reload a key.
 		selection.explicitConnection = resource == nil && !reflect.DeepEqual(query, query.On(nil))
 	}
+	query, err = table.restrictQuery(ctx, query, selection, key.Column)
+	if err != nil {
+		return nil, nil, err
+	}
+	if relation := table.relationship; relation != nil {
+		selection.source = []any{selection.source, relation.name, relation.owner, selection.links != nil}
+	}
 	// Select leaves the model builder, losing With and On. Only project an
 	// untouched standalone builder: Laravel doesn't expose those settings.
 	// tenantquery:allow model.Query: Compare with a fresh builder without executing it.
-	if resource == nil && read.reordering == nil && !reflect.DeepEqual(query, model.Query[T]()) {
+	grouped := resource == nil && table.relationship == nil && read.reordering == nil && !selection.scopeQueryKeys && !reflect.DeepEqual(query, model.Query[T]())
+	if read.key != "" {
+		if selection.links != nil {
+			selection.links = selection.links.WhereEq(table.relationship.linkColumn, read.key)
+		} else if lookup, ok := parseKey(keyType, read.key); ok {
+			query = query.WhereEq(key.Column, lookup)
+		} else {
+			query = query.WhereRaw("0 = 1")
+		}
+	}
+	if grouped {
 		// Deduplicate joined models without comparing JSON. Match the cursor's
 		// index order so SQLite can stop grouping as soon as the page is full.
 		group := []string{key.Column}
@@ -379,11 +419,7 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 		if outer != nil {
 			fixed = restrictQuery(outer, fixed.Select(key.Column), key.Column, selection.mode)
 		}
-		source := resource
-		if source == nil {
-			source = &Resource[T]{key: key}
-		}
-		selection.tableRecords = newTableSource(ctx, table, source, selection, fixed)
+		selection.tableRecords = newTableSource(ctx, table, resource, selection, fixed)
 		if read.controlsOnly {
 			return nil, selection, nil
 		}
@@ -392,12 +428,16 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 	if err != nil {
 		return nil, nil, err
 	}
+	summarized, err := bindSummaries(ctx, selection, query)
+	if err != nil {
+		return nil, nil, err
+	}
 	if reorder := read.reordering; reorder != nil && reorder.operation == saveOrder {
 		if err := reorder.prepareWrite(ctx, query.Reorder(), resource, key.Column); err != nil {
 			return nil, nil, err
 		}
 	}
-	if resource != nil && (read.bulkActions || read.unpaginated) {
+	if read.bulkActions || read.unpaginated {
 		// Capture the mounted table's actual predicates, before the cursor or page bounds.
 		if read.unpaginated {
 			selection.tableRecords = newTableSource(ctx, table, resource, selection, query)
@@ -434,7 +474,7 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 			if table.picker != nil {
 				bounded = bounded.WhereIn(key.Column, model.Keys(models))
 			}
-			models, values, err = tableModels[T](ctx, bounded, columns, summaries)
+			models, values, err = tableModels[T](ctx, bounded, columns, summaries, selection)
 			if err != nil {
 				return nil, err
 			}
@@ -461,6 +501,11 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 			if err != nil {
 				return nil, err
 			}
+			if selection.links != nil {
+				for index := range boundaries {
+					boundaries[index].Link = selection.linkKeys[len(positions)+index]
+				}
+			}
 			positions = append(positions, boundaries...)
 		}
 		rows := make([]Record, len(models))
@@ -479,7 +524,7 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 
 		return rows, selection.describeGroups(ctx, rows, output)
 	}
-	selected := query.Select(columns...)
+	selected := selection.selectRows(query, columns, key.Column)
 	if table.picker != nil {
 		var total int
 		pickerModels, total, err = table.pickerModels(ctx, query, selection)
@@ -503,23 +548,33 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 
 		return &RecordPage{total: len(rows), items: rows, selection: selection}, selection, err
 	}
+	if summarized != nil && summarized.groupsOnly {
+		result, err := summarized.groupsOnlyPage(ctx, selection, func(records []any) ([]Record, error) {
+			return load(ctx, query.Reorder().WhereIn(key.Column, records).Select(columns...))
+		})
+
+		return result, selection, err
+	}
+	var result *RecordPage
 	if selection.mode != PaginationModeDefault {
 		rows, err := selection.loadUncounted(ctx, query, key.Column, func(bounded *model.Builder[T]) ([]Record, error) {
-			return load(ctx, bounded.Select(columns...))
+			return load(ctx, selection.selectRows(bounded, columns, key.Column))
 		})
 		if err != nil {
 			return nil, nil, err
 		}
-		result, err := selection.finishPage(ctx, rows, positions)
-
-		return result, selection, err
+		if result, err = selection.finishPage(ctx, rows, positions); err != nil {
+			return nil, nil, err
+		}
+	} else {
+		results, err := selected.PaginateFunc(ctx, page, load)
+		if err != nil {
+			return nil, nil, err
+		}
+		result = countedPage(results, selection)
 	}
-	results, err := selected.PaginateFunc(ctx, page, load)
-	if err != nil {
-		return nil, nil, err
-	}
 
-	return countedPage(results, selection), selection, nil
+	return result, selection, summarized.finish(ctx, selection, result)
 }
 
 // Keep model instances out of the projected records that columns and URLs see.
@@ -566,8 +621,10 @@ func modelTable[T any]() string {
 
 // Scan summaries alongside the page, without requiring synthetic attributes
 // or aggregate fields on the application's model.
-func tableModels[T any](ctx *Context, query *db.Query, columns []string, summaries []*relatedValue) ([]T, []map[string]any, error) {
-	if len(summaries) == 0 {
+func tableModels[T any](ctx *Context, query *db.Query, columns []string, summaries []*relatedValue, selection *resolvedList) ([]T, []map[string]any, error) {
+	// Groups-only headings load one representative model, not its individual links.
+	links := selection != nil && selection.links != nil && !selection.groupsOnly
+	if len(summaries) == 0 && !links {
 		models, err := query.Get[T](ctx)
 
 		return models, nil, err
@@ -610,6 +667,9 @@ func tableModels[T any](ctx *Context, query *db.Query, columns []string, summari
 		}
 		scan = append(scan, reflect.StructField{Name: fmt.Sprintf("Summary%d", index), Type: valueType, Tag: reflect.StructTag(fmt.Sprintf("db:%q", alias))})
 	}
+	if links {
+		scan = append(scan, reflect.StructField{Name: "Link", Type: reflect.TypeFor[string](), Tag: `db:"filament_link_key"`})
+	}
 	rows := reflect.New(reflect.SliceOf(reflect.StructOf(scan)))
 	if err := query.GetInto(ctx, rows.Interface()); err != nil {
 		return nil, nil, err
@@ -618,6 +678,9 @@ func tableModels[T any](ctx *Context, query *db.Query, columns []string, summari
 	values := make([]map[string]any, len(models))
 	for index := range models {
 		row := rows.Elem().Index(index)
+		if links {
+			selection.linkKeys = append(selection.linkKeys, row.Field(len(scan)-1).String())
+		}
 		for position, field := range fields {
 			field.Value(reflect.ValueOf(&models[index]).Elem()).Set(row.Field(position))
 		}

@@ -4,7 +4,8 @@ use std::sync::{Arc, OnceLock};
 
 use laravel::OrAbort;
 use laravel::ai::{
-    Agent, FinishReason, Message, Response, StoppedBy, Tool, ToolOutput, Tools, middleware_fn,
+    Agent, FinishReason, Message, PendingApproval, Response, StoppedBy, Tool, ToolCall, ToolOutput,
+    Tools, middleware_fn,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::map::Entry;
@@ -13,6 +14,7 @@ use tokio::sync::mpsc;
 
 use super::conversations::Location;
 use super::view::{View, ViewRequest};
+use super::worker::{REQUEST, Turn};
 use crate::Context;
 
 pub(super) const READ: &str = "readContext";
@@ -102,6 +104,7 @@ impl Read {
     fn tool<A: Agent>(
         reads: Vec<Self>,
         context: Context,
+        task: Option<Arc<Turn>>,
         deny: mpsc::UnboundedSender<laravel::Error>,
     ) -> Tool<A> {
         let reads = Arc::new(reads);
@@ -114,6 +117,7 @@ impl Read {
             move |_, arguments| {
                 let reads = Arc::clone(&reads);
                 let context = context.clone();
+                let task = task.clone();
                 let deny = deny.clone();
                 async move {
                     let Some(read) = arguments
@@ -124,7 +128,7 @@ impl Read {
                     else {
                         return Ok(ToolOutput::text("Item unavailable."));
                     };
-                    match read.value(&context).await {
+                    match read.value(&context, task.as_deref()).await {
                         Ok(value) => Ok(ToolOutput::json(json!({"value":value}))),
                         Err(error) => {
                             // SDK tool errors become model input. Stop this turn instead.
@@ -137,8 +141,11 @@ impl Read {
         )
     }
 
-    async fn value(&self, context: &Context) -> laravel::Result<Value> {
-        let source = self.location.resolve(context).await?.or_abort(404)?;
+    async fn value(&self, context: &Context, task: Option<&Turn>) -> laravel::Result<Value> {
+        let source = match task {
+            Some(task) => task.source().await?,
+            None => self.location.resolve(context, false).await?.or_abort(404)?,
+        };
         let choice = source
             .choices
             .into_iter()
@@ -173,6 +180,7 @@ pub(super) struct Coverage {
 }
 
 pub(super) struct Prompt {
+    pub task: Option<Arc<Turn>>,
     pub context: Context,
     pub origin: Location,
     pub owner: String,
@@ -187,19 +195,29 @@ pub(super) struct Prompt {
 
 impl Prompt {
     pub fn allows_tool(&self, name: &str) -> bool {
-        self.coverage
-            .iter()
-            .any(|(key, coverage)| coverage.kind == "tool" && key == name)
+        self.task
+            .as_ref()
+            .is_some_and(|task| task.tools.iter().any(|tool| tool == name))
+            || self
+                .coverage
+                .iter()
+                .any(|(key, coverage)| coverage.kind == "tool" && key == name)
     }
 
     pub async fn run<A: Agent<Output = String>>(
         self,
         agent: A,
         mut tools: Tools<A>,
+        contextual_tools: bool,
     ) -> laravel::Result<Answer> {
         let (deny, mut denied) = mpsc::unbounded_channel();
         if !self.reads.is_empty() {
-            tools.push(Read::tool(self.reads, self.context.clone(), deny.clone()));
+            tools.push(Read::tool(
+                self.reads,
+                self.context.clone(),
+                self.task.clone(),
+                deny.clone(),
+            ));
         }
         let targets = Arc::new(self.targets);
         let editable = Arc::new(self.editable);
@@ -209,7 +227,9 @@ impl Prompt {
         if !editable.is_empty() {
             tools.push(change_tool(EDIT, Arc::clone(&editable)));
         }
-        if !self.views.is_empty() {
+        if let Some(task) = &self.task {
+            task.add_tools(&mut tools);
+        } else if !self.views.is_empty() {
             tools.push(View::tool(Arc::clone(&self.views)));
         }
         // Laravel adds `Agent::messages()` even to stored conversations. Only the verified
@@ -219,44 +239,51 @@ impl Prompt {
                 "panel agents must not supply additional history",
             ));
         }
-        let definitions = tools.definitions();
+        let mut definitions = tools.definitions();
+        // Resuming a pending call still needs the SDK handler, even when no write is offered.
+        if self
+            .task
+            .as_ref()
+            .is_some_and(|task| task.inputs.is_empty())
+        {
+            definitions.retain(|tool| tool.name() != REQUEST);
+        }
         let starting = self.conversation.is_none();
         let origin = Arc::new(self.origin);
-        let prompt = agent
+        let agent = agent
             .for_user(("filament", self.owner))
-            .conversation(self.conversation.as_deref())
-            .prompt(self.text)
+            .conversation(self.conversation.as_deref());
+        let prompt = match &self.task {
+            Some(task) if !starting => agent.approvals(task.decisions()),
+            _ => agent.prompt(self.text),
+        };
+        let task_tool = self.task.clone();
+        let task_step = self.task.clone();
+        let prompt = prompt
             .tools(tools)
             .tool_call_concurrency(1)
             .repair_unknown_tools(false)
             // Don't let the agent substitute a different tool or arguments for an invalid call.
             .repair_tool_call(|_| async { Err(laravel::abort(409)) })
             .on_tool_start(move |call| {
-                let application_tool = !matches!(call.name.as_str(), READ | SUGGEST | EDIT | SHOW);
-                let origin = Arc::clone(&origin);
-                let context = self.context.clone();
-                let deny = deny.clone();
-                async move {
-                    if !application_tool {
-                        return;
-                    }
-                    // The origin includes every selected tool. The SDK awaits this hook after
-                    // approvals but accepts no error, so hold it until `select!` drops the prompt.
-                    let result = origin
-                        .resolve(&context)
-                        .await
-                        .and_then(|source| source.or_abort(404));
-                    if let Err(error) = result {
-                        let _ = deny.send(error);
-                        pending::<()>().await;
-                    }
-                }
+                authorize_tool(
+                    call.clone(),
+                    task_tool.clone(),
+                    contextual_tools,
+                    self.context.clone(),
+                    Arc::clone(&origin),
+                    deny.clone(),
+                )
             })
             .prepare_step(move |mut step| {
                 // The SDK runs the agent's own step hook first. It must not inject history
                 // or reinstate tools on a later step.
                 step.tools.clone_from(&definitions);
+                let task = task_step.clone();
                 async move {
+                    if let Some(task) = task {
+                        task.source().await?;
+                    }
                     if (starting && step.initial_messages.len() != 1)
                         || !step
                             .messages
@@ -275,12 +302,48 @@ impl Prompt {
         if self.conversation.is_some() && self.conversation != response.conversation_id {
             return Err(laravel::abort(404));
         }
-        Answer::from_response(response, &targets, &editable, &self.views, self.coverage)
+        Answer::from_response(
+            response,
+            &targets,
+            &editable,
+            &self.views,
+            self.coverage,
+            self.task.is_some(),
+        )
+    }
+}
+
+async fn authorize_tool(
+    call: ToolCall,
+    task: Option<Arc<Turn>>,
+    contextual_tools: bool,
+    context: Context,
+    origin: Arc<Location>,
+    deny: mpsc::UnboundedSender<laravel::Error>,
+) {
+    // The SDK awaits this hook after approvals but accepts no error, so hold it until
+    // `select!` drops the prompt when a selected tool loses permission.
+    let result = if let Some(task) = task {
+        task.authorize(&call, contextual_tools.then_some(&context))
+            .await
+    } else if matches!(call.name.as_str(), READ | SUGGEST | EDIT | SHOW) {
+        return;
+    } else {
+        origin
+            .resolve(&context, false)
+            .await
+            .and_then(|source| source.or_abort(404))
+            .map(drop)
+    };
+    if let Err(error) = result {
+        let _ = deny.send(error);
+        pending::<()>().await;
     }
 }
 
 pub(super) struct Answer {
     pub conversation: String,
+    pub pending: Vec<PendingApproval>,
     pub text: String,
     pub coverage: Vec<Coverage>,
     pub suggestions: Map<String, Value>,
@@ -295,12 +358,17 @@ impl Answer {
         editable: &Map<String, Value>,
         views: &[View],
         permissions: Vec<(String, Coverage)>,
+        task: bool,
     ) -> laravel::Result<Self> {
         let conversation = response.conversation_id.or_abort(404)?;
-        if response.stopped_by != StoppedBy::Model
-            || response.finish_reason != FinishReason::Stop
-            || !response.pending_approvals.is_empty()
-            || response.output.trim().is_empty()
+        let paused = task
+            && response.stopped_by == StoppedBy::Approval
+            && !response.pending_approvals.is_empty();
+        if !paused
+            && (response.stopped_by != StoppedBy::Model
+                || response.finish_reason != FinishReason::Stop
+                || !response.pending_approvals.is_empty()
+                || response.output.trim().is_empty())
         {
             return Err(laravel::abort(409));
         }
@@ -367,6 +435,7 @@ impl Answer {
             .collect();
         Ok(Self {
             conversation,
+            pending: response.pending_approvals,
             text: response.output,
             coverage,
             suggestions,

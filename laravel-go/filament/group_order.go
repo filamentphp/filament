@@ -57,14 +57,11 @@ func (s *resolvedList) orderGroup[T any](ctx context.Context, query *model.Build
 	table := modelTable[T]()
 	column := table + "." + field.Column
 	var sub *db.Query
-	if read := field.related; read != nil {
-		columns := slices.Compact([]string{read.remote.Column, field.Column})
-		source, err := read.query(newContext(ctx, nil), read, columns, nil)
-		if err != nil {
+	if field.related != nil {
+		var err error
+		if sub, err = relatedGroupValue[T](ctx, field); err != nil {
 			return nil, err
 		}
-		// tenantquery:allow db.TableSub: Alias the scoped to-one read so a self-relation cannot shadow the parent.
-		sub = db.TableSub(source, "filament_related").WhereColumn("filament_related."+read.remote.Column, "=", table+"."+read.local.Column).Limit(1)
 		column = "filament_related." + field.Column
 	}
 	orders, args := s.grouping.orderExpressions(db.From(ctx).Dialect(), column, text)
@@ -81,6 +78,9 @@ func (s *resolvedList) orderGroup[T any](ctx context.Context, query *model.Build
 	return query, nil
 }
 
+// groupWhitespace is the whitespace a blank group key may consist of.
+const groupWhitespace = " \t\n\r\v\f\u0085\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000"
+
 func (g *Group) orderExpressions(dialect db.Dialect, column string, text bool) ([]string, []any) {
 	quoted := dialect.Quote(column)
 	if g.date {
@@ -96,18 +96,17 @@ func (g *Group) orderExpressions(dialect db.Dialect, column string, text bool) (
 
 	// Blanks share the null key. Break collation ties by stored value before
 	// the list sort can separate rows with the same exact key.
-	const whitespace = " \t\n\r\v\f\u0085\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000"
 	switch dialect {
 	case db.SQLite:
-		return []string{"case when trim(" + quoted + ", ?) = '' then null else " + quoted + " end collate binary"}, []any{whitespace}
+		return []string{"case when trim(" + quoted + ", ?) = '' then null else " + quoted + " end collate binary"}, []any{groupWhitespace}
 	case db.Postgres:
 		value := "case when btrim(" + quoted + "::text, ?) = '' then null else " + quoted + " end"
 
-		return []string{value, "cast(" + value + " as text) collate \"C\""}, []any{whitespace}
+		return []string{value, "cast(" + value + " as text) collate \"C\""}, []any{groupWhitespace}
 	default:
 		value := "case when " + quoted + " not regexp ? then null else " + quoted + " end"
 
-		return []string{value, "cast(" + value + " as binary)"}, []any{"[^" + whitespace + "]"}
+		return []string{value, "cast(" + value + " as binary)"}, []any{"[^" + groupWhitespace + "]"}
 	}
 }
 
@@ -154,4 +153,17 @@ func checkGroupOrder[T any](ctx context.Context, grouped, sorted *model.Builder[
 	}
 
 	return nil
+}
+
+// relatedGroupValue reads a related group field of each record of T through
+// its scoped to-one relationship, as filament_related.
+func relatedGroupValue[T any](ctx context.Context, field resourceField) (*db.Query, error) {
+	read := field.related
+	source, err := read.query(newContext(ctx, nil), read, slices.Compact([]string{read.remote.Column, field.Column}), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	// tenantquery:allow db.TableSub: Alias the scoped to-one read so a self-relation cannot shadow the parent.
+	return db.TableSub(source, "filament_related").WhereColumn("filament_related."+read.remote.Column, "=", modelTable[T]()+"."+read.local.Column).Limit(1), nil
 }

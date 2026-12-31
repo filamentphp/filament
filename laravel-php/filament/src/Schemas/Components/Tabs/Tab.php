@@ -10,6 +10,7 @@ use Filament\Expression;
 use Filament\Html;
 use Filament\IconPosition;
 use Filament\Schemas\Components\Component;
+use Filament\Schemas\Concerns\EntanglesStateWithSingularRelationship;
 use Filament\Schemas\Concerns\HasIcon;
 use Filament\Schemas\Concerns\HasTabLabel;
 use Filament\Schemas\Concerns\HasTriggerBadge;
@@ -20,6 +21,7 @@ use LogicException;
 
 class Tab extends Component
 {
+    use EntanglesStateWithSingularRelationship;
     use HasIcon;
     use HasTabLabel;
     use HasTriggerBadge;

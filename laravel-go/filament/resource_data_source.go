@@ -101,7 +101,7 @@ func (r *Resource[T]) readData(ctx context.Context, source DataSource, request d
 			return dataRecordResponse{dataRow(row.Key, row.Attributes, names)}, nil
 		}
 		// Only the key a record reports finds it, so a response never names a different key.
-		if _, canonical := r.parseKey(request.key); !canonical {
+		if _, canonical := parseKey(r.keyType, request.key); !canonical {
 			return nil, errNotFound
 		}
 		record, err := r.findViewableRecord(ctx, request.key)
@@ -153,7 +153,7 @@ func (r *Resource[T]) readData(ctx context.Context, source DataSource, request d
 		}
 		var lookup []any
 		for _, label := range request.optionLabels {
-			if key, ok := r.parseKey(label); ok {
+			if key, ok := parseKey(r.keyType, label); ok {
 				lookup = append(lookup, key)
 			}
 		}
@@ -331,24 +331,24 @@ func (r *Resource[T]) dataRecords(ctx context.Context, models []T, fields map[st
 
 // parseKey converts a requested key to the model's key type, rejecting text
 // that wouldn't format back to the same key.
-func (r *Resource[T]) parseKey(text string) (any, bool) {
-	key := reflect.New(r.keyType)
+func parseKey(keyType reflect.Type, text string) (any, bool) {
+	key := reflect.New(keyType)
 	if unmarshaler, ok := key.Interface().(interface{ UnmarshalText([]byte) error }); ok {
 		if unmarshaler.UnmarshalText([]byte(text)) != nil {
 			return nil, false
 		}
 	} else {
-		switch r.keyType.Kind() {
+		switch keyType.Kind() {
 		case reflect.String:
 			key.Elem().SetString(text)
 		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-			number, err := strconv.ParseInt(text, 10, r.keyType.Bits())
+			number, err := strconv.ParseInt(text, 10, keyType.Bits())
 			if err != nil {
 				return nil, false
 			}
 			key.Elem().SetInt(number)
 		case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-			number, err := strconv.ParseUint(text, 10, r.keyType.Bits())
+			number, err := strconv.ParseUint(text, 10, keyType.Bits())
 			if err != nil {
 				return nil, false
 			}

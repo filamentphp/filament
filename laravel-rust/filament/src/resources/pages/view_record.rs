@@ -127,7 +127,7 @@ impl<M: Model + Serialize + RouteModel<Key: IntoExpr> + RouteParam, A: Send + Sy
                 else {
                     return Ok((context.clone(), Access::deny_as_not_found()));
                 };
-                let display = resource.view_subject(Arc::new(model), caller);
+                let display = Resource::view_subject(Some(resource), Arc::new(model), caller);
                 let mut bound = Subject::instance(DisplaySubject(Box::new(display)))
                     .context(&context, "page/record")
                     .await?;
@@ -159,7 +159,7 @@ impl<M: Model + Serialize + RouteModel<Key: IntoExpr> + RouteParam, A: Send + Sy
                         let resource =
                             context.resource::<M, A>(context.resource_slug().or_abort(404)?)?;
                         let record = context.subject::<M>()?.or_abort(404)?;
-                        let mut source = resource.view_subject(record, caller);
+                        let mut source = Resource::view_subject(Some(resource), record, caller);
                         let Value::Object(data) = source.read(&context, None).await? else {
                             return Err(laravel::Error::msg("expected record attributes"));
                         };

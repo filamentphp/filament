@@ -118,6 +118,7 @@ type ActionReceiptIdentity struct {
 	Panel                      string
 	TenantType, TenantID       string
 	Resource, Action, Target   string
+	Mount                      string `json:",omitempty"`
 }
 
 // AcceptedActionIdentity returns the original requester and target of accepted work.
@@ -138,6 +139,7 @@ func AcceptedActionIdentity(ctx context.Context, id string) (*ActionReceiptIdent
 	identity := ActionReceiptIdentity{
 		RequesterType: stored.Scope.RequesterType, RequesterID: stored.Scope.Requester, Panel: stored.Scope.Panel,
 		TenantType: stored.Scope.TenantType, TenantID: stored.Scope.Tenant, Resource: stored.Resource, Action: stored.Action,
+		Mount: stored.Mount,
 	}
 	if stored.Target != nil {
 		identity.Target = *stored.Target

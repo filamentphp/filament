@@ -1,7 +1,7 @@
-use laravel::model::{BelongsTo, HasMany, HasOne, model};
+use laravel::model::{BelongsTo, BelongsToMany, HasMany, HasOne, model};
 use laravel::time::Timestamp;
 
-use crate::models::{Organization, ProjectBrief, Task};
+use crate::models::{Organization, ProjectBrief, ProjectTemplate, Task};
 
 #[model]
 pub struct Project {
@@ -18,6 +18,8 @@ pub struct Project {
     pub organization: BelongsTo<Option<Organization>>,
     #[has_many]
     pub tasks: HasMany<Task>,
+    #[belongs_to_many]
+    pub templates: BelongsToMany<ProjectTemplate>,
     #[has_one]
     pub brief: HasOne<Option<ProjectBrief>>,
 }

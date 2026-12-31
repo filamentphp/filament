@@ -1,6 +1,7 @@
 use std::any::TypeId;
 use std::collections::BTreeSet;
 use std::slice;
+use std::sync::Arc;
 
 use laravel::db::Direction;
 use laravel::http::StatusCode;
@@ -19,6 +20,7 @@ use crate::resources::attribute::Scalar;
 use crate::resources::filters::{BaseFilter, Filter, SelectFilter};
 use crate::resources::search::MAX_SEARCH_LENGTH;
 use crate::resources::{Registration, ResolvedList, Resource, SelectedField};
+use crate::tables::summarizers::Settings;
 use crate::tables::{Group, PaginationMode};
 use crate::{Attribute, Context};
 
@@ -120,10 +122,6 @@ pub(crate) async fn document(
     Ok(document)
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "read and action paths share the same authorized record schema"
-)]
 pub(super) async fn paths<M: Model + Serialize, A: Send + Sync + 'static>(
     resource: &Resource<M, A>,
     access: &A,
@@ -144,54 +142,25 @@ pub(super) async fn paths<M: Model + Serialize, A: Send + Sync + 'static>(
         resource.api_record_fields(access, only.as_deref()).await
     };
     for (path, endpoint) in routes {
-        let (operation, list, fields) = match endpoint {
-            Endpoint::Record => ("show".to_owned(), None, record_fields().await?),
-            Endpoint::List(name) => {
-                let mut query = resource.paginate(access).narrowed_by(&api.reads);
-                let operation = if let Some(name) = name {
-                    query = query.list(name);
-                    format!("lists.{name}")
-                } else {
-                    "index".to_owned()
-                };
-                let layers = query.layers()?;
-                let (mut list, mut fields) = query.selection(&layers, Some(&is_json_api_member))?;
-                let mode = layers.pagination_mode(access);
-                query
-                    .authorize_fields(&mut list, &mut fields, context, mode)
-                    .await?;
-                query
-                    .resolve_grouping(&layers, &mut list, context, mode)
-                    .await?;
-                query
-                    .resolve_search(&layers, &mut list, &fields, context, None)
-                    .await?;
-                (operation, Some((list, mode)), fields)
-            }
+        let operation = match endpoint {
+            Endpoint::Record => "show".to_owned(),
+            Endpoint::List(Some(name)) => format!("lists.{name}"),
+            Endpoint::List(None) => "index".to_owned(),
         };
-        let properties = properties(api, &fields, context).await?;
-        let mode = list.as_ref().map(|(_, mode)| *mode);
-        let grouped = list
-            .as_ref()
-            .is_some_and(|(list, _)| !list.grouping.groups.is_empty());
+        let read = read_operation(resource, access, context, api, endpoint, &path).await?;
         let mut item = json!({"get": {"operationId": format!("{panel}.{slug}.{operation}")}});
-        item["get"]["parameters"] = parameters(
-            &path,
+        item["get"]["parameters"] = read.parameters;
+        item["get"]["responses"] = responses(
             slug,
-            &properties,
-            list,
-            |filter| {
-                fields
-                    .iter()
-                    .find(|field| field.column.field == filter.attribute_name())
-                    .and_then(|field| filter.input_binding(field.column))
-            },
-            access,
-            context,
-        )
-        .await?;
-        item["get"]["responses"] =
-            responses(slug, &properties, mode, grouped, resource.version.is_some());
+            &read.properties,
+            read.mode,
+            read.grouped,
+            resource.version.is_some(),
+        );
+        if let Some(summaries) = read.summaries {
+            item["get"]["responses"]["200"]["content"][MEDIA_TYPE]["schema"]["properties"]["meta"]
+                ["properties"]["summaries"] = summaries;
+        }
         paths.insert(path, item);
     }
 
@@ -242,7 +211,97 @@ pub(super) async fn paths<M: Model + Serialize, A: Send + Sync + 'static>(
     Ok(paths)
 }
 
-async fn properties<M: Model, A>(
+/// What a read route accepts and returns for the caller.
+pub(super) struct ReadOperation {
+    properties: Map<String, Value>,
+    pub(super) parameters: Value,
+    mode: Option<PaginationMode>,
+    grouped: bool,
+    /// The schema of `meta.summaries` when the list offers summaries.
+    summaries: Option<Value>,
+}
+
+/// Describes a read route's parameters and attributes for the caller, as the API serves them.
+pub(super) async fn read_operation<M: Model + Serialize, A: Send + Sync + 'static>(
+    resource: &Resource<M, A>,
+    access: &A,
+    context: &Context,
+    api: &Api<A>,
+    endpoint: Endpoint,
+    path: &str,
+) -> laravel::Result<ReadOperation> {
+    let mut summaries = Vec::new();
+    let (list, fields) = match endpoint {
+        Endpoint::Record => {
+            let only = api.record_fields::<M>()?;
+            (
+                None,
+                resource.api_record_fields(access, only.as_deref()).await?,
+            )
+        }
+        Endpoint::List(name) => {
+            let mut query = resource.paginate(access).narrowed_by(&api.reads);
+            if let Some(name) = name {
+                query = query.list(name);
+            }
+            let layers = query.layers()?;
+            let (mut list, mut fields) = query.selection(&layers, Some(&is_json_api_member))?;
+            let mode = layers.pagination_mode(access);
+            query
+                .authorize_fields(&mut list, &mut fields, context, mode)
+                .await?;
+            query
+                .resolve_grouping(&layers, &mut list, context, mode)
+                .await?;
+            query
+                .resolve_search(&layers, &mut list, &fields, context, None)
+                .await?;
+            let (offered, groups) = query
+                .offered_summaries(&layers, &fields, &list, mode)
+                .await?;
+            if !offered.is_empty() {
+                let page = layers.has_page_summary(access);
+                let all = layers.has_all_table_summary(access, mode);
+                for (scope, enabled) in [("all", all), ("page", page), ("groups", groups)] {
+                    if enabled {
+                        summaries.push((scope, offered.clone()));
+                    }
+                }
+            }
+            (Some((list, mode)), fields)
+        }
+    };
+    let properties = properties(api, &fields, context).await?;
+    let mode = list.as_ref().map(|(_, mode)| *mode);
+    let grouped = list
+        .as_ref()
+        .is_some_and(|(list, _)| !list.grouping.groups.is_empty());
+    let mut parameters = parameters(
+        path,
+        &resource.slug,
+        &properties,
+        list,
+        |filter| {
+            fields
+                .iter()
+                .find(|field| field.column.field == filter.attribute_name())
+                .and_then(|field| filter.input_binding(field.column))
+        },
+        access,
+        context,
+    )
+    .await?;
+    let summaries = (!summaries.is_empty()).then(|| summary_schemas(&mut parameters, &summaries));
+    Ok(ReadOperation {
+        properties,
+        parameters,
+        mode,
+        grouped,
+        summaries,
+    })
+}
+
+pub(super) async fn properties<M: Model, A>(
     api: &Api<A>,
     fields: &[SelectedField<M>],
     context: &Context,
@@ -271,7 +330,7 @@ fn action_result(description: &Description) -> Option<Value> {
     })
 }
 
-fn request_id() -> Value {
+pub(super) fn request_id() -> Value {
     json!({"type": "string", "pattern": REQUEST_ID_PATTERN, "not": {"enum": [".", ".."]}})
 }
 
@@ -495,15 +554,6 @@ pub(super) async fn parameters<A>(
     let Some((list, mode)) = list else {
         return Ok(Value::Array(parameters));
     };
-    let search = |name: &str| json!({"name": name, "in": "query", "schema": {"type": "string", "maxLength": MAX_SEARCH_LENGTH}});
-    if list.search.enabled {
-        parameters.push(search("searchTerm"));
-    }
-    for name in list.search.individual.keys() {
-        if is_json_api_member(name) {
-            parameters.push(search(&format!("columnSearches[{name}]")));
-        }
-    }
     for filter in list.filters {
         let name = filter.name();
         if !is_json_api_member(name) {
@@ -546,6 +596,15 @@ pub(super) async fn parameters<A>(
         parameters
             .push(json!({"name": format!("filter[{name}]"), "in": "query", "schema": schema}));
     }
+    let search = |name: &str| json!({"name": name, "in": "query", "schema": {"type": "string", "maxLength": MAX_SEARCH_LENGTH}});
+    if list.search.enabled {
+        parameters.push(search("searchTerm"));
+    }
+    for name in list.search.individual.keys() {
+        if is_json_api_member(name) {
+            parameters.push(search(&format!("columnSearches[{name}]")));
+        }
+    }
     let attributes = properties
         .keys()
         .map(String::as_str)
@@ -576,6 +635,62 @@ pub(super) async fn parameters<A>(
     }
     page_parameters(&mut parameters, &list.sizes, list.size, mode);
     Ok(Value::Array(parameters))
+}
+
+/// The summaries a scope offers, by ID.
+type Offered<A> = Vec<(String, Arc<Settings<A>>)>;
+
+/// Adds the `summaries[scope]` parameters before the page parameters, and returns the schema of
+/// `meta.summaries`.
+fn summary_schemas<A>(parameters: &mut Value, scopes: &[(&str, Offered<A>)]) -> Value {
+    let Value::Array(parameters) = parameters else {
+        unreachable!("read parameters are an array");
+    };
+    let position = parameters
+        .iter()
+        .position(|parameter| {
+            parameter["name"]
+                .as_str()
+                .is_some_and(|name| name.starts_with("page["))
+        })
+        .unwrap_or(parameters.len());
+    let mut values = Map::new();
+    for (index, (scope, offered)) in scopes.iter().enumerate() {
+        let ids: Vec<_> = offered.iter().map(|(id, _)| id.as_str()).collect();
+        parameters.insert(
+            position + index,
+            json!({
+                "name": format!("summaries[{scope}]"), "in": "query", "style": "form",
+                "explode": false,
+                "schema": {
+                    "type": "array", "items": {"type": "string", "enum": ids},
+                    "minItems": 1, "uniqueItems": true,
+                },
+            }),
+        );
+        for (id, summarizer) in offered {
+            values.insert(id.clone(), summarizer.api_schema());
+        }
+    }
+    let object = json!({"type": "object", "properties": values, "additionalProperties": false});
+    let mut properties = Map::new();
+    for (scope, _) in scopes {
+        properties.insert(
+            (*scope).to_owned(),
+            if *scope == "groups" {
+                json!({"type": "array", "items": {
+                    "type": "object", "required": ["id", "key", "values"],
+                    "properties": {
+                        "id": {"type": "string"}, "key": {"type": ["string", "null"]},
+                        "values": object,
+                    },
+                }})
+            } else {
+                object.clone()
+            },
+        );
+    }
+    json!({"type": "object", "properties": properties, "additionalProperties": false})
 }
 
 fn order_schema<'a>(

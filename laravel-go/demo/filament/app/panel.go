@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/tables"
 	"go.laravel.com/auth"
 	"go.laravel.com/model"
@@ -15,9 +17,26 @@ import (
 
 func Panel(workspaces *filament.Panel, countries *filament.DataSource) *filament.Panel {
 	templates := filament.NewResource[models.ProjectTemplate]().
-		Table(tables.NewTable().Columns(tables.NewTextColumn("name").Sortable(true)).DefaultSort("name")).
+		RecordTitleAttribute("name").
+		Form(filament.NewSchema(forms.NewTextInput("name").Required(true).MaxLength(100))).
+		Actions(actions.NewCreateAction(), actions.NewViewAction(), actions.NewEditAction(), actions.NewDeleteAction())
+	buttons := map[string]*actions.Action{}
+	for _, name := range []string{"create", "view", "edit", "delete"} {
+		button, err := actions.Lookup(templates, name)
+		if err != nil {
+			panic(err)
+		}
+		buttons[name] = button
+	}
+	templates.
+		Table(tables.NewTable().
+			Columns(tables.NewTextColumn("name").Sortable(true).Searchable(true)).
+			DefaultSort("name").
+			RecordActions(buttons["view"], buttons["edit"], buttons["delete"])).
 		Pages(map[string]*filament.Page{
-			"index": filament.NewListRecords("/").Subheading("These templates are shared across all workspaces."),
+			"index": filament.NewManageRecords("/").
+				Subheading("These templates are shared across all workspaces.").
+				HeaderActions(buttons["create"]),
 		})
 	organizations := filament.NewResource[models.Organization]().
 		ModelLabel("workspace").

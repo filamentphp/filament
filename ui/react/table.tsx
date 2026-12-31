@@ -21,6 +21,7 @@ import {
     useContext,
     useId,
     useImperativeHandle,
+    useEffect,
     useLayoutEffect,
     useMemo,
     useRef,
@@ -44,6 +45,7 @@ import type {
 import { sameValue } from '../core/expression'
 import { ownValue } from '../core/object'
 import { ButtonScope } from './action'
+import { notifyError } from './action-effects'
 import { actionAttributes, actionTrigger, withBadge } from './action-trigger'
 import { type AgentTable, AgentWorkspaceContext } from './agent-context'
 import {
@@ -70,6 +72,7 @@ import {
     notifyRequestFailure,
 } from './error-notifications'
 import { FormContext, type FormTransport, useFieldState } from './form'
+import { FormTargetsContext } from './form-targets'
 import { hasValidationErrors, refused, RequestQueue } from './form-updates'
 import { gridStyle } from './grid'
 import { Icon } from './icon'
@@ -96,6 +99,7 @@ import { flattenOptions, plainLabel, Select, toSingle } from './select'
 import {
     MethodTransportContext,
     SurfaceActivityContext,
+    TableScopeContext,
 } from './surface-context'
 import { RecordLayout, useTableColumnLayout } from './table-column-layout'
 import { TableGrouping, TableRecords } from './table-grouping'
@@ -105,6 +109,7 @@ import {
     ReorderRecordsTrigger,
     ReorderingIndicator,
 } from './table-reordering'
+import { type KeyedSummary, SummaryRow, SummaryTable } from './table-summary'
 import { ListTabs } from './tabs'
 import { textColors } from './text'
 import { withTooltip } from './tooltip'
@@ -1343,13 +1348,18 @@ function TableActionScope({
     refresh,
     children,
 }: {
-    table: Selection & { component: string; key: string }
+    table: Selection & { component: string; key: string; linked?: true }
     refresh: (recordsUpdated: boolean) => void
     children: ReactNode
 }) {
     const url = useContext(MethodsUrlContext)
     const transport = useContext(MethodTransportContext)
     const form = useContext(FormContext)
+    const activity = useContext(SurfaceActivityContext)
+    const row = useMemo(
+        () => ({ recordKey: table.key, activity }),
+        [table.key, activity],
+    )
 
     if (form) {
         return (
@@ -1394,7 +1404,9 @@ function TableActionScope({
                         ),
                 }}
             >
-                {children}
+                <TableScopeContext.Provider value={row}>
+                    {children}
+                </TableScopeContext.Provider>
             </FormContext.Provider>
         )
     }
@@ -1416,7 +1428,9 @@ function TableActionScope({
 
     return (
         <MethodTransportContext.Provider value={send}>
-            {children}
+            <TableScopeContext.Provider value={row}>
+                {children}
+            </TableScopeContext.Provider>
         </MethodTransportContext.Provider>
     )
 }
@@ -1569,9 +1583,7 @@ function TableRow({
             disabled={loading}
             focusableWhenDisabled
             onClick={(event) =>
-                hasRecordUrl
-                    ? open()
-                    : trigger.current?.(event.currentTarget)
+                hasRecordUrl ? open() : trigger.current?.(event.currentTarget)
             }
         >
             <span id={`${id}-open`} className="fi-sr-only">
@@ -1755,6 +1767,7 @@ export function Table({
     schema,
     retry,
     picker,
+    refreshedAt,
 }: {
     componentKey: string
     initial: TableProps
@@ -1767,6 +1780,7 @@ export function Table({
         onClear: () => void
         render: (selection: TablePickerState) => ReactNode
     }
+    refreshedAt?: number
 }) {
     const t = useTranslations()
     const { read } = useComponentMethod(componentKey)
@@ -1784,7 +1798,7 @@ export function Table({
     )
     const [filterErrors, setFilterErrors] = useState<MethodError['errors']>()
     const [filterResets, setFilterResets] = useState<string[]>([])
-    const [badgeVersion, setBadgeVersion] = useState(0)
+    const [badgesWritten, setBadgesWritten] = useState<number>()
     const [announcement, setAnnouncement] = useState<
         { bulk: string } | { message: string }
     >()
@@ -2180,7 +2194,7 @@ export function Table({
             current.current.componentKey !== componentKey
         )
             return
-        if (table.tabs) setBadgeVersion((version) => version + 1)
+        if (table.tabs) setBadgesWritten(performance.now())
         if (recordsUpdated) return
         if (request.current) {
             queued.current = true
@@ -2191,6 +2205,76 @@ export function Table({
             })
         }
     }
+
+    // Header, toolbar and bulk actions belong to the table but to no record.
+    const tableScope = useMemo(() => ({ activity: surface }), [surface])
+    const latestRefresh = useRef(refreshAfterAction)
+    useLayoutEffect(() => {
+        latestRefresh.current = refreshAfterAction
+    })
+    const pageTargets = useContext(FormTargetsContext)
+    const pageTables = pageTargets?.tables
+    useLayoutEffect(() => {
+        if (!pageTables) return
+        const refresh = () => latestRefresh.current(false)
+        pageTables.add(refresh)
+        return () => {
+            pageTables.delete(refresh)
+        }
+    }, [pageTables])
+
+    // A `tableActionRecord` link can name a record on another page. Load its
+    // row so its action can open the dialog. A row on this page opens its own.
+    const [linked, setLinked] = useState<TableProps['records'][number]>()
+    const opening = useRef(displayed)
+    useEffect(() => {
+        const query = new URLSearchParams(location.search)
+        const name = query.get('tableAction')
+        const key = query.get('tableActionRecord')
+        const claimed = pageTargets?.actions.openedFromUrl
+        // Only a table with record actions can open a row's dialog.
+        if (!name || key === null || !claimed || !initial.recordActionsPosition)
+            return
+        let cancelled = false
+        const controller = new AbortController()
+        // Run after the rows' actions, which claim a link to a displayed record.
+        queueMicrotask(() => {
+            const claim = `table:${name}:${key}`
+            if (
+                cancelled ||
+                claimed.has(claim) ||
+                claimed.has(`tableAction:${name}:${key}`)
+            )
+                return
+            claimed.add(claim)
+            if (initial.records.some((record) => record.key === key)) return
+            read(
+                'getRecord',
+                { ...opening.current, key, linked: true },
+                controller.signal,
+            )
+                .then((response) => {
+                    const { record } = response.result as {
+                        record: TableProps['records'][number] | null
+                    }
+                    if (record) setLinked(record)
+                    else
+                        notifyError(
+                            t('filament-actions::edit.single.unavailable'),
+                        )
+                })
+                .catch(() => {
+                    if (!controller.signal.aborted)
+                        notifyError(
+                            t('filament-actions::edit.single.unavailable'),
+                        )
+                })
+        })
+        return () => {
+            cancelled = true
+            controller.abort()
+        }
+    }, [])
 
     const actionTransport = useMemo<FormTransport>(
         () => async (methodRequest, signal, mode, repeat, unsavedDraft) => {
@@ -3301,10 +3385,12 @@ export function Table({
                     reordering ||
                     reload ||
                     moved ||
+                    table.summaries ||
+                    table.groupSummaries?.length ||
                     (!row && (table.paginationPageOptions.length || selected))
                 )
                     queued.current = true
-                if (table.tabs) setBadgeVersion((version) => version + 1)
+                if (table.tabs) setBadgesWritten(performance.now())
             }}
             refresh={refreshAfterAction}
         />
@@ -3378,7 +3464,9 @@ export function Table({
                                 : {},
                     }}
                 >
-                    {children}
+                    <TableScopeContext.Provider value={tableScope}>
+                        {children}
+                    </TableScopeContext.Provider>
                 </ButtonScope>
             </MethodTransportContext.Provider>
         )
@@ -3424,6 +3512,21 @@ export function Table({
     const hasDescription = !!description.plain.trim() && placed('table-heading')
     const nestedHeading = hasHeading ? childHeading[Heading] : Heading
     const tableLabel = hasHeading ? heading.plain : componentKey
+    const summaryLayout = {
+        columns: visibleColumns,
+        before: Number(before && showActions) + Number(selectable),
+        after: Number(!before && showActions),
+    }
+    const hasGroupSummaries = !!(
+        table.groupsOnly && table.groupSummaries?.length
+    )
+    const totals: KeyedSummary[] =
+        reordering || !(records.length || hasGroupSummaries)
+            ? []
+            : (['page', 'all'] as const).flatMap((key) => {
+                  const summary = table.summaries?.[key]
+                  return summary ? [{ key, summary }] : []
+              })
     const rows = (
         <TableRecords
             key={componentKey}
@@ -3437,6 +3540,7 @@ export function Table({
                 Number(showActions)
             }
             renderRow={renderRow}
+            summaryLayout={summaryLayout}
             reorderableRows={
                 <ReorderableRows
                     table={table}
@@ -3502,7 +3606,10 @@ export function Table({
                     componentKey={componentKey}
                     tabs={table.tabs}
                     activeTab={table.activeTab}
-                    badgeVersion={badgeVersion}
+                    changedAt={
+                        Math.max(badgesWritten ?? 0, refreshedAt ?? 0) ||
+                        undefined
+                    }
                     loading={loading && !searching}
                     select={(tab) =>
                         load({
@@ -3668,7 +3775,7 @@ export function Table({
                                   })}
                             label={t(
                                 'filament-tables::table.pagination.label',
-                                { table: componentKey },
+                                { table: tableLabel },
                             )}
                             pageOptions={table.paginationPageOptions}
                             onPerPageChange={(perPage) => load({ perPage })}
@@ -3678,6 +3785,26 @@ export function Table({
                 }
             >
                 {retryRead && <RefreshNotice retry={retryRead} />}
+                {linked?.recordActions && (
+                    <div hidden>
+                        <TableActionScope
+                            table={{
+                                component: componentKey,
+                                key: linked.key,
+                                ...displayed,
+                                linked: true,
+                            }}
+                            refresh={refreshAfterAction}
+                        >
+                            <ButtonScope value={{ shortcutsDisabled: true }}>
+                                <Schema
+                                    schema={linked.recordActions}
+                                    unwrapped
+                                />
+                            </ButtonScope>
+                        </TableActionScope>
+                    </div>
+                )}
                 <div
                     className="fi-sr-only"
                     role="status"
@@ -3758,7 +3885,7 @@ export function Table({
                                     label={t(
                                         'filament-tables::table.bulk_actions.pagination.label',
                                         {
-                                            table: componentKey,
+                                            table: tableLabel,
                                         },
                                     )}
                                     page={outcomes.offset / resultPageSize + 1}
@@ -3904,7 +4031,24 @@ export function Table({
                                 )}
                             </thead>
                             {rows}
+                            {!layout.stacked && totals.length > 0 && (
+                                <tfoot>
+                                    {totals.map(({ key, summary }) => (
+                                        <SummaryRow
+                                            key={key}
+                                            summary={summary}
+                                            layout={summaryLayout}
+                                        />
+                                    ))}
+                                </tfoot>
+                            )}
                         </table>
+                    )}
+                    {layout.isList && (
+                        <SummaryTable
+                            summaries={totals}
+                            columns={visibleColumns}
+                        />
                     )}
                 </div>
                 {picker && !records.length && !emptyState.length && (
@@ -3919,6 +4063,7 @@ export function Table({
                     </div>
                 )}
                 {!records.length &&
+                    !hasGroupSummaries &&
                     emptyState.some(
                         (slot) =>
                             isVisible(slot) && slot.schema?.some(isVisible),

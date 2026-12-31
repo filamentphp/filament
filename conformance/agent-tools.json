@@ -1,0 +1,48 @@
+{
+    "offered": [
+        {
+            "panel": "staff",
+            "caller": "manager",
+            "resources": { "projects": ["read", "list"], "catalog": ["read", "list"] },
+            "tools": ["projects_read", "projects_list", "projects_list_active", "catalog_read", "catalog_list", "catalog_list_active"]
+        },
+        {
+            "panel": "staff",
+            "caller": "blocked",
+            "resources": { "projects": ["read", "list"], "catalog": ["list"] },
+            "tools": ["catalog_list", "catalog_list_active"]
+        }
+    ],
+    "arguments": [
+        { "panel": "staff", "tool": "projects_read", "properties": ["key", "fields"] },
+        { "panel": "staff", "tool": "projects_list", "properties": ["fields", "filter", "sort", "page"], "filter": ["status", "queryBuilder"] },
+        { "panel": "staff", "tool": "projects_list_active", "properties": ["fields", "filter", "sort", "page"], "page": ["number", "size"] },
+        { "panel": "staff", "tool": "catalog_list", "properties": ["fields", "filter", "searchTerm", "sort", "page"] }
+    ],
+    "calls": [
+        { "panel": "staff", "tool": "projects_read", "arguments": { "key": "3" }, "path": "/api/staff/projects/3" },
+        { "panel": "staff", "tool": "projects_read", "arguments": { "key": "3", "fields": { "projects": ["name"] } }, "path": "/api/staff/projects/3?fields[projects]=name" },
+        { "panel": "staff", "tool": "projects_read", "arguments": { "key": "2" }, "path": "/api/staff/projects/2" },
+        { "panel": "staff", "tool": "projects_list", "arguments": {}, "path": "/api/staff/projects" },
+        { "panel": "staff", "tool": "projects_list", "arguments": { "filter": { "status": "closed" } }, "path": "/api/staff/projects?filter[status]=closed" },
+        { "panel": "staff", "tool": "projects_list", "arguments": { "sort": "budget" }, "path": "/api/staff/projects?sort=budget" },
+        { "panel": "staff", "tool": "projects_list", "arguments": { "include": "owner" }, "path": "/api/staff/projects?include=owner" },
+        { "panel": "staff", "tool": "projects_list", "arguments": { "filter": { "queryBuilder": "not-json" } }, "path": "/api/staff/projects?filter[queryBuilder]=not-json" },
+        {
+            "panel": "staff",
+            "tool": "projects_list_active",
+            "arguments": { "filter": { "status": "open" }, "sort": "name", "page": { "number": 2, "size": 2 } },
+            "path": "/api/staff/projects/lists/active?filter[status]=open&sort=name&page[number]=2&page[size]=2"
+        },
+        { "panel": "staff", "tool": "projects_list_active", "arguments": { "page": { "size": 10 } }, "path": "/api/staff/projects/lists/active?page[size]=10" },
+        { "panel": "staff", "tool": "catalog_list", "arguments": { "searchTerm": "ash", "filter": { "status": "open" } }, "path": "/api/staff/catalog?searchTerm=ash&filter[status]=open" },
+        {
+            "panel": "staff",
+            "tool": "catalog_list",
+            "arguments": { "sort": "-status_then_name", "page": { "number": 2, "size": 3 }, "fields": { "catalog": ["name"] } },
+            "path": "/api/staff/catalog?sort=-status_then_name&page[number]=2&page[size]=3&fields[catalog]=name"
+        },
+        { "panel": "staff", "tool": "catalog_list_active", "arguments": { "searchTerm": "closed" }, "path": "/api/staff/catalog/lists/active?searchTerm=closed" },
+        { "panel": "staff", "caller": "member", "tool": "catalog_list_active", "arguments": { "page": { "cursor": "bad" } }, "path": "/api/staff/catalog/lists/active?page[cursor]=bad" }
+    ]
+}

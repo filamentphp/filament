@@ -1,23 +1,26 @@
-//! Resource exports over HTTP and through the database queue.
+//! Page and table exports over HTTP and through the database queue.
 #![cfg(feature = "database")]
 
 mod common;
 
 use std::io::{Cursor, Read};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use filament::actions::exports::{ExportColumn, Exporter};
-use filament::actions::{ActionReceipts, ExportAction, ExportBulkAction};
+use filament::actions::{ActionGroup, ActionReceipts, ExportAction, ExportBulkAction};
 use filament::expression::state;
 use filament::resources::filters::SelectFilter;
+use filament::resources::pages::ListTab;
 use filament::resources::{Attribute as ResourceAttribute, Record, RecordList, Resource};
-use filament::schemas::Modal;
-use filament::tables::{Direction, Stack, TextColumn};
-use filament::{Attribute, Attributes, Context, Page, Panel, Width};
+use filament::schemas::{Modal, Section};
+use filament::tables::{Direction, Stack, Table, TextColumn};
+use filament::{Attribute, Attributes, Context, HasTenants, Page, Panel, Width};
 use laravel::auth::{self, Access};
 use laravel::db::{self, col, values};
 use laravel::hash::PasswordHash;
 use laravel::http::{Next, Request, Response, middleware};
-use laravel::model::{HasMany, Users, model};
+use laravel::model::{BelongsTo, HasMany, Model, Users, model};
 use laravel::testing::prelude::*;
 use laravel::{Application, OrAbort, lang, storage};
 use serde_json::Value;
@@ -51,6 +54,26 @@ struct Order {
 struct Item {
     id: i64,
     order_id: i64,
+    #[belongs_to]
+    order: BelongsTo<Order>,
+}
+
+impl HasTenants<Order> for User {
+    async fn get_tenants(&self, _: &str) -> laravel::Result<Vec<Order>> {
+        Order::query().get().await
+    }
+
+    fn can_access_tenant(&self, _: &Order) -> impl Future<Output = laravel::Result<bool>> {
+        std::future::ready(Ok(true))
+    }
+}
+
+struct IdExporter;
+
+impl<M: Model> Exporter<M> for IdExporter {
+    fn columns(&self) -> Vec<ExportColumn> {
+        vec![ExportColumn::new("id")]
+    }
 }
 
 #[derive(Clone, Copy, serde::Deserialize, serde::Serialize, laravel::Enum)]
@@ -196,12 +219,18 @@ async fn locale(request: Request, next: Next) -> laravel::Result<Response> {
 }
 
 fn panel_app(orders: Resource<Order, User>, page: Page) -> Application {
-    let panel = Panel::new("staff")
+    reports_app(Panel::new("staff").resources([orders]).pages([page]))
+}
+
+fn reports_app(panel: Panel) -> Application {
+    let panel = panel
         .middleware(locale)
         .can_access_panel(|user: &User| user.active)
-        .database_notifications(true)
-        .resources([orders])
-        .pages([page]);
+        .database_notifications(true);
+    queued_app(panel)
+}
+
+fn queued_app<T: Clone + Send + Sync + 'static>(panel: Panel<User, T>) -> Application {
     common::without_test_transaction([])
         .with_env("DATABASE_URL", "sqlite::memory:")
         .with_config(|config, _| config.queue.default = "database".into())
@@ -292,6 +321,369 @@ async fn link() -> laravel::Result<String> {
         .next()
         .unwrap()
         .to_owned())
+}
+
+fn page_request() -> Value {
+    let mut request = submit(&json!({"state":{"format":"csv"}}), "export");
+    request["component"] = json!("export");
+    request.as_object_mut().unwrap().remove("table");
+    request
+}
+
+#[laravel::test]
+async fn page_and_inline_table_exports_keep_resource_record_and_attribute_limits()
+-> laravel::Result<()> {
+    for (on_table, registered) in [(true, false), (false, false), (false, true)] {
+        let export = ExportAction::new()
+            .exporter(OrderExporter)
+            .column_mapping(false);
+        let orders = Resource::<_, User>::new(Order::query)
+            .modify_query_using(|_, query| query.filter(Order::id.ne(1)))
+            .authorize_record_using(|_: &User, order: &Order| order.id != 3)
+            .attributes([
+                ResourceAttribute::new(Order::number),
+                ResourceAttribute::new(Order::notes).readable(false),
+            ])
+            .list(RecordList::new().only(["number", "notes"]))
+            .table(|table| table.columns([TextColumn::new(Order::number).searchable(true)]));
+        let page = Page::new("reports");
+        let (app, path) = if on_table {
+            let table = orders
+                .get_table()
+                .toolbar_actions([export.for_user::<User>()?]);
+            (panel_app(orders, page.content([table])), PAGE)
+        } else if registered {
+            let orders = orders.actions([&export]);
+            let page = page.content([orders.action("export")?]);
+            (panel_app(orders, page), PAGE)
+        } else {
+            let page = Page::route("/reports").content([export.for_user::<User>()?]);
+            let orders = orders
+                .without_list()
+                .lists([("open", RecordList::new())])
+                .pages([("reports", page)]);
+            (
+                reports_app(Panel::new("staff").resources([orders])),
+                "/staff/orders/reports",
+            )
+        };
+        app.scope(async || {
+            let (_, user) = seed().await?;
+            let request = if on_table {
+                submit(
+                    &json!({"state":{"format":"csv"},"table":{"component":"orders","search":"A-"}}),
+                    "export",
+                )
+            } else {
+                page_request()
+            };
+            app.post(path)
+                .acting_as(&user)
+                .json(request)
+                .await
+                .assert_ok()
+                .assert_json_path("result.outcome", "accepted");
+            work(&app).await?;
+            let file = app
+                .get(link().await?)
+                .acting_as(&user)
+                .await
+                .assert_ok()
+                .text();
+            let expected = if on_table {
+                vec!["Number", "a-01"]
+            } else if registered {
+                vec!["Number", "c-02", "a-01"]
+            } else {
+                // Without the default list's `only()`, the computed column is available too.
+                vec!["Number,Reference", "c-02,#2", "a-01,#4"]
+            };
+            let csv = file.strip_prefix('\u{feff}').unwrap();
+            assert_eq!(csv.lines().collect::<Vec<_>>(), expected);
+            Ok::<_, laravel::Error>(())
+        })
+        .await?;
+    }
+    Ok(())
+}
+
+#[laravel::test]
+async fn standalone_exports_bind_the_receipt_and_download_to_the_authorized_mount()
+-> laravel::Result<()> {
+    let allowed = Arc::new(AtomicBool::new(true));
+    let gate = allowed.clone();
+    let export = ExportAction::new()
+        .exporter(OrderExporter)
+        .column_mapping(false)
+        .modify_query_using(|_, query| query.filter(Order::id.eq(4)))
+        .for_user::<User>()?
+        .authorize(move |_: Context| {
+            let allowed = gate.load(Ordering::Relaxed);
+            async move { Ok(allowed) }
+        });
+    let app = reports_app(Panel::new("staff").pages([
+        Page::new("reports").content((
+            export.clone(),
+            ActionGroup::new("more").actions([export.clone()]),
+        )),
+        Page::new("other").content([export]),
+    ]));
+    app.scope(async || {
+        let (_, user) = seed().await?;
+        let url = "/staff/reports?region=north";
+        let mut forged = page_request();
+        forged["table"] = json!({"component":"orders"});
+        app.post(url)
+            .acting_as(&user)
+            .json(forged)
+            .await
+            .assert_not_found();
+        let accepted = app
+            .post(url)
+            .acting_as(&user)
+            .json(page_request())
+            .await
+            .assert_ok()
+            .assert_json_path("result.outcome", "accepted")
+            .json();
+        let poll = |key| {
+            common::call(
+                key,
+                "actionResult",
+                json!({"requestId":accepted["result"]["requestId"]}),
+                json!({}),
+            )
+        };
+        app.post(url)
+            .acting_as(&user)
+            .json(poll("export"))
+            .await
+            .assert_ok()
+            .assert_json_path("result.outcome", "accepted");
+        for (path, key) in [
+            ("/staff/other?region=north", "export"),
+            ("/staff/reports?region=south", "export"),
+            (url, "more.export"),
+        ] {
+            app.post(path)
+                .acting_as(&user)
+                .json(poll(key))
+                .await
+                .assert_not_found();
+        }
+        let other = User::find_or_fail(2).await?;
+        app.post(url)
+            .acting_as(&other)
+            .json(poll("export"))
+            .await
+            .assert_not_found();
+        work(&app).await?;
+        app.post(url)
+            .acting_as(&user)
+            .json(poll("export"))
+            .await
+            .assert_ok()
+            .assert_json_path("result.data.rows", 1);
+        let link = link().await?;
+        app.get(&link).acting_as(&other).await.assert_not_found();
+        app.get(link.replace("reports", "other"))
+            .acting_as(&user)
+            .await
+            .assert_not_found();
+        let file = app.get(&link).acting_as(&user).await.assert_ok().text();
+        assert_eq!(
+            file.lines().skip(1).collect::<Vec<_>>(),
+            ["a-01,Shipped,'=1+1,#4,4"]
+        );
+        allowed.store(false, Ordering::Relaxed);
+        app.get(&link).acting_as(&user).await.assert_not_found();
+        Ok(())
+    })
+    .await
+}
+
+#[laravel::test]
+async fn standalone_exports_keep_the_tenant_when_the_modifier_replaces_the_query()
+-> laravel::Result<()> {
+    let export = ExportAction::<Item>::new()
+        .exporter(IdExporter)
+        .modify_query_using(|_, _| Item::query())
+        .column_mapping(false)
+        .for_user::<User>()?;
+    let panel = Panel::new("staff")
+        .can_access_panel(|user: &User| user.active)
+        .tenant::<Order>()
+        .scope_model_to_tenant::<Item>()
+        .database_notifications(true)
+        .pages([Page::new("reports").content([export])]);
+    let app = queued_app(panel);
+    app.scope(async || {
+        let (_, user) = seed().await?;
+        let methods = async |path: &str| {
+            app.get(path)
+                .acting_as(&user)
+                .await
+                .assert_ok()
+                .assert_inertia()
+                .prop("page.methodsUrl")
+                .unwrap()
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        let url = methods("/staff/4/reports").await;
+        let other = methods("/staff/3/reports").await;
+        let accepted = app
+            .post(&url)
+            .acting_as(&user)
+            .json(page_request())
+            .await
+            .assert_ok()
+            .assert_json_path("result.outcome", "accepted")
+            .json();
+        let poll = common::call(
+            "export",
+            "actionResult",
+            json!({"requestId":accepted["result"]["requestId"]}),
+            json!({}),
+        );
+        work(&app).await?;
+        app.post(&url)
+            .acting_as(&user)
+            .json(&poll)
+            .await
+            .assert_ok()
+            .assert_json_path("result.data.rows", 2);
+        app.post(other)
+            .acting_as(&user)
+            .json(poll)
+            .await
+            .assert_not_found();
+        let link = link().await?;
+        app.get(link.replace("/4/", "/3/"))
+            .acting_as(&user)
+            .await
+            .assert_not_found();
+        let file = app.get(link).acting_as(&user).await.assert_ok().text();
+        assert_eq!(file.lines().skip(1).collect::<Vec<_>>(), ["1", "2"]);
+        Ok(())
+    })
+    .await
+}
+
+#[laravel::test]
+async fn switching_the_export_model_invalidates_the_job_receipt_and_download() -> laravel::Result<()>
+{
+    for before_worker in [true, false] {
+        let changed = Arc::new(AtomicBool::new(false));
+        let switch = changed.clone();
+        let section = Section::new("Reports")
+            .key("reports")
+            .schema(move |_: Context| {
+                let items = switch.load(Ordering::Relaxed);
+                async move {
+                    let action = if items {
+                        ExportAction::<Item>::new()
+                            .exporter(IdExporter)
+                            .column_mapping(false)
+                            .for_user::<User>()?
+                    } else {
+                        ExportAction::<Order>::new()
+                            .exporter(IdExporter)
+                            .column_mapping(false)
+                            .for_user::<User>()?
+                    };
+                    Ok([action])
+                }
+            });
+        let app = reports_app(Panel::new("staff").pages([Page::new("reports").content([section])]));
+        app.scope(async || {
+            let (_, user) = seed().await?;
+            let mut request = page_request();
+            request["component"] = json!("reports.export");
+            let accepted = app
+                .post(PAGE)
+                .acting_as(&user)
+                .json(request)
+                .await
+                .assert_ok()
+                .assert_json_path("result.outcome", "accepted")
+                .json();
+            changed.store(before_worker, Ordering::Relaxed);
+            work(&app).await?;
+            changed.store(true, Ordering::Relaxed);
+            app.post(PAGE)
+                .acting_as(&user)
+                .json(common::call(
+                    "reports.export",
+                    "actionResult",
+                    json!({"requestId":accepted["result"]["requestId"]}),
+                    json!({}),
+                ))
+                .await
+                .assert_not_found();
+            if before_worker {
+                assert_eq!(db::table("filament_notifications").count().await?, 0);
+                assert_eq!(
+                    db::table("filament_action_receipts")
+                        .value::<String>("outcome")
+                        .await?
+                        .as_deref(),
+                    Some("failure")
+                );
+            } else {
+                app.get(link().await?)
+                    .acting_as(&user)
+                    .await
+                    .assert_not_found();
+            }
+            Ok::<_, laravel::Error>(())
+        })
+        .await?;
+    }
+    Ok(())
+}
+
+#[laravel::test]
+async fn query_table_exports_keep_the_selected_keys_and_reapply_the_query_and_tab()
+-> laravel::Result<()> {
+    let selected = ExportBulkAction::new()
+        .exporter(OrderExporter)
+        .column_mapping(false)
+        .for_user::<User>()?;
+    let export = ExportAction::new()
+        .exporter(OrderExporter)
+        .for_user::<User>()?;
+    let table = Table::new()
+        .key("orders")
+        .query(Order::query().filter(Order::id.ne(3)))
+        .relationships([Order::items])
+        .list_tabs(
+            [
+                ("all", ListTab::new()),
+                ("sent", ListTab::new().filter(Order::status.eq("sent"))),
+            ],
+            "all",
+        )
+        .columns([TextColumn::new(Order::number).searchable(true)])
+        .toolbar_actions([export, selected]);
+    let app = reports_app(Panel::new("staff").pages([Page::new("reports").content([table])]));
+    app.scope(async || {
+        let (mut fixture, user) = seed().await?;
+        let mut missing = submit(&fixture, "export");
+        missing.as_object_mut().unwrap().remove("table");
+        app.post(PAGE).acting_as(&user).json(missing).await.assert_not_found();
+        let result = app.post(PAGE).acting_as(&user).json(common::call("orders", "getRecords", json!({"tab":"sent", "search":"0", "selectAll":true}), json!({}))).await.assert_ok().assert_json_path("result.recordSelection.count", 2).json();
+        fixture["table"] = json!({"component":"orders", "tab":"sent", "search":"0", "selection":result["result"]["recordSelection"]["token"]});
+        fixture["state"] = json!({"format":"csv"});
+        app.post(PAGE).acting_as(&user).json(submit(&fixture, "exportSelected")).await.assert_ok().assert_json_path("result.outcome", "accepted");
+        db::table("orders").filter(col("id").eq(1)).update(values! {status:"draft"}).await?;
+        db::table("orders").insert(values! {id:5,number:"A-05",status:"sent",notes:"later"}).await?;
+        work(&app).await?;
+        let file = app.get(link().await?).acting_as(&user).await.assert_ok().text();
+        assert_eq!(file.lines().skip(1).collect::<Vec<_>>(), ["a-01,Shipped,'=1+1,2,#4,4"]);
+        Ok(())
+    }).await
 }
 
 #[laravel::test]
@@ -653,6 +1045,67 @@ impl Exporter<Order> for RelatedExporter {
             ExportColumn::new("denied").max(Order::items, Item::order_id),
         ]
     }
+}
+
+#[laravel::test]
+async fn inline_exports_use_query_table_relationships_but_cannot_expand_resource_permissions()
+-> laravel::Result<()> {
+    for resource_host in [false, true] {
+        let export = ExportAction::new()
+            .exporter(RelatedExporter)
+            .column_mapping(false)
+            .for_user::<User>()?;
+        let page = Page::new("reports");
+        let app = if resource_host {
+            let orders = Resource::<_, User>::new(Order::query)
+                .modify_query_using(|_, query| query.filter(Order::id.eq(4)))
+                .table(move |table| {
+                    table
+                        .columns([TextColumn::new(Order::number)])
+                        .relationships([Order::items])
+                        .toolbar_actions([export.clone()])
+                });
+            let table = orders.get_table();
+            panel_app(orders, page.content([table]))
+        } else {
+            let table = Table::new()
+                .key("orders")
+                .query(Order::query().filter(Order::id.eq(4)))
+                .columns([TextColumn::new(Order::number)])
+                .relationships([Order::items])
+                .toolbar_actions([export]);
+            reports_app(Panel::new("staff").pages([page.content([table])]))
+        };
+        app.scope(async || {
+            let (_, user) = seed().await?;
+            let request = submit(
+                &json!({"state":{"format":"csv"}, "table":{"component":"orders"}}),
+                "export",
+            );
+            app.post(PAGE)
+                .acting_as(&user)
+                .json(request)
+                .await
+                .assert_ok()
+                .assert_json_path("result.outcome", "accepted");
+            work(&app).await?;
+            let csv = app
+                .get(link().await?)
+                .acting_as(&user)
+                .await
+                .assert_ok()
+                .text();
+            let expected = if resource_host {
+                "A-01"
+            } else {
+                "A-01,\"1, 2\",2,1,2,4"
+            };
+            assert_eq!(csv.lines().skip(1).collect::<Vec<_>>(), [expected]);
+            Ok::<_, laravel::Error>(())
+        })
+        .await?;
+    }
+    Ok(())
 }
 
 #[laravel::test]

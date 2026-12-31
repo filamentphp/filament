@@ -2,13 +2,9 @@
 
 namespace Filament\Actions;
 
-use Filament\Context;
 use Filament\Heroicon;
 use Filament\Inspection;
 use Filament\Localization;
-use Filament\Resources\Resource;
-use Illuminate\Auth\Access\Response;
-use Illuminate\Database\Eloquent\Model;
 
 class RestoreAction extends DeleteOrRestoreAction
 {
@@ -38,15 +34,5 @@ class RestoreAction extends DeleteOrRestoreAction
     protected function inspectPolicy(Inspection $inspection): ?array
     {
         return $this->resource?->inspectAuthorization($inspection, 'restore');
-    }
-
-    protected function recordAuthorizationResponse(Resource $resource, Model $record): Response
-    {
-        return $resource->getRestoreAuthorizationResponse($record);
-    }
-
-    protected function getDefaultSuccessRedirectUrl(Context $context): ?string
-    {
-        return $this->isPageRecord($context) ? $context->request->fullUrl() : null;
     }
 }

@@ -2,10 +2,17 @@
 
 namespace Filament\Resources\Concerns;
 
+use Filament\Actions\CreateAction;
+use Filament\Actions\DeleteAction;
+use Filament\Actions\EditAction;
+use Filament\Actions\RecordAction;
+use Filament\Actions\ViewAction;
 use Filament\Context;
 use Filament\Panel;
 use Filament\Resources\Pages\Page;
+use Filament\Resources\Record;
 use Filament\Schemas\ComponentOrigin;
+use Filament\Subject;
 use Illuminate\Database\Eloquent\Model;
 use LogicException;
 
@@ -52,6 +59,61 @@ trait HasPages
     }
 
     /** @internal */
+    public function bindPageRecord(Context $context, string $address, RecordAction $action): Context
+    {
+        $key = $context->request->route('record');
+
+        if (! is_string($key) || $context->getResourcePage()?->getResource() !== $this) {
+            return $context;
+        }
+
+        if ($this->getSource() !== null) {
+            return Subject::related(Record::class, fn (): ?Record => Context::currentUser() ? $this->findSourceRecord($key, requireView: ! $action instanceof DeleteAction) : null, $action)->resolve($context, $address);
+        }
+
+        return Subject::related($this->getModel(), fn (): ?Model => Context::currentUser() && $this->canViewAny() ? $this->resolveRecordRouteBinding($key) : null, $action)->resolve($context, $address);
+    }
+
+    /** @internal */
+    public function configureActionUrl(RecordAction $action, ?Page $page = null): void
+    {
+        // The modal's own schema tree no longer contains the resource table.
+        if ($action instanceof ViewAction && $page === null) {
+            $action->configureEditActionUrlUsing($this->configureActionUrl(...));
+        }
+
+        $destination = match (true) {
+            $action instanceof CreateAction => 'create',
+            $action instanceof EditAction => 'edit',
+            $action instanceof ViewAction => 'view',
+            default => null,
+        };
+
+        if ($destination === null || $destination === $page?->getName() || ! $this->hasPage($destination) || ($action->getRegistration() ?? [$this->getSlug(), $destination]) !== [$this->getSlug(), $destination]) {
+            return;
+        }
+
+        if ($destination === 'create') {
+            $action->defaultUrl(fn (): string => $this->getUrl('create'), function (): bool {
+                $panel = $this->resolvePagePanel();
+
+                return $panel->canAccessPageDestination($panel->getResourcePage($this, 'create'), null);
+            });
+
+            return;
+        }
+
+        if ($this->getSource() !== null) {
+            return;
+        }
+
+        $action->defaultUrl(
+            fn (Model $record): string => $this->getUrl($destination, ['record' => $record]),
+            fn (Model $record): bool => $this->canAccessRecordPage($destination, $record),
+        );
+    }
+
+    /** @internal */
     final public function getAccessibleIndexUrl(Context $context): ?string
     {
         if (! $this->hasPage('index')) {
@@ -67,7 +129,6 @@ trait HasPages
         ], fn (): string => $this->getUrl(), destination: true);
     }
 
-    /** @internal */
     public function canAccessRecordPage(string $name, Model $record): bool
     {
         $key = $record->getRouteKey();
@@ -92,7 +153,8 @@ trait HasPages
         return $this->resolvePagePanel($panel)->resourcePageUrl($this, $name ?? 'index', $parameters, $isAbsolute, $tenant);
     }
 
-    private function resolvePagePanel(?string $panel = null): Panel
+    /** @internal */
+    final public function resolvePagePanel(?string $panel = null): Panel
     {
         if ($panel === null) {
             $current = request()->route('filamentPanel');

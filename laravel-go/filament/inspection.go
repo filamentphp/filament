@@ -292,7 +292,9 @@ func (p *Page) inspectAccess(run *inspectionRun) map[string]any {
 // inspectionPlacements are the pages that place each registered action and
 // resource list, and the pages that build part of their content in a callback.
 type inspectionPlacements struct {
-	panel      *Panel
+	panel *Panel
+	// agentTools lists, by resource slug and operation, where agents offer resource tools.
+	agentTools map[string]map[string][]string
 	pageAccess map[string]map[string]any
 	records    map[ResourceReader][]string
 	actions    map[actionLookup]actionPlacements
@@ -331,7 +333,7 @@ func (p *Panel) findPlacements(run *inspectionRun) *inspectionPlacements {
 		if page.resource != nil && strings.Contains(page.slug, "{record}") {
 			placements.records[page.resource] = appendPage(placements.records[page.resource], page.slug)
 		}
-		resolved, err := resolveTree(page.pageSchema(), nil, resolveMode{page: true, protectsEditors: page.protectsEditors})
+		resolved, err := resolveTree(page.pageSchema(), nil, resolveMode{page: true, actionPage: page, protectsEditors: page.protectsEditors})
 		if err != nil {
 			placements.markUnknown(page.slug)
 
@@ -498,6 +500,10 @@ func (p *Panel) inspectionFacts(run *inspectionRun) map[string]any {
 		}
 	}
 
+	if locations := p.inspectAgentTools(run, placements); len(locations) > 0 {
+		interfaces["agent"] = map[string]any{"resourceTools": locations}
+	}
+
 	facts := map[string]any{"panel": p.id, "interfaces": interfaces}
 	resources := map[string]any{}
 	for _, resource := range p.orderedResources {
@@ -510,6 +516,19 @@ func (p *Panel) inspectionFacts(run *inspectionRun) map[string]any {
 				api = map[string]string{"route": route, "results": run.routes.route(slug + ".results." + name)}
 			}
 			actions[name] = action.inspectionFacts(run, resource, placements, api)
+			var operation string
+			if write := action.template.resourceAction; write != nil {
+				switch {
+				case name == "create" && write.ability == abilityCreate:
+					operation = "create"
+				case name == "edit" && write.ability == abilityEdit:
+					operation = "update"
+				}
+			}
+			if agents := placements.agentTools[slug][operation]; operation != "" && len(agents) > 0 {
+				// Writable attributes depend on access, as for API writes.
+				actions[name].(map[string]any)["agent"] = map[string]any{"tool": slug + "_" + operation, "agents": agents, "input": action.template.inspectInput(run)}
+			}
 		}
 		if len(actions) > 0 {
 			resourceFacts["actions"] = actions
@@ -529,6 +548,58 @@ func (p *Panel) inspectionFacts(run *inspectionRun) map[string]any {
 	}
 
 	return facts
+}
+
+// inspectAgentTools lists where agents offer resource tools, by location, and
+// records them by resource and operation, without running ResourceTools()
+// callbacks.
+func (p *Panel) inspectAgentTools(run *inspectionRun, placements *inspectionPlacements) map[string]any {
+	type owner struct {
+		location string
+		agent    *Agent
+	}
+	owners := []owner{{"panel", p.agent}}
+	for _, resource := range p.orderedResources {
+		if agent, ok := resource.(agentResource); ok {
+			owners = append(owners, owner{"resources." + resource.resourceSlug(), agent.agentRegistration().agent})
+		}
+	}
+	for _, page := range p.pages {
+		if fact := placements.pageAccess[page.slug]; run.resolved && (fact["resolved"] == false || fact["value"] == false) {
+			continue
+		}
+		owners = append(owners, owner{"pages." + page.slug, page.agent.agent})
+	}
+
+	locations := map[string]any{}
+	placements.agentTools = map[string]map[string][]string{}
+	for _, owner := range owners {
+		if owner.agent == nil || owner.agent.resources == nil {
+			continue
+		}
+		fixed := owner.agent.fixedResources
+		if fixed == nil {
+			locations[owner.location] = unknownFact("ResourceTools() lists the tools in a callback.")
+
+			continue
+		}
+		if len(fixed.resources) == 0 {
+			continue
+		}
+		value := map[string][]string{}
+		for _, selection := range fixed.resources {
+			value[selection.slug] = slices.Clone(selection.operations)
+			if placements.agentTools[selection.slug] == nil {
+				placements.agentTools[selection.slug] = map[string][]string{}
+			}
+			for _, operation := range selection.operations {
+				placements.agentTools[selection.slug][operation] = append(placements.agentTools[selection.slug][operation], owner.location)
+			}
+		}
+		locations[owner.location] = fixedFact(value)
+	}
+
+	return locations
 }
 
 // uiMiddleware is the middleware of the panel's pages beyond the app's web

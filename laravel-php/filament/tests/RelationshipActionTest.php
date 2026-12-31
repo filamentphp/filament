@@ -82,8 +82,10 @@ beforeEach(function (): void {
         ->multiple()->preloadRecordSelect()->recordSelect(fn (Select $select) => $select->optionsLimit($this->case['limit']));
 });
 
-it('checks every choice before attaching and preserves existing members', function (): void {
-    $attach = $this->teams->actions([$this->attach])->getAction('attach');
+it('checks every choice before attaching and preserves existing members', function (bool $standalone): void {
+    $attach = $standalone
+        ? $this->attach->record(Team::findOrFail(1))
+        : $this->teams->actions([$this->attach])->getAction('attach');
     $member = Member::findOrFail($this->case['visibleButForbidden']);
     expect(Resource::make(Member::class)->canView($member))->toBeTrue();
 
@@ -93,7 +95,7 @@ it('checks every choice before attaching and preserves existing members', functi
     expect(DB::table('member_team')->pluck('member_id')->all())->toBe([1])
         ->and($attach->run(1, ['recordId' => $this->case['valid']]))->toBeTrue()
         ->and(DB::table('member_team')->pluck('member_id')->all())->toBe([1, 4, 5]);
-});
+})->with([true, false]);
 
 it('rechecks permission after `before()` and rolls back custom writes as a batch', function (): void {
     $attach = $this->teams->actions([$this->attach])->getAction('attach')

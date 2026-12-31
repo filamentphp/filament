@@ -1,6 +1,7 @@
 package filament
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -26,6 +27,7 @@ type agentChoice struct {
 	Label     string `json:"label"`
 	Component string `json:"component,omitempty"`
 	Editable  bool   `json:"editable,omitzero"`
+	Changes   bool   `json:"changes,omitzero"`
 }
 
 // agentTarget is a setting the agent may suggest, and the suggestion once it has a value.
@@ -105,7 +107,8 @@ type agentSource struct {
 	targets      map[string]func() (map[string]agentTarget, error)
 	tools        map[string]ai.Tool
 	views        map[string]*AgentView
-	participants []*agentMember
+	participants agentMembers
+	tasks        *taskSource
 }
 
 func (s *agentSource) choice(key string) (agentChoice, bool) {
@@ -117,17 +120,19 @@ func (s *agentSource) choice(key string) (agentChoice, bool) {
 	return s.choices[index], true
 }
 
-func (s *agentSource) participantHashes() []string {
-	hashes := make([]string, len(s.participants))
-	for index, participant := range s.participants {
+type agentMembers []*agentMember
+
+func (m agentMembers) hashes() []string {
+	hashes := make([]string, len(m))
+	for index, participant := range m {
 		hashes[index] = participant.hash
 	}
 
 	return hashes
 }
 
-func (s *agentSource) participant(hash string) *agentMember {
-	for _, participant := range s.participants {
+func (m agentMembers) find(hash string) *agentMember {
+	for _, participant := range m {
 		if participant.hash == hash {
 			return participant
 		}
@@ -214,6 +219,7 @@ type resolvedAgent struct {
 	ctx      *Context
 	location agentLocation
 	login    agentLogin
+	current  *agentMember
 	resource agentResource
 	record   *agentRecord
 }
@@ -244,9 +250,8 @@ func resolveAgentRegistration(ctx context.Context, panel *Panel, page *Page) (*r
 	if check == nil {
 		check = allowAgentParticipant
 	}
-	if identity := login.agentIdentity(here); identity == "" {
-		return nil, nil
-	} else if current, err := login.agentParticipant(here, identity, check); err != nil || current == nil {
+	current, err := login.agentParticipant(here, login.agentIdentity(here), check)
+	if err != nil || current == nil {
 		return nil, err
 	}
 
@@ -260,11 +265,12 @@ func resolveAgentRegistration(ctx context.Context, panel *Panel, page *Page) (*r
 	}
 	location.Key = agentHash(location.Page, location.Record, location.Query, level, agent.advisor.Name(), model, identity)
 
-	return &resolvedAgent{agent: agent, ctx: here, location: location, login: login, resource: resource, record: record}, nil
+	return &resolvedAgent{agent: agent, ctx: here, location: location, login: login, current: current, resource: resource, record: record}, nil
 }
 
-// resolveAgentSource returns nil when the page offers no agent to the current viewer.
-func resolveAgentSource(ctx context.Context, panel *Panel, page *Page) (*agentSource, error) {
+// Tasks never need the browser's drafts or table controls. Resolving their tree
+// would also render the inbox while the inbox is resolving a task on this page.
+func resolveAgentSource(ctx context.Context, panel *Panel, page *Page, browser bool) (*agentSource, error) {
 	registration, err := resolveAgentRegistration(ctx, panel, page)
 	if err != nil || registration == nil {
 		return nil, err
@@ -274,7 +280,10 @@ func resolveAgentSource(ctx context.Context, panel *Panel, page *Page) (*agentSo
 		agent: agent, location: registration.location, key: registration.location.Key,
 		values: map[string]any{}, targets: map[string]func() (map[string]agentTarget, error){}, tools: map[string]ai.Tool{},
 	}
-	if source.participants, err = agentParticipants(here, agent, registration.login, resource, record); err != nil {
+	if source.participants, err = registration.participants(agent.audience); err != nil {
+		return nil, err
+	}
+	if source.tasks, err = registration.taskSource(); err != nil {
 		return nil, err
 	}
 	source.title = page.localizedTitle(ctx)
@@ -289,7 +298,10 @@ func resolveAgentSource(ctx context.Context, panel *Panel, page *Page) (*agentSo
 		return nil, err
 	}
 	for _, tool := range tools {
-		source.tools[source.add("tool", tool.Spec().Name, nil, "", false)] = tool
+		source.tools[source.add("tool", tool.Spec().Name, nil, "", false)] = tool.Tool
+		choice := &source.choices[len(source.choices)-1]
+		choice.Label = cmp.Or(tool.label, choice.Label)
+		choice.Changes = tool.changes
 	}
 
 	settings := page.agentContext
@@ -359,7 +371,7 @@ func resolveAgentSource(ctx context.Context, panel *Panel, page *Page) (*agentSo
 			}
 		}
 	}
-	if settings.table == "" && len(settings.drafts) == 0 {
+	if !browser || settings.table == "" && len(settings.drafts) == 0 {
 		return source, nil
 	}
 
@@ -462,15 +474,7 @@ func (s *agentSource) addDraft(ctx context.Context, here *Context, resolved *tre
 			continue
 		}
 		fieldContext := formTree.contextFor(bound, field, state)
-		share, suggest := true, false
-		switch input := entry.component.(type) {
-		case interface {
-			AgentDraft(*Context) (bool, bool, error)
-		}:
-			share, suggest, err = input.AgentDraft(fieldContext)
-		case interface{ CanPreserveValue(*Context) (bool, error) }:
-			share, err = input.CanPreserveValue(fieldContext)
-		}
+		share, suggest, err := agentFieldAccess(entry.component, fieldContext)
 		if err != nil {
 			return err
 		}
@@ -493,6 +497,20 @@ func (s *agentSource) addDraft(ctx context.Context, here *Context, resolved *tre
 	}
 
 	return nil
+}
+
+func agentFieldAccess(component Component, ctx *Context) (share, suggest bool, err error) {
+	switch input := component.(type) {
+	case interface {
+		AgentDraft(*Context) (bool, bool, error)
+	}:
+		return input.AgentDraft(ctx)
+	case interface{ CanPreserveValue(*Context) (bool, error) }:
+		share, err = input.CanPreserveValue(ctx)
+		return share, false, err
+	}
+
+	return true, false, nil
 }
 
 // agentFormSubject identifies the form's saved record and its explicit subject key.
@@ -587,15 +605,16 @@ func agentTableTargets(component string, table map[string]any) map[string]agentT
 	return targets
 }
 
-// agentParticipants returns the whole fixed audience, or none when anyone in it lacks access.
-func agentParticipants(ctx *Context, agent *Agent, login agentLogin, resource agentResource, record *agentRecord) ([]*agentMember, error) {
-	if agent.audience == nil {
+// participants returns the whole fixed audience, or none when anyone in it lacks access.
+func (r *resolvedAgent) participants(membersUsing func(*Context) ([]string, error)) (agentMembers, error) {
+	if membersUsing == nil {
 		return nil, nil
 	}
+	ctx, agent, login, resource, record := r.ctx, r.agent, r.login, r.resource, r.record
 	if agent.authorize == nil {
 		return nil, errors.New("filament: sharing answers requires a participant check with AuthorizeUsing")
 	}
-	identities, err := agent.audience(ctx.Clone())
+	identities, err := membersUsing(ctx.Clone())
 	if err != nil {
 		return nil, err
 	}

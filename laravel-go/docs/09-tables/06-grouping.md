@@ -82,7 +82,7 @@ When calling `Paginate()` on a resource, pass `filament.ListOptions{Grouping: ne
 
 ## Grouping by a relationship attribute
 
-Use dot notation for a direct `belongs_to` or `has_one` relationship. Allow the relationship on the resource and include its attribute if you declare attributes:
+Use dot notation for a direct `belongs_to` or `has_one` relationship. On a [query table](overview#displaying-data-from-relationships), call `Relationships()` on the table. On a resource table, allow the relationship on the resource and include its attribute if you declare attributes:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -211,6 +211,10 @@ filament.NewGroup("country").
 Only change the ordering. Within each group, Filament applies the list sort and breaks ties with the record key. A group that spans pages has a heading on each page.
 
 In a custom sort, use `query.OrderBy(...)` to append to the group order. Filament rejects sorts that remove the group order with `Reorder()`.
+
+## Summarizing groups
+
+A grouped table shows each group's [summaries](summaries#summarizing-groups-of-records) after its records. You may [show them in the group heading](summaries#showing-group-summaries-in-the-group-heading) or [show only group summaries](summaries#showing-only-group-summaries). A group with a custom key needs [`GroupQueryUsing()`](summaries#summarizing-groups-with-a-custom-key) for summaries.
 
 ## Allowing users to collapse groups
 

@@ -9,12 +9,15 @@ use Filament\Breakpoint;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Schema;
+use Filament\Schemas\Concerns\EntanglesStateWithSingularRelationship;
 use Filament\VerticalAlignment;
 use Illuminate\Contracts\Support\Htmlable;
 use LogicException;
 
 class Flex extends Component
 {
+    use EntanglesStateWithSingularRelationship;
+
     /** @var Breakpoint | string | Expression<Breakpoint | string | null> | Closure(mixed ...): (Breakpoint | string | null) | null */
     protected Breakpoint | string | Expression | Closure | null $fromBreakpoint = null;
 

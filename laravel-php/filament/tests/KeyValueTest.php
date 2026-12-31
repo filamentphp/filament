@@ -105,11 +105,9 @@ it('rejects state that is not a map or a list of rows', function (): void {
     KeyValue::make('meta')->fillValue(new Context(Request::create('/')), '{"a":1}');
 })->throws(LogicException::class, 'requires a map of keys to values or a list of rows');
 
-it('rejects `relationship()`', function (): void {
-    Panel::make('admin')->pages([Page::make('settings')->content([
-        Form::make('form')->schema([KeyValue::make('meta')->relationship('meta')]),
-    ])])->register();
-})->throws(LogicException::class, "doesn't support relationship()");
+it('does not expose `relationship()` on a key-value field', function (): void {
+    expect([KeyValue::make('meta'), 'relationship'])->not->toBeCallable();
+});
 
 it('customizes its buttons like other actions', function (string $operation, string $item, array $arguments, array $keys): void {
     $field = KeyValue::make('meta')->reorderable();

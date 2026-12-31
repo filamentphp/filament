@@ -207,14 +207,17 @@ pub trait Importer<M: Model>: Send + Sync + 'static {
 
 pub(super) async fn import_row<M: Model + Serialize, I: Importer<M>>(
     context: &Context,
-    resource: &Resource<M, I::User>,
+    resource: Option<&Resource<M, I::User>>,
     user: &I::User,
     importer: &I,
     columns: &[ImportColumn],
     original: Data,
     mapped: Data,
 ) -> laravel::Result<bool> {
-    let query = context.scope_query(resource.scoped(user, None)?)?;
+    let query = match resource {
+        Some(resource) => context.scope_query(resource.scoped(user, None)?)?,
+        None => context.new_query()?,
+    };
     let mut row = ImportRow {
         context: context.for_record::<M>(None).with_state(mapped.clone()),
         query,
@@ -278,32 +281,43 @@ fn denied() -> RowImportFailed {
 
 async fn resolve_record<M: Model + Serialize, I: Importer<M>>(
     row: &mut ImportRow<M>,
-    resource: &Resource<M, I::User>,
+    resource: Option<&Resource<M, I::User>>,
     user: &I::User,
     importer: &I,
 ) -> laravel::Result<bool> {
     row.record = match importer.resolve_record(row).await? {
         ImportRecord::Skip => return Ok(false),
         ImportRecord::Create => {
-            if !resource.can_create(user).await?
-                || !importer.authorize_create(user).await?.allowed()
+            if let Some(resource) = resource
+                && !resource.can_create(user).await?
             {
+                return Err(denied().into());
+            }
+            if !importer.authorize_create(user).await?.allowed() {
                 return Err(denied().into());
             }
             None
         }
         ImportRecord::Update(record) => {
             let key = M::META.key.get(&record).clone();
-            let fresh = row
-                .context
-                .scope_query(resource.scoped(user, Some(&key))?)?
+            let query = match resource {
+                Some(resource) => row
+                    .context
+                    .scope_query(resource.scoped(user, Some(&key))?)?,
+                None => row.context.new_query()?,
+            };
+            let fresh = query
                 .lock_for_update()
                 .find(key)
                 .await?
                 .ok_or_else(denied)?;
-            if !resource.can_view(user, &fresh).await?
-                || !importer.authorize_view(user, &fresh).await?.allowed()
-                || !resource.can_edit(user, &fresh).await?
+            if let Some(resource) = resource
+                && (!resource.can_view(user, &fresh).await?
+                    || !resource.can_edit(user, &fresh).await?)
+            {
+                return Err(denied().into());
+            }
+            if !importer.authorize_view(user, &fresh).await?.allowed()
                 || !importer.authorize_edit(user, &fresh).await?.allowed()
             {
                 return Err(denied().into());
@@ -316,16 +330,21 @@ async fn resolve_record<M: Model + Serialize, I: Importer<M>>(
 
 async fn authorize_columns<M: Model + Serialize, A: Authenticatable>(
     row: &ImportRow<M>,
-    resource: &Resource<M, A>,
+    resource: Option<&Resource<M, A>>,
     user: &A,
     columns: &[ImportColumn],
     mapped: &[&ImportColumn],
 ) -> laravel::Result<Bindings> {
     let mut bindings = BTreeMap::new();
     for column in mapped {
-        let binding = resource
-            .import_binding(user, &row.context, column.get_name())
-            .await?;
+        let binding = match resource {
+            Some(resource) => {
+                resource
+                    .import_binding(user, &row.context, column.get_name())
+                    .await?
+            }
+            None => None,
+        };
         if let Some(case) = &column.case
             && !case.update_access(&row.context).await?.allowed()
         {
@@ -431,7 +450,7 @@ async fn fill<M: Model>(
 
 async fn persist<M: Model + Serialize, A: Authenticatable>(
     row: &mut ImportRow<M>,
-    resource: &Resource<M, A>,
+    resource: Option<&Resource<M, A>>,
     user: &A,
     mapped: &[&ImportColumn],
     mut bindings: Bindings,
@@ -482,7 +501,9 @@ async fn persist<M: Model + Serialize, A: Authenticatable>(
         .map(String::as_str)
         .chain(associations.keys().copied())
     {
-        if !bindings.contains_key(name) {
+        if let Some(resource) = resource
+            && !bindings.contains_key(name)
+        {
             bindings.insert(
                 name.to_owned(),
                 resource.import_binding(user, &row.context, name).await?,

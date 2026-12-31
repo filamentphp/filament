@@ -78,6 +78,29 @@ func TestWorkspaceRegistrationOpensTheProjectListAndRenamingKeepsTheURL(t *testi
 	member.Get(path + "/projects/create").AssertForbidden()
 }
 
+func TestWorkspaceProjectRelationsCheckTheWorkspaceOnEachRequest(t *testing.T) {
+	client := tests.New(t)
+	client.Seed("admin").Seed("admin")
+	client.Post("/workspace/login", url.Values{"email": {"admin@example.com"}, "password": {"password"}}).AssertAuthenticated()
+	project, err := model.Query[models.Project]().WhereEq("name", "Website redesign").Sole(client.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := fmt.Sprintf("/workspace/north/projects/%d", project.ID)
+	other := fmt.Sprintf("/workspace/south/projects/%d", project.ID)
+	view := client.Get(path).AssertOK().AssertDontSee("Review wireframes")
+	methods := view.Prop[string]("page.methodsUrl")
+	load := map[string]any{"component": "relationManagerTabs.templates.relation-templates", "method": "filament:load", "form": ""}
+	client.PostJSON(methods, load).AssertOK().AssertJSONPath("result.schema.0.props.total", 2).AssertSee("Design review").AssertDontSee("Team retreat")
+	client.Get(path+"/edit").AssertOK().AssertProp("page.headerActions.2.props.url", view.Request.Root()+path+"/tasks")
+	client.Get(path+"/tasks").AssertOK().AssertProp("page.schema.0.props.total", 3).AssertSee("Review wireframes")
+	client.Get(other + "/tasks").AssertNotFound()
+	if _, err := model.Query[models.Project]().WhereEq("id", project.ID).Update(client.Context(), db.Values{"organization_id": nil}); err != nil {
+		t.Fatal(err)
+	}
+	client.PostJSON(methods, load).AssertNotFound()
+}
+
 func TestWorkspaceSharesTemplatesButKeepsProjectsAndBriefsPrivate(t *testing.T) {
 	client := tests.New(t)
 	client.Seed("admin").Seed("admin")
@@ -126,8 +149,8 @@ func TestWorkspaceSharesTemplatesButKeepsProjectsAndBriefsPrivate(t *testing.T) 
 			"component": "projects", "method": "openRecord", "arguments": map[string]any{"key": list.Prop[string]("page.schema.0.props.records.0.key")},
 		}).AssertOK().AssertJSONPath("result", view)
 		client.Get(view).AssertOK().AssertProp("page.title", "View "+project.Name).
-			AssertProp("page.schema.0.schema.0.props.state", project.Name).
-			AssertProp("page.schema.0.schema.1.props.items.0.text", project.CreatedAt.UTC().Format("Jan 2, 2006 15:04:05")).
+			AssertProp("page.schema.0.schema.0.schema.0.schema.0.props.state", project.Name).
+			AssertProp("page.schema.0.schema.0.schema.0.schema.1.props.items.0.text", project.CreatedAt.UTC().Format("Jan 2, 2006 15:04:05")).
 			AssertProp("page.headerActions.0.props.url", view+"/edit")
 		page := client.Get(list.Prop[string]("page.headerActions.0.props.url")).AssertOK()
 		response := client.PostJSON(page.Prop[string]("page.methodsUrl"), map[string]any{

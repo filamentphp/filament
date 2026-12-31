@@ -30,6 +30,7 @@ return [
     'changed' => 'Changed',
     'decision' => ':label by :reviewer on :date',
     'decision_description' => ':action · Requested by :requester',
+    'decision_description_agent' => ':action · Proposed by the assistant on behalf of :requester',
     'entry_label' => ':action, :date',
     'errors' => [
         'cannot_revise' => 'This request can no longer be revised.',
@@ -52,6 +53,14 @@ return [
     ],
     'former_user' => 'a former user',
     'hidden_fields' => 'Includes :count change you can’t view.|Includes :count changes you can’t view.',
+    'inbox' => [
+        'change' => ':original → :value',
+        'open' => 'Open record',
+        'reviewers' => 'Reviewers',
+        'title' => 'Review :action on :target',
+        'title_selection' => 'Review :action on selected records',
+        'title_without_record' => 'Review :action',
+    ],
     'modal' => [
         'actions' => [
             'apply' => [
@@ -80,6 +89,7 @@ return [
     ],
     'replacement_warning' => 'Submitting a new request for this action replaces this approval.',
     'requested_by' => 'Requested by :requester',
+    'requested_by_agent' => 'Proposed by the assistant on behalf of :requester',
     'requested_changes' => 'Requested changes',
     'run_failed' => 'Run failed',
     'status' => [

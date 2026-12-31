@@ -4,7 +4,7 @@ title: Delete action
 
 ## Deleting a record
 
-Register `DeleteAction` on a resource and add it to a record page. Filament asks for confirmation, then locks a fresh record from the resource query and checks [delete access](../resources/overview#checking-delete-access) again before calling the model's `delete()` method.
+Add `DeleteAction` to a record page. Filament asks for confirmation, then locks a fresh record from the resource query and checks [delete access](../resources/overview#checking-delete-access) again before calling the model's `delete()` method.
 
 ```rust
 use filament::Page;
@@ -16,16 +16,14 @@ use filament::tables::TextColumn;
 use crate::models::{Project, User};
 
 fn projects() -> laravel::Result<Resource<Project, User>> {
-    let delete = DeleteAction::new();
     let projects = Resource::new(Project::query)
         .table(|table| table.columns([TextColumn::new(Project::name)]))
         .authorize_delete_using(|user: &User, project: &Project| {
             user.editor && project.organization_id == user.organization_id
-        })
-        .actions([&delete]);
+        });
 
     let view = Page::route("/{record}")
-        .header_actions([delete.for_subject(&projects)?]);
+        .header_actions([DeleteAction::<Project, User>::new()]);
 
     Ok(projects.pages([
         ("index", ListRecords::route("/")),
@@ -34,13 +32,13 @@ fn projects() -> laravel::Result<Resource<Project, User>> {
 }
 ```
 
-You may also place `delete.for_subject(&projects)?` in a schema with a saved `Project` [subject](../forms/subjects). A subject takes precedence over the page's `{record}`.
+You may also place the action in a schema with a saved `Project` [subject](../forms/subjects). A subject takes precedence over the page's `{record}`. Without a resource, use `DeleteAction::<_, User>::new().record(project)` and set `authorize()` to restrict deletion. Call `run_standalone(&context).await?` to delete without a confirmation dialog.
 
 Use `requires_confirmation(false)` on the placement to skip confirmation. If the record is no longer available or a foreign key prevents deletion, the action reports a failure and leaves the user on the page.
 
 ## Redirecting after deletion
 
-When you delete the current page's record, Filament redirects to the resource's list page or, if it has none, the panel home. Use `success_redirect_url()` on the placement to choose a different destination.
+When a page header action deletes the current page's record, Filament redirects to the resource's list page or, if it has none, the panel home. A table action or an action deleting another record stays on the page. Use `success_redirect_url()` to choose a different destination.
 
 ```rust
 use filament::actions::{Action, DeleteAction};

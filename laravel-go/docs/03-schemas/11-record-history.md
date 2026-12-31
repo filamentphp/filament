@@ -75,6 +75,29 @@ On a shared database, history follows the record when it moves between tenants. 
 
 Keep the model's package path, type name, connection name, database name, table name and primary key stable. Changing any of them disconnects the record from its earlier history. Moving the database to another server keeps it.
 
+### Showing new entries as they're recorded
+
+Call `Realtime(true)` to add new entries to the top of the timeline after each change commits. [Observe the model](realtime#observing-model-changes) to signal its changes:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/history"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+
+	"app/models"
+)
+
+func LiveProjectActivity(projects *filament.Resource[models.Project]) *schemas.Timeline {
+	return schemas.NewTimeline().
+		Sources([]filament.TimelineSource{history.Record(projects).Realtime(true)})
+}
+```
+
+Filament reads the new entries for each viewer with the same access checks, and removes the timeline if the viewer loses access. [Reported changes](#reporting-writes-that-bypass-model-events) also refresh the timeline.
+
+<DynamicSetting language="go" methods="Realtime()" expressions="none" />
+
 ## Restricting access to history
 
 Use `AuthorizeUsing()` to require additional permission. The callback receives the freshly loaded record:

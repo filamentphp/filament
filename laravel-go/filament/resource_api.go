@@ -29,6 +29,7 @@ type resourceAPI struct {
 var (
 	apiSegment      = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 	apiColumnSearch = regexp.MustCompile(`^columnSearches\[([^\[\]]+)\]$`)
+	apiSummaries    = regexp.MustCompile(`^summaries\[(all|page|groups)\]$`)
 	apiFilter       = regexp.MustCompile(`^filter\[([^\[\]]+)\](?:\[([^\[\]]+)\](\[\])?)?$`)
 )
 
@@ -44,6 +45,11 @@ func (a resourceAPI) check(panel string) []error {
 		template := route.action.template
 		if template == nil || template.resourceAction == nil || template.resourceAction.ability != route.ability {
 			problems = append(problems, at.and("action", route.name).problem("API writes require the corresponding registered built-in action"))
+		} else if parent := template.parentRelationship(); parent != nil {
+			slug := parent.resource.resourceSlug()
+			if !apiSegment.MatchString(slug) || !isJSONAPIMember(slug) || a.panel.resources[slug] != parent.resource {
+				problems = append(problems, at.and("action", route.name).problem("related writes require a registered parent resource with a valid API slug"))
+			}
 		}
 	}
 	for name, action := range a.actions {
@@ -94,6 +100,11 @@ func (a API) writeRoutes(resource ResourceReader) []apiWriteRoute {
 	if a.delete {
 		routes = append(routes, apiWriteRoute{http.MethodDelete, path + "/{key}", "delete", abilityDelete, resource.action("delete")})
 	}
+	for i, route := range routes {
+		if template := route.action.template; template != nil && template.parentRelationship() != nil {
+			routes[i].path = "/" + template.parentRelationship().resource.resourceSlug() + "/{parent}" + route.path
+		}
+	}
 
 	return routes
 }
@@ -140,22 +151,22 @@ func (p *Panel) registerAPIRoutes(route *routing.Router, routes *inspectedRoutes
 	reads := protected(jsonAPIResponse)
 	for _, api := range p.apis {
 		slug := api.resource.resourceSlug()
-		registerResult := func(router *routing.Router, name string, action registeredAction) {
+		registerResult := func(router *routing.Router, base, name string, action registeredAction) {
 			if action.receipts != nil {
-				path := actionResultsPath("/"+slug, name)
+				path := actionResultsPath(base, name)
 				routes.add(slug+".results."+name, path, router.Get(path, api.result(action)))
 			}
 		}
 		for _, endpoint := range api.writes {
 			router := protected(writeAPIResponse)
 			routes.add(slug+".actions."+endpoint.name, endpoint.path, router.Match([]string{endpoint.method}, endpoint.path, api.run(endpoint.action)))
-			registerResult(router, endpoint.name, endpoint.action)
+			registerResult(router, strings.TrimSuffix(endpoint.path, "/{key}"), endpoint.name, endpoint.action)
 		}
 		for name, action := range api.actions {
 			router := protected(action.template.api.response)
 			path := actionPath("/"+slug, name)
 			routes.add(slug+".actions."+name, path, router.Post(path, api.run(action)))
-			registerResult(router, name, action)
+			registerResult(router, "/"+slug, name, action)
 		}
 		for _, endpoint := range api.routes() {
 			handler := api.list(endpoint.list)
@@ -168,14 +179,20 @@ func (p *Panel) registerAPIRoutes(route *routing.Router, routes *inspectedRoutes
 }
 
 func (a resourceAPI) find(r *web.Request) *web.Response {
-	selection, invalid := a.selection(r.URL.RawQuery, false)
+	return a.findRecord(r, r.PathValue("key"), r.URL.RawQuery)
+}
+
+// findRecord reads the record with key from the parameters of an API query
+// string, which agent tools share with the HTTP route.
+func (a resourceAPI) findRecord(r *web.Request, key, query string) *web.Response {
+	selection, invalid := a.selection(query, false)
 	if invalid != "" {
 		return invalidAPISelection(invalid)
 	}
 
 	// Laravel's Find parses the route text as the model's key type, including
 	// custom text unmarshallers, and treats unparseable keys as not found.
-	record, err := a.resource.apiReader().Find(a.panel.withMemo(r, nil), r.PathValue("key"), intersectAllowed(a.only, a.recordOnly)...)
+	record, err := a.resource.apiReader().Find(a.panel.withMemo(r, nil), key, intersectAllowed(a.only, a.recordOnly)...)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -191,35 +208,42 @@ func (a resourceAPI) find(r *web.Request) *web.Response {
 }
 
 func (a resourceAPI) list(name string) web.Handler {
-	return func(r *web.Request) *web.Response {
-		selection, invalid := a.selection(r.URL.RawQuery, true)
-		if invalid != "" {
-			return invalidAPISelection(invalid)
-		}
-		selection.List = name
-		read := a.listRead(name)
-		page, _, err := a.resource.apiReader().paginate(a.panel.withMemo(r, nil), read, selection.ListOptions)
-		if invalid, ok := errors.AsType[InvalidSelection](err); ok {
-			return invalidAPISelection(apiParameter(string(invalid)))
-		}
+	return func(r *web.Request) *web.Response { return a.listRecords(r, name, r.URL.RawQuery) }
+}
+
+// listRecords reads a page of the named list, or the default list without a
+// name, from the parameters of an API query string.
+func (a resourceAPI) listRecords(r *web.Request, name, query string) *web.Response {
+	selection, invalid := a.selection(query, true)
+	if invalid != "" {
+		return invalidAPISelection(invalid)
+	}
+	selection.List = name
+	read := a.listRead(name)
+	read.summaries = selection.summaries
+	page, list, err := a.resource.apiReader().paginate(a.panel.withMemo(r, nil), read, selection.ListOptions)
+	if invalid, ok := errors.AsType[InvalidSelection](err); ok {
+		return invalidAPISelection(apiParameter(string(invalid)))
+	}
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	items := page.Items()
+	data := make([]apiObject, len(items))
+	for index, record := range items {
+		data[index], err = a.object(record, selection.fields)
 		if err != nil {
 			return web.Fail(err)
 		}
-
-		items := page.Items()
-		data := make([]apiObject, len(items))
-		for index, record := range items {
-			data[index], err = a.object(record, selection.fields)
-			if err != nil {
-				return web.Fail(err)
-			}
-		}
-
-		return web.JSON(map[string]any{
-			"data": data,
-			"meta": page.metadata(),
-		})
 	}
+
+	meta := page.metadata()
+	if len(list.apiSummaries) > 0 {
+		meta["summaries"] = list.apiSummaries
+	}
+
+	return web.JSON(map[string]any{"data": data, "meta": meta})
 }
 
 type apiObject struct {
@@ -253,7 +277,8 @@ func (a resourceAPI) object(record Record, fields map[string]bool) (apiObject, e
 
 type apiSelection struct {
 	ListOptions
-	fields map[string]bool
+	fields    map[string]bool
+	summaries map[string][]string
 }
 
 func isAPIGrouping(name string) bool {
@@ -338,6 +363,23 @@ func (a resourceAPI) selection(query string, list bool) (apiSelection, string) {
 				selection.PerPage = int(number)
 			}
 		default:
+			if match := apiSummaries.FindStringSubmatch(field); match != nil {
+				var ids []string
+				for id := range strings.SplitSeq(value, ",") {
+					if !summaryID.MatchString(id) {
+						return selection, field
+					}
+					if !slices.Contains(ids, id) {
+						ids = append(ids, id)
+					}
+				}
+				if selection.summaries == nil {
+					selection.summaries = map[string][]string{}
+				}
+				selection.summaries[match[1]] = ids
+
+				continue
+			}
 			if match := apiColumnSearch.FindStringSubmatch(field); match != nil && isJSONAPIMember(match[1]) {
 				if !validSearchTerm(value) {
 					return selection, field
@@ -413,6 +455,9 @@ func apiParameter(field string) string {
 	}
 	if name, ok := strings.CutPrefix(field, "columnSearches."); ok {
 		return "columnSearches[" + name + "]"
+	}
+	if scope, ok := strings.CutPrefix(field, "summaries."); ok {
+		return "summaries[" + scope + "]"
 	}
 
 	return field

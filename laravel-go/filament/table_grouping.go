@@ -7,13 +7,20 @@ import (
 )
 
 type groupingSettings struct {
-	collapsedGroups, hideGrouping, hideGroupDirection, groupingDropdown Prop[bool]
-	groupTrigger                                                        func(*Context, *Action) (*Action, error)
+	collapsedGroups, hideGrouping, hideGroupDirection, groupingDropdown, groupsOnly Prop[bool]
+	groupTrigger                                                                    func(*Context, *Action) (*Action, error)
 }
 
 // CollapsedGroupsByDefault starts collapsible groups closed.
 func (t *Table) CollapsedGroupsByDefault[V bool | func(*Context) (bool, error)](condition V) *Table {
 	t.collapsedGroups = NewProp[bool](condition)
+
+	return t
+}
+
+// GroupsOnly hides the records of a grouped table and shows the summary of each group.
+func (t *Table) GroupsOnly[V bool | func(*Context) (bool, error)](condition V) *Table {
+	t.groupsOnly = NewProp[bool](condition)
 
 	return t
 }

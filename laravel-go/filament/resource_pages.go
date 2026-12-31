@@ -23,13 +23,22 @@ func NewResourcePage(path string) *Page {
 	page := NewPage(path)
 	page.resourcePage = true
 
-	return page
+	return page.RelationManagerTabsInQueryString("relation", false)
 }
 
 // NewListRecords starts a resource page with the resource's table as its content.
 func NewListRecords(path string) *Page {
 	page := NewResourcePage(path)
 	page.listRecords = true
+
+	return page
+}
+
+// NewManageRecords starts a list page for a resource that manages its records
+// in dialogs. It shows no breadcrumbs unless the page sets its own.
+func NewManageRecords(path string) *Page {
+	page := NewListRecords(path)
+	page.manageRecords = true
 
 	return page
 }
@@ -78,7 +87,7 @@ func (p *Page) GetTable[T any](resource *Resource[T]) *Table {
 	return table
 }
 
-// NewCreateRecord starts a resource page with the registered create action's form.
+// NewCreateRecord starts a resource page with the create form.
 func NewCreateRecord(path string) *Page {
 	page := NewResourcePage(path)
 	page.createRecord = true
@@ -94,7 +103,7 @@ func NewRecordPage(path string) *Page {
 	return page
 }
 
-// NewEditRecord starts a record page with the registered edit action's form.
+// NewEditRecord starts a record page with the edit form.
 func NewEditRecord(path string) *Page {
 	page := NewRecordPage(path)
 	page.editRecord = true
@@ -140,6 +149,16 @@ func (r *Resource[T]) Pages(pages map[string]*Page) *Resource[T] {
 
 // HasPage reports whether the resource offers a page by this name.
 func (r *Resource[T]) HasPage(name string) bool { return r.pages[name] != nil }
+
+// CanAccessRecordPage checks the destination route, resource and record before linking to it.
+func (r *Resource[T]) CanAccessRecordPage(ctx *Context, name string, record *T) (bool, error) {
+	if record == nil || !r.HasPage(name) {
+		return false, nil
+	}
+	key, err := r.recordPageKey(recordContext(ctx, record), name)
+
+	return key != "", err
+}
 
 // ProtectAgainstConflicts checks eligible forms on this resource's pages for concurrent edits by default.
 func (r *Resource[T]) ProtectAgainstConflicts(condition bool) *Resource[T] {
@@ -253,7 +272,7 @@ func (p *Page) authorizeResource(ctx context.Context) error {
 	if (p.createRecord || p.editRecord) && auth.ID(ctx) == "" {
 		return auth.ErrUnauthenticated
 	}
-	if p.viewRecord != nil && auth.ID(ctx) == "" {
+	if (p.viewRecord != nil || p.manageRelated != nil) && auth.ID(ctx) == "" {
 		return auth.DenyAsNotFound()
 	}
 	if p.createRecord {
@@ -311,28 +330,6 @@ func (r *Resource[T]) authorizeRecordPage(ctx *Context) error {
 	return nil
 }
 
-func (r *Resource[T]) listHeaderActions(header *Schema) *Schema {
-	if create := r.pages["create"]; create == nil || !create.createRecord || header == nil {
-		return header
-	}
-
-	header = header.snapshot()
-	for index, component := range header.components {
-		button, ok := component.(*Action)
-		if !ok || button.create == nil || button.isRegistered == nil || button.GetKey() != "create" ||
-			button.lookup.source != r || button.lookup.name != "create" {
-			continue
-		}
-		// Only this placement becomes a link. Keep the registered policy and trigger.
-		link := button.snapshot()
-		link.surfaces = nil
-		link.url = NewProp[string](func(ctx *Context) (string, error) { return r.URL().Page("create").Build(ctx) })
-		header.components[index] = link
-	}
-
-	return header
-}
-
 func (r *Resource[T]) resourcePages() ([]*Page, error) {
 	if len(r.pages) == 0 {
 		return nil, nil
@@ -370,11 +367,24 @@ func (r *Resource[T]) resourcePages() ([]*Page, error) {
 		if !resourcePagePath.MatchString(page.slug) || records > 1 || name == "index" && records != 0 {
 			return nil, fmt.Errorf("filament: invalid resource page path %q", page.slug)
 		}
+		if page.bindsRecord() {
+			page.recordTitle = r.recordTitle
+		}
+		if (page.editRecord || page.viewRecord != nil) && page.managers == nil {
+			page.managers = r.relations
+		}
 
 		switch {
+		case page.manageRelated != nil:
+			if page.manageRelated.ownerType != r.resourceModel() {
+				return nil, fmt.Errorf("filament: related records page %q requires a relationship on its resource model", page.slug)
+			}
+			relationship := page.manageRelated.relationshipTitle()
+			page.titleKey = "filament-panels::resources/pages/manage-related-records.title"
+			page.titleReplacements = []any{"label", r.titleCaseSingularLabel(), "relationship", relationship}
+			page.breadcrumb = cmp.Or(page.breadcrumb, relationship)
 		case page.listRecords:
 			page.title = cmp.Or(page.title, plural)
-			page.headerActions = r.listHeaderActions(page.headerActions)
 			if page.content == nil {
 				table, err := r.listPageTable(page.listTabs)
 				if err != nil {
@@ -395,25 +405,24 @@ func (r *Resource[T]) resourcePages() ([]*Page, error) {
 		case page.editRecord:
 			page.titleKey = "filament-panels::resources/pages/edit-record.title"
 			page.titleReplacements = []any{"label", r.titleCaseSingularLabel()}
-			page.recordTitle = r.recordTitle
-			if page.content == nil {
-				form, err := r.editFormContentComponent(page.form)
-				if err != nil {
-					return nil, err
-				}
-				page.content = NewSchema(form)
-			} else if page.form != nil {
+			if page.content != nil && page.form != nil {
 				return nil, fmt.Errorf("filament: edit page %q can't combine Content with Form", name)
-			} else if _, err := r.editPageAction(); err != nil {
+			}
+			action, err := r.editPageAction()
+			if err != nil {
 				return nil, err
+			}
+			if page.form != nil {
+				action.Schema(page.form)
+			}
+			page.editAction = action
+			if page.content == nil {
+				page.content = NewSchema(r.editForm(action))
 			}
 		case page.viewRecord != nil:
 			r.configureViewPage(&page)
 		default:
 			page.title = cmp.Or(page.title, str.Headline(name))
-			if page.recordPage {
-				page.recordTitle = r.recordTitle
-			}
 		}
 
 		defaults := r.navigation
@@ -438,7 +447,10 @@ func (r *Resource[T]) resourcePages() ([]*Page, error) {
 
 func (r *Resource[T]) listPageTable(settings listTabs) (*Table, error) {
 	if len(settings.tabs) == 0 {
-		return r.GetTable(), nil
+		table := r.GetTable()
+		table.defaultsToRecordDialogs = true
+
+		return table, nil
 	}
 	settings.defaultActiveTab = cmp.Or(settings.defaultActiveTab, settings.tabs[0].key)
 	var active *ListTab
@@ -458,6 +470,7 @@ func (r *Resource[T]) listPageTable(settings listTabs) (*Table, error) {
 	}
 	table := r.GetTableForList(active.list)
 	table.listTabs = settings
+	table.defaultsToRecordDialogs = true
 	// Only keep page overrides here. The selected list supplies the defaults at read time.
 	table.defaults = RecordList{}
 
@@ -466,4 +479,34 @@ func (r *Resource[T]) listPageTable(settings listTabs) (*Table, error) {
 
 func resourceRouteName(panel, slug, name string) string {
 	return "filament." + panel + ".resources." + slug + "." + name
+}
+
+// recordPageURL links to the record's view page, or else its edit page, when the current user may open it.
+func (r *Resource[T]) recordPageURL(ctx context.Context, record *T) (string, error) {
+	panel, err := r.URL().targetPanel(ctx)
+	if err != nil {
+		return "", err
+	}
+	routeKey, err := resourceRouteKey(record, "")
+	if errors.Is(err, errInvalidResourceRouteKey) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	for _, name := range []string{"view", "edit"} {
+		page := r.pages[name]
+		if page == nil || !strings.Contains(page.slug, "{record}") {
+			continue
+		}
+		allowed, err := r.canOpenRecordPage(ctx, panel, record, resourceRouteName(panel.id, r.slug, name), routeKey, "")
+		if err != nil {
+			return "", err
+		}
+		if allowed {
+			return r.URL().Page(name).Record(record).Absolute(false).Build(ctx)
+		}
+	}
+
+	return "", nil
 }

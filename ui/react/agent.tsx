@@ -20,6 +20,7 @@ import { flushSync } from 'react-dom'
 import type {
     AgentContextChoice,
     AgentConversation,
+    AgentConversationList,
     AgentProps,
     AgentSuggestion,
 } from '../core/contract'
@@ -31,6 +32,13 @@ import {
     type AgentTable,
     type AgentWorkspace,
 } from './agent-context'
+import {
+    type Delegation,
+    TaskComposer,
+    taskColors,
+    type TaskMethod,
+    TaskView,
+} from './agent-task'
 import { ConversationView } from './agent-view'
 import { Badge } from './badge'
 import { Button } from './button'
@@ -40,8 +48,11 @@ import { useComponentColor } from './colors'
 import { EmptyState } from './empty-state'
 import { Icon } from './icon'
 import { InputWrapper } from './input-wrapper'
+import { MethodError } from './method-error'
 import { Modal } from './modal'
 import { Pagination } from './pagination'
+import { PanelIdContext } from './panel-id'
+import { poll } from './poll'
 import { trackColors } from './toggle'
 import {
     translate,
@@ -62,6 +73,19 @@ export function AgentScope({
     const [forms] = useState(() => new Map<string, AgentForm>())
     const [tables] = useState(() => new Map<string, AgentTable>())
     const [selected, open] = useState<string>()
+
+    useLayoutEffect(() => {
+        if (!agent) return
+        function openTask() {
+            const id = new URLSearchParams(location.hash.slice(1)).get(
+                'filament-agent-task',
+            )
+            if (id) open(id)
+        }
+        openTask()
+        window.addEventListener('hashchange', openTask)
+        return () => window.removeEventListener('hashchange', openTask)
+    }, [agent?.scope, methodsUrl])
 
     useLayoutEffect(() => {
         if (selected === undefined) return
@@ -90,17 +114,6 @@ export function AgentScope({
             {children}
         </AgentWorkspaceContext.Provider>
     )
-}
-
-interface ConversationList {
-    items: {
-        id: string
-        title: string
-        preview: string
-        shared: boolean
-        updatedAt: string
-    }[]
-    hasMore: boolean
 }
 
 type ContextItem = Pick<
@@ -153,15 +166,21 @@ export function Conversations({
     onSelect,
 }: {
     workspace: AgentWorkspace
-    onSelect: (id: string) => void
+    onSelect?: (id: string) => void
 }) {
     const t = useTranslations()
-    const [list, setList] = useState<ConversationList | null>()
+    const [list, setList] = useState<AgentConversationList | null>()
     const [page, setPage] = useState(1)
+    const paused =
+        !onSelect &&
+        workspace.selected !== undefined &&
+        (!!workspace.agent.source?.tasks ||
+            !!list?.items.some((item) => item.taskStatus))
     useLayoutEffect(() => {
+        if (paused) return
         const controller = new AbortController()
         setList(undefined)
-        void request<ConversationList>(
+        void request<AgentConversationList>(
             workspace,
             'list',
             { page },
@@ -175,7 +194,7 @@ export function Conversations({
             },
         )
         return () => controller.abort()
-    }, [workspace.agent.scope, workspace.methodsUrl, page])
+    }, [workspace.agent.scope, workspace.methodsUrl, paused, page])
 
     if (list === null)
         return <p role="alert">{t('filament-panels::agent.errors.history')}</p>
@@ -203,28 +222,55 @@ export function Conversations({
                 />
             )}
             <ul className="fi-collaboration-center-list">
-                {list.items.map(({ id, title, preview, shared, updatedAt }) => (
-                    <li key={id}>
-                        <button type="button" onClick={() => onSelect(id)}>
-                            <span className="fi-collaboration-center-title">
-                                <bdi>{title}</bdi>
-                            </span>
-                            <CollaborationTime value={updatedAt} />
-                            <span className="fi-collaboration-center-preview">
-                                <bdi>
-                                    {shared
-                                        ? withDetails(
-                                              t(
-                                                  'filament-panels::agent.history.preview',
-                                              ),
-                                              { answer: preview },
-                                          )
-                                        : preview}
-                                </bdi>
-                            </span>
-                        </button>
-                    </li>
-                ))}
+                {list.items.map(
+                    ({ id, title, preview, shared, updatedAt, taskStatus }) => (
+                        <li key={id}>
+                            <button
+                                type="button"
+                                onClick={() => (onSelect ?? workspace.open)(id)}
+                            >
+                                <span className="fi-collaboration-center-title">
+                                    <bdi>{title}</bdi>
+                                    {taskStatus && (
+                                        <>
+                                            {' '}
+                                            <Badge
+                                                color={taskColors[taskStatus]}
+                                            >
+                                                {t(
+                                                    `filament-panels::agent.task.status.${taskStatus}`,
+                                                )}
+                                            </Badge>
+                                            {shared && (
+                                                <>
+                                                    {' '}
+                                                    <Badge color="primary">
+                                                        {t(
+                                                            'filament-panels::agent.shared',
+                                                        )}
+                                                    </Badge>
+                                                </>
+                                            )}
+                                        </>
+                                    )}
+                                </span>
+                                <CollaborationTime value={updatedAt} />
+                                <span className="fi-collaboration-center-preview">
+                                    <bdi>
+                                        {shared && !taskStatus
+                                            ? withDetails(
+                                                  t(
+                                                      'filament-panels::agent.history.preview',
+                                                  ),
+                                                  { answer: preview },
+                                              )
+                                            : preview}
+                                    </bdi>
+                                </span>
+                            </button>
+                        </li>
+                    ),
+                )}
             </ul>
             <Pagination
                 label={t('filament-panels::agent.history.pagination')}
@@ -619,12 +665,14 @@ function ReviewSuggestion({
 
 function ConversationPanel({ workspace }: { workspace: AgentWorkspace }) {
     const t = useTranslations()
+    const panel = useContext(PanelIdContext)
     const {
         agent: { scope, source },
         selected,
         open,
     } = workspace
     const [thread, setThread] = useState<AgentConversation>()
+    const [delegation, setDelegation] = useState<Delegation>()
     const [history, setHistory] = useState(false)
     const [sharing, setSharing] = useState(false)
     const shareColor = useComponentColor(
@@ -652,10 +700,15 @@ function ConversationPanel({ workspace }: { workspace: AgentWorkspace }) {
         activeSource.current = source
     }, [source])
 
+    useLayoutEffect(() => {
+        setDelegation(undefined)
+    }, [source?.key, source?.tasks?.audience?.key])
+
     function reset() {
         pending.current?.abort()
         pending.current = null
         setThread(undefined)
+        setDelegation(undefined)
         setQuestion('')
         if (selected !== '') setChoices([])
         setExpanded(false)
@@ -675,7 +728,7 @@ function ConversationPanel({ workspace }: { workspace: AgentWorkspace }) {
 
     useLayoutEffect(() => {
         if (thread && !busy) composer.current?.focus({ preventScroll: true })
-        if (history || (!thread && !busy)) return
+        if (history || thread?.task || (!thread && !busy)) return
         // The inline comparisons read their current values during layout.
         const frame = requestAnimationFrame(() => {
             messages.current?.lastElementChild?.scrollIntoView({
@@ -685,16 +738,46 @@ function ConversationPanel({ workspace }: { workspace: AgentWorkspace }) {
         return () => cancelAnimationFrame(frame)
     }, [thread, busy, history])
 
+    useLayoutEffect(() => {
+        if (!thread?.task || busy || history || selected === undefined) return
+        const { status, operations } = thread.task
+        if (
+            !['queued', 'running', 'review', 'cancelling'].includes(status) &&
+            // Someone else in a shared task can answer, reassign or cancel.
+            !(thread.audience && ['waiting', 'confirming'].includes(status)) &&
+            !operations.some(({ outcome }) => outcome === 'accepted')
+        )
+            return
+
+        // Only read progress. A review may require the requester to explicitly resume.
+        const controller = new AbortController()
+        poll(
+            3000,
+            () => load('open', { id: thread.id }, { background: controller }),
+            () => !pending.current,
+            controller.signal,
+        )
+        return () => controller.abort()
+    }, [thread, busy, history, selected])
+
     async function load(
-        method: 'open' | 'send',
+        method: 'open' | 'send' | 'delegate' | TaskMethod,
         data: Record<string, unknown>,
-        editable?: Map<string, { session: symbol; original: unknown }>,
+        {
+            editable,
+            background,
+        }: {
+            editable?: Map<string, { session: symbol; original: unknown }>
+            background?: AbortController
+        } = {},
     ) {
         if (pending.current) return
-        const controller = new AbortController()
-        pending.current = controller
-        setBusy(true)
-        setError(undefined)
+        const controller = background ?? new AbortController()
+        if (!background) {
+            pending.current = controller
+            setBusy(true)
+            setError(undefined)
+        }
         try {
             const result = await request<AgentConversation>(
                 workspace,
@@ -748,6 +831,16 @@ function ConversationPanel({ workspace }: { workspace: AgentWorkspace }) {
             }
             recent = { scope, id: result.id }
             setThread(result)
+            setDelegation(undefined)
+            if (
+                panel &&
+                result.task &&
+                thread?.id === result.id &&
+                thread.revision !== result.revision &&
+                location.hash === `#filament-agent-task=${result.id}`
+            ) {
+                router.reload({ only: ['page'] })
+            }
             const unchanged =
                 unavailable?.id === result.id &&
                 unavailable.revision === result.revision
@@ -761,14 +854,29 @@ function ConversationPanel({ workspace }: { workspace: AgentWorkspace }) {
             setSharing(false)
             setUnavailable(undefined)
             if (!unchanged) setQuestion('')
-        } catch {
+        } catch (error) {
             if (controller.signal.aborted) return
+            // A progress check retries after a network or server error, so only a refusal closes the task.
+            if (
+                background &&
+                !(
+                    error instanceof MethodError &&
+                    [403, 404].includes(error.status)
+                )
+            )
+                return
             // A failed follow-up can mean access was revoked. Keep only the user's question.
             setThread(undefined)
+            if (method === 'delegate' && delegation)
+                setQuestion(delegation.question)
+            setDelegation(undefined)
             setChoices([])
             setUnavailable(
                 unavailable ?? {
-                    id: thread?.id ?? (selected || undefined),
+                    id:
+                        method === 'delegate'
+                            ? undefined
+                            : (thread?.id ?? (selected || undefined)),
                     revision: thread?.revision,
                     keys: choices.map(({ key }) => key),
                 },
@@ -776,10 +884,12 @@ function ConversationPanel({ workspace }: { workspace: AgentWorkspace }) {
             setError(
                 method === 'open'
                     ? t('filament-panels::agent.errors.unavailable')
-                    : t('filament-panels::agent.errors.reply'),
+                    : method === 'send'
+                      ? t('filament-panels::agent.errors.reply')
+                      : t('filament-panels::agent.task.error'),
             )
         } finally {
-            if (!controller.signal.aborted) {
+            if (!background && !controller.signal.aborted) {
                 pending.current = null
                 setBusy(false)
             }
@@ -833,7 +943,7 @@ function ConversationPanel({ workspace }: { workspace: AgentWorkspace }) {
                 draft,
                 tables: Object.keys(tables).length ? tables : undefined,
             },
-            editable,
+            { editable },
         )
     }
 
@@ -869,7 +979,12 @@ function ConversationPanel({ workspace }: { workspace: AgentWorkspace }) {
     }
 
     const audience =
-        thread?.audience ?? (sharing ? source?.audience?.names : undefined)
+        thread?.audience ??
+        (delegation?.audience
+            ? source?.tasks?.audience?.names
+            : sharing
+              ? source?.audience?.names
+              : undefined)
     const tooManyChoices = !audience && choices.length > 50
     const awayFromOrigin = thread && thread.origin !== source?.key
     const selectedKeys = new Set(choices.map(({ key }) => key))
@@ -878,7 +993,8 @@ function ConversationPanel({ workspace }: { workspace: AgentWorkspace }) {
     )
     const target =
         !history && !unavailable
-            ? (thread?.title ?? (!selected ? source?.title : undefined))
+            ? (thread?.title ??
+              (!selected || delegation ? source?.title : undefined))
             : undefined
     const options = new Map(thread?.attached.map((item) => [item.key, item]))
     if (source) {
@@ -896,6 +1012,7 @@ function ConversationPanel({ workspace }: { workspace: AgentWorkspace }) {
     const editableDraft = awayFromOrigin
         ? undefined
         : choices.find((item) => item.editable)
+    const changing = !awayFromOrigin && choices.some((item) => item.changes)
     function contextLabel(
         item: AgentConversation['messages'][number]['coverage'][number],
         items: ContextItem[],
@@ -915,7 +1032,8 @@ function ConversationPanel({ workspace }: { workspace: AgentWorkspace }) {
         <CollapsiblePanel>
             <div className="fi-agent-context">
                 <p className="fi-agent-hint">
-                    {items.some((item) => item.editable) && !awayFromOrigin
+                    {items.some((item) => item.editable || item.changes) &&
+                    !awayFromOrigin
                         ? t('filament-panels::agent.access.editing')
                         : t('filament-panels::agent.access.heading')}
                 </p>
@@ -970,11 +1088,17 @@ function ConversationPanel({ workspace }: { workspace: AgentWorkspace }) {
             autofocus
             closeButton
             open={selected !== undefined}
-            onOpenChange={(shown) =>
-                shown
-                    ? select(recent?.scope === scope ? recent.id : '')
-                    : open(undefined)
-            }
+            onOpenChange={(shown) => {
+                if (shown)
+                    return select(recent?.scope === scope ? recent.id : '')
+                open(undefined)
+                // The same inbox link must trigger `hashchange` again after dismissal.
+                if (location.hash.startsWith('#filament-agent-task=')) {
+                    const url = new URL(location.href)
+                    url.hash = ''
+                    window.history.replaceState(window.history.state, '', url)
+                }
+            }}
             trigger={
                 <button
                     type="button"
@@ -993,29 +1117,81 @@ function ConversationPanel({ workspace }: { workspace: AgentWorkspace }) {
                                 color="gray"
                                 size="sm"
                                 disabled={busy}
-                                onClick={() => setHistory(!history)}
+                                onClick={() =>
+                                    history && thread?.task
+                                        ? select(thread.id)
+                                        : setHistory(!history)
+                                }
                             >
                                 {history
                                     ? t('filament-panels::agent.history.back')
                                     : t('filament-panels::agent.history.show')}
                             </Button>
                         )}
-                    {source && (history || thread || unavailable) && (
+                    {source?.tasks && !delegation && !unavailable && (
                         <Button
                             color="gray"
                             size="sm"
-                            disabled={busy}
+                            disabled={busy || !!question}
                             onClick={() => {
-                                recent = undefined
-                                select('')
+                                setThread(undefined)
+                                setSharing(false)
+                                setHistory(false)
+                                setDelegation({
+                                    question: '',
+                                    actions: [],
+                                    choices: [],
+                                })
                             }}
                         >
-                            {t('filament-panels::agent.history.new')}
+                            {t('filament-panels::agent.task.delegate')}
                         </Button>
                     )}
+                    {source &&
+                        (history || thread || unavailable || delegation) && (
+                            <Button
+                                color="gray"
+                                size="sm"
+                                disabled={busy}
+                                onClick={() => {
+                                    recent = undefined
+                                    select('')
+                                }}
+                            >
+                                {t('filament-panels::agent.history.new')}
+                            </Button>
+                        )}
                 </div>
                 {history ? (
                     <Conversations workspace={workspace} onSelect={select} />
+                ) : delegation && source?.tasks ? (
+                    <TaskComposer
+                        source={source}
+                        draft={delegation}
+                        change={setDelegation}
+                        busy={busy}
+                        submit={(request) =>
+                            void load('delegate', {
+                                source: source.key,
+                                ...request,
+                            })
+                        }
+                    />
+                ) : thread?.task ? (
+                    <TaskView
+                        key={`${thread.id}:${thread.revision}`}
+                        task={thread.task}
+                        audience={thread.audience}
+                        readOnly={thread.readOnly}
+                        busy={busy}
+                        update={(method, data) =>
+                            void load(method, {
+                                id: thread.id,
+                                revision: thread.revision,
+                                ...data,
+                            })
+                        }
+                    />
                 ) : (
                     <>
                         {unavailable && (
@@ -1066,17 +1242,21 @@ function ConversationPanel({ workspace }: { workspace: AgentWorkspace }) {
                                                 ? t(
                                                       'filament-panels::agent.ask_shared',
                                                   )
-                                                : editableDraft
+                                                : changing
                                                   ? t(
-                                                        'filament-panels::agent.ask_with_edits',
+                                                        'filament-panels::agent.ask_with_changes',
                                                     )
-                                                  : hasContext
+                                                  : editableDraft
                                                     ? t(
-                                                          'filament-panels::agent.ask_with_access',
+                                                          'filament-panels::agent.ask_with_edits',
                                                       )
-                                                    : t(
-                                                          'filament-panels::agent.ask_private',
-                                                      )
+                                                    : hasContext
+                                                      ? t(
+                                                            'filament-panels::agent.ask_with_access',
+                                                        )
+                                                      : t(
+                                                            'filament-panels::agent.ask_private',
+                                                        )
                                         }
                                     />
                                 )}

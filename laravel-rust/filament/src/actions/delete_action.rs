@@ -4,17 +4,20 @@ use std::sync::Arc;
 use laravel::OrAbort;
 use laravel::auth::{Ability, Authenticatable};
 use laravel::model::{self, Model};
+use laravel::str::Str;
 use serde::de::IgnoredAny;
 use serde_json::Map;
 
 use super::action::{HandlerKind, ResourceAbility};
 use super::approval::{
-    ApprovalRequest, RequestApproval, Runner, approved, ensure_approved, erase_runner,
-    find_on_record, parse_key, replace_runner, request_on_record, run_on_record, set_approval,
+    ApprovalBinding, ApprovalRequest, RequestApproval, Runner, approved, ensure_approved,
+    erase_runner, find_on_record, parse_key, replace_runner, request_on_record, run_on_record,
+    set_approval,
 };
 use super::handle::UiHandler;
+use super::parent_relationship::{Parent, parent_methods};
 use super::receipts::{Pending, ResultContext, ResultGuard};
-use super::resource_action::{self, Prebuilt};
+use super::resource_action::{self, ActionRecord, Prebuilt, Source};
 use super::{Action, ActionFailed, Approval, RegisteredAction};
 use crate::forms::BoxFuture;
 use crate::props::Prop;
@@ -28,9 +31,10 @@ const BUILT_IN: HandlerKind =
     HandlerKind::BuiltIn("filament::actions::DeleteAction", ResourceAbility::Delete);
 const FAILURE: &str = "filament-actions::delete.single.failure";
 
-/// A registered action that deletes one scoped model after checking its resource policies.
+/// Deletes a scoped record after checking the applicable policies.
 pub struct DeleteAction<M: ResourceRecord, A> {
     pub(super) action: Arc<Action>,
+    parent_key: Option<String>,
     pub(super) source: Option<Arc<crate::resources::DataSource>>,
     pub(super) before: Option<Callback<M, A>>,
     using: Option<Callback<M, A>>,
@@ -63,11 +67,83 @@ impl<M: ResourceRecord, A: 'static> DeleteAction<M, A> {
         Self {
             action: Arc::new(action),
             source: None,
+            parent_key: None,
             before: None,
             using: None,
             after: None,
             refresh_approval: None,
         }
+    }
+
+    /// Restricts deletion in addition to the resource policy.
+    #[must_use]
+    pub fn authorize(mut self, authorized: impl Into<Prop<bool>>) -> Self {
+        self.action = Arc::new((*self.action).clone().authorize(authorized));
+        self
+    }
+}
+
+impl<M: Model, A: 'static> DeleteAction<M, A> {
+    parent_methods!();
+
+    /// Deletes this saved record instead of inheriting one from the host.
+    #[must_use]
+    pub fn record<Kind>(mut self, record: impl Into<ActionRecord<M, Kind>>) -> Self {
+        self.action = Arc::new((*self.action).clone().with_record(record));
+        self
+    }
+
+    /// Replaces the default redirect after deleting the page record.
+    #[must_use]
+    pub fn success_redirect_url(mut self, url: impl Into<Prop<String>>) -> Self {
+        self.action = Arc::new((*self.action).clone().success_redirect_url(url));
+        self
+    }
+
+    /// Deletes the explicit record without publishing a shared action.
+    ///
+    /// # Errors
+    /// Returns lookup, authorization, hook or database errors.
+    pub async fn run_standalone(mut self, context: &Context) -> laravel::Result<()>
+    where
+        A: Authenticatable,
+    {
+        Arc::make_mut(&mut self.action).source = Source::Standalone(None);
+        self.action.check_registration::<M, A>(None)?;
+        let user = context.request().user::<A>().await?.or_abort(401)?;
+        let key = self.action.record_key::<M>(context).await?;
+        let records = super::ActionRecords::<M, A> {
+            resource: None,
+            context,
+            access: &user,
+        };
+        let parent = records.parent(&self.action, self.parent_key.as_deref())?;
+        Box::pin(records.with_record(
+            key,
+            &self.action,
+            parent.clone(),
+            None,
+            async |record, owner| {
+                if !self
+                    .action
+                    .is_authorized(&context.for_action_record(owner, record.clone()))
+                    .await?
+                {
+                    return Err(laravel::abort(403));
+                }
+                self.process_record(&records, record, parent, false).await
+            },
+        ))
+        .await
+    }
+}
+
+impl<M: ResourceRecord, A: 'static> DeleteAction<M, A> {
+    /// Changes the registered action name.
+    #[must_use]
+    pub fn key(mut self, key: impl Into<String>) -> Self {
+        self.action = Arc::new((*self.action).clone().key(key));
+        self.refresh_approval_runner()
     }
 
     /// Runs after authorization, before deletion.
@@ -167,12 +243,28 @@ impl<M: Model, A: 'static> DeleteAction<M, A> {
         identifier: Option<&str>,
     ) -> laravel::Result<()> {
         resource.actions.require(&self.action)?;
-        resource
-            .with_action_record(access, key, &self.action, identifier, async |model| {
-                self.execute_locked(resource, access, model, false, |_| Ok(()))
+        let parent = self
+            .action
+            .direct_parent(resource, self.parent_key.as_deref())?;
+        Box::pin(resource.with_bound_record(
+            access,
+            key,
+            &self.action,
+            parent.clone(),
+            identifier,
+            async |model, owner| {
+                if !self
+                    .action
+                    .is_authorized(&Context::current().for_action_record(owner, model.clone()))
+                    .await?
+                {
+                    return Err(laravel::abort(403));
+                }
+                self.execute_locked(resource, access, model, parent, false, |_| Ok(()))
                     .await
-            })
-            .await
+            },
+        ))
+        .await
     }
 
     pub(super) async fn execute_locked(
@@ -180,13 +272,14 @@ impl<M: Model, A: 'static> DeleteAction<M, A> {
         resource: &Resource<M, A>,
         access: &A,
         model: M,
+        parent: Option<Parent<M>>,
         api: bool,
         check_read: impl FnOnce(&M) -> laravel::Result<()>,
     ) -> laravel::Result<()> {
         let delete = async |model| {
             Self::authorize_model(resource, access, &model).await?;
             check_read(&model)?;
-            self.process(access, model, api).await
+            self.process(resource, access, model, parent, api).await
         };
         if let Some(required) = self.action.approval::<A, M>()? {
             required
@@ -206,10 +299,46 @@ impl<M: Model, A: 'static> DeleteAction<M, A> {
         resource.authorize_delete(access, model).await
     }
 
-    pub(super) async fn process(&self, access: &A, model: M, api: bool) -> laravel::Result<()> {
+    pub(super) async fn process(
+        &self,
+        resource: &Resource<M, A>,
+        access: &A,
+        model: M,
+        parent: Option<Parent<M>>,
+        api: bool,
+    ) -> laravel::Result<()> {
+        let records = super::ActionRecords {
+            resource: Some(resource),
+            context: &Context::current(),
+            access,
+        };
+        self.process_record(&records, model, parent, api).await
+    }
+
+    async fn process_record(
+        &self,
+        records: &super::ActionRecords<'_, M, A>,
+        model: M,
+        parent: Option<Parent<M>>,
+        api: bool,
+    ) -> laravel::Result<()> {
+        let access = records.access;
         ensure_approved(&self.action)?;
         if let Some(before) = &self.before {
             before(access, model.clone()).await?;
+        }
+        if let Some(parent) = &parent {
+            let key = M::META.key.get(&model);
+            let fresh = records
+                .scoped(key)?
+                .lock_for_update()
+                .find(key.clone())
+                .await?
+                .or_abort(404)?;
+            (parent.resolve)(access, true).await?.check(&fresh).await?;
+            if let Some(resource) = records.resource {
+                Self::authorize_model(resource, access, &fresh).await?;
+            }
         }
         let snapshot = self.after.as_ref().map(|_| model.clone());
         Pending::start_write();
@@ -227,6 +356,9 @@ impl<M: Model, A: 'static> DeleteAction<M, A> {
         if let Some((after, snapshot)) = self.after.as_ref().zip(snapshot) {
             after(access, snapshot).await?;
         }
+        if let Some(parent) = parent {
+            (parent.resolve)(access, true).await?;
+        }
         Ok(())
     }
 
@@ -238,17 +370,35 @@ impl<M: Model, A: 'static> DeleteAction<M, A> {
     where
         A: Authenticatable,
     {
+        self.place(Some(resource))
+    }
+
+    pub(super) fn place(&self, resource: Option<&Resource<M, A>>) -> laravel::Result<Action>
+    where
+        A: Authenticatable,
+    {
         let handler = Arc::new(self.clone());
+        let resolve = Prebuilt::form_resolver(&self.action, resource);
         let method = Method::write(move |mut context, _: IgnoredAny| {
             let handler = Arc::clone(&handler);
+            let owner = resolve(&context);
             async move {
                 let user = context.request().user::<A>().await?.or_abort(401)?;
                 context.replacement = None;
                 let model = context.subject::<M>()?.or_abort(404)?;
-                handler.process(&user, (*model).clone(), false).await
+                let owner = owner?;
+                let records = super::ActionRecords {
+                    resource: owner.as_deref(),
+                    context: &context,
+                    access: &user,
+                };
+                let parent = records.parent(&handler.action, None)?;
+                handler
+                    .process_record(&records, (*model).clone(), parent, false)
+                    .await
             }
         });
-        let (mut action, mut defaults) = Prebuilt::bind(
+        let (mut action, mut defaults) = Prebuilt::bind_locked(
             &self.action,
             resource,
             method,
@@ -261,6 +411,11 @@ impl<M: Model, A: 'static> DeleteAction<M, A> {
             },
             FAILURE,
         )?;
+        if let Some(required) = self.action.approval::<A, M>()? {
+            let resolve = Prebuilt::resolver(&self.action, resource.or_abort(404)?);
+            let binding = ApprovalBinding::new(Arc::clone(&self.action), resolve, required);
+            action = action.with_approvals(binding);
+        }
         defaults.modal = Some(
             Modal::new()
                 .icon(Heroicon::OutlinedTrash)
@@ -270,41 +425,44 @@ impl<M: Model, A: 'static> DeleteAction<M, A> {
         );
         defaults.heading = Some(Prop::translated_with(
             "filament-actions::delete.single.modal.heading",
-            vec![("label", resource.get_model_label().to_owned())],
+            vec![(
+                "label",
+                resource.map_or_else(
+                    || M::META.name.kebab().replace('-', " "),
+                    |resource| resource.get_model_label().to_owned(),
+                ),
+            )],
         ));
-        let identity = Arc::clone(&resource.identity);
-        defaults.redirect = Some(Prop::from(move |context: Context| {
-            let identity = Arc::clone(&identity);
-            async move {
-                let Some(slug) = context.resource_slug() else {
-                    return Ok(None);
-                };
-                let Ok(owner) = context.panel.resource::<M, A>(slug) else {
-                    return Ok(None);
-                };
-                if !Arc::ptr_eq(&owner.identity, &identity) {
-                    return Ok(None);
-                }
-                let Some(key) = resource_action::page_key(owner, &context) else {
-                    return Ok(None);
-                };
-                if !context
-                    .subject::<M>()?
-                    .is_some_and(|model| M::META.key.get(&model) == &key)
-                {
-                    return Ok(None);
-                }
-                if owner.has_page("index") {
-                    return owner.url().context(&context).build().map(Some);
-                }
-                Ok(Some(
-                    context.panel.current_path(context.request()).to_owned(),
-                ))
-            }
-        }));
         action.prebuilt = Some(Box::new(defaults));
         Ok(action)
     }
+}
+
+pub(super) fn header_redirect<M: Model, A: Authenticatable>(
+    resource: &Resource<M, A>,
+) -> Prop<Option<String>> {
+    let identity = Arc::clone(&resource.identity);
+    Prop::from(move |context: Context| {
+        let owner = context.resource_by_identity::<M, A>(&identity);
+        async move {
+            let owner = owner?;
+            let Some(key) = resource_action::page_key(&owner, &context) else {
+                return Ok(None);
+            };
+            if !context
+                .subject::<M>()?
+                .is_some_and(|model| M::META.key.get(&model) == &key)
+            {
+                return Ok(None);
+            }
+            if owner.has_page("index") {
+                return owner.url().context(&context).build().map(Some);
+            }
+            Ok(Some(
+                context.panel.current_path(context.request()).to_owned(),
+            ))
+        }
+    })
 }
 
 impl<M: Model, A: Authenticatable + model::Model> DeleteAction<M, A> {
@@ -357,6 +515,7 @@ impl<M: Model, A: Authenticatable + model::Model> DeleteAction<M, A> {
             let delete = Self {
                 action: Arc::clone(action),
                 source: None,
+                parent_key: None,
                 before,
                 using,
                 after,
@@ -378,7 +537,14 @@ impl<M: Model, A: Authenticatable> DeleteAction<M, A> {
         user: &'a A,
         key: M::Key,
     ) -> RequestApproval<'a, 'r, A, M> {
-        request_on_record(&self.action, resource, user, key, Ok(Map::new()))
+        request_on_record(
+            &self.action,
+            resource,
+            user,
+            key,
+            Ok(Map::new()),
+            self.parent_key.as_deref(),
+        )
     }
 
     /// Looks up a deletion request by its ID.
@@ -390,7 +556,12 @@ impl<M: Model, A: Authenticatable> DeleteAction<M, A> {
         resource: &'a Resource<M, A>,
         id: impl Into<String>,
     ) -> laravel::Result<ApprovalRequest<'a, A, M>> {
-        find_on_record(&self.action, resource, id.into())
+        find_on_record(
+            &self.action,
+            resource,
+            id.into(),
+            self.parent_key.as_deref(),
+        )
     }
 
     /// Deletes the record once with an approved request for exactly this record.
@@ -405,6 +576,12 @@ impl<M: Model, A: Authenticatable> DeleteAction<M, A> {
         key: M::Key,
         approval: &ApprovalRequest<'_, A, M>,
     ) -> laravel::Result<()> {
+        let parent = match approval.timeline {
+            Some(context) => self.action.parent(resource, context, None)?,
+            None => self
+                .action
+                .direct_parent(resource, self.parent_key.as_deref())?,
+        };
         let run = run_on_record(
             &self.action,
             resource,
@@ -412,9 +589,10 @@ impl<M: Model, A: Authenticatable> DeleteAction<M, A> {
             key,
             Map::new(),
             approval,
+            parent.clone(),
             // A policy refusal happens before the deletion starts, so the approval stays unused.
             async |model| Self::authorize_model(resource, access, model).await,
-            async |model| self.process(access, model, false).await,
+            async |model| self.process(resource, access, model, parent, false).await,
         );
         Box::pin(run).await
     }
@@ -431,6 +609,7 @@ impl<M: ResourceRecord, A> Clone for DeleteAction<M, A> {
         Self {
             action: Arc::clone(&self.action),
             source: self.source.clone(),
+            parent_key: self.parent_key.clone(),
             before: self.before.clone(),
             using: self.using.clone(),
             after: self.after.clone(),
@@ -441,11 +620,17 @@ impl<M: ResourceRecord, A> Clone for DeleteAction<M, A> {
 
 impl<M: Model, A> RegisteredAction<Resource<M, A>> for DeleteAction<M, A> {
     fn definition(&self) -> Arc<Action> {
+        assert!(
+            self.parent_key.is_none(),
+            "register the definition, not a bound parent"
+        );
         Arc::clone(&self.action)
     }
 
     fn register_write(&self, resource: &mut Resource<M, A>) {
-        resource.delete_write = Some(Arc::new(self.clone()));
+        if self.action.name() == "delete" {
+            resource.delete_write = Some(Arc::new(self.clone()));
+        }
     }
 }
 

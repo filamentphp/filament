@@ -5,17 +5,19 @@ use std::sync::Arc;
 use laravel::OrAbort;
 use laravel::auth::{Ability, Authenticatable};
 use laravel::model::{CreateBuilder, Model};
+use laravel::str::Str;
 use serde::de::IgnoredAny;
 
 use super::action::{Feedback, HandlerKind, ResourceAbility};
+use super::parent_relationship::parent_methods;
 use super::receipts::{ResultContext, ResultGuard};
-use super::resource_action::Prebuilt;
+use super::resource_action::{ActionAccess, Prebuilt, Source};
 use super::save_record::{ActionForm, Data, PreservedData, hook, save_action_methods};
 use super::{Action, CreateData, FormFill, Placement, RegisteredAction};
 use crate::context::ActionStop;
 use crate::forms::Form;
 use crate::notifications::Notification;
-use crate::persistence::{ModelPersistence, Operation};
+use crate::persistence::Operation;
 use crate::props::Prop;
 use crate::resources::{Resource, ResourceRecord};
 use crate::schemas::{Method, ModalConfiguration, Wizard, WizardSteps};
@@ -25,10 +27,11 @@ use crate::{Color, Context, Heroicon, Schema};
 const BUILT_IN: HandlerKind =
     HandlerKind::BuiltIn("filament::actions::CreateAction", ResourceAbility::Create);
 
-/// Creates a record through a registered resource's form and policies.
+/// Creates a record using its own schema or a resource's form and policies.
 #[derive(Clone)]
 pub struct CreateAction<M: ResourceRecord> {
     pub(super) action: Arc<Action>,
+    parent_key: Option<String>,
     pub(super) label: Option<Prop<String>>,
     pub(super) form: ActionForm,
     customize_another: Option<Arc<dyn Fn(Action) -> Action + Send + Sync>>,
@@ -50,9 +53,11 @@ impl<M: ResourceRecord> CreateAction<M> {
                     String::new()
                 })
             })
+            .open_from_url(true)
             .resource_action(false);
         Self {
             action: Arc::new(action.with_handler_kind(BUILT_IN)),
+            parent_key: None,
             label: None,
             form: ActionForm::new(
                 "filament-actions::create.single.notifications.created.title",
@@ -66,6 +71,7 @@ impl<M: ResourceRecord> CreateAction<M> {
 }
 
 impl<M: Model> CreateAction<M> {
+    parent_methods!();
     save_action_methods!(CreateData);
 
     /// Requires a request ID and stores a receipt for API creates.
@@ -163,6 +169,22 @@ impl<M: Model> CreateAction<M> {
     /// # Errors
     /// Returns an error if this definition isn't registered on the resource.
     pub fn get_form<A: Authenticatable>(&self, resource: &Resource<M, A>) -> laravel::Result<Form> {
+        self.page_form(Some(resource))
+    }
+
+    /// Returns a full-page create form using the action's own schema and authorization.
+    ///
+    /// # Errors
+    /// Returns an error if the action requires registration.
+    pub fn get_standalone_form(mut self) -> laravel::Result<Form> {
+        Arc::make_mut(&mut self.action).source = Source::Standalone(None);
+        self.page_form::<Context>(None)
+    }
+
+    fn page_form<A: ActionAccess>(
+        &self,
+        resource: Option<&Resource<M, A>>,
+    ) -> laravel::Result<Form> {
         let mut form = self
             .make_form(resource, self.action.name())?
             .submit_action_label(Prop::translated(
@@ -176,6 +198,15 @@ impl<M: Model> CreateAction<M> {
         ))
     }
 
+    /// Creates a model in the current request without publishing a shared action.
+    ///
+    /// # Errors
+    /// Returns authorization, validation, hook or persistence errors.
+    pub async fn run_standalone(mut self, context: &Context, input: Data) -> laravel::Result<M> {
+        Arc::make_mut(&mut self.action).source = Source::Standalone(None);
+        self.execute::<Context>(None, context, input).await
+    }
+
     /// Validates and saves data in the current request without rendering a form.
     ///
     /// # Errors
@@ -186,31 +217,52 @@ impl<M: Model> CreateAction<M> {
         context: &Context,
         input: Data,
     ) -> laravel::Result<M> {
+        self.execute(Some(resource), context, input).await
+    }
+
+    async fn execute<A: ActionAccess>(
+        &self,
+        resource: Option<&Resource<M, A>>,
+        context: &Context,
+        input: Data,
+    ) -> laravel::Result<M> {
         let mut form = self.make_form(resource, self.action.name())?;
         self.action.fill_action_form(&mut form);
-        let user = context.request().user::<A>().await?.or_abort(401)?;
-        resource.authorize_view_any(&user).await?;
-        resource.authorize_create(&user).await?;
+        let user = A::caller(context).await?.or_abort(401)?;
+        super::ActionRecords {
+            resource,
+            context,
+            access: &user,
+        }
+        .authorize_create(&self.action, self.parent_key.as_deref())
+        .await?;
         let saved = form.submit_once(context, &form.key, &input).await?;
         Ok((*saved.subject::<M>()?.or_abort(500)?).clone())
     }
 
-    fn make_form<A: Authenticatable>(
+    fn make_form<A: ActionAccess>(
         &self,
-        resource: &Resource<M, A>,
+        resource: Option<&Resource<M, A>>,
         key: &str,
     ) -> laravel::Result<Form> {
-        resource.actions.require(&self.action)?;
-        let resolve = Prebuilt::resolver(&self.action, resource);
+        self.action.check_registration(resource)?;
+        let resolve = Prebuilt::form_resolver(&self.action, resource);
+        let definition = Arc::clone(&self.action);
+        let key_for_run = self.parent_key.clone();
         let authorize = move |context: Context| {
             let owner = resolve(&context);
+            let definition = Arc::clone(&definition);
+            let key = key_for_run.clone();
             async move {
                 let owner = owner?;
-                let user = context.request().user::<A>().await?.or_abort(401)?;
-                owner.authorize_view_any(&user).await?;
-                owner.authorize_create(&user).await?;
-                owner.tenant_ownership()?;
-                Ok(())
+                let user = A::caller(&context).await?.or_abort(401)?;
+                super::ActionRecords {
+                    resource: owner.as_deref(),
+                    context: &context,
+                    access: &user,
+                }
+                .authorize_create(&definition, key.as_deref())
+                .await
             }
         };
         let check = authorize.clone();
@@ -226,23 +278,24 @@ impl<M: Model> CreateAction<M> {
                     authorized.await
                 }
             });
-        Ok(self
-            .form(key, resource.get_form(), mapping)
-            .hidden(move |context| {
-                let authorized = check(context);
-                async move {
-                    match authorized.await {
-                        Ok(()) => Ok(false),
-                        Err(error) if error.status().is_client_error() => Ok(true),
-                        Err(error) => Err(error),
-                    }
+        Ok(self.form(key, resource, mapping).hidden(move |context| {
+            let authorized = check(context);
+            async move {
+                match authorized.await {
+                    Ok(()) => Ok(false),
+                    Err(error) if error.status().is_client_error() => Ok(true),
+                    Err(error) => Err(error),
                 }
-            }))
+            }
+        }))
     }
 
-    fn place<A: Authenticatable>(&self, resource: &Resource<M, A>) -> laravel::Result<Action> {
+    pub(crate) fn place<A: ActionAccess>(
+        &self,
+        resource: Option<&Resource<M, A>>,
+    ) -> laravel::Result<Action> {
         // The form owns the write. Its handoff must not write the submitted values again.
-        let (mut action, mut defaults) = Prebuilt::bind(
+        let (mut action, mut defaults) = Prebuilt::bind_form(
             &self.action,
             resource,
             Method::write(|_, _: IgnoredAny| async { Ok(()) }),
@@ -251,13 +304,22 @@ impl<M: Model> CreateAction<M> {
         )?;
         defaults.heading = Some(Prop::translated_with(
             "filament-actions::create.single.modal.heading",
-            vec![("label", resource.title_case_label())],
+            vec![(
+                "label",
+                resource.map_or_else(|| M::META.name.headline(), Resource::title_case_label),
+            )],
         ));
         action.prebuilt = Some(Box::new(defaults));
         let label = self.label.clone().unwrap_or_else(|| {
             Prop::translated_with(
                 "filament-actions::create.single.label",
-                vec![("label", resource.get_model_label().to_owned())],
+                vec![(
+                    "label",
+                    resource.map_or_else(
+                        || M::META.name.kebab().replace('-', " "),
+                        |resource| resource.get_model_label().to_owned(),
+                    ),
+                )],
             )
         });
         Ok(action.label(label).with_submit_form(
@@ -275,6 +337,10 @@ impl<M: ResourceRecord> Default for CreateAction<M> {
 
 impl<M: Model, A: Authenticatable> RegisteredAction<Resource<M, A>> for CreateAction<M> {
     fn definition(&self) -> Arc<Action> {
+        assert!(
+            self.parent_key.is_none(),
+            "register the definition, not a bound parent"
+        );
         Arc::clone(&self.action)
     }
 
@@ -291,7 +357,7 @@ impl<M: Model, A: Authenticatable> RegisteredAction<Resource<M, A>> for CreateAc
 
     fn placement(&self) -> Option<Placement<Resource<M, A>>> {
         let create = self.clone();
-        Some(Arc::new(move |resource| create.place(resource)))
+        Some(Arc::new(move |resource| create.place(Some(resource))))
     }
 }
 

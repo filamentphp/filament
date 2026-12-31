@@ -4,6 +4,7 @@ namespace Filament\Resources\Concerns;
 
 use Closure;
 use Filament\Context;
+use Filament\Contracts\HasAttribute;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Select;
 use Filament\Http\JsonApi;
@@ -14,6 +15,9 @@ use Filament\Resources\Api;
 use Filament\Resources\Attribute;
 use Filament\Resources\ListSelection;
 use Filament\Resources\Record;
+use Filament\Tables\Columns\Summarizers\Summarizer;
+use Filament\Tables\Enums\PaginationMode;
+use Filament\Tables\Grouping\Group;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Validator;
@@ -127,39 +131,12 @@ trait HasApi
      */
     public function validateApiAttributes(Api $api, Context $context, Model | Record | null $record, array $input): array
     {
-        $only = $record === null ? $api->getCreateOnly() : $api->getUpdateOnly();
-        $subject = $record instanceof Record ? $record->attributes : $record;
         $model = $record instanceof Model ? $record : ($this->getSource() === null ? app($this->getModel()) : null);
-
-        if ($model !== null) {
-            $panel = Panel::fromRequest($context->request);
-            $ownership = $panel->getTenantOwnershipForModel($model::class, $context->request);
-            $resourceOwnership = $panel->hasTenancy() && $this->isScopedToTenant() && $this->getTenantOwnershipRelationshipName() !== $panel->getTenantOwnershipRelationshipName($model::class)
-                ? app(TenantOwnership::class, ['tenant' => $context->request->attributes->get('filament.tenant'), 'name' => $this->getTenantOwnershipRelationshipName()])
-                : null;
-        }
-
-        $writable = $errors = [];
-
-        foreach ($this->withoutTableDefaults(fn (): array => $this->declaredAttributes(forWrite: true)) as $name => $attribute) {
-            if (
-                ($record !== null && ! array_key_exists($name, $input)) ||
-                ($only !== null && ! in_array($name, $only, true)) ||
-                ! JsonApi::isAttribute($name) || ! preg_match('/\A[a-zA-Z_][a-zA-Z0-9_]*\z/', $name) ||
-                ($model !== null && (strcasecmp($name, $model->getKeyName()) === 0 || $ownership?->ownsColumn($model, $name) || $resourceOwnership?->ownsColumn($model, $name)))
-            ) {
-                continue;
-            }
-
-            $case = $attribute->getAttributeCase();
-            $access = $case?->getAttribute()->getUpdateAuthorizationResponse($subject);
-
-            if (! $access?->denied()) {
-                $writable[$name] = $case;
-            } elseif (array_key_exists($name, $input)) {
-                $errors[$name] = $access->message() ?? Localization::get('filament-forms::validation.form.unauthorized');
-            }
-        }
+        $errors = [];
+        $writable = array_map(
+            static fn (Attribute $attribute): ?HasAttribute => $attribute->getAttributeCase(),
+            $this->writableApiAttributes($context, $record, $record === null ? $api->getCreateOnly() : $api->getUpdateOnly(), $input, $errors),
+        );
 
         if (($unexpected = array_diff_key($input, $writable)) !== []) {
             throw ValidationException::withMessages($errors + array_fill_keys(array_keys($unexpected), Localization::get('filament-actions::action.validation.unexpected_input')));
@@ -205,6 +182,64 @@ trait HasApi
         return array_intersect_key($input, $validated);
     }
 
+    /**
+     * The attributes the caller may write without a record, as an agent tool describes them.
+     *
+     * @return array<string, Attribute>
+     *
+     * @internal
+     */
+    public function apiWritableAttributes(Api $api, Context $context, bool $creating): array
+    {
+        $errors = [];
+
+        return $this->writableApiAttributes($context, null, $creating ? $api->getCreateOnly() : $api->getUpdateOnly(), null, $errors);
+    }
+
+    /**
+     * @param  list<string> | null  $only
+     * @param  array<string, mixed> | null  $input
+     * @param  array<string, string>  $errors
+     * @return array<string, Attribute>
+     */
+    private function writableApiAttributes(Context $context, Model | Record | null $record, ?array $only, ?array $input, array &$errors): array
+    {
+        $subject = $record instanceof Record ? $record->attributes : $record;
+        $model = $record instanceof Model ? $record : ($this->getSource() === null ? app($this->getModel()) : null);
+        $ownership = $resourceOwnership = null;
+
+        if ($model !== null) {
+            $panel = Panel::fromRequest($context->request);
+            $ownership = $panel->getTenantOwnershipForModel($model::class, $context->request);
+            $resourceOwnership = $panel->hasTenancy() && $this->isScopedToTenant() && $this->getTenantOwnershipRelationshipName() !== $panel->getTenantOwnershipRelationshipName($model::class)
+                ? app(TenantOwnership::class, ['tenant' => $context->request->attributes->get('filament.tenant'), 'name' => $this->getTenantOwnershipRelationshipName()])
+                : null;
+        }
+
+        $writable = [];
+
+        foreach ($this->withoutTableDefaults(fn (): array => $this->declaredAttributes(forWrite: true)) as $name => $attribute) {
+            if (
+                ($record !== null && ! array_key_exists($name, $input ?? [])) ||
+                ($only !== null && ! in_array($name, $only, true)) ||
+                ! JsonApi::isAttribute($name) || ! preg_match('/\A[a-zA-Z_][a-zA-Z0-9_]*\z/', $name) ||
+                ($model !== null && (strcasecmp($name, $model->getKeyName()) === 0 || $ownership?->ownsColumn($model, $name) || $resourceOwnership?->ownsColumn($model, $name)))
+            ) {
+                continue;
+            }
+
+            $access = $attribute->getAttributeCase()?->getAttribute()->getUpdateAuthorizationResponse($subject);
+
+            if (! $access?->denied()) {
+                $writable[$name] = $attribute;
+            } elseif (array_key_exists($name, $input ?? [])) {
+                $errors[$name] = $access->message() ?? Localization::get('filament-forms::validation.form.unauthorized');
+            }
+        }
+
+        return $writable;
+    }
+
     /** @internal */
     public function apiListSelection(?Model $model, Api $api, ?string $name): ListSelection
     {
@@ -215,7 +250,7 @@ trait HasApi
                 ? $this->declaredAttributes($list->getSourceOnly(), $declared)
                 : $this->getReadableAttributes($model, $list->getSourceOnly(), $declared);
 
-            return $list->select(
+            $selection = $list->select(
                 $attributes,
                 [],
                 null,
@@ -229,6 +264,22 @@ trait HasApi
                 declared: $declared,
                 groupAttributes: $model === null ? null : fn (array $requested): array => $this->groupingAttributes($model, $this, $requested),
             );
+
+            // A data source has no summaries.
+            if ($model === null) {
+                return $selection;
+            }
+
+            // @phpstan-ignore filament.directQuery (The query only describes which summaries the list offers and never runs.)
+            $offered = $this->listSummaries($model->newQuery(), $selection, $list->getSummarizers(), null, $this);
+            $selection->summarizers = array_map(static fn (array $summary): Summarizer => $summary[1], $offered->getSummarizers());
+            $ids = array_keys($selection->summarizers);
+            // As when reading, a per-record view rule on a group's attribute can't apply to the group's key.
+            $groups = ($selection->paginationMode !== PaginationMode::Cursor) && array_any($selection->groups, static fn (Group $group): bool => $group->canSummarize()
+                && ! (($attributes[$group->getColumn()] ?? null)?->getAttributeCase()?->getAttribute()->hasViewAuthorizationCallback() ?? false));
+            $selection->summaryScopes = array_filter(['all' => $list->hasAllTableSummary() ? $ids : [], 'page' => $list->hasPageSummary() ? $ids : [], 'groups' => $groups ? $ids : []]);
+
+            return $selection;
         });
     }
 }

@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"reflect"
 	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/filamentphp/filament-laravel-go/internal/fields"
 	"github.com/filamentphp/filament-laravel-go/internal/keys"
@@ -40,7 +42,10 @@ type Table struct {
 	stackedOnMobile  Prop[bool]
 	defaults         RecordList
 	standaloneList   *RecordList
+	relationships    []Relationship
+	queryBadges      func(*Context, *Table) (map[string]string, error)
 	resource         func(*Context) (ResourceReader, error)
+	actionSource     func(*Context) actionRecordSource
 	query            func(*Context, listRead, ListOptions) (*RecordPage, *resolvedList, error)
 	checkFilters     func([]ListFilter) error
 	records          func(*Context, ListOptions) ([]Record, RecordPaginator, error)
@@ -53,6 +58,7 @@ type Table struct {
 	actionsAlignment *Prop[Alignment]
 	actionsLabel     anyProp
 	recordAction     *Prop[string]
+	hasRecordAction  bool
 	emptyState       func(*Context, *EmptyState) (Component, error)
 	fixedEmptyState  bool
 	emptyHeading     *Prop[string]
@@ -70,11 +76,18 @@ type Table struct {
 	reorderableColumns      Prop[bool]
 	deferColumnManager      Prop[bool]
 	persistColumnsInSession Prop[bool]
+	persistFiltersInSession Prop[bool]
+	relationship            *tableRelationship
+	relationshipReadOnly    bool
+	allowDuplicates         Prop[bool]
+	modifiers               []any
 
 	// pluralModelLabel names the records in the default empty state heading.
 	pluralModelLabel string
 	// list identifies the resource list for inspection and cursor validation.
 	list *tableList
+	// defaultsToRecordDialogs opens a row's view or edit action on a resource list page.
+	defaultsToRecordDialogs bool
 }
 
 type tableList struct {
@@ -129,7 +142,43 @@ func (t *Table) Query[T any, V *model.Builder[T] | func(*Context) (*model.Builde
 		panic("filament: use WithoutQuery to remove the table query")
 	}
 	source := NewProp[*model.Builder[T]](query)
+	records := actionRecords[T]()
+	records.scope = &source
+	t.actionSource = func(ctx *Context) actionRecordSource {
+		bound := *records
+		bound.tableOwner = ctx
+
+		return &bound
+	}
 	t.checkFilters = checkFilterModels[T]
+	t.queryBadges = func(ctx *Context, table *Table) (map[string]string, error) {
+		scope, err := source.Resolve(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if scope == nil {
+			return nil, errors.New("filament: expected a table query, not nil")
+		}
+		key, _ := modelKey[T]()
+		badges := map[string]string{}
+		for _, tab := range table.tabs {
+			enabled, err := tab.hasBadge.Resolve(ctx)
+			if err != nil {
+				return nil, err
+			}
+			if !enabled {
+				continue
+			}
+			list := resolvedList{standaloneQuery: true, definition: &table.defaults, tab: tab, mode: PaginationModeDefault}
+			count, err := table.tabCount(ctx, scope, &list, key.Column)
+			if err != nil {
+				return nil, err
+			}
+			badges[tab.key] = strconv.Itoa(count)
+		}
+
+		return badges, nil
+	}
 	t.query = func(ctx *Context, read listRead, request ListOptions) (*RecordPage, *resolvedList, error) {
 		scope, err := source.Resolve(ctx)
 		if err != nil {
@@ -147,7 +196,35 @@ func (t *Table) Query[T any, V *model.Builder[T] | func(*Context) (*model.Builde
 
 // WithoutQuery removes the model query so another source can supply records.
 func (t *Table) WithoutQuery() *Table {
-	t.query, t.checkFilters = nil, nil
+	t.query, t.checkFilters, t.actionSource = nil, nil, nil
+	t.queryBadges = nil
+
+	return t
+}
+
+// Relationships supplies the related model types for columns on a query table.
+func (t *Table) Relationships(relationships ...Relationship) *Table {
+	t.relationships = slices.Clone(relationships)
+
+	return t
+}
+
+// ListTabs replaces the tabs and selects the default by key.
+func (t *Table) ListTabs(defaultKey string, tabs ...*ListTab) *Table {
+	seen := map[string]bool{}
+	for _, tab := range tabs {
+		if tab == nil || blank(tab.key) || seen[tab.key] {
+			panic("filament: list tabs need unique, non-empty keys")
+		}
+		seen[tab.key] = true
+	}
+	if !seen[defaultKey] {
+		panic("filament: choose a default tab from the list")
+	}
+	t.listTabs = listTabs{tabs: slices.Clone(tabs), defaultActiveTab: defaultKey}
+	if t.resource != nil {
+		t.defaults = RecordList{}
+	}
 
 	return t
 }
@@ -167,7 +244,8 @@ func (t *Table) Records[F recordProvider[ListOptions]](load F) *Table {
 	return t
 }
 
-func (t *Table) recordPage(ctx *Context, selection *resolvedList) (*RecordPage, error) {
+// recordOptions are the arguments Records receives, each call with its own copies.
+func (t *Table) recordOptions(selection *resolvedList) ListOptions {
 	options := selection.options
 	options.IsPaginated = t.paginatedRecords && (!options.IsReordering || selection.reordering.paginated)
 	options.Cursor, options.PaginationMode = selection.position.Native, selection.mode
@@ -175,6 +253,12 @@ func (t *Table) recordPage(ctx *Context, selection *resolvedList) (*RecordPage, 
 	if options.Search != nil {
 		options.Search = new(*options.Search)
 	}
+
+	return options
+}
+
+func (t *Table) recordPage(ctx *Context, selection *resolvedList) (*RecordPage, error) {
+	options := t.recordOptions(selection)
 	if t.picker != nil {
 		return t.pickerRecords(ctx, selection, options)
 	}
@@ -284,6 +368,13 @@ func (t *Table) DeferColumnManager[V bool | func(*Context) (bool, error)](condit
 // PersistColumnsInSession remembers applied visibility and order across visits.
 func (t *Table) PersistColumnsInSession[V bool | func(*Context) (bool, error)](condition V) *Table {
 	t.persistColumnsInSession = NewProp[bool](condition)
+
+	return t
+}
+
+// PersistFiltersInSession restores the last applied filters on the next visit.
+func (t *Table) PersistFiltersInSession[V bool | func(*Context) (bool, error)](condition V) *Table {
+	t.persistFiltersInSession = NewProp[bool](condition)
 
 	return t
 }
@@ -437,8 +528,11 @@ func (t *Table) Validate() error {
 	if (t.query == nil) == (t.records == nil) || len(t.columns) == 0 {
 		return errors.New("filament: a table needs columns and either a query or custom records")
 	}
-	if t.resource == nil && t.hasBulkActions(nil) {
-		return errors.New("filament: bulk actions require a resource table")
+	if t.query == nil && (len(t.tabs) > 0 || t.hasBulkActions(nil)) {
+		return errors.New("filament: bulk actions and list tabs require a table query")
+	}
+	if t.queryBadges != nil && slices.ContainsFunc(t.tabs, func(tab *ListTab) bool { return tab.list != "" }) {
+		return errors.New("filament: named lists require a resource table")
 	}
 	t = t.withStandaloneList()
 	if t.records != nil && t.paginatedRecords != (t.defaults.sizes != nil) {
@@ -487,6 +581,7 @@ const (
 	renderTable tableRead = iota
 	getRecords
 	openRecord
+	getRecord
 	resolveRecord
 	resolveBulk
 	resolveActionFilters
@@ -510,6 +605,7 @@ type tableArguments struct {
 	PerPage           *int            `json:"perPage"`
 	Cursor            *string         `json:"cursor"`
 	Key               string          `json:"key,omitempty"`
+	Linked            bool            `json:"linked,omitempty"`
 	Selection         *string         `json:"selection"`
 	Reordering        bool            `json:"reordering,omitempty"`
 	// An explicit null is a malformed selection change, not an omitted one.
@@ -521,8 +617,9 @@ type tableArguments struct {
 	ColumnState   json.RawMessage `json:"columnState,omitempty"`
 }
 
-// Methods reloads the selected page for reads and row opening. A list page
-// with tabs also offers a separate read for deferred badge counts.
+// Methods reloads the selected page for reads and row opening. A table with
+// record actions also renders one row by key, and a list page with tabs
+// offers a separate read for deferred badge counts.
 func (t *Table) Methods() map[string]Method {
 	methods := map[string]Method{
 		"getRecords": NewMethod(func(ctx *Context, arguments tableArguments) (any, error) {
@@ -532,24 +629,61 @@ func (t *Table) Methods() map[string]Method {
 			return t.read(ctx, arguments, openRecord)
 		}),
 	}
-	if t.hasEditableColumns() {
+	if !t.relationshipReadOnly && t.hasEditableColumns() {
 		methods["updateTableColumnState"] = Method{isolated: true, call: t.updateTableColumnState}
 	}
 	if t.reorderColumn != nil {
 		methods["reorderTable"] = Method{isolated: true, call: t.reorderTable}
 	}
+	if len(t.recordActions) > 0 {
+		methods["getRecord"] = Method{call: t.getRecord}
+	}
 	if len(t.tabs) > 0 {
 		methods["getTabBadges"] = NewMethod(func(ctx *Context, _ struct{}) (map[string]string, error) {
+			if t.queryBadges != nil {
+				return t.queryBadges(ctx, t.withStandaloneList())
+			}
 			resource, err := t.resource(ctx)
 			if err != nil {
 				return nil, err
 			}
 
-			return resource.tabBadges(ctx, t.tabs)
+			return resource.tabBadges(ctx, t)
 		})
 	}
 
 	return methods
+}
+
+// getRecord renders one row, even from another page, so a dialog link can open its action.
+func (t *Table) getRecord(ctx *Context, input map[string]any) (any, error) {
+	if _, ok := input["key"].(string); !ok {
+		return nil, web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament::errors.not_found"))
+	}
+	arguments, err := decodeMethodArguments[tableArguments](ctx, input)
+	if err != nil {
+		return nil, err
+	}
+
+	return t.read(ctx, arguments, getRecord)
+}
+
+func (t *Table) tabCount[T any](ctx *Context, query *model.Builder[T], list *resolvedList, key string) (int, error) {
+	query, err := t.restrictQuery(ctx, query, list, key)
+	if err != nil {
+		return 0, err
+	}
+	if list.standaloneQuery {
+		query, err = list.pageQuery(ctx, query, key)
+		if err != nil {
+			return 0, err
+		}
+	}
+	if list.links != nil {
+		return list.selectRows(query, []string{key}, key).Count(ctx)
+	}
+
+	return query.Reorder().Count(ctx)
 }
 
 // clone copies a table so that changing the copy leaves the original unchanged.
@@ -559,6 +693,7 @@ func (t *Table) clone() *Table {
 	table.surfaces = maps.Clone(t.surfaces)
 	table.slots = slices.Clone(t.slots)
 	table.recordActions = slices.Clip(t.recordActions)
+	table.modifiers = slices.Clip(t.modifiers)
 	table.extraAttributes = slices.Clip(t.extraAttributes)
 	if !table.fixedEmptyState {
 		// The default slot reads the original table's settings.
@@ -692,16 +827,20 @@ func (t *Table) listName(tab *ListTab) string {
 	if tab != nil {
 		return tab.list
 	}
+	if t.list == nil {
+		return ""
+	}
 
 	return t.list.name
 }
 
 type selectedTablePage struct {
-	selection  *resolvedList
-	page       *RecordPage
-	rows       []Record
-	identities []string
-	view       *Page
+	selection        *resolvedList
+	page             *RecordPage
+	rows             []Record
+	identities       []string
+	view             *Page
+	relatedRecordURL bool
 }
 
 func (p *selectedTablePage) viewKey(ctx *Context) (string, error) {
@@ -709,7 +848,7 @@ func (p *selectedTablePage) viewKey(ctx *Context) (string, error) {
 		return "", nil
 	}
 
-	return p.view.viewRecord.pageKey(ctx, "view")
+	return p.view.resource.recordPageKey(ctx, "view")
 }
 
 func (t *Table) viewPage(ctx *Context) *Page {
@@ -725,6 +864,23 @@ func (t *Table) viewPage(ctx *Context) *Page {
 	}
 
 	return nil
+}
+
+func invalidRestoredFilters(err error) bool {
+	if field, invalid := errors.AsType[InvalidSelection](err); invalid {
+		return strings.HasPrefix(string(field), "filters.")
+	}
+	input, invalid := errors.AsType[*web.InputError](err)
+	if !invalid || len(input.Fields) == 0 {
+		return false
+	}
+	for _, failure := range input.Fields {
+		if failure.Field != "arguments.filters" && !strings.HasPrefix(failure.Field, "arguments.filters.") {
+			return false
+		}
+	}
+
+	return true
 }
 
 func (t *Table) selectedRecords(ctx *Context, arguments tableArguments, operation tableRead) (*selectedTablePage, error) {
@@ -759,20 +915,28 @@ func (t *Table) selectedRecords(ctx *Context, arguments tableArguments, operatio
 		sortColumns:   t.columns,
 		controls:      rendering || operation == resolveBulk,
 		controlsOnly:  operation == resolveActionFilters,
-		withSubjects:  view != nil || operation == refreshRecord || operation == saveOrder || (rendering || operation == resolveRecord) && len(t.recordActions) > 0,
+		summarize:     rendering,
+		withSubjects:  view != nil || operation == refreshRecord || operation == saveOrder || (rendering || operation == getRecord || operation == resolveRecord) && len(t.recordActions) > 0,
+	}
+	if arguments.Linked && (operation == openRecord || operation == getRecord || operation == resolveRecord) {
+		// A dialog link names a record on any page of the filtered list.
+		read.key = arguments.Key
 	}
 	if arguments.Reordering && available != nil {
 		arguments.Grouping, arguments.GroupingDirection = nil, nil
 		read.reordering = available
 		read.withSubjects = operation == refreshRecord || operation == saveOrder
 	}
+	// A custom URL on a related resource needs the same per-record view check as its View page.
+	relatedRecordURL := t.relationship != nil && t.resource != nil && t.recordURL != nil && (rendering || operation == openRecord)
+	read.withSubjects = read.withSubjects || relatedRecordURL
 	if read.controls && t.picker == nil && t.hasBulkActions(ctx) {
-		if t.resource == nil {
-			return nil, errors.New("filament: bulk actions require a resource table")
+		if t.query == nil {
+			return nil, errors.New("filament: bulk actions and list tabs require a table query")
 		}
 		read.bulkActions = true
 	}
-	if rendering {
+	if rendering || operation == getRecord {
 		read.arguments = &arguments
 	}
 	if arguments.ResetFilters != nil {
@@ -793,10 +957,22 @@ func (t *Table) selectedRecords(ctx *Context, arguments tableArguments, operatio
 	request, err := arguments.options()
 	var page *RecordPage
 	var selection *resolvedList
+	var restored string
+	if err == nil && operation == renderTable {
+		restored, err = t.sessionKey(ctx, t.persistFiltersInSession, "filters")
+		if restored != "" {
+			request.Filters, _ = ctx.Request().Session().Value[map[string]any](restored)
+		}
+	}
 	if err == nil {
 		page, selection, err = t.load(ctx, request, read)
 	}
-	if err == nil && operation == getRecords && page != nil && (request.Page > 1 || request.Cursor != "") && len(page.Items()) == 0 {
+	if restored != "" && request.Filters != nil && invalidRestoredFilters(err) {
+		ctx.Request().Session().Forget(restored)
+		request.Filters = nil
+		page, selection, err = t.load(ctx, request, read)
+	}
+	if err == nil && operation == getRecords && page != nil && !selection.groupsOnly && (request.Page > 1 || request.Cursor != "") && len(page.Items()) == 0 {
 		if selection.mode != PaginationModeDefault {
 			request.Page, request.Cursor = 1, ""
 			page, selection, err = t.load(ctx, request, read)
@@ -825,13 +1001,16 @@ func (t *Table) selectedRecords(ctx *Context, arguments tableArguments, operatio
 		if err != nil {
 			return nil, err
 		}
+		if selection.links != nil {
+			key = selection.linkKeys[index]
+		}
 		if key == "" || seen[key] {
 			return nil, errors.New("filament: table records need unique non-empty keys")
 		}
 		identities[index], seen[key] = key, true
 	}
 
-	selected := &selectedTablePage{selection, page, rows, identities, view}
+	selected := &selectedTablePage{selection, page, rows, identities, view, relatedRecordURL && selection.reordering == nil}
 	if selection.reordering != nil {
 		if err := selection.reordering.capture(ctx, t, selected); err != nil {
 			return nil, err
@@ -845,7 +1024,7 @@ func (t *Table) read(ctx *Context, arguments tableArguments, operation tableRead
 	if resolved := ctx.where.tree; t.picker == nil && operation != openRecord && resolved != nil && (t.reorderColumn != nil || len(t.recordActions) > 0 || t.hasEditableColumns()) {
 		// Row controls and reordering inherit the table's disabled state, including on getRecords reads.
 		index := resolved.indexOf(ctx.where.key)
-		if operation == getRecords {
+		if operation == getRecords || operation == getRecord {
 			var err error
 			ctx, err = resolved.contextAround(ctx, index, ctx.State)
 			if err != nil {
@@ -867,11 +1046,17 @@ func (t *Table) read(ctx *Context, arguments tableArguments, operation tableRead
 		if index < 0 {
 			return nil, web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament::errors.not_found"))
 		}
-		if selected.view != nil {
-			here, err := selected.actionContext(ctx, index)
+		var here *Context
+		if selected.view != nil || selected.relatedRecordURL {
+			here, err = selected.actionContext(ctx, index)
 			if err != nil {
 				return nil, err
 			}
+			if here == nil {
+				return nil, auth.DenyAsNotFound()
+			}
+		}
+		if selected.view != nil {
 			key, err := selected.viewKey(here)
 			if err != nil {
 				return nil, err
@@ -888,6 +1073,20 @@ func (t *Table) read(ctx *Context, arguments tableArguments, operation tableRead
 		}
 
 		return url, err
+	}
+	if operation == getRecord {
+		result := map[string]any{"record": nil}
+		index := slices.Index(selected.identities, arguments.Key)
+		if index < 0 {
+			return result, nil
+		}
+		here, err := selected.actionContext(ctx, index)
+		if err != nil || here == nil {
+			return result, err
+		}
+		result["record"], err = t.renderRecord(ctx, here, selected, index, selected.visibleColumns(), nil)
+
+		return result, err
 	}
 
 	props, err := t.props(ctx, arguments, selected)
@@ -927,6 +1126,15 @@ func (t *Table) read(ctx *Context, arguments tableArguments, operation tableRead
 	}
 	if err == nil && arguments.ColumnManager != nil {
 		selected.selection.columns.persist(ctx)
+	}
+	if err == nil && operation == getRecords && t.picker == nil {
+		key, err := t.sessionKey(ctx, t.persistFiltersInSession, "filters")
+		if err != nil {
+			return nil, err
+		}
+		if key != "" {
+			ctx.Request().Session().Put(key, selected.selection.appliedFilters)
+		}
 	}
 
 	return props, err
@@ -993,6 +1201,11 @@ func (t *Table) load(ctx *Context, request ListOptions, read listRead) (*RecordP
 	if err != nil || read.controlsOnly {
 		return nil, selection, err
 	}
+	if groupsOnly, err := t.groupsOnly.Resolve(ctx); err != nil {
+		return nil, nil, err
+	} else if groupsOnly && t.picker == nil {
+		return nil, nil, errors.New("filament: groups-only tables summarize groups in the database, so they need a query")
+	}
 	if err := selection.resolveCursor(ctx, selection.tableCursorSource(ctx, read)); err != nil {
 		return nil, nil, err
 	}
@@ -1026,6 +1239,10 @@ func (t *Table) load(ctx *Context, request ListOptions, read listRead) (*RecordP
 				return nil, nil, err
 			}
 		}
+	}
+	// Pickers list choices, so they have no summaries.
+	if err == nil && read.summarize && selection.columns != nil && selection.reordering == nil && t.picker == nil {
+		err = t.summarizeRecords(ctx, selection, page, t.recordOptions(selection))
 	}
 	if !t.paginatedRecords {
 		selection.sizes = []int{}
@@ -1106,7 +1323,7 @@ func (t *Table) renderRecord(ctx, here *Context, selected *selectedTablePage, in
 				continue
 			}
 			source = here
-			if t.picker != nil {
+			if t.picker != nil || t.relationshipReadOnly {
 				canEdit = new(false)
 			} else if canEdit == nil {
 				allowed, err := resourceAllowed(selected.authorizeEdit(here))
@@ -1148,7 +1365,7 @@ func (t *Table) renderRecord(ctx, here *Context, selected *selectedTablePage, in
 	record := map[string]any{"key": key, "cells": cells}
 	if viewKey, err := selected.viewKey(here); err != nil {
 		return nil, err
-	} else if viewKey != "" {
+	} else if viewKey != "" || selected.relatedRecordURL && here != nil {
 		record["hasRecordUrl"] = true
 	}
 	if selection.grouping != nil {
@@ -1238,7 +1455,7 @@ func (t *Table) props(ctx *Context, arguments tableArguments, selected *selected
 			return nil, err
 		}
 	}
-	withSubjects := selected.view != nil || len(t.recordActions) > 0 && selection.reordering == nil || manager.hasEditable
+	withSubjects := selected.view != nil || selected.relatedRecordURL || len(t.recordActions) > 0 && selection.reordering == nil || manager.hasEditable
 	for index := range rows {
 		if t.picker != nil && records[index] == nil {
 			continue
@@ -1265,8 +1482,9 @@ func (t *Table) props(ctx *Context, arguments tableArguments, selected *selected
 	props["appliedFilters"] = selection.appliedFilters
 	props["sort"], props["direction"] = arguments.Sort, *cmp.Or(arguments.Direction, new("asc"))
 	props["paginationPageOptions"] = selection.sizes
-	props["hasRecordUrl"] = t.recordURL != nil && selection.reordering == nil
+	props["hasRecordUrl"] = t.recordURL != nil && !selected.relatedRecordURL && selection.reordering == nil
 	maps.Copy(props, selected.page.metadata())
+	maps.Copy(props, selection.summaryProps)
 	if manager.props != nil {
 		props["columnManager"] = manager.props
 	}

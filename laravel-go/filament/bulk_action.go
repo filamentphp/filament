@@ -300,7 +300,7 @@ func (s *RecordSelection[T]) currentRecord(ctx context.Context, resource *Resour
 	if err != nil {
 		return zero, err
 	}
-	query, err := resource.selectionQuery(ctx, list)
+	query, err := s.query(ctx, list)
 	if err != nil {
 		return zero, err
 	}

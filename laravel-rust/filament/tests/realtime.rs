@@ -4,14 +4,14 @@
 mod common;
 
 use std::fmt;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use filament::actions::Action;
 use filament::forms::{Form, TextInput};
 use filament::persistence::ModelPersistence;
 use filament::realtime;
-use filament::resources::{RecordList, Resource};
+use filament::resources::{DataSource, Record, RecordList, Resource};
 use filament::schemas::{Component, CustomComponent, Section, Text};
 use filament::tables::TextColumn;
 use filament::{Context, Page, Panel, Realtime, Subject};
@@ -78,22 +78,25 @@ fn configure(pages: impl IntoIterator<Item = Page>) -> ApplicationBuilder {
 }
 
 fn configure_panel(panel: Panel) -> ApplicationBuilder {
-    common::configure([panel])
-        .with_providers(|providers| {
-            providers.add(
-                Realtime::new()
-                    .observe::<Article>()
-                    .observe::<Article>()
-                    .observe::<PrivateArticle>(),
-            );
-        })
-        .with_config(|config, _| {
-            config.broadcasting.default = "reverb".to_owned();
-            config
-                .broadcasting
-                .add_connection("reverb", Reverb::new("app", "key", "secret"));
-        })
-        .with_migrations(migrations())
+    with_realtime(common::configure([panel]))
+}
+
+fn with_realtime(app: ApplicationBuilder) -> ApplicationBuilder {
+    app.with_providers(|providers| {
+        providers.add(
+            Realtime::new()
+                .observe::<Article>()
+                .observe::<Article>()
+                .observe::<PrivateArticle>(),
+        );
+    })
+    .with_config(|config, _| {
+        config.broadcasting.default = "reverb".to_owned();
+        config
+            .broadcasting
+            .add_connection("reverb", Reverb::new("app", "key", "secret"));
+    })
+    .with_migrations(migrations())
 }
 
 fn article_lists() -> Application {
@@ -905,4 +908,336 @@ async fn updates_need_a_key_and_a_read_only_branch() {
             "{error}"
         );
     }
+}
+
+fn navigation_app(access: &'static AtomicBool, realtime: bool) -> Application {
+    let articles = Resource::<_, User>::new(Article::query)
+        .authorize_resource_using(move |_: &User| access.load(Ordering::Relaxed))
+        .table(|table| table.columns([TextColumn::new(Article::title)]));
+    let orders = Page::new("orders").navigation_badge(|context: Context| async move {
+        let user = context.request().user::<User>().await?.expect("viewer");
+        Ok((Article::query().count().await? * user.0.unsigned_abs()).to_string())
+    });
+    let mut panel = Panel::new("admin")
+        .can_access_panel::<User>(true)
+        .resources([articles])
+        .pages([orders]);
+    if realtime {
+        panel = panel.realtime_navigation_badges(["articles"]);
+    }
+    with_realtime(common::configure([]).with_providers(move |providers| {
+        providers.add(panel.clone());
+    }))
+    .create()
+}
+
+#[laravel::test]
+async fn committed_changes_to_a_live_list_refresh_each_viewers_navigation_badges()
+-> laravel::Result<()> {
+    static ACCESS: AtomicBool = AtomicBool::new(true);
+    let app = navigation_app(&ACCESS, true);
+    let owner = User(1);
+    let page = app
+        .get("/admin/orders")
+        .acting_as(&owner)
+        .await
+        .assert_ok()
+        .assert_inertia();
+    assert_eq!(
+        page.prop("panel.navigation.0.items.0.badge"),
+        Some(&json!("0"))
+    );
+    let subscriptions = page.prop("panel.realtimeNavigationBadges").unwrap().clone();
+    assert_eq!(subscriptions.as_array().map(Vec::len), Some(1));
+    let channel = subscriptions[0]["channel"].as_str().unwrap().to_owned();
+    let read = json!({"component":"filament:navigation", "method":"getNavigation"});
+    let join = common::call(
+        "filament:navigation",
+        "filament:authorizeRealtime",
+        json!({"scope":subscriptions[0]["scope"], "socketId":"12.34"}),
+        json!({}),
+    );
+    app.post("/admin/orders")
+        .acting_as(&owner)
+        .json(join.clone())
+        .await
+        .assert_ok()
+        .assert_json_path_where("result.auth", |auth: String| auth.starts_with("key:"));
+
+    app.scope(async || {
+        let broadcasts = broadcast::fake();
+        db::transaction(async |_| {
+            create!(Article {
+                title: "Ash",
+                owner: "Ada"
+            })
+            .await?;
+            broadcasts.assert_nothing_broadcasted();
+            Ok(())
+        })
+        .await?;
+        let messages = broadcasts.broadcast_named("filament.subject.changed");
+        assert!(
+            messages
+                .iter()
+                .any(|message| message.channels == [channel.as_str()])
+        );
+        Ok::<_, laravel::Error>(())
+    })
+    .await?;
+    app.post("/admin/orders")
+        .acting_as(&owner)
+        .json(read.clone())
+        .await
+        .assert_ok()
+        .assert_json_path("result.0.items.0.badge", "1")
+        .assert_json_path("result.0.items.0.active", true);
+
+    // Another viewer joins its own subscription and reads its own counts.
+    let other = User(3);
+    app.post("/admin/orders")
+        .acting_as(&other)
+        .json(join)
+        .await
+        .assert_not_found();
+    app.post("/admin/orders")
+        .acting_as(&other)
+        .json(read.clone())
+        .await
+        .assert_ok()
+        .assert_json_path("result.0.items.0.badge", "3");
+
+    ACCESS.store(false, Ordering::Relaxed);
+    let page = app
+        .get("/admin/orders")
+        .acting_as(&owner)
+        .await
+        .assert_ok()
+        .assert_inertia();
+    assert_eq!(page.prop("panel.realtimeNavigationBadges"), None);
+    app.post("/admin/orders")
+        .acting_as(&owner)
+        .json(read)
+        .await
+        .assert_not_found();
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_navigation_stays_static_without_realtime_navigation_badges() {
+    static ACCESS: AtomicBool = AtomicBool::new(true);
+    let app = navigation_app(&ACCESS, false);
+    let owner = User(1);
+    let page = app
+        .get("/admin/orders")
+        .acting_as(&owner)
+        .await
+        .assert_ok()
+        .assert_inertia();
+    assert_eq!(page.prop("panel.realtimeNavigationBadges"), None);
+    app.post("/admin/orders")
+        .acting_as(&owner)
+        .json(json!({"component":"filament:navigation", "method":"getNavigation"}))
+        .await
+        .assert_not_found();
+}
+
+fn list_app(access: &'static AtomicBool) -> Application {
+    let articles = Resource::<_, User>::new(Article::query)
+        .authorize_resource_using(move |_: &User| access.load(Ordering::Relaxed))
+        .table(|table| table.columns([TextColumn::new(Article::title)]));
+    let open = Text::new(|context: Context| async move {
+        let user = context.request().user::<User>().await?.expect("viewer");
+        Ok((Article::query().count().await? * user.0.unsigned_abs()).to_string())
+    })
+    .key("open")
+    .realtime_list("articles");
+    let panel = Panel::new("admin")
+        .can_access_panel::<User>(true)
+        .resources([articles])
+        .pages([Page::new("settings").content([open])]);
+    with_realtime(common::configure([]).with_providers(move |providers| {
+        providers.add(panel.clone());
+    }))
+    .create()
+}
+
+#[laravel::test]
+async fn committed_changes_to_a_resource_refresh_a_realtime_list_component_for_each_viewer()
+-> laravel::Result<()> {
+    static ACCESS: AtomicBool = AtomicBool::new(true);
+    let app = list_app(&ACCESS);
+    let owner = User(1);
+    let page = app
+        .get(PAGE)
+        .acting_as(&owner)
+        .await
+        .assert_ok()
+        .assert_inertia();
+    let open = page.prop("page.schema.0").unwrap().clone();
+    assert_eq!(open["props"]["content"], "0");
+    let channel = open["realtime"]["channel"].as_str().unwrap().to_owned();
+    let refresh = common::call(
+        "open",
+        "filament:refreshSubject",
+        json!({"scope": open["realtime"]["scope"]}),
+        json!({}),
+    );
+    app.post(PAGE)
+        .acting_as(&owner)
+        .json(common::call(
+            "open",
+            "filament:authorizeRealtime",
+            json!({"scope": open["realtime"]["scope"], "socketId": "12.34"}),
+            json!({}),
+        ))
+        .await
+        .assert_ok()
+        .assert_json_path_where("result.auth", |auth: String| auth.starts_with("key:"));
+
+    app.scope(async || {
+        let broadcasts = broadcast::fake();
+        db::transaction(async |_| {
+            create!(Article {
+                title: "Ash",
+                owner: "Ada"
+            })
+            .await?;
+            broadcasts.assert_nothing_broadcasted();
+            Ok(())
+        })
+        .await?;
+        let messages = broadcasts.broadcast_named("filament.subject.changed");
+        assert!(
+            messages
+                .iter()
+                .any(|message| message.channels == [channel.as_str()])
+        );
+        Ok::<_, laravel::Error>(())
+    })
+    .await?;
+    app.post(PAGE)
+        .acting_as(&owner)
+        .json(refresh.clone())
+        .await
+        .assert_ok()
+        .assert_json_path("result.props.content", "1");
+
+    // Another viewer reads its own count through its own subscription.
+    let other = User(3);
+    app.post(PAGE)
+        .acting_as(&other)
+        .json(refresh.clone())
+        .await
+        .assert_not_found();
+    let page = app
+        .get(PAGE)
+        .acting_as(&other)
+        .await
+        .assert_ok()
+        .assert_inertia();
+    assert_eq!(page.prop("page.schema.0.props.content"), Some(&json!("3")));
+
+    ACCESS.store(false, Ordering::Relaxed);
+    let page = app
+        .get(PAGE)
+        .acting_as(&owner)
+        .await
+        .assert_ok()
+        .assert_inertia();
+    assert_eq!(page.prop("page.schema.0.props.content"), Some(&json!("1")));
+    assert_eq!(page.prop("page.schema.0.realtime"), None);
+    app.post(PAGE)
+        .acting_as(&owner)
+        .json(refresh)
+        .await
+        .assert_not_found();
+    Ok(())
+}
+
+#[laravel::test]
+async fn realtime_list_needs_a_read_only_component_and_a_model_backed_resource_table() {
+    let articles = || {
+        Resource::<_, User>::new(Article::query)
+            .table(|table| table.columns([TextColumn::new(Article::title)]))
+    };
+    let invalid: [Component; 2] = [
+        articles()
+            .get_table()
+            .key("articles")
+            .realtime_list("articles")
+            .into(),
+        Text::new("Open")
+            .key("open")
+            .subject_key("articles")
+            .realtime_list("articles")
+            .into(),
+    ];
+    for component in invalid {
+        let panel = Panel::new("admin")
+            .resources([articles()])
+            .pages([Page::new("settings").content([component])]);
+        let error = configure_panel(panel)
+            .create()
+            .boot()
+            .await
+            .expect_err("invalid list subscription");
+        assert!(
+            error.to_string().contains("realtime_list() requires"),
+            "{error}"
+        );
+    }
+
+    // The same panel renders with the table's slug, so only the slug fails the others.
+    for (slug, status) in [
+        ("articles", 200),
+        ("missing", 500),
+        ("drafts", 500),
+        ("countries", 500),
+    ] {
+        let drafts = Resource::<_, User>::new(Article::query).slug("drafts");
+        let panel = Panel::new("admin")
+            .can_access_panel::<User>(true)
+            .resources([articles()])
+            .resources([drafts])
+            .resources([Resource::from_source(
+                DataSource::new("countries")
+                    .records(|_, _| async { Ok(Vec::<Record<String>>::new()) }),
+            )])
+            .pages([
+                Page::new("settings").content([Text::new("Open").key("open").realtime_list(slug)])
+            ]);
+        let app = with_realtime(common::configure([]).with_providers(move |providers| {
+            providers.add(panel.clone());
+        }))
+        .create();
+        app.get(PAGE)
+            .acting_as(&User(1))
+            .await
+            .assert_status(status);
+    }
+}
+
+#[laravel::test]
+async fn without_realtime_list_removes_the_subscription() {
+    let articles = Resource::<_, User>::new(Article::query)
+        .table(|table| table.columns([TextColumn::new(Article::title)]));
+    let panel = Panel::new("admin")
+        .can_access_panel::<User>(true)
+        .resources([articles])
+        .pages([Page::new("settings").content([Text::new("Open")
+            .key("open")
+            .realtime_list("articles")
+            .without_realtime_list()])]);
+    let app = with_realtime(common::configure([]).with_providers(move |providers| {
+        providers.add(panel.clone());
+    }))
+    .create();
+    let page = app
+        .get(PAGE)
+        .acting_as(&User(1))
+        .await
+        .assert_ok()
+        .assert_inertia();
+    assert_eq!(page.prop("page.schema.0.realtime"), None);
 }

@@ -4,17 +4,11 @@ title: Editing records
 
 ## Registering an edit page
 
-Define your fields in `configureForm()`, register the [edit action](../actions/edit) and add `EditRecord` to `getPages()`. The `{record}` route parameter identifies the project to edit:
+Define your fields in `configureForm()` and register `EditRecord` as `edit` in `getPages()`. The `{record}` route parameter identifies the project to edit:
 
 ```php
-use Filament\Actions\EditAction;
 use Filament\Resources\Pages\EditRecord;
 use Filament\Resources\Pages\ListRecords;
-
-public function getActions(): array
-{
-    return [EditAction::make()];
-}
 
 public function getPages(): array
 {
@@ -25,7 +19,9 @@ public function getPages(): array
 }
 ```
 
-Use `$projects->getUrl('edit', ['record' => $project])` to link to the page. Set `recordTitleAttribute('name')` on the resource to show the project's name in the heading and browser title. If the title is empty or the attribute isn't readable, Filament uses the model label.
+An [edit action](../actions/edit) on another resource page for the record now opens this page instead of a modal. Use `$projects->getUrl('edit', ['record' => $project])` to link to it directly.
+
+Set `recordTitleAttribute('name')` on the resource to show the project's name in the heading and browser title. If the title is empty or the attribute isn't readable, Filament uses the model label.
 
 ## Authorizing access
 
@@ -33,7 +29,7 @@ Filament resolves the record through the [resource query](overview#restricting-r
 
 ## Customizing the saving process
 
-The page and the modal use the same `EditAction`. Configure it in `getActions()` to [change data before filling](../actions/edit#customizing-data-before-filling-the-form) or [saving](../actions/edit#customizing-data-before-saving), [replace the write](../actions/edit#customizing-the-saving-process), [run code after saving](../actions/edit#lifecycle-hooks) or [halt the save](../actions/edit#halting-the-saving-process).
+The page supplies its own `EditAction` unless you register one as `edit` in `getActions()`. Configure the registered action to [change data before filling](../actions/edit#customizing-data-before-filling-the-form) or [saving](../actions/edit#customizing-data-before-saving), [replace the write](../actions/edit#customizing-the-saving-process), [run code after saving](../actions/edit#lifecycle-hooks) or [halt the save](../actions/edit#halting-the-saving-process).
 
 **Save changes** (Ctrl+S or ⌘S) checks for [concurrent edits](../forms/persistence#resolving-concurrent-edits) before writing. If another user changed the same field, you can review both values before saving again.
 
@@ -43,13 +39,18 @@ By default, saving keeps the edit page open and shows a **Saved** notification. 
 
 When saving only a section, Filament asks the user to reload instead of redirecting if the edit URL changes or the user loses access. This keeps unsaved changes in other sections on screen.
 
-Use `successRedirectUrl()` to redirect after saving, or pass `null` to remove the redirect:
+Use `successRedirectUrl()` on the registered action to redirect after saving, or pass `null` to remove the redirect:
 
 ```php
 use Filament\Actions\EditAction;
 
-EditAction::make()
-    ->successRedirectUrl('/admin/projects');
+public function getActions(): array
+{
+    return [
+        EditAction::make()
+            ->successRedirectUrl('/admin/projects'),
+    ];
+}
 ```
 
 <DynamicSetting language="php" methods="successRedirectUrl()" expressions="server" />

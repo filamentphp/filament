@@ -20,12 +20,16 @@ use Filament\Persistence\AfterSaveException;
 use Filament\Persistence\ModelPersistence;
 use Filament\Persistence\Operation;
 use Filament\Schema as FilamentSchema;
+use Filament\Schemas\Components\Center;
+use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Fieldset;
+use Filament\Schemas\Components\Flex;
 use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
+use Filament\Schemas\Concerns\EntanglesStateWithSingularRelationship;
 use Filament\Schemas\Method;
 use Filament\Upload;
 use Illuminate\Auth\GenericUser;
@@ -50,6 +54,16 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
+
+class PersistedLayout extends Component
+{
+    use EntanglesStateWithSingularRelationship;
+
+    public function getType(): string
+    {
+        return 'post-details';
+    }
+}
 
 class PersistedOrganization extends Model {}
 
@@ -181,7 +195,7 @@ function persistenceForm(ModelPersistence $mapping, ?ModelPersistence $comments 
         TextInput::make('headline')->attribute('title')->required(),
         TextInput::make('owner')->submitted(false),
         ...($metadata === null ? [] : [Section::make('Metadata')->statePath('metadata')->relationship('metadata', persistence: $metadata)->schema([TextInput::make('summary')])]),
-        ...($comments === null ? [] : [Repeater::make('comments')->relationship('comments', persistence: $comments)->schema([
+        ...($comments === null ? [] : [Repeater::make('comments')->relationship('comments', $comments)->schema([
             TextInput::make('body')->required(),
             Repeater::make('replies')->relationship('replies', persistence: $replies ?? ModelPersistence::make()->authorizeUsing(static fn (): bool => true))
                 ->schema([TextInput::make('body')]),
@@ -2390,7 +2404,7 @@ it('rejects model operations as relationships before invoking them', function (s
 it('keeps explicit singular relationship state paths independent of setter order', function (bool $pathFirst, string $layout): void {
     $post = PersistedPost::create(['title' => 'Post']);
     $post->metadata()->create(['summary' => 'Loaded']);
-    $component = $layout::make()->key('details')->schema([TextInput::make('summary')]);
+    $component = app($layout)->key('details')->schema([TextInput::make('summary')]);
 
     if ($pathFirst) {
         $component->statePath('details')->relationship('metadata');
@@ -2402,7 +2416,7 @@ it('keeps explicit singular relationship state paths independent of setter order
     expect($form['state'])->toMatchArray(['details.summary' => 'Loaded'])->not->toHaveKey('metadata.summary');
     $this->postJson('/admin/persistence', [...persistenceEdit($form), 'state' => ['details.summary' => 'Changed']])->assertOk();
     expect($post->metadata()->sole()->summary)->toBe('Changed');
-})->with([true, false])->with([Section::class, Fieldset::class, Group::class, Grid::class]);
+})->with([true, false])->with([Section::class, Fieldset::class, Group::class, Grid::class, Flex::class, Center::class, PersistedLayout::class]);
 
 it('rejects an explicitly empty relationship state path', function (): void {
     expect(fn () => registerPersistenceForm(Form::make('form')->subject(PersistedPost::class)->persistence(postMapping())->schema([

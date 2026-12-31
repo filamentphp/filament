@@ -3,6 +3,7 @@ package filament
 import (
 	"context"
 	"database/sql"
+	"maps"
 	"reflect"
 	"slices"
 
@@ -14,13 +15,17 @@ import (
 
 // RecordSelection freezes the permitted keys and read identifiers on the server.
 type RecordSelection[T any] struct {
-	resource      *Resource[T]
+	records       *modelRecords[T]
 	owner         selectionOwner
 	request       ListOptions
 	filters       map[string]listCondition
 	targets       map[string]string
 	searchTargets map[string]selectionSearchTargets
+	table         *Table
+	tableContext  *Context
 	tableFilters  func(context.Context) (*resolvedList, error)
+	tableQuery    func() (*model.Builder[T], error)
+	models        map[string]T
 	selectable    func(context.Context, T) (bool, error)
 }
 
@@ -82,7 +87,7 @@ func (r *Resource[T]) selectRecords[K any](ctx context.Context, requested []K, a
 	if len(options) > 1 {
 		return nil, InvalidSelection("list")
 	}
-	s := &RecordSelection[T]{resource: r, owner: owner, targets: map[string]string{}}
+	s := &RecordSelection[T]{records: r.recordsForActions(), owner: owner, targets: map[string]string{}}
 	if len(options) == 1 {
 		s.request = ListOptions{List: options[0].List, Filters: cloneValue(options[0].Filters).(map[string]any)}
 	}
@@ -91,7 +96,7 @@ func (r *Resource[T]) selectRecords[K any](ctx context.Context, requested []K, a
 	if err != nil {
 		return nil, err
 	}
-	query, err := r.selectionQuery(ctx, list)
+	query, err := s.query(ctx, list)
 	if err != nil {
 		return nil, err
 	}
@@ -119,7 +124,7 @@ func (s *RecordSelection[T]) collect[K any](ctx context.Context, query *model.Bu
 		return s.capture(ctx, query, selected, true, maximum)
 	}
 	for batch := range slices.Chunk(included, 250) {
-		if err := s.capture(ctx, query.WhereIn(s.resource.key.Column, batch), selected, false, 0); err != nil {
+		if err := s.capture(ctx, query.WhereIn(s.records.key.Column, batch), selected, false, 0); err != nil {
 			return err
 		}
 	}
@@ -128,7 +133,7 @@ func (s *RecordSelection[T]) collect[K any](ctx context.Context, query *model.Bu
 }
 
 func (s *RecordSelection[T]) capture(ctx context.Context, query *model.Builder[T], selected map[string]bool, all bool, maximum int) error {
-	r := s.resource
+	r := s.records
 	for record, err := range query.LazyByID(ctx, 250) {
 		if err != nil {
 			return err
@@ -140,7 +145,7 @@ func (s *RecordSelection[T]) capture(ctx context.Context, query *model.Builder[T
 		if selected[key] == all {
 			continue
 		}
-		allowed, err := r.CanView(ctx, &record)
+		allowed, err := resourceAllowed(r.authorizeView(ctx, &record))
 		if err != nil {
 			return err
 		}
@@ -164,13 +169,33 @@ func (s *RecordSelection[T]) captureVisible(ctx context.Context, key string, rec
 	if maximum > 0 && len(s.targets) >= maximum {
 		return selectionLimitError(ctx, maximum)
 	}
-	identifier, err := s.resource.readIdentifier(ctx, &record)
+	identifier, err := s.records.host.readIdentifier(ctx, &record)
 	if err != nil {
 		return err
+	}
+	if s.models != nil {
+		if identifier == s.targets[key] {
+			s.models[key] = record
+		}
+
+		return nil
 	}
 	s.targets[key] = identifier
 
 	return nil
+}
+
+func (s *RecordSelection[T]) selectedModels(ctx context.Context) (map[string]T, error) {
+	query, err := s.tableQuery()
+	if err != nil {
+		return nil, err
+	}
+	s.models = make(map[string]T, len(s.targets))
+	if err := s.collect(ctx, query, slices.Collect(maps.Keys(s.targets)), false, 0); err != nil {
+		return nil, err
+	}
+
+	return s.models, nil
 }
 
 func currentSelectionOwner(ctx context.Context) (selectionOwner, error) {
@@ -191,7 +216,7 @@ func (s *RecordSelection[T]) validate(ctx context.Context, resource *Resource[T]
 	if err != nil {
 		return nil, err
 	}
-	if resource != s.resource || owner != s.owner || request.List != s.request.List {
+	if s.records == nil || resource == nil || resource != s.records.host || owner != s.owner || request.List != s.request.List {
 		return nil, InvalidSelection("scope")
 	}
 	if s.tableFilters != nil {
@@ -241,10 +266,20 @@ func (r *Resource[T]) selectionList(ctx context.Context, request ListOptions, fi
 	return list, nil
 }
 
-func (r *Resource[T]) selectionQuery(ctx context.Context, list *resolvedList) (*model.Builder[T], error) {
+func (s *RecordSelection[T]) query(ctx context.Context, list *resolvedList) (*model.Builder[T], error) {
+	r := s.records.host
 	query, err := r.tableQuery(ctx, list.definition, list.tab, PaginationModeDefault)
 	if err != nil {
 		return nil, err
+	}
+	if s.table != nil {
+		// Keep the verified owner but run the mandatory scopes in this target's transaction.
+		transaction := s.tableContext.Clone()
+		transaction.Context = ctx
+		query, err = s.table.restrictQuery(transaction, query, list, r.key.Column)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	return list.filteredQuery(ctx, query, r.key.Column, PaginationModeDefault)

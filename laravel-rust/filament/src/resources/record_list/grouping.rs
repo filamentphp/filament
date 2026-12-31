@@ -1,3 +1,5 @@
+#[cfg(feature = "database")]
+use std::collections::BTreeSet;
 use std::fmt;
 use std::sync::Arc;
 
@@ -170,6 +172,10 @@ pub(crate) struct Grouping<A> {
     pub direction: Direction,
     pub fixed: bool,
     pub case: Option<Arc<crate::Attribute>>,
+    /// The groupings whose values a per-record view rule may hide, which therefore can't
+    /// summarize their groups by key.
+    #[cfg(feature = "database")]
+    pub restricted: BTreeSet<&'static str>,
 }
 
 impl<A> Default for Grouping<A> {
@@ -180,6 +186,8 @@ impl<A> Default for Grouping<A> {
             direction: Direction::Asc,
             fixed: false,
             case: None,
+            #[cfg(feature = "database")]
+            restricted: BTreeSet::new(),
         }
     }
 }

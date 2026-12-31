@@ -2,11 +2,14 @@ mod column_manager;
 mod grouping;
 #[cfg(feature = "database")]
 mod picker;
+#[cfg(feature = "database")]
+mod relationship;
 mod reordering;
 #[cfg(feature = "database")]
 mod selection;
 #[cfg(feature = "database")]
 mod source;
+mod summaries;
 
 use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet};
@@ -17,7 +20,9 @@ use std::sync::Arc;
 
 use laravel::OrAbort;
 #[cfg(feature = "database")]
-use laravel::db::Builder;
+use laravel::auth::Authenticatable;
+#[cfg(feature = "database")]
+use laravel::db::{self, Builder};
 #[cfg(feature = "database")]
 use laravel::model::Model;
 #[cfg(feature = "database")]
@@ -39,6 +44,8 @@ use super::record_actions::{RecordActionSchema, RecordActions};
 use super::search::TableSearch;
 use super::{Column, Direction, FiltersLayout, IntoColumns, PaginationMode};
 use crate::actions::Action;
+#[cfg(feature = "database")]
+use crate::actions::ActionHost;
 use crate::forms::{BoxFuture, CallbackFuture, Form};
 #[cfg(feature = "database")]
 use crate::inspection;
@@ -51,8 +58,9 @@ use crate::resources::pages::{Kind, ListTab, ListTabs};
 use crate::resources::search::{ListSearch, column_searches};
 #[cfg(feature = "database")]
 use crate::resources::{
-    Attribute, Attributes, DisplayPlan, DisplaySource, ListQuery, ListSource, Paginate, RecordPage,
-    Resource,
+    Attribute, Attributes, DisplayPlan, DisplaySource, GroupWindow, IntoRelationships, ListQuery,
+    ListSource, ListSummaries, Paginate, RecordPage, Relationships, Resource, SummaryDisplay,
+    record_key,
 };
 use crate::resources::{
     AttributeName, CursorScope, IntoDefaultSort, IntoItems, InvalidSelection, ListLayers,
@@ -67,10 +75,12 @@ use column_manager::ColumnManager;
 use grouping::GroupingSettings;
 #[cfg(feature = "database")]
 pub(crate) use picker::{Picker, PickerSource};
+#[cfg(feature = "database")]
+use relationship::Relationship;
 pub(crate) use reordering::Reordering;
 use reordering::{Movement, ReorderingSettings};
 #[cfg(feature = "database")]
-use selection::{Changes, Controls, SelectionSettings};
+use selection::{Changes, Controls, InlineSelection, SelectionSettings};
 
 /// The effective filters, searches, ordering and page to load from a standalone source.
 #[derive(Clone, Debug)]
@@ -238,6 +248,28 @@ impl From<CursorPaginator<Record<String>>> for Records {
 
 type Load = Box<dyn Fn(Context, ListOptions) -> CallbackFuture<Records> + Send + Sync>;
 #[cfg(feature = "database")]
+type Related<A> = Box<dyn Fn(&A) -> Box<dyn Any> + Send + Sync>;
+#[cfg(feature = "database")]
+type SelectModels = for<'a> fn(&'a TableRequest, &'a str) -> BoxFuture<'a, InlineSelection>;
+#[cfg(feature = "database")]
+type ResolveActionHost = Box<dyn Fn(Option<&Context>) -> ActionHost + Send + Sync>;
+#[cfg(feature = "database")]
+type TabBadges<A> = for<'a> fn(&'a Table<A>, &'a Context) -> BoxFuture<'a, Map<String, Value>>;
+#[cfg(feature = "database")]
+struct Query<A> {
+    load: LoadQuery<A>,
+    action_host: ResolveActionHost,
+    model: Option<ModelQuery<A>>,
+}
+
+#[cfg(feature = "database")]
+struct ModelQuery<A> {
+    source: Option<Box<dyn Any + Send + Sync>>,
+    selected: SelectModels,
+    badges: TabBadges<A>,
+}
+
+#[cfg(feature = "database")]
 type LoadQuery<A> = Box<
     dyn for<'a> Fn(
             &'a Table<A>,
@@ -332,11 +364,19 @@ pub struct Table<A = Context> {
     reorderable_columns: Prop<bool>,
     defer_column_manager: Prop<bool>,
     persist_columns_in_session: Prop<bool>,
+    persist_filters_in_session: Prop<bool>,
+    #[cfg(feature = "database")]
+    relationship: Option<Box<Relationship>>,
+    #[cfg(feature = "database")]
+    allow_duplicates: Prop<bool>,
+    read_only: bool,
+    owner_key: Option<String>,
     pub(crate) columns: Vec<Column<A>>,
     layout: Vec<Layout<usize>>,
     stacked_on_mobile: Prop<bool>,
     pub(super) search: TableSearch<A>,
     grouping: GroupingSettings,
+    groups_only: Prop<bool>,
     pub(crate) defaults: RecordList<A>,
     standalone_defaults: Option<Box<RecordList<A>>>,
     filters_layout: Prop<Option<FiltersLayout>>,
@@ -355,7 +395,9 @@ pub struct Table<A = Context> {
     // Names a resource's records in the default empty state heading.
     pub(crate) plural_model_label: Option<String>,
     #[cfg(feature = "database")]
-    query: Option<LoadQuery<A>>,
+    query: Option<Query<A>>,
+    #[cfg(feature = "database")]
+    relationships: Option<Related<A>>,
     #[cfg(feature = "database")]
     model_connection: Option<&'static str>,
     reordering: ReorderingSettings<A>,
@@ -386,11 +428,19 @@ impl<A> Table<A> {
             reorderable_columns: false.into(),
             defer_column_manager: true.into(),
             persist_columns_in_session: true.into(),
+            persist_filters_in_session: false.into(),
+            #[cfg(feature = "database")]
+            relationship: None,
+            #[cfg(feature = "database")]
+            allow_duplicates: false.into(),
+            read_only: false,
+            owner_key: None,
             columns: Vec::new(),
             layout: Vec::new(),
             stacked_on_mobile: false.into(),
             search: TableSearch::default(),
             grouping: GroupingSettings::default(),
+            groups_only: false.into(),
             defaults: RecordList::new(),
             standalone_defaults: None,
             filters_layout: Prop::fixed(None),
@@ -408,6 +458,8 @@ impl<A> Table<A> {
             plural_model_label: None,
             #[cfg(feature = "database")]
             query: None,
+            #[cfg(feature = "database")]
+            relationships: None,
             #[cfg(feature = "database")]
             model_connection: None,
             reordering: ReorderingSettings::default(),
@@ -561,6 +613,13 @@ impl<A> Table<A> {
     #[must_use]
     pub fn persist_columns_in_session(mut self, condition: impl Into<Prop<bool>>) -> Self {
         self.persist_columns_in_session = condition.into();
+        self
+    }
+
+    /// Restores validated filter values for this table and owner from the session.
+    #[must_use]
+    pub fn persist_filters_in_session(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        self.persist_filters_in_session = condition.into();
         self
     }
 
@@ -845,21 +904,135 @@ impl<A> Table<A> {
     #[must_use]
     pub fn query<M: Model + Serialize>(mut self, query: impl Into<Prop<Builder<M>>>) -> Self
     where
-        A: Sync + 'static,
+        A: Send + Sync + 'static,
     {
-        let query = Arc::new(query.into());
         self.component.resource_reads = Arc::default();
         self.model_connection = M::META.connection;
-        self.query = Some(Box::new(move |table, context, access, arguments| {
-            let query = Arc::clone(&query);
-            Box::pin(async move {
-                let source = context.scope_query(query.resolve(context).await?)?;
-                let mode = table.layers(table.named.as_deref()).pagination_mode(access);
-                table
-                    .load(context, source, arguments, access, None, mode)
-                    .await
-            })
-        }));
+        let query = query.into();
+        self.query = Some(Query {
+            model: Some(ModelQuery {
+                source: Some(Box::new(query.clone())),
+                selected: Self::inline_selection::<M>,
+                badges: Self::tab_badges::<M>,
+            }),
+            action_host: Box::new(move |owner| ActionHost::for_query(query.clone(), owner)),
+            load: Box::new(|table, context, access, arguments| {
+                Box::pin(async move {
+                    let (source, mode) =
+                        table.query_source::<M>(context, access, arguments).await?;
+                    table
+                        .load(context, source, arguments, access, None, mode)
+                        .await
+                })
+            }),
+        });
+        self
+    }
+
+    /// Declares the direct relationships a standalone query table can read.
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn relationships<M: Model, Kind>(
+        mut self,
+        relationships: impl IntoRelationships<M, A, Kind>,
+    ) -> Self
+    where
+        A: 'static,
+    {
+        let relationships = relationships.into_relationships();
+        self.relationships = Some(Box::new(move |access| Box::new((relationships.0)(access))));
+        self
+    }
+
+    /// Removes the standalone query table's relationships.
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn without_relationships(mut self) -> Self {
+        self.relationships = None;
+        self
+    }
+
+    #[cfg(feature = "database")]
+    pub(crate) fn query_relationships<M: Model>(
+        &self,
+        access: &A,
+    ) -> laravel::Result<Relationships<M>> {
+        let Some(resolve) = &self.relationships else {
+            return Ok(Relationships::default());
+        };
+        resolve(access)
+            .downcast::<Relationships<M>>()
+            .map(|links| *links)
+            .map_err(|_| laravel::Error::msg("table relationships must belong to the query model"))
+    }
+
+    /// Adds tabs to a standalone query and selects the default when the URL omits `tab`.
+    ///
+    /// # Panics
+    /// Panics for blank, duplicate or missing default keys, or a named resource list.
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn list_tabs(
+        mut self,
+        tabs: impl IntoIterator<Item = (impl Into<String>, ListTab)>,
+        default: impl Into<String>,
+    ) -> Self {
+        let tabs = ListTabs::new(tabs, Some(default.into()));
+        assert!(
+            tabs.items
+                .iter()
+                .any(|(key, _)| Some(key.as_str()) == tabs.default_key()),
+            "the default tab must be one of the table tabs"
+        );
+        assert!(
+            tabs.items.iter().all(|(_, tab)| tab.list.is_none()),
+            "named lists require a resource table"
+        );
+        self.tabs = Some(tabs);
+        self
+    }
+
+    #[cfg(feature = "database")]
+    async fn query_source<M: Model>(
+        &self,
+        context: &Context,
+        access: &A,
+        arguments: &mut Arguments,
+    ) -> laravel::Result<(Builder<M>, PaginationMode)> {
+        let source = self
+            .query
+            .as_ref()
+            .and_then(|query| query.model.as_ref())
+            .and_then(|query| query.source.as_deref())
+            .and_then(|query| query.downcast_ref::<Prop<Builder<M>>>())
+            .or_abort(404)?;
+        let mut query = context.scope_query(source.resolve(context).await?)?;
+        if let Some(tabs) = &self.tabs {
+            let (key, tab) = arguments.active_tab(context, tabs)?;
+            if tab.list.is_some() {
+                return Err(laravel::abort(404));
+            }
+            if let Some(condition) = &tab.condition {
+                query = query.filter(condition.resolve(context).await?);
+            }
+            arguments.tab = Some(key.clone().into());
+        }
+        Ok((
+            query,
+            self.layers(self.named.as_deref()).pagination_mode(access),
+        ))
+    }
+
+    #[cfg(feature = "database")]
+    pub(crate) fn bind_resource_actions<M: Model + Serialize>(
+        mut self,
+        resource: &Resource<M, A>,
+    ) -> Self
+    where
+        A: Authenticatable,
+    {
+        let host = ActionHost::resource(resource, None, None);
+        self.query.as_mut().expect("resource query").action_host = Box::new(move |_| host.clone());
         self
     }
 
@@ -876,27 +1049,36 @@ impl<A> Table<A> {
     {
         self.component.resource_reads = Arc::new([(slug.clone(), list.clone())]);
         self.model_connection = M::META.connection;
-        self.query = Some(Box::new(move |table, context, access, arguments| {
-            let (slug, list) = (slug.clone(), list.clone());
-            Box::pin(async move {
-                let resource = context.panel.resource::<M, A>(&slug)?;
-                resource.authorize_view_any(access).await?;
-                if arguments.reorder.is_some() {
-                    arguments.check_reorder_access(
-                        resource.reorder_authorization_response(access).await?,
-                    )?;
-                }
-                let (query, source, mode) = table
-                    .resource_source(resource, context, access, arguments, list.as_deref())
-                    .await?;
-                if let Some((key, _)) = source.tab {
-                    arguments.tab = Some(Value::String(key.to_owned()));
-                }
-                table
-                    .load(context, query, arguments, access, Some(source), mode)
-                    .await
-            })
-        }));
+        self.query = Some(Query {
+            // Only authenticated tables replace this with a typed resource host.
+            action_host: Box::new(|_| ActionHost::from_extension::<M>()),
+            model: Some(ModelQuery {
+                source: None,
+                selected: Self::inline_selection::<M>,
+                badges: Self::tab_badges::<M>,
+            }),
+            load: Box::new(move |table, context, access, arguments| {
+                let (slug, list) = (slug.clone(), list.clone());
+                Box::pin(async move {
+                    let resource = context.panel.resource::<M, A>(&slug)?;
+                    resource.authorize_view_any(access).await?;
+                    if arguments.reorder.is_some() {
+                        arguments.check_reorder_access(
+                            resource.reorder_authorization_response(access).await?,
+                        )?;
+                    }
+                    let (query, source, mode) = table
+                        .resource_source(resource, context, access, arguments, list.as_deref())
+                        .await?;
+                    if let Some((key, _)) = source.tab {
+                        arguments.tab = Some(Value::String(key.to_owned()));
+                    }
+                    table
+                        .load(context, query, arguments, access, Some(source), mode)
+                        .await
+                })
+            }),
+        });
         self
     }
 
@@ -934,56 +1116,69 @@ impl<A> Table<A> {
     }
 
     #[cfg(feature = "database")]
-    pub(crate) fn list_tabs<M: Model>(
-        mut self,
-        slug: String,
-        tabs: ListTabs,
-        access: ResolveAccess<A>,
-    ) -> Self
+    pub(crate) fn resource_tabs(mut self, slug: &str, tabs: ListTabs) -> Self {
+        self.component.resource_reads = tabs
+            .items
+            .iter()
+            .map(|(_, tab)| (slug.to_owned(), tab.list.clone()))
+            .collect();
+        self.tabs = Some(tabs);
+        self
+    }
+
+    #[cfg(feature = "database")]
+    fn tab_badges<'a, M: Model + Serialize>(
+        &'a self,
+        context: &'a Context,
+    ) -> BoxFuture<'a, Map<String, Value>>
     where
         A: Send + Sync + 'static,
     {
-        let items = Arc::clone(&tabs.items);
-        self.component.resource_reads = items
-            .iter()
-            .map(|(_, tab)| (slug.clone(), tab.list.clone()))
-            .collect();
-        self.tabs = Some(tabs);
-        self.component =
-            self.component
-                .method("getTabBadges", move |context: Context, _: Value| {
-                    let slug = slug.clone();
-                    let items = Arc::clone(&items);
-                    async move {
-                        let caller = access(&context).await?;
-                        let resource = context.resource::<M, A>(&slug)?;
-                        resource.authorize_view_any(&caller).await?;
-                        let mut badges = Map::new();
-                        for item @ (key, tab) in items.iter() {
-                            if !tab.has_badge(&context).await? {
-                                continue;
-                            }
-                            let (query, _) = resource
-                                .list_query(
-                                    &caller,
-                                    resource.list_layers(tab.list.as_deref())?,
-                                    PaginationMode::Default,
-                                    &context,
-                                    Some(item),
-                                )
-                                .await?;
-                            let count = query
-                                .unordered()
-                                .select_column(M::META.key.expr())
-                                .distinct()
-                                .count()
-                                .await?;
-                            badges.insert(key.clone(), Value::String(count.to_string()));
-                        }
-                        Ok(badges)
-                    }
-                });
-        self
+        Box::pin(async move {
+            let caller = self.caller(context).await?;
+            let resource = self.resource::<M>(context)?;
+            if let Some(resource) = resource {
+                resource.authorize_view_any(&caller).await?;
+            }
+            let mut badges = Map::new();
+            for item @ (key, tab) in self.tabs.as_ref().or_abort(404)?.items.iter() {
+                if !tab.has_badge(context).await? {
+                    continue;
+                }
+                let query = if let Some(resource) = resource {
+                    resource
+                        .list_query(
+                            &caller,
+                            resource.list_layers(tab.list.as_deref())?,
+                            PaginationMode::Default,
+                            context,
+                            Some(item),
+                        )
+                        .await?
+                        .0
+                } else {
+                    let mut arguments = Arguments {
+                        tab: Some(key.clone().into()),
+                        ..Arguments::default()
+                    };
+                    self.query_source::<M>(context, &caller, &mut arguments)
+                        .await?
+                        .0
+                };
+                let layers = self.layers(self.named.as_deref());
+                let (query, links) = self.relationship_query(layers.table_query(&caller, query));
+                let keys = query
+                    .unordered()
+                    .select_column(M::META.key.expr())
+                    .distinct();
+                let count = match links {
+                    Some(links) => links.filter(M::META.key.expr().is_in(keys)).count().await?,
+                    None => keys.count().await?,
+                };
+                badges.insert(key.clone(), Value::String(count.to_string()));
+            }
+            Ok(badges)
+        })
     }
 
     /// Removes the query without changing the columns or list settings.
@@ -1228,6 +1423,59 @@ impl<A> Table<A> {
         }))
     }
 
+    async fn initial_read(&self, context: Context) -> laravel::Result<Props>
+    where
+        A: Send + Sync + 'static,
+    {
+        if self.persist_filters_in_session.resolve(&context).await?
+            && let Ok(session) = context.request().session()
+        {
+            let key = self.session_key(&context, "filters").await?;
+            if let Some(filters) = session.get::<Map<String, Value>>(&key) {
+                let input = Arguments {
+                    filters: Some(filters),
+                    ..Arguments::default()
+                };
+                match self.read(context.clone(), input).await {
+                    Err(error)
+                        if error
+                            .downcast_ref::<InvalidSelection>()
+                            .is_some_and(|field| field.0.starts_with("filters"))
+                            || error.downcast_ref::<InvalidInput>().is_some_and(|invalid| {
+                                invalid
+                                    .errors()
+                                    .keys()
+                                    .all(|field| field.starts_with("arguments.filters"))
+                            }) =>
+                    {
+                        session.forget(&key);
+                    }
+                    result => return result,
+                }
+            }
+        }
+        self.read(context, Arguments::default()).await
+    }
+
+    async fn get_records(
+        &self,
+        context: Context,
+        arguments: Arguments,
+    ) -> laravel::Result<Map<String, Value>>
+    where
+        A: Send + Sync + 'static,
+    {
+        arguments.direction()?;
+        let props = self.read(context.clone(), arguments).await?;
+        if self.persist_filters_in_session.resolve(&context).await?
+            && let Ok(session) = context.request().session()
+        {
+            let key = self.session_key(&context, "filters").await?;
+            session.put(&key, &props.values["appliedFilters"]);
+        }
+        Ok(props.values)
+    }
+
     async fn read(&self, mut context: Context, mut arguments: Arguments) -> laravel::Result<Props>
     where
         A: Send + Sync + 'static,
@@ -1238,7 +1486,7 @@ impl<A> Table<A> {
         arguments.rendering = true;
         arguments.key = None;
         let selection = self.select(context, &caller, &mut arguments).await?;
-        arguments.selected(&selection.records.rows)?;
+        arguments.selected(&selection)?;
         let trigger = if arguments.reorder.is_some() {
             self.reordering
                 .trigger(context, arguments.reordering)
@@ -1276,16 +1524,60 @@ impl<A> Table<A> {
         }
         arguments.direction()?;
         arguments.opening_url = true;
+        #[cfg(feature = "database")]
+        {
+            arguments.opening = true;
+        }
         let caller = self.caller(context).await?;
         let mut selection = self.select(context, &caller, &mut arguments).await?;
         #[cfg(feature = "database")]
         if let Some(url) = selection.view_url {
             return Ok(Value::String(url));
         }
-        let index = arguments.selected(&selection.records.rows)?.or_abort(404)?;
+        let index = arguments.selected(&selection)?.or_abort(404)?;
+        if selection.scoped_record_url && !selection.has_record_url(index) {
+            return Err(laravel::abort(404));
+        }
         Display::new(self, false)
             .open(context, selection.records.rows.swap_remove(index))
             .await
+    }
+
+    /// Renders one row, even from another page, so a dialog link can open its action.
+    async fn get_record(
+        &self,
+        mut context: Context,
+        request: Map<String, Value>,
+    ) -> laravel::Result<Value>
+    where
+        A: Send + Sync + 'static,
+    {
+        request.get("key").and_then(Value::as_str).or_abort(404)?;
+        let mut arguments: Arguments = serde_json::from_value(Value::Object(request))
+            .map_err(|_| invalid_selection_input("arguments"))?;
+        arguments.direction()?;
+        #[cfg(feature = "database")]
+        {
+            arguments.opening = true;
+        }
+        arguments.reordering = false;
+        // Only getRecords may apply new display preferences.
+        arguments.rendering = true;
+        arguments.column_manager = None;
+
+        context.columns_layout = Some(self.has_columns_layout());
+        let context = &context;
+        let caller = self.caller(context).await?;
+        let selection = self.select(context, &caller, &mut arguments).await?;
+        if let Some(index) = arguments.selected(&selection)?
+            && let Some(row) = selection.row(index)
+        {
+            let record = Display::new(self, false)
+                .render_record(context, &selection, index, Some(row), None)
+                .await?;
+            return Ok(json!({"record": record}));
+        }
+        Ok(json!({"record": null}))
     }
 
     async fn resolve_record(
@@ -1296,9 +1588,13 @@ impl<A> Table<A> {
     where
         A: Send + Sync + 'static,
     {
+        #[cfg(feature = "database")]
+        {
+            arguments.opening = true;
+        }
         let caller = self.caller(context).await?;
         let selection = self.select(context, &caller, &mut arguments).await?;
-        let Some(index) = arguments.selected(&selection.records.rows)? else {
+        let Some(index) = arguments.selected(&selection)? else {
             return Ok(None);
         };
         Ok(selection.row(index).map(|row| row.subject))
@@ -1308,10 +1604,47 @@ impl<A> Table<A> {
         self.columns.iter().any(|column| column.cell.is_editable())
     }
 
-    fn register_writes(self: &Arc<Self>, component: &mut CustomComponent)
+    fn register_get_record(self: &Arc<Self>, component: &mut CustomComponent)
     where
         A: Send + Sync + 'static,
     {
+        if self.record_actions.is_empty() {
+            return;
+        }
+        let source = Arc::clone(self);
+        let method = Method::new(move |context, arguments| {
+            let table = Arc::clone(&source);
+            async move {
+                table
+                    .get_record(context, arguments)
+                    .await
+                    .map_err(selection_error)
+            }
+        });
+        component.methods.insert("getRecord".to_owned(), method);
+    }
+
+    fn register_methods(self: &Arc<Self>, component: &mut CustomComponent)
+    where
+        A: Send + Sync + 'static,
+    {
+        #[cfg(feature = "database")]
+        if self.tabs.is_some()
+            && let Some(model) = self.query.as_ref().and_then(|query| query.model.as_ref())
+        {
+            let badges = model.badges;
+            let source = Arc::clone(self);
+            component.methods.insert(
+                "getTabBadges".to_owned(),
+                Method::new(move |context: Context, _: Value| {
+                    let table = Arc::clone(&source);
+                    async move { badges(&table, &context).await }
+                }),
+            );
+        }
+        if self.read_only {
+            return;
+        }
         if self.reordering.column.is_some() {
             let source = Arc::clone(self);
             let mut reorder = Method::new(move |context, arguments| {
@@ -1383,7 +1716,7 @@ impl<A> Table<A> {
         if !selection.manager.visible.contains(&column) {
             return Err(laravel::abort(404));
         }
-        let index = arguments.selected(&selection.records.rows)?.or_abort(404)?;
+        let index = arguments.selected(&selection)?.or_abort(404)?;
         if !self.layout.is_empty() {
             let here = selection.layout_context(context, index, None);
             let hidden =
@@ -1402,9 +1735,17 @@ impl<A> Table<A> {
         edit.access(cell, &here, &row).await?.authorize()?;
         edit.save(&here, row, input).await?;
 
-        self.refresh_record(context, &caller, arguments)
+        let result = self
+            .refresh_record(context, &caller, arguments)
             .await
-            .map_err(after_save_error)
+            .map_err(after_save_error)?;
+        #[cfg(feature = "database")]
+        if self.uses_link_keys() {
+            let mut result = result;
+            result["reload"] = true.into();
+            return Ok(result);
+        }
+        Ok(result)
     }
 
     async fn refresh_record(
@@ -1415,7 +1756,7 @@ impl<A> Table<A> {
     ) -> laravel::Result<Value> {
         arguments.edit = Some(ColumnEdit::Refresh);
         let selection = self.select(context, access, &mut arguments).await?;
-        if let Some(index) = arguments.selected(&selection.records.rows)?
+        if let Some(index) = arguments.selected(&selection)?
             && let Some(row) = selection.row(index)
         {
             let display = Display::new(self, arguments.active_reordering().is_some());
@@ -1503,6 +1844,10 @@ impl<A> Table<A> {
         Ok((list, options, scope))
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the read resolves records, summaries and props in order"
+    )]
     async fn select(
         &self,
         context: &Context,
@@ -1512,12 +1857,13 @@ impl<A> Table<A> {
         self.reordering.resolve(context, access, arguments).await?;
         #[cfg(feature = "database")]
         if let Some(query) = &self.query {
-            return query(self, context, access, arguments).await;
+            return (query.load)(self, context, access, arguments).await;
         }
         let load = self
             .records
             .as_ref()
             .ok_or_else(|| laravel::Error::msg("a standalone table needs records"))?;
+        self.check_groups_only_records(context).await?;
         let (list, mut options, scope) =
             self.standalone_options(context, access, arguments).await?;
         let mode = options.pagination_mode;
@@ -1599,7 +1945,7 @@ impl<A> Table<A> {
                     }
                     if pagination.has_more(arguments.page, list.size) {
                         options.page = arguments.page.checked_add(1).or_abort(409)?;
-                        let next = fetch(options).await?;
+                        let next = fetch(options.clone()).await?;
                         window.check_neighbor(next.rows.first(), column)?;
                     }
                 }
@@ -1619,14 +1965,49 @@ impl<A> Table<A> {
         }
         self.describe_groups(access, &list, &mut records.rows)
             .await?;
-        Ok(Selection::new(records, list, manager))
+        #[cfg(feature = "database")]
+        let picking = arguments.picker.is_some();
+        #[cfg(not(feature = "database"))]
+        let picking = false;
+        // Pickers list choices, which have no summaries.
+        let summaries = if !arguments.rendering
+            || controls_only
+            || picking
+            || arguments.opening_url
+            || arguments.active_reordering().is_some()
+        {
+            Map::new()
+        } else {
+            let visible: Vec<_> = manager
+                .visible
+                .iter()
+                .map(|&index| self.columns[index].cell.name.name)
+                .collect();
+            self.summarize_supplied(
+                context,
+                access,
+                &visible,
+                &records.rows,
+                records.pagination.as_ref(),
+                &options,
+            )
+            .await?
+        };
+        Ok(Selection {
+            summaries,
+            ..Selection::new(records, list, manager)
+        })
     }
 
     #[cfg(feature = "database")]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the page reads its records, groups and summaries in order"
+    )]
     async fn selected_records<M: Model + Serialize>(
         &self,
         context: &Context,
-        source: Builder<M>,
+        mut source: Builder<M>,
         arguments: &mut Arguments,
         access: &A,
         resource: Option<DisplaySource<'_, M, A>>,
@@ -1635,7 +2016,7 @@ impl<A> Table<A> {
     where
         A: Sync + 'static,
     {
-        let tab = resource.as_ref().and_then(|source| source.tab);
+        let tab = self.tab(arguments, context)?;
         let named = if tab.is_some() {
             resource.as_ref().and_then(|source| source.named)
         } else {
@@ -1644,6 +2025,18 @@ impl<A> Table<A> {
         let layers = self.layers(named);
         let mode = arguments.reorder_mode(mode)?;
         let mut plan = DisplayPlan::new(context, resource.as_ref(), access, self, &layers).await?;
+        let (mut page, mut cursor) = (arguments.page, arguments.cursor.clone());
+        // A dialog link can name a row on any page of the filtered list.
+        let mut link_key = None;
+        if let Some(key) = arguments.linked_key()
+            && self.relationship_links().is_some()
+        {
+            link_key = key.parse::<u64>().ok();
+            (page, cursor) = (1, None);
+        } else if let Some(key) = arguments.linked_key().and_then(record_key::<M>) {
+            source = source.filter(M::META.key.expr().eq(key));
+            (page, cursor) = (1, None);
+        }
         let paginate = |page, cursor: Option<&str>| -> laravel::Result<_> {
             let mut query = Paginate::new(
                 ListSource::Query {
@@ -1668,8 +2061,14 @@ impl<A> Table<A> {
             arguments.apply(query)
         };
 
-        let read = paginate(arguments.page, arguments.cursor.as_deref())?;
-        let prepared = read.prepare_page(Some(&plan)).await?;
+        let read = paginate(page, cursor.as_deref())?;
+        let mut prepared = read.prepare_page(Some(&plan)).await?;
+        if let Some(key) = link_key {
+            // The link join belongs to the final list query, not the child model scope.
+            prepared.query = prepared
+                .query
+                .filter(db::col("filament_links.link_key").eq(key));
+        }
         let manager = ColumnManager::resolve(context, self, &prepared.list, arguments).await?;
         if arguments.rendering && !arguments.controls_only {
             plan.project_columns(
@@ -1683,6 +2082,63 @@ impl<A> Table<A> {
                         && self.selection.check.is_some()),
             )
             .await?;
+        }
+        if mode == PaginationMode::Cursor && self.is_groups_only(context).await? {
+            return Err(laravel::Error::msg(
+                "groups-only tables need numbered or simple pagination",
+            ));
+        }
+        // Pickers list choices, which have no summaries.
+        let summaries = if arguments.rendering
+            && !arguments.controls_only
+            && !arguments.opening_url
+            // A linked record is one row, so it has no summaries.
+            && arguments.linked_key().is_none()
+            && arguments.picker.is_none()
+            && arguments.active_reordering().is_none()
+        {
+            let display = SummaryDisplay {
+                plan: &plan,
+                columns: &self.columns,
+                visible: manager
+                    .visible
+                    .iter()
+                    .map(|&index| self.columns[index].cell.name.name)
+                    .collect(),
+            };
+            read.list_summaries(&prepared, Some(&display), None).await?
+        } else {
+            None
+        };
+        let conditions = read.summary_scopes(mode)?;
+        if let Some(summaries) = &summaries
+            && summaries.can_summarize_groups()
+            && self.is_groups_only(context).await?
+        {
+            let props = self
+                .summarize_groups_only(
+                    access,
+                    summaries,
+                    conditions.1,
+                    &prepared,
+                    &plan,
+                    &paginate,
+                    arguments,
+                )
+                .await?;
+            let (props, total) = props;
+            return Ok(SelectedRecords {
+                page: RecordPage::empty(
+                    arguments.page,
+                    prepared.list.size,
+                    Pagination::Counted(total),
+                ),
+                query: prepared,
+                models: Vec::new(),
+                manager,
+                inputs: plan.inputs,
+                summaries: props,
+            });
         }
         let (mut page, mut query, mut models) = read
             .read_prepared(
@@ -1703,13 +2159,84 @@ impl<A> Table<A> {
             arguments.page = last;
             arguments.cursor = None;
         }
+        let summaries = match &summaries {
+            Some(summaries) => {
+                self.summarize_page(access, summaries, conditions, &page, arguments.page, &query)
+                    .await?
+            }
+            None => Map::new(),
+        };
         Ok(SelectedRecords {
             page,
             query,
             models,
             manager,
             inputs: plan.inputs,
+            summaries,
         })
+    }
+
+    /// Reads a page of groups in place of the records. Each group takes its title from one of
+    /// its records, read as the table reads records.
+    #[cfg(feature = "database")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the groups use the prepared list, its display and its pagination"
+    )]
+    async fn summarize_groups_only<'a, M: Model + Serialize>(
+        &self,
+        access: &A,
+        summaries: &ListSummaries<'_, M, A>,
+        has_all: bool,
+        prepared: &ListQuery<M, A>,
+        plan: &DisplayPlan<'_, M>,
+        paginate: &impl Fn(u64, Option<&str>) -> laravel::Result<Paginate<'a, M, A>>,
+        arguments: &Arguments,
+    ) -> laravel::Result<(Map<String, Value>, u64)>
+    where
+        A: Sync + 'static,
+    {
+        let which = summaries.ids();
+        let size = prepared.list.size;
+        let window = GroupWindow::Ordered {
+            direction: prepared.list.grouping.direction,
+            skip: arguments.page.saturating_sub(1).saturating_mul(size),
+            take: size,
+        };
+        let (shown, total) = summaries.groups(&which, window).await?;
+        if total == 0 {
+            return Ok((Map::new(), 0));
+        }
+        let mut titles = BTreeMap::new();
+        if !shown.is_empty() {
+            let read = paginate(1, None)?;
+            let representatives = read
+                .prepare_page(Some(plan))
+                .await?
+                .group_representatives(&shown)?;
+            let (page, _, _) = read
+                .read_prepared(representatives, Some(plan), false, None)
+                .await?;
+            for record in page.records {
+                if let Some(group) = record.group {
+                    titles.insert(record.key.to_string(), group.title);
+                }
+            }
+        }
+        let rows = shown
+            .into_iter()
+            .map(|group| {
+                let title = titles.remove(&key_text(&group.record)).unwrap_or_default();
+                (group, title)
+            })
+            .collect();
+        let all = if has_all {
+            Some(summaries.all(&which).await?)
+        } else {
+            None
+        };
+        let props = self.summarize_groups(access, summaries, rows, all.as_deref(), total > size)?;
+        Ok((props, total))
     }
 
     #[cfg(feature = "database")]
@@ -1725,7 +2252,7 @@ impl<A> Table<A> {
     where
         A: Sync + 'static,
     {
-        let tab = resource.as_ref().and_then(|source| source.tab);
+        let tab = self.tab(arguments, context)?;
         let registered = resource.as_ref().map(|source| source.resource);
         let source = match arguments
             .picker
@@ -1797,6 +2324,7 @@ impl<A> Table<A> {
             models,
             manager,
             inputs,
+            summaries,
         } = records;
         let showing_rows = !arguments.controls_only && arguments.movement.is_none();
         let interactive = !picking && showing_rows && arguments.active_reordering().is_none();
@@ -1816,14 +2344,22 @@ impl<A> Table<A> {
             && !arguments.opening_url
             && (arguments.edit.is_some() || manager.has_visible_editable_columns);
         let actions = interactive && !arguments.opening_url && !self.record_actions.is_empty();
-        let subjects = if editing || actions || view.is_some() {
+        // A custom URL must respect the related record's view policy even without row actions.
+        let scoped_record_url = interactive
+            && self.relationship.is_some()
+            && registered.is_some()
+            && matches!(self.url, Some(RecordUrl::Fixed(_) | RecordUrl::Using(_)));
+        let subjects = if editing || actions || view.is_some() || scoped_record_url {
             Some(
                 Row::models(
                     context,
                     models,
                     registered,
                     access,
-                    arguments.key.as_deref(),
+                    arguments
+                        .key
+                        .as_deref()
+                        .filter(|_| query.link_keys.is_empty()),
                     editing && !picking,
                     (matches!(arguments.edit, Some(ColumnEdit::Refresh))
                         && context.table_has_bulk_actions)
@@ -1852,7 +2388,10 @@ impl<A> Table<A> {
         let mut selection = Selection {
             inputs,
             models: subjects,
+            scoped_record_url,
             controls,
+            summaries,
+            link_keys: query.link_keys.iter().map(ToString::to_string).collect(),
             ..Selection::new(records, query.list, manager)
         };
         if let Some((resource, page)) = view {
@@ -1881,12 +2420,42 @@ impl<A> fmt::Debug for Table<A> {
 }
 
 pub(crate) trait ActionTable: Any + Send + Sync + fmt::Debug {
+    #[cfg(feature = "database")]
+    fn action_host(&self, owner: Option<&Context>) -> Option<ActionHost>;
+
+    #[cfg(feature = "database")]
+    fn selection(&self) -> Option<SelectModels>;
+
+    fn read_only(&self) -> bool;
+
+    #[cfg(feature = "database")]
+    fn uses_link_keys(&self) -> bool;
+
     fn filter_trigger(&self) -> Action;
 
     fn filters<'a>(&'a self, request: &'a TableRequest) -> BoxFuture<'a, Map<String, Value>>;
 }
 
 impl<A: Send + Sync + 'static> ActionTable for Table<A> {
+    #[cfg(feature = "database")]
+    fn action_host(&self, owner: Option<&Context>) -> Option<ActionHost> {
+        Some((self.query.as_ref()?.action_host)(owner))
+    }
+
+    #[cfg(feature = "database")]
+    fn selection(&self) -> Option<SelectModels> {
+        Some(self.query.as_ref()?.model.as_ref()?.selected)
+    }
+
+    fn read_only(&self) -> bool {
+        self.read_only
+    }
+
+    #[cfg(feature = "database")]
+    fn uses_link_keys(&self) -> bool {
+        self.relationship_links().is_some()
+    }
+
     fn filter_trigger(&self) -> Action {
         let action = Action::new("openFilters")
             .label(Prop::translated(
@@ -1927,8 +2496,6 @@ impl<A: Send + Sync + 'static> ActionTable for Table<A> {
 pub(crate) struct TableRequest {
     pub(crate) table: Arc<dyn ActionTable>,
     pub(crate) context: Context,
-    #[cfg(feature = "database")]
-    pub(crate) action: Option<Arc<str>>,
     pub(crate) input: Map<String, Value>,
 }
 
@@ -1982,7 +2549,8 @@ impl<A: Send + Sync + 'static> From<Table<A>> for Component {
         });
         let table = Arc::new(table);
         component.table = Some(table.clone());
-        table.register_writes(&mut component);
+        table.register_methods(&mut component);
+        table.register_get_record(&mut component);
         component.record_actions = table.record_action_schema();
         component = if let Some(content) = table.fixed_empty_state() {
             component.slot("emptyState", [content])
@@ -2025,7 +2593,7 @@ impl<A: Send + Sync + 'static> From<Table<A>> for Component {
         let initial = Arc::clone(&table);
         component = component.props(move |context: Context| {
             let table = Arc::clone(&initial);
-            async move { table.read(context, Arguments::default()).await }
+            async move { table.initial_read(context).await }
         });
         let records = Arc::clone(&table);
         component = component.method(
@@ -2033,11 +2601,9 @@ impl<A: Send + Sync + 'static> From<Table<A>> for Component {
             move |context: Context, arguments: Arguments| {
                 let table = Arc::clone(&records);
                 async move {
-                    arguments.direction().map_err(selection_error)?;
                     table
-                        .read(context, arguments)
+                        .get_records(context, arguments)
                         .await
-                        .map(|props| props.values)
                         .map_err(selection_error)
                 }
             },
@@ -2055,6 +2621,14 @@ impl<A: Send + Sync + 'static> From<Table<A>> for Component {
             },
         );
         component.into()
+    }
+}
+
+#[cfg(feature = "database")]
+fn key_text(key: &Value) -> String {
+    match key {
+        Value::String(text) => text.clone(),
+        key => key.to_string(),
     }
 }
 
@@ -2148,6 +2722,14 @@ struct Arguments {
     picker: Option<Picker>,
     #[serde(skip)]
     opening_url: bool,
+    /// Whether the request opens the keyed record, as an action or a record URL does.
+    #[cfg(feature = "database")]
+    #[serde(skip)]
+    opening: bool,
+    /// A dialog link names a record on any page of the list, not just the requested one.
+    #[cfg(feature = "database")]
+    #[serde(default)]
+    linked: bool,
     #[serde(skip)]
     edit: Option<ColumnEdit>,
     // Opening a URL or resolving a row or bulk action never applies display preferences.
@@ -2156,6 +2738,14 @@ struct Arguments {
 }
 
 impl Arguments {
+    /// The record a dialog link opens, which may be on any page of the filtered list.
+    #[cfg(feature = "database")]
+    fn linked_key(&self) -> Option<&str> {
+        (self.opening && self.linked && self.active_reordering().is_none())
+            .then_some(self.key.as_deref())
+            .flatten()
+    }
+
     #[cfg(feature = "database")]
     fn apply<'a, M: crate::resources::ResourceRecord, A>(
         &self,
@@ -2256,12 +2846,12 @@ impl Arguments {
         }
     }
 
-    fn selected<K: fmt::Display>(&self, rows: &[Record<K>]) -> laravel::Result<Option<usize>> {
+    fn selected<A>(&self, selection: &Selection<A>) -> laravel::Result<Option<usize>> {
         let mut keys = BTreeSet::new();
         let mut index = None;
-        for (position, row) in rows.iter().enumerate() {
-            let key = row.key.to_string();
-            if self.key.as_ref() == Some(&key) {
+        for position in 0..selection.records.rows.len() {
+            let key = selection.row_key(position);
+            if self.key.as_deref() == Some(key) {
                 index = Some(position);
             }
             if key.is_empty() || !keys.insert(key) {
@@ -2304,6 +2894,10 @@ impl Default for Arguments {
             #[cfg(feature = "database")]
             picker: None,
             opening_url: false,
+            #[cfg(feature = "database")]
+            opening: false,
+            #[cfg(feature = "database")]
+            linked: false,
             edit: None,
             rendering: false,
         }
@@ -2322,36 +2916,64 @@ struct SelectedRecords<M: Model, A> {
     models: Vec<M>,
     manager: ColumnManager,
     inputs: BTreeMap<&'static str, Vec<AttributeName>>,
+    summaries: Map<String, Value>,
 }
 
 struct Selection<A> {
     records: Records,
+    // Duplicate links identify rows and action targets, not the records passed to callbacks.
+    #[cfg(feature = "database")]
+    link_keys: Vec<String>,
     list: ResolvedList<A>,
     manager: ColumnManager,
     inputs: BTreeMap<&'static str, Vec<AttributeName>>,
     // Only custom providers use the projected record itself as the subject.
     models: Option<Vec<Option<Row>>>,
+    scoped_record_url: bool,
     view_links: BTreeSet<usize>,
     #[cfg(feature = "database")]
     view_url: Option<String>,
     #[cfg(feature = "database")]
     controls: Option<Controls>,
+    summaries: Map<String, Value>,
 }
 
 impl<A> Selection<A> {
     fn new(records: Records, list: ResolvedList<A>, manager: ColumnManager) -> Self {
         Self {
             records,
+            #[cfg(feature = "database")]
+            link_keys: Vec::new(),
             list,
             manager,
             inputs: BTreeMap::new(),
             models: None,
+            scoped_record_url: false,
             view_links: BTreeSet::new(),
             #[cfg(feature = "database")]
             view_url: None,
             #[cfg(feature = "database")]
             controls: None,
+            summaries: Map::new(),
         }
+    }
+
+    fn row_key(&self, index: usize) -> &str {
+        #[cfg(feature = "database")]
+        if !self.link_keys.is_empty() {
+            return &self.link_keys[index];
+        }
+        &self.records.rows[index].key
+    }
+
+    fn has_record_url(&self, index: usize) -> bool {
+        if self.scoped_record_url {
+            return self
+                .models
+                .as_ref()
+                .is_some_and(|rows| rows[index].is_some());
+        }
+        self.view_links.contains(&index)
     }
 
     #[cfg(feature = "database")]
@@ -2369,13 +2991,13 @@ impl<A> Selection<A> {
         let rows = &self.records.rows;
         let models = self.models.as_ref().expect("view models");
         let selected = if arguments.opening_url {
-            Some(arguments.selected(rows)?.or_abort(404)?)
+            Some(arguments.selected(self)?.or_abort(404)?)
         } else {
             None
         };
         for (index, row) in models.iter().enumerate() {
             let Some(row) = row else { continue };
-            let key = if M::META.route_key == M::META.key.name() {
+            let key = if self.link_keys.is_empty() && M::META.route_key == M::META.key.name() {
                 // The list query and `Row::models` already scoped and authorized this key.
                 let key = &rows[index].key;
                 let Some(mut destination) =
@@ -2601,8 +3223,9 @@ impl<'a, A> Display<'a, A> {
                 ..Node::default()
             });
         }
-        let mut result = json!({"key": record.key, "cells": cells});
-        if selection.view_links.contains(&index) {
+        let key = selection.row_key(index);
+        let mut result = json!({"key": key, "cells": cells});
+        if selection.has_record_url(index) {
             result["hasRecordUrl"] = true.into();
         }
         if !self.reordering
@@ -2647,9 +3270,11 @@ impl<'a, A> Display<'a, A> {
             self.actions
                 .render(
                     context,
-                    &record.key,
+                    key,
                     row.subject,
-                    matches!(self.url, RecordUrl::Disabled),
+                    // A row that links to the view page keeps that link.
+                    matches!(self.url, RecordUrl::Disabled)
+                        && !selection.view_links.contains(&index),
                     &mut result,
                 )
                 .await?;
@@ -2676,6 +3301,8 @@ impl<'a, A> Display<'a, A> {
             records,
             mut list,
             manager,
+            summaries,
+            scoped_record_url,
             ..
         } = selection;
         let pagination = records
@@ -2725,9 +3352,12 @@ impl<'a, A> Display<'a, A> {
             "appliedFilters": list.applied,
             "sort": arguments.sort, "direction": arguments.direction,
             "paginationPageOptions": list.sizes.as_ref(),
-            "hasRecordUrl": !self.reordering && !matches!(self.url, RecordUrl::Disabled),
+            "hasRecordUrl": !self.reordering && !scoped_record_url && !matches!(self.url, RecordUrl::Disabled),
         });
         pagination.append_to(&mut result, arguments.page, list.size);
+        for (name, value) in summaries {
+            result[name] = value;
+        }
         if self.explicit {
             result["hasColumnsLayout"] = true.into();
         } else if self.stacked_on_mobile.resolve(context).await? {

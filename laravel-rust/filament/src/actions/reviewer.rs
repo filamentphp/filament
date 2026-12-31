@@ -176,21 +176,32 @@ pub(super) fn bind<A: Authenticatable, M: Model + Serialize>(
                 return Ok(false);
             };
             let key = M::META.key.get(&subject).to_string();
-            let check = async {
-                let model = resource.resolve(&user, &key).await?;
-                let review = required.review(&*resource);
-                select(&fields, review.values(&user, &model).await?)?;
-                if !required.direct(&user, Some(&model), Some(&key)).await? {
-                    review
-                        .authorize_request(&user, Some(&model), Some(&key), &Data::new())
-                        .await?;
-                }
-                Ok(())
-            };
-            allowed(check.await, &[401, 403, 404])
+            can_request(&resource, &required, &fields, &user, &key).await
         }
     });
     action.review_form(form, readable);
+}
+
+// Whether `user` may run the action on the record directly or request changes to it.
+pub(super) async fn can_request<A: Authenticatable, M: Model + Serialize>(
+    resource: &Resource<M, A>,
+    required: &Required<A, M>,
+    fields: &[String],
+    user: &A,
+    key: &str,
+) -> laravel::Result<bool> {
+    let check = async {
+        let model = resource.resolve(user, key).await?;
+        let review = required.review(resource);
+        select(fields, review.values(user, &model).await?)?;
+        if !required.direct(user, Some(&model), Some(key)).await? {
+            review
+                .authorize_request(user, Some(&model), Some(key), &Data::new())
+                .await?;
+        }
+        Ok(())
+    };
+    allowed(check.await, &[401, 403, 404])
 }
 
 pub(super) struct Edit<M: Model, A> {

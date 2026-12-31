@@ -167,7 +167,7 @@ func newReviewClientIn(t *testing.T, tenant string, after func(*filament.Context
 				suggest,
 				schemas.NewTimeline().Sources([]filament.TimelineSource{actions.ApprovalsForRecord(products)}),
 			}),
-		}))
+		}), filament.NewPage("inbox").Content([]filament.Component{schemas.NewInbox().Sources(actions.ApprovalsInbox(products))}))
 	}
 	tracking := history.New().Observe(history.NewTracking[stockedProduct]().Fields("price", "stock"))
 	path := reviewPage
@@ -713,5 +713,19 @@ func TestReviewerAppliedApprovalsAllowAnotherPanelToApplyChangesOnlyForTheSameTe
 	review.apply(id, review.open(id), nil).AssertOK()
 	if entry := north.entry(north.support); entry["outcome"] != "success" || entry["reviewer"] != "Alex" || north.product()["price"] != 79 {
 		t.Fatalf("got entry %v, want the manager's edit applied in the north", entry)
+	}
+}
+
+func TestReviewerAppliedApprovalsOfferOnlyRejectingOrRequestingChangesInTheInbox(t *testing.T) {
+	review := newReviewClient(t)
+	_, id := review.suggestAndOpen(review.example.Suggestion)
+	item := review.manager.Get("/staff/inbox").AssertOK().Prop[map[string]any]("page.schema.0.schema.0")
+	if diff := gocmp.Diff(approvalInboxExample(t).AppliedByReviewerActions, inboxActions(item)); diff != "" || item["key"] != "inbox.approval-"+id {
+		t.Fatalf("got %v, want the reviewer-applied actions (-want +got):\n%s", item["key"], diff)
+	}
+	before := review.product()
+	review.manager.PostJSON("/staff/inbox", call("inbox.approval-"+id+".approve", "action", map[string]any{}, nil)).AssertNotFound()
+	if review.product()["price"] != before["price"] || review.status() != "pending" {
+		t.Fatalf("got %v (%s), want the product unchanged and the request pending", review.product(), review.status())
 	}
 }

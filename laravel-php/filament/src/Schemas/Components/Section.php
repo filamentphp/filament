@@ -9,6 +9,7 @@ use Filament\Context;
 use Filament\Expression;
 use Filament\IconSize;
 use Filament\Schema;
+use Filament\Schemas\Concerns\EntanglesStateWithSingularRelationship;
 use Filament\Schemas\Concerns\HasIcon;
 use Filament\Schemas\HeadingLevel;
 use Filament\Schemas\Slot;
@@ -17,6 +18,7 @@ use LogicException;
 
 class Section extends Component
 {
+    use EntanglesStateWithSingularRelationship;
     use HasIcon;
 
     /** @var string | Expression<string | null> | Closure(mixed ...): (string | null) | null */

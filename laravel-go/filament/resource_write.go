@@ -273,55 +273,14 @@ func (r *Resource[T]) validateAPIAttributes(ctx *Context, only []string) error {
 	if r.attributes == nil {
 		return auth.DenyAsNotFound()
 	}
-	definitions, err := r.attributes(ctx)
-	if err != nil {
-		return err
-	}
-	attributes, err := r.source.resolveAttributes(ctx, definitions, nil, false)
-	if err != nil {
-		return err
-	}
 	input := ctx.State.values()
-	record := ctx.subjectInstance()
-	var ownership, resourceOwnership *tenantOwnership[T]
+	attributes, writable, err := r.writableAPIAttributes(ctx, only, input, ctx.subjectInstance())
+	if err != nil {
+		return err
+	}
 	var target any
 	if r.source == nil {
 		target = new(T)
-		ownership, err = scopedOwnership[T](ctx)
-		if err != nil {
-			return err
-		}
-		resourceOwnership, err = r.tenantOwnership(ctx)
-		if err != nil {
-			return err
-		}
-	} else if record != nil {
-		record = record.(*Record).Attributes
-	}
-	writable := map[string]*Attribute{}
-	for _, attribute := range attributes {
-		name := attribute.name
-		if _, supplied := input[name]; !supplied && record != nil {
-			continue
-		}
-		if !isJSONAPIAttribute(name) || name == r.key.Column || ownership.ownsColumn(name) || resourceOwnership.ownsColumn(name) {
-			continue
-		}
-		if only != nil && !slices.Contains(only, name) {
-			continue
-		}
-		if r.source == nil {
-			if _, err := persistenceColumn[T](name); err != nil {
-				continue
-			}
-		}
-		allowed, err := resourceAllowed(attribute.UpdateAuthorization(ctx, record))
-		if err != nil {
-			return err
-		}
-		if allowed {
-			writable[name] = attribute
-		}
 	}
 	var invalid validation.Errors
 	for name := range input {
@@ -345,6 +304,85 @@ func (r *Resource[T]) validateAPIAttributes(ctx *Context, only []string) error {
 	}
 
 	return nil
+}
+
+// writableAPIAttributes returns the declared attributes and, by name, those
+// the caller may write. With a record, only the supplied attributes count.
+func (r *Resource[T]) writableAPIAttributes(ctx *Context, only []string, input map[string]any, record any) ([]*Attribute, map[string]*Attribute, error) {
+	definitions, err := r.attributes(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	attributes, err := r.source.resolveAttributes(ctx, definitions, nil, false)
+	if err != nil {
+		return nil, nil, err
+	}
+	var ownership, resourceOwnership *tenantOwnership[T]
+	if r.source == nil {
+		ownership, err = scopedOwnership[T](ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		resourceOwnership, err = r.tenantOwnership(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+	} else if record != nil {
+		record = record.(*Record).Attributes
+	}
+	writable := map[string]*Attribute{}
+	for _, attribute := range attributes {
+		name := attribute.name
+		if _, supplied := input[name]; !supplied && record != nil {
+			continue
+		}
+		if !isJSONAPIAttribute(name) || name == r.key.Column || ownership.ownsColumn(name) || resourceOwnership.ownsColumn(name) {
+			continue
+		}
+		if only != nil && !slices.Contains(only, name) {
+			continue
+		}
+		if r.source == nil {
+			if _, err := persistenceColumn[T](name); err != nil {
+				continue
+			}
+		}
+		allowed, err := resourceAllowed(attribute.UpdateAuthorization(ctx, record))
+		if err != nil {
+			return nil, nil, err
+		}
+		if allowed {
+			writable[name] = attribute
+		}
+	}
+
+	return attributes, writable, nil
+}
+
+// apiWritableProperties describes the attributes the caller may write without
+// a record, as the API's OpenAPI document describes them, for an agent tool.
+func (r *Resource[T]) apiWritableProperties(ctx *Context, api API, create bool) (map[string]any, error) {
+	only := api.updateOnly
+	if create {
+		only = api.createOnly
+	}
+	attributes, writable, err := r.writableAPIAttributes(ctx, only, nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	attributes = slices.DeleteFunc(attributes, func(attribute *Attribute) bool { return writable[attribute.name] == nil })
+	fields, err := r.modelFields(ctx, attributes)
+	if err != nil {
+		return nil, err
+	}
+	properties := map[string]any{}
+	for name, field := range fields {
+		if properties[name], err = api.openAPIProperty(ctx, field); err != nil {
+			return nil, err
+		}
+	}
+
+	return properties, nil
 }
 
 func (a *Attribute) validateAPIValue(ctx *Context, model any, invalid *validation.Errors) error {

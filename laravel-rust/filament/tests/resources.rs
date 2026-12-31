@@ -2,6 +2,9 @@
 
 #[path = "resources/accepted.rs"]
 mod accepted;
+#[cfg(feature = "agents")]
+#[path = "common/agent_tools.rs"]
+mod agent_tools;
 #[path = "resources/api.rs"]
 mod api;
 #[path = "resources/approvals.rs"]

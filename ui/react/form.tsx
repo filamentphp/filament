@@ -372,8 +372,6 @@ interface FormContentProps
     direct?: string
     status?: string
     saving: boolean
-    /** A failure popup summarized the errors, so fields show their own. */
-    summarized?: boolean
     formErrors?: string[]
     failure?: string | null
 }
@@ -391,7 +389,6 @@ function FormContent({
     direct,
     status,
     saving,
-    summarized,
     formErrors = [],
     failure,
     onSubmit,
@@ -413,10 +410,10 @@ function FormContent({
 
     const htmlMessageFields = useMemo(() => htmlMessageNames(schema), [schema])
     const [inlineErrors, setInlineErrors] = useState<Set<string>>()
-    const omitInlineErrors = !!direct || !!summarized || !!position
-    // Match rendered fields by name: an HTML message's text can differ from the server's error.
+    // The summary repeats only errors no field displays. Match rendered fields
+    // by name: an HTML message's text can differ from the server's error.
     useLayoutEffect(() => {
-        if (!omitInlineErrors || !Object.keys(errors).length) return
+        if (!Object.keys(errors).length) return
         const displayed = formElements<HTMLElement>(
             element.current!,
             '[data-fi-error-for]',
@@ -426,13 +423,13 @@ function FormContent({
                 Array.from(displayed, (field) => field.dataset.fiErrorFor!),
             ),
         )
-    }, [omitInlineErrors, element, errors, schema, values])
+    }, [element, errors, schema, values])
 
     const messages = new Map<string, readonly [string, boolean]>()
     for (const message of formErrors)
         messages.set(`false:${message}`, [message, false])
     for (const [name, error] of Object.entries(errors)) {
-        if (omitInlineErrors && inlineErrors?.has(name)) continue
+        if (inlineErrors?.has(name)) continue
         const html = htmlMessageFields.has(name)
         for (const message of validationMessages(error)) {
             messages.set(`${html}:${message}`, [message, html])
@@ -1428,9 +1425,6 @@ export function Form({
                         element={element}
                         direct={methodsUrl}
                         saving={status === 'saving' && !submissionBlock}
-                        summarized={
-                            status === 'invalid' && !!failureNotification
-                        }
                         failure={submissionBlock?.message ?? failure}
                         onInvalidCapture={revealInvalidControl}
                         onInputCapture={() => {
@@ -1652,7 +1646,6 @@ export function Form({
                             : (submissionBlock?.message ?? failure)
                     }
                     formErrors={Object.values(formErrors).flat()}
-                    summarized={status === 'invalid' && !!failureNotification}
                     onInputCapture={() => {
                         pendingFocus.current = null
                     }}

@@ -172,7 +172,41 @@ Reviewers approve, reject or request changes in the timeline, with an optional e
 
 The timeline calls a custom action's handler without the original page's `before()` and `after()` hooks. Put checks that must run every time in the handler. Built-in actions such as `DeleteAction` still run their own hooks.
 
-Nobody can decide their own request. Requests on selected records, requests for actions without a record and standalone requests don't appear in a record's timeline, so [record their decisions](#recording-a-decision) in your own code. Inputs use the labels from the action's form.
+Nobody can decide their own request. A request from a [delegated task](../panels/agents#proposing-changes-for-review) shows that the assistant made it on the requester's behalf. Requests on selected records and requests for actions without a record don't appear in a record's timeline, so decide them in the [inbox](#deciding-requests-in-the-inbox). Standalone requests appear in neither, so [record their decisions](#recording-a-decision) in your own code. Inputs use the labels from the action's form.
+
+## Deciding requests in the inbox
+
+Add `Approvals::inbox()` to an [inbox](../schemas/inbox) to list the pending requests for the resource's actions:
+
+```php
+use App\Filament\Resources\Orders\OrderResource;
+use Filament\Actions\Approvals;
+use Filament\Schemas\Components\Inbox;
+
+Inbox::make()
+    ->sources([Approvals::inbox(OrderResource::class)]);
+```
+
+Each request is assigned to the **Reviewers** group and appears in **Mine** for users who may decide it. They can approve, reject or request changes with an optional explanation, and **Open record** links to the record's view or edit page. Users who may only [view the request](#letting-others-view-requests) see it without decision buttons, and requesters don't see their own requests.
+
+Approve and apply [reviewer-applied changes](#letting-the-reviewer-apply-changes) in the record's timeline. The inbox only offers to reject them or request changes, and **Open record** appears only when the resource has a view or edit page, so give reviewers a way to reach the timeline. Requests for a resource nested under a parent resource aren't listed.
+
+To route requests to your own group, reassign the items the source returns. Set `mine` only for users who may decide the requests, or they'll see items in **Mine** that they can't act on:
+
+```php
+use App\Filament\Resources\Orders\OrderResource;
+use App\Models\User;
+use Filament\Actions\Approvals;
+use Filament\Context;
+use Filament\Schemas\Components\InboxItem;
+use Illuminate\Container\Attributes\CurrentUser;
+
+$refunds = static function (Context $context, #[CurrentUser] User $user): iterable {
+    foreach (Approvals::inbox(OrderResource::class)($context) as $item) {
+        yield $item->assignedToGroup('finance', 'Finance', mine: $user->can('approveRefunds'));
+    }
+};
+```
 
 ## Letting others view requests
 

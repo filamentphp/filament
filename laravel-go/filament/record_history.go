@@ -20,6 +20,7 @@ type RecordHistory[T any] struct {
 	resource       *Resource[T]
 	authorize      func(*Context, *T) error
 	recoveryAction string
+	realtime       Prop[bool]
 }
 
 // NewRecordHistory binds the source to the resource, not to a browser-provided record ID.
@@ -51,17 +52,29 @@ func (h *RecordHistory[T]) WithoutRecoveryAction() *RecordHistory[T] {
 	return h
 }
 
-// Methods exposes review and confirmation only on sources that enable recovery.
+// Realtime refreshes open timelines after a committed change to the record's
+// history. A callback's ctx holds the freshly loaded record as its subject.
+// Install realtime.Realtime and observe the model.
+func (h *RecordHistory[T]) Realtime[V bool | func(ctx *Context) (bool, error)](condition V) *RecordHistory[T] {
+	h.realtime = NewProp[bool](condition)
+
+	return h
+}
+
+// Methods exposes joining only on live sources, and review and confirmation
+// only on sources that enable recovery.
 func (h *RecordHistory[T]) Methods() map[string]Method {
-	if h.recoveryAction == "" {
-		return nil
+	methods := map[string]Method{}
+	if enabled, fixed := h.realtime.Value(); enabled || !fixed {
+		methods["authorizeRealtime"] = NewMethod(h.authorizeRealtime)
+	}
+	if h.recoveryAction != "" {
+		methods["previewRecovery"] = NewMethod(h.previewRecovery)
+		methods["recover"] = NewWriteMethod(h.recover)
+		methods["decide"] = NewWriteMethod(h.decideRecovery)
 	}
 
-	return map[string]Method{
-		"previewRecovery": NewMethod(h.previewRecovery),
-		"recover":         NewWriteMethod(h.recover),
-		"decide":          NewWriteMethod(h.decideRecovery),
-	}
+	return methods
 }
 
 // AuthorizeUsing sets an additional check on the freshly loaded record.
@@ -86,6 +99,62 @@ func (h *RecordHistory[T]) Page(ctx *Context, cursor, focus *string) (*TimelineP
 	if err != nil || target == nil {
 		return nil, err
 	}
+	page, err := h.read(target, cursor, focus)
+	if err != nil {
+		return nil, err
+	}
+	subscription, err := h.subscription(ctx, target)
+	if err != nil {
+		return nil, err
+	}
+	if subscription != nil {
+		page.Props["realtime"] = subscription
+	}
+
+	return page, nil
+}
+
+type realtimeArguments struct {
+	Scope    string `json:"scope,omitempty"`
+	SocketID string `json:"socketId,omitempty"`
+}
+
+func (h *RecordHistory[T]) authorizeRealtime(ctx *Context, arguments realtimeArguments) (any, error) {
+	target, err := h.target(ctx, false)
+	if err != nil {
+		return nil, err
+	}
+	var subscription *realtimeSubscription
+	if target != nil {
+		subscription, err = h.subscription(ctx, target)
+		if err != nil {
+			return nil, err
+		}
+	}
+	request := &methodRequest{Arguments: map[string]any{"scope": arguments.Scope, "socketId": arguments.SocketID}}
+	if !subscription.matches(request) {
+		return nil, auth.DenyAsNotFound()
+	}
+
+	return subscription.authorize(ctx, request)
+}
+
+// subscription binds the record's own channel to this source's history scope.
+func (h *RecordHistory[T]) subscription(ctx *Context, target *historyTarget) (*realtimeSubscription, error) {
+	enabled, err := h.realtime.Resolve(target.reader)
+	if err != nil || !enabled {
+		return nil, err
+	}
+	registry := laravel.ServicesOf[*subjects.Registry[Context]](ctx)
+	channel, err := registry.Channel(ctx, target.record)
+	if err != nil {
+		return nil, err
+	}
+
+	return bindSubscription(ctx, registry, channel, "history", h.resource.slug, target.scope)
+}
+
+func (h *RecordHistory[T]) read(target *historyTarget, cursor, focus *string) (*TimelinePage, error) {
 	r := target.recovery
 	if r == nil || r.approval == nil {
 		return target.entries(cursor, focus, true)
@@ -99,6 +168,7 @@ func (h *RecordHistory[T]) Page(ctx *Context, cursor, focus *string) (*TimelineP
 	}
 	page := &TimelinePage{Props: map[string]any{"scope": target.scope}}
 	if historyCursor == nil || *historyCursor != "" {
+		var err error
 		page, err = target.entries(historyCursor, focus, true)
 		if err != nil {
 			return nil, err
@@ -129,7 +199,8 @@ func (h *RecordHistory[T]) Page(ctx *Context, cursor, focus *string) (*TimelineP
 }
 
 type historyTarget struct {
-	ctx                *Context
+	ctx, reader        *Context
+	record             any
 	identity, scope    string
 	readable, redacted []string
 	recovery           *recovery
@@ -217,7 +288,7 @@ func (h *RecordHistory[T]) target(ctx *Context, lock bool) (*historyTarget, erro
 	if err != nil {
 		return nil, err
 	}
-	target := &historyTarget{ctx: reader, identity: identity, scope: scope, readable: readable, redacted: redacted}
+	target := &historyTarget{ctx: reader, reader: reader, record: record, identity: identity, scope: scope, readable: readable, redacted: redacted}
 	if h.recoveryAction != "" && memo.panel.auth != nil && auth.ID(reader) != "" && len(readable) > 0 {
 		// Only the action is independent of the timeline's surrounding form and subject.
 		target.ctx = recordContext(newContext(reader.Context, nil), record)

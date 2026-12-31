@@ -10,6 +10,7 @@ use laravel_database::db::BuilderInternals;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+use super::links::Link;
 use super::{ListQuery, ListSource, Paginate, Picker, Sort};
 use crate::Context;
 use crate::resources::{CursorScope, Pagination};
@@ -50,6 +51,7 @@ impl<M: Model, A: Sync> Paginate<'_, M, A> {
                         context.request().uri().path(),
                         table.component.resource_reads.as_ref(),
                         tab,
+                        prepared.links.is_some(),
                         context.surface_path.as_ref(),
                         context.component_key.as_deref()
                     ]),
@@ -76,7 +78,7 @@ impl<M: Model, A: Sync> Paginate<'_, M, A> {
 
     pub(super) async fn cursor_page(
         &self,
-        prepared: &ListQuery<M, A>,
+        prepared: &mut ListQuery<M, A>,
         picker: Option<&Picker>,
     ) -> laravel::Result<(Vec<M>, Pagination)>
     where
@@ -112,44 +114,40 @@ impl<M: Model, A: Sync> Paginate<'_, M, A> {
         }
         let query = query.order_by(key.expr().order(direction));
         let limit = (list.size + 1).min(i64::MAX as u64);
-        let read = async |query: db::Builder<M>, limit| match picker {
-            Some(picker) => self
-                .picker_window(picker, prepared, query, 0, limit, false)
-                .await
-                .map(|(models, _)| models),
-            None => query.limit(limit).get().await,
-        };
-        let mut models = if let Some(position) = &position {
-            let past = if ascending {
-                key.expr().gt(position.key.clone())
-            } else {
-                key.expr().lt(position.key.clone())
-            };
-            let ranges = if let Some(column) = column {
-                let nulls_last = (query.driver()? == Driver::Postgres) == ascending;
-                seek_ranges(column, position.value.as_ref(), past, ascending, nulls_last)
-            } else {
-                vec![past]
-            };
-            // An OR across the boundary can make SQLite scan all earlier index entries.
-            let mut models = Vec::new();
-            for range in ranges {
-                let remaining = limit - models.len() as u64;
-                if remaining == 0 {
-                    break;
-                }
-                models.extend(read(query.clone().filter(range), remaining).await?);
+        let ranges = cursor_ranges(&query, position.as_ref(), column, ascending)?;
+        // An OR across the boundary can make SQLite scan all earlier index entries.
+        let mut models = Vec::new();
+        for range in ranges {
+            let remaining = limit - models.len() as u64;
+            if remaining == 0 {
+                break;
             }
-            models
-        } else {
-            read(query, limit).await?
-        };
+            let mut window = query.clone();
+            if let Some(range) = range {
+                window = window.filter(range);
+            }
+            if let Some(picker) = picker {
+                let (batch, _) = self
+                    .picker_window(picker, prepared, window, 0, remaining, false)
+                    .await?;
+                models.extend(batch);
+            } else if let Some(rows) = prepared.linked(&window, direction) {
+                for link in rows.limit(remaining).get::<Link<M>>().await? {
+                    models.push(link.model);
+                    prepared.link_keys.push(link.key);
+                }
+            } else {
+                models.extend(window.limit(remaining).get().await?);
+            }
+        }
         let more = models.len() as u64 > list.size;
         if more {
             models.pop();
+            prepared.link_keys.pop();
         }
         if backwards {
             models.reverse();
+            prepared.link_keys.reverse();
         }
 
         let edge = |model: &M, backwards| {
@@ -159,6 +157,12 @@ impl<M: Model, A: Sync> Paginate<'_, M, A> {
             };
             scope.encode(Position {
                 key: key.get(model),
+                link: if backwards {
+                    prepared.link_keys.first()
+                } else {
+                    prepared.link_keys.last()
+                }
+                .copied(),
                 value,
                 backwards,
             })
@@ -180,8 +184,45 @@ impl<M: Model, A: Sync> Paginate<'_, M, A> {
 #[derive(Serialize, Deserialize)]
 struct Position<K> {
     key: K,
+    link: Option<u64>,
     value: Option<SortValue>,
     backwards: bool,
+}
+
+fn cursor_ranges<M: Model>(
+    query: &db::Builder<M>,
+    position: Option<&Position<M::Key>>,
+    column: Option<Expr>,
+    ascending: bool,
+) -> laravel::Result<Vec<Option<Condition>>> {
+    let Some(position) = position else {
+        return Ok(vec![None]);
+    };
+    let key = M::META.key;
+    let mut past = if ascending {
+        key.expr().gt(position.key.clone())
+    } else {
+        key.expr().lt(position.key.clone())
+    };
+    if let Some(link) = position.link {
+        let pivot = db::col("filament_links.link_key");
+        let later = if ascending {
+            pivot.gt(link)
+        } else {
+            pivot.lt(link)
+        };
+        past |= key.expr().eq(position.key.clone()) & later;
+    }
+    let Some(column) = column else {
+        return Ok(vec![Some(past)]);
+    };
+    let nulls_last = (query.driver()? == Driver::Postgres) == ascending;
+    Ok(
+        seek_ranges(column, position.value.as_ref(), past, ascending, nulls_last)
+            .into_iter()
+            .map(Some)
+            .collect(),
+    )
 }
 
 // Keep native bindings for dates, identifiers and exact decimals. A sparse response

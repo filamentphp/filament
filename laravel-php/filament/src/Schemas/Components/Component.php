@@ -10,6 +10,7 @@ use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Submission;
 use Filament\Persistence\ModelPersistence;
+use Filament\Resources;
 use Filament\Schema;
 use Filament\Schemas\Columns;
 use Filament\Schemas\Concerns\CanBeLazyLoaded;
@@ -19,6 +20,7 @@ use Filament\Schemas\Method;
 use Filament\Schemas\Slot;
 use Filament\Schemas\Surface;
 use Filament\Subject;
+use Filament\Tables\Table;
 use Filament\Upload;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Contracts\View\View;
@@ -61,27 +63,9 @@ abstract class Component
 
     protected string | Closure | null $relatedModel = null;
 
-    /**
-     * `$persistence` customizes how the related records load and save, as a `ModelPersistence` or a callback that
-     * receives a new one to configure, returning it or nothing.
-     *
-     * @param  bool | Expression<bool> | Closure  $condition
-     * @param  ModelPersistence | Closure(ModelPersistence): (ModelPersistence | null) | null  $persistence
-     */
-    public function relationship(string $name, bool | Expression | Closure $condition = true, ModelPersistence | Closure | null $persistence = null, string | Closure | null $relatedModel = null): static
+    /** @param ModelPersistence | Closure(ModelPersistence): (ModelPersistence | null) | null $persistence */
+    protected function configureRelationship(string $name, ModelPersistence | Closure | null $persistence): void
     {
-        if ($this instanceof Field && $relatedModel !== null) {
-            throw new LogicException('Only singular relationship layouts support a related model.');
-        }
-
-        if (is_string($relatedModel) && ! is_subclass_of($relatedModel, Model::class)) {
-            throw new LogicException('The related model must be an Eloquent model class.');
-        }
-
-        if ($this instanceof Field && $condition !== true) {
-            throw new LogicException('Only singular relationship layouts support a relationship condition.');
-        }
-
         if ($persistence instanceof Closure) {
             // Each callback configures its own object, which also identifies this relationship.
             $configured = ModelPersistence::make();
@@ -89,10 +73,6 @@ abstract class Component
         }
 
         $this->relationship = ['name' => $name, 'mapping' => $persistence];
-        $this->relationshipCondition = $condition;
-        $this->relatedModel = $relatedModel;
-
-        return $this;
     }
 
     public function getRelatedModel(Context $context): ?string
@@ -132,6 +112,8 @@ abstract class Component
 
     /** @var bool | Closure(mixed ...): bool */
     protected bool | Closure $isRealtime = false;
+
+    protected ?string $realtimeList = null;
 
     /** @var string | Closure(mixed ...): (string | null) | null */
     protected string | Closure | null $pollingInterval = null;
@@ -518,12 +500,37 @@ abstract class Component
     /** @internal */
     public function hasRealtimeConfiguration(): bool
     {
-        return $this->isRealtime !== false;
+        return $this->isRealtime !== false || $this->realtimeList !== null;
     }
 
     public function isRealtime(Context $context): bool
     {
-        return $this->evaluateBoolean($this->isRealtime, $context->inside(''));
+        return $this->realtimeList !== null || $this->evaluateBoolean($this->isRealtime, $context->inside(''));
+    }
+
+    /**
+     * Refreshes the component after committed changes to a resource's records, by class or slug.
+     *
+     * @param  class-string<Resources\Resource> | string | null  $resource
+     */
+    public function realtimeList(?string $resource): static
+    {
+        $this->realtimeList = $resource;
+
+        return $this;
+    }
+
+    public function getRealtimeList(): ?string
+    {
+        return $this->realtimeList;
+    }
+
+    /** @internal */
+    public function validateRealtimeList(): void
+    {
+        if ($this->realtimeList !== null && ($this instanceof Table || $this instanceof Form || $this->subjectKey !== null)) {
+            throw new LogicException('Use `realtimeList()` on a read-only component without `subjectKey()`. Tables follow their own resource list.');
+        }
     }
 
     /** @param string | Closure(mixed ...): (string | null) | null $interval */

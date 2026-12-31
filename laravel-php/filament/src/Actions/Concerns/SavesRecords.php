@@ -7,6 +7,7 @@ use Filament\Actions\ActionFailed;
 use Filament\Actions\ActionInterrupted;
 use Filament\Actions\ActionReceipt;
 use Filament\Actions\ActionResult;
+use Filament\Actions\ParentRelationship;
 use Filament\Actions\SaveRecord;
 use Filament\Context;
 use Filament\Expression;
@@ -19,12 +20,13 @@ use Filament\Notifications\Notification;
 use Filament\Persistence\AfterSaveException;
 use Filament\Persistence\SaveRejectedException;
 use Filament\Resources\Record;
-use Filament\Resources\Resource;
 use Filament\Schema;
 use Filament\Schemas\Tree;
 use Filament\Subject\SubjectScope;
 use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Arr;
 use LogicException;
@@ -32,6 +34,7 @@ use Throwable;
 
 trait SavesRecords
 {
+    use BelongsToParentRecord;
     use HasSource;
 
     protected ?Closure $mutateDataUsing = null;
@@ -52,18 +55,14 @@ trait SavesRecords
 
     protected string | Expression | Closure | null $redirect = null;
 
+    protected function hasModal(): bool
+    {
+        return $this->url === null;
+    }
+
     public function requiresConfirmation(bool | Expression | Closure $condition = true): static
     {
         throw new LogicException(ucfirst(static::getDefaultName()) . ' actions always open their form, so they cannot require confirmation.');
-    }
-
-    public function bindRegistration(Closure $ensureRegistered, ?Resource $resource): static
-    {
-        parent::bindRegistration($ensureRegistered, $resource);
-        $resource = $this->resource();
-        $this->actionSchema ??= $resource->getForm();
-
-        return $this;
     }
 
     public function schema(array | Schema | Closure | null $components): static
@@ -99,6 +98,12 @@ trait SavesRecords
         $this->redirect = $url ?? '';
 
         return $this;
+    }
+
+    /** @internal */
+    public function defaultSuccessRedirectUrl(string | Closure $url): void
+    {
+        $this->redirect ??= $url;
     }
 
     public function beforeFormFilled(?Closure $callback): static
@@ -139,7 +144,7 @@ trait SavesRecords
             throw new LogicException('`fillFormFromArgument()` requires an action form, not a record form.');
         }
 
-        $schema = $this->getActionSchema() ?? $this->resource()->getForm();
+        $schema = $this->getActionSchema() ?? Schema::make();
 
         if (! $schema instanceof Schema) {
             throw new LogicException('The action needs a fixed schema. Put dynamic fields inside a section.');
@@ -148,9 +153,20 @@ trait SavesRecords
         return $schema;
     }
 
+    // An embedded form can outlive a request. Resolve its dynamic model and owner on a fresh action.
+    private function forForm(Context $context): static
+    {
+        $action = clone $this;
+        $action->bindDefaults($context, null, 'record');
+
+        return $action;
+    }
+
     protected function makeActionForm(string $key): Form
     {
-        return Form::make($key)->subject($this->recordType())->schema($this->formSchema())->successNotification(null)
+        $model = $this->records?->getRecordType() ?? fn (Context $context): string => $this->forForm($context)->records($context)->getRecordType();
+
+        return Form::make($key)->subject($model)->schema($this->formSchema())->successNotification(null)
             ->submitActionUsing($this->submitForm(...), function (string $hook, Context $context): void {
                 $callback = match ($hook) {
                     'beforeFormFilled' => $this->beforeFormFilled,
@@ -166,7 +182,8 @@ trait SavesRecords
     /** @param array<string, bool> $submitted */
     private function submitForm(Context $context, FormState $source, Tree $tree, array $submitted, ?ActionReceipt $receipt): Closure
     {
-        $action = clone $this;
+        $action = $this->forForm($context);
+        $action->records($context);
         $action->formReceipt = $receipt;
         $arguments = $context->getArguments();
         $another = $this->prepareRepeat($context);
@@ -328,7 +345,7 @@ trait SavesRecords
         $resource = $this->resource();
         $declared = [];
         $attributes = $resource->declaredAttributes(declared: $declared, forRecord: true, forWrite: $data !== null);
-        $infer = $this->ensureRegistered === null && ! $declared && $resource->getSource()?->getAttributes() === [];
+        $infer = $this->hasStandaloneSource && ! $declared && $resource->getSource()?->getAttributes() === [];
         $only = $infer ? $resource->getSource()->getRecordOnly() : null;
 
         foreach ($tree->fieldsForComparison() as $entry) {
@@ -362,10 +379,12 @@ trait SavesRecords
     /** @param array<string, mixed> $parameters */
     private function saveRecord(Context $context, SaveRecord $submission, array $parameters, bool &$started): Model | Record
     {
-        $resource = $this->resource();
+        $records = $this->records($context);
+        $key = $this->checkedRecord instanceof Model ? $this->checkedRecord->getKey() : null;
+        $source = $records->resource?->getSource();
 
-        if ($resource->getSource() === null) {
-            $parameters['model'] = $resource->getModel();
+        if ($source === null) {
+            $parameters['model'] = $records->getModel();
         } elseif ($this->apiWriteContext === null) {
             $data = $this->formData($parameters['data']);
             $parameters['data'] = [];
@@ -380,7 +399,7 @@ trait SavesRecords
             $parameters['data'] = $this->evaluate($this->mutateDataUsing, $context, $parameters);
         }
 
-        if ($resource->getSource() !== null) {
+        if ($source !== null) {
             $record = $this->processSource($context, $parameters, $started);
 
             if (! $record instanceof Record) {
@@ -392,12 +411,13 @@ trait SavesRecords
             return $submission->record = $record;
         }
 
-        $connection = $resource->scopedQuery()->getModel()->getConnection();
+        $prototype = $records->scopedQuery()->getModel();
+        $connection = $prototype->getConnection();
         $this->evaluate($this->before, $context, $parameters);
         $started = true;
 
         try {
-            $result = $this->runInTransaction(function () use ($submission, $resource, $context, $parameters, $connection): Model {
+            $result = $this->runInTransaction(function () use ($submission, $records, $prototype, $context, $parameters, $connection, $key): Model {
                 if ($this->formReceipt !== null) {
                     // Laravel runs nested `afterCommit()` callbacks first. Mark the upload as saved
                     // before a failing model callback can trigger the form's upload cleanup.
@@ -406,15 +426,39 @@ trait SavesRecords
                     });
                 }
 
+                $parameters['data'] = $this->formData($parameters['data']);
+                $relationship = $this->lockParentRelationship($context, $key);
+
+                if ($relationship !== null) {
+                    if ($relationship instanceof HasMany) {
+                        $parameters['data'][$relationship->getForeignKeyName()] = $relationship->getParentKey();
+                    }
+                    $parameters['relationship'] = $relationship;
+                    $parameters['ownerRecord'] = $relationship->getParent();
+                }
+
                 $record = $submission(
-                    $resource,
+                    $records,
+                    $prototype,
                     $context,
                     $this->apiWriteContext !== null ? null : $this->formSchema(),
-                    $this->formData($parameters['data']),
+                    $parameters['data'],
                     $this->checkedRecord instanceof Model ? $this->checkedRecord : null,
                     $this->using === null ? null : fn (): mixed => $this->evaluate($this->using, $context, $parameters),
+                    $relationship,
                 );
+
+                // An inverse field or `using()` callback may already have created the link.
+                if ($relationship instanceof BelongsToMany && $this->checkedRecord === null && ! $relationship->newPivotStatementForId($record)->exists()) {
+                    $relationship->attach($record);
+                }
+
+                $savedKey = $record->getKey();
                 $this->evaluate($this->after, $context->withSubjectScope(new SubjectScope($record::class, $record)), [...$parameters, 'record' => $record, 'result' => $record]);
+
+                if ($this->parentRelationship !== null) {
+                    ParentRelationship::refreshMember($context, $records, $savedKey, $this->parentRelationship->resolve($records, lock: true));
+                }
 
                 if ($this->feedback !== null) {
                     $this->throwWriteFeedback($this->feedback);

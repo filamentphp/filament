@@ -33,6 +33,7 @@ pub(super) fn panel() -> Panel {
         Attribute::new(Article::owner),
     ]);
     let history = History::record_from_extension::<Article, Viewer>("posts")
+        .realtime(true)
         .authorize_using(|access: &Viewer, _: &Article| access.history);
     let article =
         Subject::of::<Article>().resolve_using(|_| async { Article::find_or_fail(7).await });

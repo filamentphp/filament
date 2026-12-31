@@ -25,7 +25,8 @@ use crate::{Color, Context, Schema};
 pub(super) type Data = Map<String, Value>;
 type Hook = Arc<dyn Fn(Context) -> CallbackFuture<()> + Send + Sync>;
 type Transform = Arc<dyn Fn(Context, Data) -> CallbackFuture<Data> + Send + Sync>;
-type ClaimSubmission = for<'a> fn(&'a Context, &'a str, Value) -> BoxFuture<'a, Claim>;
+type ClaimSubmission =
+    Arc<dyn for<'a> Fn(&'a Context, &'a str, Value) -> BoxFuture<'a, Claim> + Send + Sync>;
 
 type Columns = Arc<dyn Fn(Context) -> CallbackFuture<BTreeSet<&'static str>> + Send + Sync>;
 
@@ -77,6 +78,7 @@ pub(super) enum Preserve {
 #[derive(Clone)]
 pub(crate) struct ActionForm {
     claim: Option<ClaimSubmission>,
+    pub(crate) parent: Option<Arc<dyn Fn(Context) -> CallbackFuture<Context> + Send + Sync>>,
     pub(crate) columns: Option<Columns>,
     pub(super) mutate_record: Option<Transform>,
     pub(crate) failure: &'static str,
@@ -91,10 +93,17 @@ pub(crate) struct ActionForm {
     pub(super) redirect: Option<Prop<String>>,
 }
 
+impl fmt::Debug for ActionForm {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.debug_struct("ActionForm").finish_non_exhaustive()
+    }
+}
+
 impl ActionForm {
     pub(super) fn new(title: &'static str, failure: &'static str, another: bool) -> Self {
         Self {
             claim: None,
+            parent: None,
             columns: None,
             mutate_record: None,
             failure,
@@ -113,13 +122,19 @@ impl ActionForm {
     pub(super) fn on_create_page<M: Model + Serialize, A: Authenticatable>(
         mut form: Form,
         another: Option<Action>,
+        identity: Arc<()>,
         index: Prop<String>,
     ) -> Form {
         let action = Arc::make_mut(form.action.as_mut().expect("bound create form"));
-        action.claim = Some(|context, id, data| {
+        action.claim = Some(Arc::new(move |context, id, data| {
             // tenantquery:allow create: Claim the scoped action receipt before saving the form.
-            Box::pin(Attempt::<A, M>::create(context, id, data))
-        });
+            Box::pin(Attempt::<A, M>::create(
+                context,
+                Arc::clone(&identity),
+                id,
+                data,
+            ))
+        }));
         let cancel = Self::cancel(
             index,
             "filament-panels::resources/pages/create-record.form.actions.cancel.label",
@@ -167,7 +182,7 @@ impl ActionForm {
             .and_then(Value::as_str)
             .or_abort(422)?;
         let data = json!({"state": input, "arguments": arguments});
-        match self.claim.expect("create page")(context, id, data).await? {
+        match self.claim.as_ref().expect("create page")(context, id, data).await? {
             Claim::New(pending) => Ok(Some(pending)),
             Claim::Replay(receipt) => {
                 receipt.replay()?;
@@ -305,6 +320,18 @@ macro_rules! hook {
 // creates a new definition, including when only its form changes.
 macro_rules! save_action_methods {
     ($data:ident) => {
+        /// Navigates to this URL instead of opening a form.
+        #[must_use]
+        pub fn url(mut self, url: impl Into<Prop<String>>) -> Self {
+            Arc::make_mut(&mut self.action).destination = Some(url.into());
+            self
+        }
+
+        pub(crate) fn inline(mut self) -> Self {
+            Arc::make_mut(&mut self.action).source = Source::Resource;
+            self
+        }
+
         /// Changes the registered action name.
         #[must_use]
         pub fn key(mut self, key: impl Into<String>) -> Self {
@@ -392,10 +419,17 @@ macro_rules! save_action_methods {
             "Runs once validation succeeds."
         );
 
-        save_action_methods!(@redirect);
+        save_action_methods!(@form);
     };
 
     (@shared $data:ident) => {
+        /// Restricts this action in addition to the host's checks.
+        #[must_use]
+        pub fn authorize(mut self, authorized: impl Into<Prop<bool>>) -> Self {
+            self.action = Arc::new((*self.action).clone().authorize(authorized));
+            self
+        }
+
         /// Replaces the inferred trigger label.
         #[must_use]
         pub fn label(mut self, label: impl Into<Prop<String>>) -> Self {
@@ -488,9 +522,7 @@ macro_rules! save_action_methods {
             self.form.notification = None;
             self
         }
-    };
 
-    (@redirect) => {
         /// Redirects after a successful non-repeating submission.
         #[must_use]
         pub fn success_redirect_url(mut self, url: impl Into<Prop<String>>) -> Self {
@@ -506,20 +538,74 @@ macro_rules! save_action_methods {
             self.form.redirect = Some("".into());
             self
         }
+    };
 
-        fn form(&self, key: &str, schema: Schema, mapping: ModelPersistence<M>) -> Form {
+    (@form) => {
+        fn form<A: ActionAccess>(
+            &self,
+            key: &str,
+            resource: Option<&Resource<M, A>>,
+            mut mapping: crate::persistence::ModelPersistence<M>,
+        ) -> Form {
+            let mut action = self.form.clone();
+            if self.action.parent_relationship.is_some()
+                || resource.and_then(Resource::action_parent).is_some()
+            {
+                let resolve = Prebuilt::form_resolver(&self.action, resource);
+                let child = resolve.clone();
+                let definition = Arc::clone(&self.action);
+                let key = self.parent_key.clone();
+                let source = Arc::clone(&definition);
+                let binding = key.clone();
+                action.parent = Some(Arc::new(move |context| {
+                    let child = child(&context);
+                    let source = Arc::clone(&source);
+                    let binding = binding.clone();
+                    Box::pin(async move {
+                        let child = child?;
+                        let user = A::caller(&context).await?.or_abort(401)?;
+                        let records = super::ActionRecords {
+                            resource: child.as_deref(),
+                            access: &user,
+                            context: &context,
+                        };
+                        let parent = records.parent(&source, binding.as_deref())?.or_abort(404)?;
+                        let owner = (parent.resolve)(&user, false).await?.owner;
+                        Ok(context.for_action_parent(owner))
+                    })
+                }));
+                mapping.parent = Some(Arc::new(move |context, record, operation| {
+                    let owner = resolve(&context);
+                    let definition = Arc::clone(&definition);
+                    let key = key.clone();
+                    Box::pin(async move {
+                        let owner = owner?;
+                        let user = A::caller(&context).await?.or_abort(401)?;
+                        let records = super::ActionRecords {
+                            resource: owner.as_deref(),
+                            access: &user,
+                            context: &context,
+                        };
+                        records
+                            .parent(&definition, key.as_deref())?
+                            .or_abort(404)?
+                            .lock_for_save(&records, record, operation)
+                            .await
+                    })
+                }));
+            }
             let schema = match self.action.action_schema() {
                 Some(schema) => schema
                     .value()
                     .expect("a save form has a fixed root schema")
                     .clone(),
-                None => schema,
+                None => resource.map(Resource::get_form).unwrap_or_default(),
             };
             let mut form = Form::new(key)
                 .schema(schema)
                 .without_success_notification()
                 .persistence(mapping);
-            form.action = Some(Arc::new(self.form.clone()));
+            form.action = Some(Arc::new(action));
             form
         }
     };

@@ -2,7 +2,7 @@ use std::fmt;
 use std::sync::Arc;
 
 #[cfg(feature = "database")]
-use laravel::db::Builder;
+use laravel::db::{Builder, Expr};
 #[cfg(feature = "database")]
 use laravel::model::Model;
 use serde::Serialize;
@@ -33,8 +33,14 @@ pub struct RecordGroup {
 
 type FromRecord<A> = Arc<dyn Fn(&A, &Record<String>) -> Value + Send + Sync>;
 type Description<A> = Arc<dyn Fn(&A, &Record<String>, &str) -> Value + Send + Sync>;
+#[cfg(feature = "database")]
+type SummaryKey<A> = Arc<dyn Fn(&A) -> Expr + Send + Sync>;
 
 /// One grouping offered by a [`RecordList`](crate::resources::RecordList).
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "the grouping's display settings are independent"
+)]
 pub struct Group<A = crate::Context> {
     pub(crate) id: AttributeName,
     column: Option<AttributeName>,
@@ -47,6 +53,9 @@ pub struct Group<A = crate::Context> {
     description: Option<Description<A>>,
     #[cfg(feature = "database")]
     pub(crate) order: Option<Arc<Sort<A>>>,
+    #[cfg(feature = "database")]
+    summary_key: Option<SummaryKey<A>>,
+    pub(crate) summaries_in_header: bool,
 }
 
 impl<A> Group<A> {
@@ -65,6 +74,9 @@ impl<A> Group<A> {
             description: None,
             #[cfg(feature = "database")]
             order: None,
+            #[cfg(feature = "database")]
+            summary_key: None,
+            summaries_in_header: false,
         }
     }
 
@@ -218,6 +230,51 @@ impl<A> Group<A> {
         self
     }
 
+    /// Groups the summary query by the expression this returns, which must produce the same
+    /// keys as `get_key_from_record_using()`. It reads the records' columns under the model's
+    /// table name. Without it, a group with a custom key has no summaries.
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn group_query_using<E: Into<Expr>>(
+        mut self,
+        key: impl Fn(&A) -> E + Send + Sync + 'static,
+    ) -> Self {
+        self.summary_key = Some(Arc::new(move |access| key(access).into()));
+        self
+    }
+
+    /// Shows the group's summaries in its heading, aligned with the columns, instead of in a
+    /// row after its last record.
+    #[must_use]
+    pub fn summaries_in_header(mut self, condition: bool) -> Self {
+        self.summaries_in_header = condition;
+        self
+    }
+
+    /// Whether summaries can find this grouping's keys in the database.
+    #[cfg(feature = "database")]
+    pub(crate) fn can_summarize(&self) -> bool {
+        self.key.is_none() || self.summary_key.is_some()
+    }
+
+    #[cfg(feature = "database")]
+    pub(crate) fn summary_key_expression(&self, access: &A) -> Option<Expr> {
+        self.summary_key.as_ref().map(|key| key(access))
+    }
+
+    /// The key of the group whose stored value the summary query returned.
+    #[cfg(feature = "database")]
+    pub(crate) fn summary_key(&self, value: &Value) -> laravel::Result<Option<String>> {
+        let key = text(value)?;
+        Ok(if key.trim().is_empty() {
+            None
+        } else if self.date {
+            Some(day(&key, "%Y-%m-%d")?)
+        } else {
+            Some(key)
+        })
+    }
+
     pub(crate) fn describe(
         &self,
         access: &A,
@@ -283,6 +340,9 @@ impl<A> Clone for Group<A> {
             description: self.description.clone(),
             #[cfg(feature = "database")]
             order: self.order.clone(),
+            #[cfg(feature = "database")]
+            summary_key: self.summary_key.clone(),
+            summaries_in_header: self.summaries_in_header,
         }
     }
 }

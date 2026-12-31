@@ -10,6 +10,7 @@ use Filament\Models\Contracts\HasTenants;
 use Filament\Notifications\Notification;
 use Filament\Page;
 use Filament\Panel;
+use Filament\Resources\Pages\Page as ResourcePage;
 use Filament\Resources\Resource;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -174,6 +175,26 @@ it('matches uploaded headers and imports through a tracked job', function (bool 
     expect(array_pop($rows[0]))->toBe('error')->and(array_column(array_slice($rows, 1), 0))->toBe($this->cases['failed']);
     $this->actingAs(Operator::findOrFail(2))->get($url)->assertNotFound();
 })->with([true, false]);
+
+it('inherits resource permissions without registration and binds the import result to its original page', function (): void {
+    $products = Resource::make(Product::class)->pages([
+        'inventory' => ResourcePage::route('/inventory')->content([$this->action]),
+        'other' => ResourcePage::route('/other')->content([$this->action]),
+    ]);
+    Panel::make('staff')->databaseNotifications()->resources([$products])->register();
+    Route::getRoutes()->refreshNameLookups();
+    $this->url = '/staff/products/inventory';
+    $file = ($this->upload)("sku,stock\nA,9\n");
+    $response = ($this->submit)(['file' => $file, 'columnMap.sku' => 'sku', 'columnMap.stock' => 'stock', 'warehouse' => 'West'])
+        ->assertOk()->assertJsonPath('result.outcome', 'accepted');
+
+    $products->authorizeEditUsing(static fn (): bool => false);
+    Queue::pop()->fire();
+    expect(Product::sole()->stock)->toBe(1);
+    $poll = ['component' => 'import', 'method' => 'actionResult', 'arguments' => ['requestId' => $response->json('result.requestId')]];
+    $this->postJson('/staff/products/other', $poll)->assertNotFound();
+    $this->postJson($this->url, $poll)->assertOk()->assertJsonPath('result.data.failed', 1);
+});
 
 it('keeps the header offset on downloads and exposes unmapped source data only to the importer', function (): void {
     $this->action->headerOffset(1);

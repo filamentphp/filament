@@ -1,6 +1,7 @@
 //! Pages registered under a resource slug.
 
 mod list_tab;
+mod manage_related_records;
 mod view_record;
 
 use std::any::Any;
@@ -17,10 +18,12 @@ use laravel::url::RouteParam;
 use serde::Serialize;
 use url::form_urlencoded;
 
+use super::relation_managers::Relations;
 use super::{
     Record, Resource, ResourceRecord, request_extension_access, request_user_access, valid_segment,
 };
 pub use crate::Page;
+use crate::actions::{ActionHost, CreateAction, EditAction};
 #[cfg(feature = "agents")]
 use crate::agents::{Agent, Registration, ResolveSource};
 use crate::forms::Form;
@@ -31,6 +34,8 @@ use crate::props::Prop;
 use crate::tables::{ResolveAccess, Table};
 use crate::{Context, Schema};
 pub use list_tab::ListTab;
+pub(crate) use manage_related_records::Managers;
+pub use manage_related_records::{ContentTabPosition, ManageRelatedRecords};
 pub use view_record::ViewRecord;
 pub(crate) use view_record::{ViewFill, ViewPage, disabled_view_form, has_fields};
 
@@ -52,6 +57,25 @@ pub(crate) struct ListTabs {
 }
 
 impl ListTabs {
+    pub(crate) fn new(
+        tabs: impl IntoIterator<Item = (impl Into<String>, ListTab)>,
+        default: Option<String>,
+    ) -> Self {
+        let mut keys = BTreeSet::new();
+        let items = tabs
+            .into_iter()
+            .map(|(key, tab)| {
+                let key = key.into();
+                assert!(
+                    !key.trim().is_empty() && keys.insert(key.clone()),
+                    "invalid or duplicate tab key [{key}]"
+                );
+                (key, tab)
+            })
+            .collect();
+        Self { items, default }
+    }
+
     pub(crate) fn default_key(&self) -> Option<&str> {
         self.default
             .as_deref()
@@ -73,7 +97,22 @@ impl ListRecords {
     }
 }
 
-/// A resource page displaying the registered create action's form.
+/// A [`ListRecords`] page for a resource that manages its records in dialogs, without default
+/// breadcrumbs.
+#[derive(Debug)]
+pub struct ManageRecords;
+
+impl ManageRecords {
+    /// Sets the path relative to the resource slug.
+    #[must_use]
+    pub fn route(path: impl Into<String>) -> Page {
+        let mut page = ListRecords::route(path);
+        page.manages_records = true;
+        page
+    }
+}
+
+/// A resource page displaying the create action's form.
 #[derive(Debug)]
 pub struct CreateRecord;
 
@@ -87,7 +126,7 @@ impl CreateRecord {
     }
 }
 
-/// A resource page displaying the registered edit action's form.
+/// A resource page displaying the edit action's form.
 #[derive(Debug)]
 pub struct EditRecord;
 
@@ -184,18 +223,7 @@ impl Page {
     /// Panics on another kind of page or for blank or duplicate keys.
     #[must_use]
     pub fn tabs(mut self, tabs: impl IntoIterator<Item = (impl Into<String>, ListTab)>) -> Self {
-        let mut keys = BTreeSet::new();
-        self.list_tabs().items = tabs
-            .into_iter()
-            .map(|(key, tab)| {
-                let key = key.into();
-                assert!(
-                    !key.trim().is_empty() && keys.insert(key.clone()),
-                    "invalid or duplicate tab key [{key}]"
-                );
-                (key, tab)
-            })
-            .collect();
+        self.list_tabs().items = ListTabs::new(tabs, None).items;
         self
     }
 
@@ -236,6 +264,7 @@ impl Page {
         resource: &Resource<M, A>,
     ) -> Table<A> {
         self.list_table(resource, request_user_access::<A>)
+            .bind_resource_actions(resource)
     }
 
     /// Like [`get_table()`](Self::get_table), for pages registered with `pages_from_extension()`.
@@ -259,7 +288,7 @@ impl Page {
             panic!("a list table requires a list page");
         };
         let Some(default) = tabs.default_key() else {
-            return resource.table_for(None, access);
+            return resource.table_for(None, access).default_to_record_dialogs();
         };
         let (_, tab) = tabs
             .items
@@ -273,7 +302,8 @@ impl Page {
         }
         resource
             .table_for(tab.list.as_deref(), access)
-            .list_tabs::<M>(resource.slug.clone(), tabs.clone(), access)
+            .resource_tabs(&resource.slug, tabs.clone())
+            .default_to_record_dialogs()
     }
 }
 
@@ -284,14 +314,18 @@ type CreateForm<M, A> = fn(&Resource<M, A>) -> Schema;
 type EditPage<M, A> = fn(&Resource<M, A>, Page) -> (Page, PageTitle);
 type ConfigureView<M, A> = fn(&Resource<M, A>, &mut Page);
 type RecordTitle<M, A> = fn(&Resource<M, A>) -> Option<Prop<String>>;
+type BindActions<M, A> = fn(&Resource<M, A>, &mut Page, &str);
 
 pub(super) struct Pages<M: ResourceRecord, A> {
     pub(super) panels: Panels,
+    pub(super) relations: Option<Relations>,
+    pub(super) uses_extension: bool,
     routes: Vec<(String, Page)>,
     authorize: Option<AuthorizePage>,
     #[cfg(feature = "agents")]
     agent_source: Option<ResolveSource>,
     table: Option<ListTable<M, A>>,
+    bind_actions: Option<BindActions<M, A>>,
     create_form: Option<CreateForm<M, A>>,
     edit_page: Option<EditPage<M, A>>,
     view_page: Option<ConfigureView<M, A>>,
@@ -309,11 +343,14 @@ impl<M: ResourceRecord, A> Pages<M, A> {
     pub(super) fn new(label: &str) -> Self {
         Self {
             panels: Panels::default(),
+            relations: None,
+            uses_extension: false,
             routes: Vec::new(),
             authorize: None,
             #[cfg(feature = "agents")]
             agent_source: None,
             table: None,
+            bind_actions: None,
             create_form: None,
             edit_page: None,
             view_page: None,
@@ -341,12 +378,29 @@ impl<M: Model, A: 'static> Resource<M, A> {
         A: Authenticatable,
     {
         self.table_access = Some(request_user_access::<A>);
+        self.page_table = Some(Self::get_table);
+        self.pages.bind_actions = Some(|resource, page, name| {
+            // A second editor or viewer still handles its own action in a modal.
+            let current_action = match page.route_kind {
+                Some(Kind::Edit(_)) => "edit",
+                Some(Kind::View(_)) => "view",
+                _ => name,
+            };
+            page.schema.action_host =
+                Some(ActionHost::resource(resource, Some(current_action), None));
+            if let Some(header) = page.header_actions.as_deref_mut() {
+                header.action_host = Some(ActionHost::resource(
+                    resource,
+                    Some(current_action),
+                    page.route_kind.as_ref(),
+                ));
+            }
+        });
         self.pages.create_form =
             Some(|resource| Schema::new([resource.get_create_form_content_component()]));
         self.pages.edit_page = Some(Self::edit_page);
         self.with_pages(
             pages,
-            #[cfg(feature = "agents")]
             false,
             |context, slug, creating| {
                 Box::pin(async move {
@@ -356,7 +410,7 @@ impl<M: Model, A: 'static> Resource<M, A> {
                     context
                         .panel
                         .resource::<M, A>(slug)?
-                        .page_access(&user, creating)
+                        .page_access(context, &user, creating)
                         .await
                 })
             },
@@ -364,10 +418,10 @@ impl<M: Model, A: 'static> Resource<M, A> {
         )
     }
 
-    /// Builds the registered create form for a custom create page layout.
+    /// Builds the create form for a custom create page layout.
     ///
     /// # Panics
-    /// Panics if the resource has no registered create action.
+    /// Panics if the registered `create` action isn't a create action.
     #[must_use]
     pub fn get_create_form_content_component(&self) -> Form
     where
@@ -390,15 +444,20 @@ impl<M: Model, A: 'static> Resource<M, A> {
                 resource.accessible_index_url(&context).await
             }
         });
-        self.action("create")
+        let action = if self.actions.definition("create").is_some() {
+            self.action("create")
+        } else {
+            CreateAction::new().inline().place(Some(self))
+        };
+        action
             .expect("register CreateAction::new() on the resource to use a create page")
-            .into_create_page_form::<M, A>(self.cancel_url(), redirect)
+            .into_create_page_form::<M, A>(Arc::clone(&self.identity), self.cancel_url(), redirect)
     }
 
-    /// Builds the registered edit form for a custom edit page layout.
+    /// Builds the edit form for a custom edit page layout.
     ///
     /// # Panics
-    /// Panics if the resource has no registered edit action.
+    /// Panics if the registered `edit` action isn't an edit action.
     #[must_use]
     pub fn get_edit_form_content_component(&self) -> Form
     where
@@ -434,7 +493,12 @@ impl<M: Model, A: 'static> Resource<M, A> {
                 })
             }
         });
-        self.action("edit")
+        let action = if self.actions.definition("edit").is_some() {
+            self.action("edit")
+        } else {
+            EditAction::new().inline().place(Some(self))
+        };
+        action
             .expect("register EditAction::new() on the resource to use an edit page")
             .into_edit_page_form(self.cancel_url(), redirect)
     }
@@ -537,7 +601,7 @@ impl<M: Model, A: 'static> Resource<M, A> {
         assert!(
             self.actions
                 .definition("edit")
-                .is_some_and(|action| action.is_edit()),
+                .is_none_or(|action| action.is_edit()),
             "register EditAction::new() on the resource to use an edit page"
         );
         let page_form = match &page.route_kind {
@@ -600,12 +664,8 @@ impl<M: Model, A: 'static> Resource<M, A> {
         let mut bound = context.for_record(Some(record));
         bound.page_record = bound.subject_instance();
         if access.allowed()
-            && !self
-                .actions
-                .definition("edit")
-                .expect("registered edit action")
-                .is_authorized(&bound)
-                .await?
+            && let Some(action) = self.actions.definition("edit")
+            && !action.is_authorized(&bound).await?
         {
             return Ok((bound, Access::deny_with_status(403)));
         }
@@ -656,6 +716,33 @@ impl<M: Model, A: 'static> Resource<M, A> {
         }))
     }
 
+    /// Whether the named page binds this record and permits the current caller.
+    ///
+    /// # Errors
+    /// Returns a policy or record resolution failure.
+    pub async fn can_access_record_page(
+        &self,
+        context: &Context,
+        name: &str,
+        record: &M,
+    ) -> laravel::Result<bool>
+    where
+        M: Serialize,
+        A: Send + Sync,
+    {
+        let Some(page) = context.panel.resource_page(&self.slug, name) else {
+            return Ok(false);
+        };
+        let Some(caller) = self.table_access else {
+            return Ok(false);
+        };
+        let access = caller(context).await?;
+        Ok(self
+            .authorized_record_page_key(context, page, &access, record)
+            .await?
+            .is_some())
+    }
+
     pub(crate) async fn authorized_record_page_key(
         &self,
         context: &Context,
@@ -702,11 +789,14 @@ impl<M: Model, A: 'static> Resource<M, A> {
         A: Send + Sync,
     {
         self.table_access = Some(request_extension_access::<A>);
+        self.page_table = Some(Self::get_table_from_extension);
+        self.pages.bind_actions = Some(|_, page, _| {
+            page.schema.action_host = Some(ActionHost::from_extension::<M>());
+        });
         self.pages.create_form = None;
         self.pages.edit_page = None;
         self.with_pages(
             pages,
-            #[cfg(feature = "agents")]
             true,
             |context, slug, creating| {
                 Box::pin(async move {
@@ -716,7 +806,7 @@ impl<M: Model, A: 'static> Resource<M, A> {
                     context
                         .panel
                         .resource::<M, A>(slug)?
-                        .page_access(access, creating)
+                        .page_access(context, access, creating)
                         .await
                 })
             },
@@ -724,9 +814,19 @@ impl<M: Model, A: 'static> Resource<M, A> {
         )
     }
 
-    async fn page_access(&self, user: &A, creating: bool) -> laravel::Result<Access> {
+    async fn page_access(
+        &self,
+        context: &Context,
+        user: &A,
+        creating: bool,
+    ) -> laravel::Result<Access> {
         let access = self.view_any_authorization_response(user).await?;
         if creating && access.allowed() {
+            if let Some(action) = self.actions.definition("create")
+                && !action.is_authorized(context).await?
+            {
+                return Ok(Access::deny_with_status(403));
+            }
             return self.create_authorization_response(user).await;
         }
         Ok(access)
@@ -735,7 +835,7 @@ impl<M: Model, A: 'static> Resource<M, A> {
     fn with_pages(
         mut self,
         pages: impl IntoIterator<Item = (impl Into<String>, Page)>,
-        #[cfg(feature = "agents")] uses_extension: bool,
+        uses_extension: bool,
         authorize: AuthorizePage,
         table: ListTable<M, A>,
     ) -> Self
@@ -743,6 +843,7 @@ impl<M: Model, A: 'static> Resource<M, A> {
         M: Serialize + RouteModel<Key: IntoExpr> + RouteParam,
         A: Send + Sync,
     {
+        self.pages.uses_extension = uses_extension;
         self.pages.view_page = Some(Self::configure_view_page);
         self.pages.record_title = Some(Self::record_title_prop);
         self.pages.bind_record = Some(|context| {
@@ -761,6 +862,10 @@ impl<M: Model, A: 'static> Resource<M, A> {
             })
         });
         self.pages.route_key = Some(RouteParam::to_route_param);
+        #[cfg(feature = "agents")]
+        {
+            self.agent_tools = Some(super::api::tools::Handlers::new());
+        }
         self.page_routes(
             pages,
             authorize,
@@ -781,7 +886,16 @@ impl Resource<Record<String>, Context> {
     /// # Panics
     /// Panics for invalid routes, unknown lists or model-only page types.
     #[must_use]
-    pub fn pages(self, pages: impl IntoIterator<Item = (impl Into<String>, Page)>) -> Self {
+    pub fn pages(mut self, pages: impl IntoIterator<Item = (impl Into<String>, Page)>) -> Self {
+        self.pages.bind_actions = Some(|resource, page, _| {
+            page.schema.action_host = Some(ActionHost::source(resource, false));
+            if let Some(header) = page.header_actions.as_deref_mut() {
+                header.action_host = Some(ActionHost::source(
+                    resource,
+                    matches!(page.route_kind, Some(Kind::List(_))),
+                ));
+            }
+        });
         self.page_routes(
             pages,
             |context, slug, _| {
@@ -812,6 +926,59 @@ impl Resource<Record<String>, Context> {
                 },
             },
         )
+    }
+}
+
+impl<M: Model, A: 'static> Resource<M, A> {
+    pub(crate) async fn can_access_action_page(
+        &self,
+        context: &Context,
+        name: &str,
+    ) -> laravel::Result<bool>
+    where
+        M: Serialize,
+        A: Authenticatable,
+    {
+        let page = context
+            .panel
+            .resource_page(&self.slug, name)
+            .or_abort(404)?;
+        if name == "create" {
+            let Some(destination) = origin::destination(context, page, None, None).await? else {
+                return Ok(false);
+            };
+            return page.can_access(&destination).await;
+        }
+        let user = context.request().user::<A>().await?.or_abort(401)?;
+        let record = context.subject::<M>()?.or_abort(404)?;
+        Ok(self
+            .authorized_record_page_key(context, page, &user, &record)
+            .await?
+            .is_some())
+    }
+
+    pub(crate) fn action_url(&self, page: &'static str) -> Option<Prop<String>> {
+        let (_, destination) = self.pages.routes.iter().find(|(name, _)| name == page)?;
+        if page == "create" {
+            return (!destination.slug().contains("{record}")).then(|| self.page_url(page, true));
+        }
+        if !destination.slug().contains("{record}") {
+            return None;
+        }
+        let param = self.pages.route_key?;
+        let identity = Arc::clone(&self.identity);
+        Some(Prop::from(move |context: Context| {
+            let resource = context.resource_by_identity::<M, A>(&identity);
+            async move {
+                let record = context.subject::<M>()?.or_abort(404)?;
+                resource?
+                    .url()
+                    .context(&context)
+                    .page(page)
+                    .record(param(&record))
+                    .build()
+            }
+        }))
     }
 }
 
@@ -953,6 +1120,14 @@ impl<M: ResourceRecord, A: 'static> Resource<M, A> {
         self
     }
 
+    #[cfg(feature = "agents")]
+    pub(super) fn default_agent(&self) -> Option<&crate::agents::RegisteredAgent> {
+        match &self.pages.defaults.agent {
+            Registration::Resource(agent) => Some(agent),
+            _ => None,
+        }
+    }
+
     /// Disables the panel agent unless a page overrides the setting.
     #[cfg(feature = "agents")]
     #[must_use]
@@ -1072,7 +1247,7 @@ impl<M: ResourceRecord, A: 'static> Resource<M, A> {
             .unwrap_or_else(|| self.pages.label.plural())
     }
 
-    pub(super) fn title_case_plural_label(&self) -> String {
+    pub(crate) fn title_case_plural_label(&self) -> String {
         let mut label = self.plural_label();
         if self.pages.title_case {
             label = label
@@ -1096,12 +1271,6 @@ impl<M: ResourceRecord, A: 'static> Resource<M, A> {
         let label = self.title_case_plural_label();
         let defaults = self.pages.defaults.clone().title(&label);
         let index_url = self.page_url("index", false);
-        let create = self
-            .pages
-            .routes
-            .iter()
-            .any(|(name, page)| name == "create" && matches!(page.route_kind, Some(Kind::Create)))
-            .then(|| self.page_url("create", true));
         self.pages
             .routes
             .iter()
@@ -1113,11 +1282,6 @@ impl<M: ResourceRecord, A: 'static> Resource<M, A> {
                         if !page.has_content {
                             let schema = self.pages.table.expect("list table")(self, &page);
                             page = page.content(schema);
-                        }
-                        if let (Some(url), Some(actions)) = (&create, &mut page.header_actions) {
-                            for component in Arc::make_mut(&mut actions.components) {
-                                component.link_to_create_page(&self.identity, url);
-                            }
                         }
                         PageTitle::Fixed(label.clone())
                     }
@@ -1147,10 +1311,29 @@ impl<M: ResourceRecord, A: 'static> Resource<M, A> {
                         page.bind_record = self.pages.bind_record;
                         let title = self.pages.record_title.expect("record title");
                         page.route_kind = Some(Kind::Record(title(self)));
-                        PageTitle::Fixed(name.headline())
+                        if let Some(related) = &page.managers.related {
+                            page.breadcrumb.get_or_insert_with(|| related.label.clone());
+                            PageTitle::Translated(
+                                "filament-panels::resources/pages/manage-related-records.title",
+                                vec![
+                                    ("label", self.title_case_label()),
+                                    ("relationship", related.label.clone()),
+                                ],
+                            )
+                        } else {
+                            PageTitle::Fixed(name.headline())
+                        }
                     }
                     Kind::Custom => PageTitle::Fixed(name.headline()),
                 };
+                if let Some(bind) = self.pages.bind_actions {
+                    bind(self, &mut page, name);
+                }
+                if matches!(kind, Kind::View(_) | Kind::Edit(_))
+                    && page.managers.relations.is_none()
+                {
+                    page.managers.relations.clone_from(&self.pages.relations);
+                }
                 let resource = ResourcePage {
                     slug: self.slug.clone(),
                     name: name.clone(),

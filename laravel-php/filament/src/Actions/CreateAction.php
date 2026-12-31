@@ -13,19 +13,15 @@ use Filament\Forms\FormState;
 use Filament\Heroicon;
 use Filament\Inspection;
 use Filament\Localization;
-use Filament\Panel;
 use Filament\Resources\DataSource;
-use Filament\Resources\Pages\CreateRecord;
-use Filament\Resources\Pages\EditRecord;
 use Filament\Resources\Record;
-use Filament\Resources\Resource;
 use Filament\Schema;
 use Filament\Schemas\Tree;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Database\Eloquent\Model;
 use LogicException;
 
-class CreateAction extends ResourceAction
+class CreateAction extends RecordAction
 {
     use SavesRecords;
 
@@ -48,7 +44,8 @@ class CreateAction extends ResourceAction
     public static function make(?string $key = null): static
     {
         return parent::make($key ?? static::getDefaultName())->action(SaveRecord::class)
-            ->label(static fn (CreateAction $action): string => Localization::get('filament-actions::create.single.label', ['label' => $action->resource()->getModelLabel()]))
+            ->openFromUrl()
+            ->label(static fn (CreateAction $action): string => Localization::get('filament-actions::create.single.label', ['label' => $action->records()->getModelLabel()]))
             ->successNotificationTitle(static fn (): string => Localization::get(static::SUCCESS_TITLE_KEY));
     }
 
@@ -62,9 +59,9 @@ class CreateAction extends ResourceAction
         return $source->create($this->formData($data), $tenant);
     }
 
-    protected function resourceAuthorizationResponse(Resource $resource, Model | Record | null $record): Response
+    protected function recordAccess(Model | Record | null $record): Response
     {
-        return $resource->getCreateAuthorizationResponse();
+        return $this->records()->authorization('create');
     }
 
     /** @param bool | Expression<bool> | Closure $condition */
@@ -112,7 +109,7 @@ class CreateAction extends ResourceAction
 
     protected function makeForm(string $key): Form
     {
-        return $this->makeActionForm($key)->hidden(fn (Context $context): bool => ! $this->isAuthorized($context));
+        return $this->makeActionForm($key)->hidden(fn (Context $context): bool => ! $this->forForm($context)->isAuthorized($context));
     }
 
     private function prepareRepeat(Context $context): ?Closure
@@ -124,24 +121,6 @@ class CreateAction extends ResourceAction
         abort_unless($this->evaluateBoolean($this->canCreateAnother, $context), 403);
 
         return $this->preservedValues(...);
-    }
-
-    /** @internal */
-    public function forListPage(Resource $resource): static
-    {
-        if ($this->resource !== $resource || ($this->getRegistration()[1] ?? null) !== 'create' || ! (($resource->getPages()['create'] ?? null) instanceof CreateRecord)) {
-            return $this;
-        }
-
-        $link = clone $this;
-        $link->url = static fn (): string => $resource->getUrl('create');
-
-        return $link;
-    }
-
-    protected function hasModal(): bool
-    {
-        return $this->url === null;
     }
 
     /** @return array<string, Operand> | Closure(mixed ...): array<string, mixed> | null */
@@ -163,7 +142,11 @@ class CreateAction extends ResourceAction
             return [];
         }
 
-        $resource = $this->resource();
+        if ($this->records === null && $this->resource === null) {
+            return $this->surfaces;
+        }
+
+        $resource = $this->records();
         $form = $this->makeForm('form')->submitAction(false);
         $modal = $this->configuredModal()->withDefaultHeading(Localization::get('filament-actions::create.single.modal.heading', ['label' => $resource->getTitleCaseModelLabel()]));
         $fill = $this->fillCreateForm($form);
@@ -192,37 +175,16 @@ class CreateAction extends ResourceAction
     }
 
     /** @internal */
-    public function getPageForm(): Form
+    public function getPageForm(Closure $redirect, ?Action $cancel): Form
     {
         if ($this->approval !== null) {
             throw new LogicException('A create page cannot run an action that requires approval.');
         }
 
-        $resource = $this->resource();
         $action = clone $this;
-        $action->isRetryable = $resource->getSource() === null;
-        $action->authorizeResultUsing ??= $resource->getCreateAuthorizationResponse(...);
-        $action->redirect ??= static function (Context $context, Model | Record $record) use ($resource): ?string {
-            $panel = Panel::fromRequest(request());
-
-            if ($record instanceof Model && $resource->hasPage('edit')) {
-                $page = $panel->getResourcePage($resource, 'edit');
-
-                if ($page instanceof EditRecord && ($fresh = $page->resolveAccessibleRecord($context, $record)) !== null) {
-                    return $resource->getUrl('edit', ['record' => $fresh]);
-                }
-            }
-
-            return $resource->getAccessibleIndexUrl($context);
-        };
-        $cancel = null;
-
-        if ($resource->hasPage('index')) {
-            $index = static fn (): string => $resource->getUrl();
-            $cancel = Action::make('cancel')->label(static fn (): string => Localization::get('filament-panels::resources/pages/create-record.form.actions.cancel.label'))->color('gray')
-                ->visible(static fn (Context $context): bool => $resource->getAccessibleIndexUrl($context) !== null)
-                ->url($index);
-        }
+        $action->isRetryable = $this->resource()->getSource() === null;
+        $action->authorizeResultUsing ??= $this->resource()->getCreateAuthorizationResponse(...);
+        $action->redirect ??= $redirect;
 
         $form = $action->inlineForm('filament-panels::resources/pages/create-record.form.actions.create.label', $cancel);
 

@@ -1,3 +1,4 @@
+import { createPageResolver } from '@filament-hq/ui/pages'
 import {
     type ApprovalTimelineEntryData,
     type HistoryRecoveryPreview,
@@ -6,6 +7,7 @@ import {
     type TimelineSourcePage,
 } from '@filament-hq/ui/react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
+import { within } from 'storybook/test'
 
 import {
     button,
@@ -140,6 +142,79 @@ export const RecordHistory: Story = {
     },
 }
 
+const [recordHistory] = RecordHistory.args?.sources ?? []
+const liveHistory: TimelineSourcePage = {
+    ...recordHistory,
+    props: {
+        ...recordHistory.props,
+        realtime: { channel: 'private-project-7', scope: 'viewer' },
+    },
+}
+
+/** A colleague's committed change arrives while the timeline is open. */
+export const LiveRecordHistory: Story = {
+    args: { sources: [liveHistory] },
+    parameters: {
+        server: (({ method }) =>
+            method === 'history:authorizeRealtime'
+                ? { result: { auth: 'granted' } }
+                : {
+                      result: {
+                          sources: [
+                              {
+                                  ...liveHistory,
+                                  entries: [
+                                      {
+                                          id: '3',
+                                          occurredAt:
+                                              '2026-05-08T08:15:00.000000Z',
+                                          data: {
+                                              source: 'model',
+                                              performedBy: {
+                                                  kind: 'user',
+                                                  name: '31',
+                                              },
+                                              requestedBy: null,
+                                              reason: null,
+                                              group: null,
+                                              fields: [
+                                                  {
+                                                      name: 'summary',
+                                                      before: 'Accessible main entrance',
+                                                      after: 'Accessible main entrance and ramp',
+                                                  },
+                                              ],
+                                          },
+                                      },
+                                      ...liveHistory.entries,
+                                  ],
+                              },
+                          ],
+                      },
+                  }) satisfies Server,
+    },
+    async beforeEach() {
+        const resolveAppPage = async () => () => null
+        await createPageResolver(resolveAppPage, {
+            realtime: () => ({
+                connection: { socket_id: '1.2', state: 'connected' },
+                connect() {},
+                disconnect() {},
+                subscribe: () => ({
+                    subscribed: true,
+                    subscriptionPending: false,
+                    bind() {},
+                    unbind() {},
+                }),
+                unsubscribe() {},
+            }),
+        })('filament/Page')
+        return async () => {
+            await createPageResolver(resolveAppPage)('filament/Page')
+        }
+    },
+}
+
 const round = (
     id: string,
     occurredAt: string,
@@ -191,30 +266,32 @@ export const ReviewingAnApproval: Story = {
     },
 }
 
+const pendingChanges = round('2', '2026-05-07T09:30:00.000000Z', {
+    action: 'Update oak desk lamp',
+    input: [],
+    fields: [
+        {
+            name: 'price',
+            label: 'Price',
+            original: 79,
+            current: 85,
+            suggested: '69',
+        },
+        {
+            name: 'stock',
+            label: 'In stock',
+            original: 24,
+            current: 24,
+            suggested: '30',
+        },
+    ],
+    hiddenFields: 0,
+    canDecide: true,
+    canApply: true,
+})
+
 const changes = approvals([
-    round('2', '2026-05-07T09:30:00.000000Z', {
-        action: 'Update oak desk lamp',
-        input: [],
-        fields: [
-            {
-                name: 'price',
-                label: 'Price',
-                original: 79,
-                current: 85,
-                suggested: '69',
-            },
-            {
-                name: 'stock',
-                label: 'In stock',
-                original: 24,
-                current: 24,
-                suggested: '30',
-            },
-        ],
-        hiddenFields: 0,
-        canDecide: true,
-        canApply: true,
-    }),
+    pendingChanges,
     round('1', '2026-05-06T09:30:00.000000Z', {
         action: 'Update oak desk lamp',
         status: 'changesRequested',
@@ -338,6 +415,31 @@ export const ReviewingChanges: Story = {
             ]}
         />
     ),
+}
+
+const proposal = approvals([
+    { ...pendingChanges, data: { ...pendingChanges.data, agent: true } },
+])
+
+export const ReviewingAnAgentProposal: Story = {
+    ...ReviewingChanges,
+    args: { sources: [proposal] },
+    beforeEach: () => {
+        reviewed = structuredClone(proposal)
+    },
+    play: async ({ canvas, canvasElement, userEvent }) => {
+        // The requester's name is its own element, so match the whole byline.
+        await canvas.findByText(
+            (_, element) =>
+                element?.tagName === 'P' &&
+                element.textContent ===
+                    'Proposed by the assistant on behalf of Anna Lee',
+        )
+        await userEvent.click(canvas.getByRole('button', { name: 'Reject' }))
+        await within(canvasElement.ownerDocument.body).findByText(
+            'Update oak desk lamp · Proposed by the assistant on behalf of Anna Lee',
+        )
+    },
 }
 
 export const AppliedChanges: Story = {

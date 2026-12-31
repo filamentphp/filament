@@ -5,12 +5,10 @@ namespace Filament\Forms\Components\Concerns;
 use BackedEnum;
 use Closure;
 use Filament\Context;
-use Filament\Expression;
 use Filament\Forms\SelectOption;
 use Filament\Forms\SelectOptionPage;
 use Filament\Localization;
 use Filament\Persistence\Association;
-use Filament\Persistence\ModelPersistence;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Builder;
@@ -61,20 +59,8 @@ trait HasRelationshipOptions
     /** @var array<string, mixed> | Closure(mixed ...): array<string, mixed> */
     protected array | Closure $pivotData = [];
 
-    /**
-     * @param  string | bool | Expression<bool> | Closure | null  $titleAttribute
-     * @param  ModelPersistence | Closure | null  $modifyQueryUsing  A callback receiving the related query and optional search text.
-     */
-    public function relationship(string | Closure | null $name = null, string | bool | Expression | Closure | null $titleAttribute = null, ModelPersistence | Closure | null $modifyQueryUsing = null, bool | string | Closure | null $ignoreRecord = false): static
+    public function relationship(string | Closure | null $name = null, string | Closure | null $titleAttribute = null, ?Closure $modifyQueryUsing = null, bool $ignoreRecord = false): static
     {
-        if (! is_bool($ignoreRecord)) {
-            throw new LogicException('The `ignoreRecord` argument of a select relationship must be a boolean.');
-        }
-
-        if (is_bool($titleAttribute) || $titleAttribute instanceof Expression || $modifyQueryUsing instanceof ModelPersistence) {
-            throw new LogicException('A select changes associations, not owned records.');
-        }
-
         $this->relationshipName = $name ?? $this->getName();
         $this->relationshipTitleAttribute = $titleAttribute;
         $this->modifyRelationshipQueryUsing = $modifyQueryUsing;

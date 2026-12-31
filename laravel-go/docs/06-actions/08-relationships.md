@@ -2,9 +2,134 @@
 title: Relationship actions
 ---
 
+## Creating related records
+
+Pass the name of a native `has_many` or `belongs_to_many` field and the saved owner to `Relationship()`. For example, to create a task on a project:
+
+```go
+import (
+	"context"
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
+
+type Project struct {
+	ID    int64
+	Tasks []Task `model:"has_many"`
+}
+
+type Task struct {
+	ID        int64
+	ProjectID int64
+	Title     string
+}
+
+func CreateTask(ctx context.Context, project *Project, title string, authorize func(*filament.Context) error) (*Task, error) {
+	return actions.NewCreateAction().
+		Relationship[Project]("Tasks", project).
+		AuthorizeUsing(authorize).
+		Schema(filament.NewSchema(
+			forms.NewTextInput("title").
+				Required(true),
+		)).
+		RunRecord[Task](ctx, map[string]any{"title": title})
+}
+```
+
+`RunRecord[Task]()` supplies the child model. When placing the action on a `Project` resource page instead, use `actions.NewCreateAction().Model[Task]().Relationship[Project]("Tasks", project)` so the action creates a task rather than inheriting `Project` from the page.
+
+You may also pass `func(ctx *filament.Context) (*Project, error)` instead of `project`. Check access to the project and permission to create tasks before writing; standalone actions don't inherit a resource's policies.
+
+For `has_many`, Filament sets the foreign key from the current owner. For `belongs_to_many`, Filament attaches the new record in the same transaction.
+
+To [customize how the related record is created](create) with `Using()`, call `model.Create(ctx, task)` with the supplied context and model, keeping the foreign key Filament set. A panel must be installed in the application and model events must be enabled so Filament can verify that the callback inserted a new record. You don't need to register the action or a resource.
+
+In create and edit callbacks that receive a `*filament.Context`, use `ctx.ParentSubject[Project]()` to access the project.
+
+## Editing and deleting related records
+
+Give the [edit](edit) or [delete](delete) action both the record and the relationship, for example `actions.NewDeleteAction().Record[Task](task).Relationship[Project]("Tasks", project)`. Filament rejects a task that no longer belongs to the project.
+
+On the owner's page, select the related record with `Record()` or place the action on a [table row](../tables/actions). Filament won't select the page record as the child, even when it belongs to its own relationship.
+
+Deleting a record removes the record itself, even if other parents share it. To remove only the link, [detach it](#attaching-and-detaching-records).
+
+## Sharing related actions across interfaces
+
+To [share actions](overview#sharing-an-action-across-interfaces) between a project page and the API, declare the parent on the task resource. Filament uses the project's `Tasks` relationship:
+
+```go
+import (
+	"app/models"
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
+
+var projects = filament.NewResource[models.Project]()
+
+var tasks = filament.NewResource[models.Task]().
+	ParentResource(projects).
+	Form(filament.NewSchema(
+		forms.NewTextInput("title").
+			Required(true),
+	)).
+	Actions(
+		actions.NewCreateAction(),
+		actions.NewEditAction(),
+		actions.NewDeleteAction(),
+	)
+```
+
+Register both resources on the same panel. Filament checks the parent's view permission separately from the child's permissions.
+
+To use a different relationship, pass `projects.AsParent().Relationship("OpenTasks")` to `ParentResource()` instead. Use `WithoutParentResource()` to remove the parent declaration.
+
+You may name the inverse relationship and the parent page with `projects.AsParent().InverseRelationship("Project").Page("work")`. Use `WithoutInverseRelationship()` or `WithoutPage()` to clear an override. Neither name changes which tasks the action may write. Filament checks membership through the project's `Tasks` relationship.
+
+## Running related actions outside a page
+
+Call `ForParent()` with the parent's primary key on the [registered action](overview#sharing-an-action-across-interfaces). Use `RunCreate()` to create a record. Pass the related record's key to `RunEdit()` when editing or `Run()` when deleting:
+
+```go
+import (
+	"context"
+	"app/models"
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+)
+
+func RenameTask(ctx context.Context, tasks *filament.Resource[models.Task], projectID, taskID int64, title string) error {
+	edit, err := actions.Lookup(tasks, "edit")
+	if err != nil {
+		return err
+	}
+
+	_, err = edit.ForParent(projectID).
+		RunEdit(ctx, tasks, taskID, map[string]any{"title": title})
+
+	return err
+}
+```
+
+## Exposing related actions through the API
+
+Enable `Create(true)`, `Update(true)` or `Delete(true)` on the task's [resource API](../resources/api). Filament registers each enabled write only under the project:
+
+```http
+POST /api/staff/projects/42/tasks
+PATCH /api/staff/projects/42/tasks/7
+DELETE /api/staff/projects/42/tasks/7
+```
+
+For create and update, declare and send the task's writable attributes. The URL supplies the project, so you don't need to expose `project_id`. Include the task's string `data.id` for `PATCH`. Leave the `DELETE` body empty unless you need `meta`.
+
+For a retryable action, check the result under the same parent, for example `GET /api/staff/projects/42/tasks/actions/create/results/{requestId}`.
+
 ## Attaching and detaching records
 
-Use `actions.NewAttachAction()` and `actions.NewDetachAction()` to add and remove existing records on a `belongs_to_many` relationship. Register the actions on the parent resource and add them to a record page:
+Use `actions.NewAttachAction()` and `actions.NewDetachAction()` to add and remove existing records on a `belongs_to_many` relationship. A record page supplies the owner:
 
 ```go
 import (
@@ -26,34 +151,22 @@ var attach = actions.NewAttachAction().
 		return auth.Allow(auth.User[models.User](ctx).IsAdmin && user.HasVerifiedEmail())
 	})
 
-func Projects() (*filament.Resource[Project], error) {
-	projects := filament.NewResource[Project]().
-		Actions(
-			attach,
-			actions.NewDetachAction().
-				Relationship[Project, models.User]("Members", "name").
-				AuthorizeOptionUsing(func(ctx *filament.Context, user *models.User) error {
-					project, err := ctx.Subject[Project]()
-					if err != nil {
-						return err
-					}
-					return auth.Allow(auth.User[models.User](ctx).IsAdmin && user.ID != project.OwnerID)
-				}),
-		)
+var detach = actions.NewDetachAction().
+	Relationship[Project, models.User]("Members", "name").
+	AuthorizeOptionUsing(func(ctx *filament.Context, user *models.User) error {
+		project, err := ctx.Subject[Project]()
+		if err != nil {
+			return err
+		}
+		return auth.Allow(auth.User[models.User](ctx).IsAdmin && user.ID != project.OwnerID)
+	})
 
-	attachButton, err := actions.Lookup(projects, "attach")
-	if err != nil {
-		return nil, err
-	}
-	detachButton, err := actions.Lookup(projects, "detach")
-	if err != nil {
-		return nil, err
-	}
-
-	return projects.Pages(map[string]*filament.Page{
-		"view": filament.NewResourcePage("/{record}").
-			HeaderActions(attachButton, detachButton),
-	}), nil
+func Projects() *filament.Resource[Project] {
+	return filament.NewResource[Project]().
+		Pages(map[string]*filament.Page{
+			"view": filament.NewResourcePage("/{record}").
+				HeaderActions(attach, detach),
+		})
 }
 ```
 
@@ -61,7 +174,9 @@ func Projects() (*filament.Resource[Project], error) {
 
 Filament uses the relationship name to build the modal heading. To translate the name or use a different label, [customize the modal](modals#customizing-a-modal) with `Heading()`.
 
-The user must be able to view the parent project. Viewing a user doesn't grant permission to attach or detach them. Set `AuthorizeOptionUsing()` separately on each action.
+On a resource, Filament checks that the caller may view the parent project. Without a resource, use `AuthorizeUsing()` to check access to the project.
+
+Viewing a user doesn't grant permission to attach or detach them. Set `AuthorizeOptionUsing()` separately on each action.
 
 Filament checks each option before showing it and checks every selected record again when the action runs, including [shared actions](overview#sharing-an-action-across-interfaces) called outside the panel.
 
@@ -235,6 +350,8 @@ Use `AttachAnother(false)` or `AssociateAnother(false)` to hide the button that 
 Use `Using()` to replace the write for each authorized record. The callback receives `ctx *filament.Context` and the related model, such as `user *models.User`. Return an error to reject the batch.
 
 ## Running a relationship action outside the panel
+
+Without a resource, supply the owner with `Record()` and check access to it with `AuthorizeUsing()`. Call `RunRecord[Project](ctx, map[string]any{"recordId": "42"})` to run the action with `AuthorizeOptionUsing()` checks for each selected user.
 
 Call `attach.RunRelationship(ctx, projects, projectID, map[string]any{"recordId": "42"})` on the registered action or the button returned by `actions.Lookup()`. Use `RunRelationshipWithReadIdentifier()` to check a previous read of the parent.
 

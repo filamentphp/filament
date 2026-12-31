@@ -96,6 +96,7 @@ export function useEditableRow(
             const result = response.result as {
                 record: Row | null
                 columns?: string[]
+                reload?: boolean
             } | null
             const row = result?.record
             const names = result?.columns
@@ -110,7 +111,7 @@ export function useEditableRow(
             ) {
                 throw new MethodError('Invalid row response.', 0)
             }
-            if (!row) return replace(null, label)
+            if (!row) return replace(null, label, result?.reload)
             // Access may have changed which columns are visible since this page loaded.
             if (
                 row.cells.length !== columns.length ||
@@ -128,7 +129,7 @@ export function useEditableRow(
             const removed =
                 row.cells[index].hidden ||
                 row.cells[index].type !== record.cells[index].type
-            replace(updated, removed ? label : undefined)
+            replace(updated, removed ? label : undefined, result?.reload)
             if (!removed) setLast({ record: updated, column })
         } catch (failure) {
             if (controller.signal.aborted) return

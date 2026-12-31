@@ -71,6 +71,22 @@
         }
     }
 
+    & .fi-agent-task {
+        @apply gap-fi-group grid min-w-0 grid-cols-1;
+
+        & .fi-agent-context {
+            @apply mt-0 max-h-none;
+
+            & label + .fi-agent-hint {
+                @apply mt-2;
+            }
+        }
+
+        & .fi-btn[type='submit'] {
+            @apply ms-auto;
+        }
+    }
+
     & .fi-agent-review {
         @apply rounded-fi-surface text-fi-label grid min-w-0 gap-3 p-3;
 

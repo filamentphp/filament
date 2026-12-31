@@ -10,7 +10,7 @@ import (
 	"go.laravel.com/str"
 )
 
-// ListTab filters the resource table on a [NewListRecords] page.
+// ListTab filters a query or resource table.
 type ListTab struct {
 	key, list       string
 	modify          any
@@ -35,7 +35,7 @@ func (t *ListTab) List(name string) *ListTab {
 	return t
 }
 
-// ModifyQueryUsing narrows the selected list using the resource's model.
+// ModifyQueryUsing narrows the selected list using the table's model.
 func (t *ListTab) ModifyQueryUsing[T any](modify func(ctx context.Context, query *model.Builder[T]) *model.Builder[T]) *ListTab {
 	if modify == nil {
 		panic("filament: ModifyQueryUsing takes a callback, not nil")

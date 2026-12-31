@@ -104,6 +104,7 @@ pub struct Task {
     pub id: u64,
     pub project_id: u64,
     pub organization_id: u64,
+    pub title: String,
     pub open: bool,
     pub hours: i64,
     #[belongs_to]

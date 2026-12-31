@@ -3,6 +3,7 @@
 namespace Filament\Persistence;
 
 use Closure;
+use Filament\Actions\ActionRecords;
 use Filament\Actions\ActionTrigger;
 use Filament\Context;
 use Filament\Forms\Components\Field;
@@ -15,7 +16,6 @@ use Filament\History\CurrentChange;
 use Filament\Localization;
 use Filament\Models\TenantOwnership;
 use Filament\Panel;
-use Filament\Resources\Resource;
 use Filament\Schema;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Contracts\HasDisplayItems;
@@ -54,7 +54,7 @@ use Throwable;
  */
 class ModelPersistence
 {
-    private ?Resource $editResource = null;
+    private ?ActionRecords $editRecords = null;
 
     protected ?Closure $authorizeUsing = null;
 
@@ -116,21 +116,29 @@ class ModelPersistence
     /** @var class-string<Model> */
     protected string $model;
 
+    private ?Model $prototype = null;
+
     public static function make(): static
     {
         return app(static::class);
     }
 
     /** @internal */
-    public function withModel(string $model): static
+    public function withModel(string | Model $model): static
     {
-        if (! is_subclass_of($model, Model::class)) {
+        if (is_string($model) && ! is_subclass_of($model, Model::class)) {
             throw new LogicException('ModelPersistence requires an Eloquent model.');
         }
         $mapping = clone $this;
-        $mapping->model = $model;
+        $mapping->model = is_string($model) ? $model : $model::class;
+        $mapping->prototype = $model instanceof Model ? $model : $this->editRecords?->getModelPrototype();
 
         return $mapping;
+    }
+
+    private function newModel(): Model
+    {
+        return $this->prototype?->newInstance() ?? app($this->model);
     }
 
     /**
@@ -163,6 +171,7 @@ class ModelPersistence
         // A `MorphTo` with no type uses the parent's query as a placeholder, never as a creation target.
         $mapping->model = $relationship instanceof MorphTo && $parent->getAttribute($relationship->getMorphType()) === null
             ? Model::class : $relationship->getRelated()::class;
+        $mapping->prototype = $mapping->model === Model::class ? null : $relationship->getRelated();
 
         if ($relationship instanceof BelongsTo) {
             if ($mapping->authorizeUsing === null) {
@@ -186,12 +195,13 @@ class ModelPersistence
      *
      * @param  (Closure(Context): Response) | null  $authorizeAction
      */
-    public function forResourceEdit(Resource $resource, ?Closure $authorizeAction = null): static
+    public function forActionEdit(?ActionRecords $records, ?Closure $authorizeAction = null): static
     {
-        $this->editResource = $resource;
+        $this->editRecords = $records;
 
-        return $this->authorizeUsing(static function (Model $subject, Context $context, Operation $operation) use ($resource, $authorizeAction): Response {
-            abort_unless($resource->canViewAny() && $resource->canView($subject) && $resource->canEdit($subject), 404);
+        return $this->authorizeUsing(static function (Model $subject, Context $context, Operation $operation) use ($records, $authorizeAction): Response {
+            $records ??= app(ActionRecords::class, ['model' => $subject]);
+            abort_unless($records->resource?->canViewAny() !== false && $records->authorization('view', $subject)->allowed() && $records->authorization('update', $subject)->allowed(), 404);
 
             return $authorizeAction !== null && $operation === Operation::Update ? $authorizeAction($context) : Response::allow();
         });
@@ -199,8 +209,9 @@ class ModelPersistence
 
     private function canReadAttribute(Model $record, string $column): bool
     {
-        return $this->editResource === null || ! $record instanceof ($this->editResource->getModel())
-            || $this->editResource->canReadFormAttribute($record, $column);
+        $resource = $this->editRecords?->resource;
+
+        return $resource === null || ! $record instanceof ($resource->getModel()) || $resource->canReadFormAttribute($record, $column);
     }
 
     public function authorizeUsing(Closure $callback): static
@@ -362,7 +373,7 @@ class ModelPersistence
         if (! isset($this->model) || $this->model === Model::class) {
             return;
         }
-        $model = app($this->model);
+        $model = $this->newModel();
         $connection ??= $model->getConnection();
 
         if ($model->getConnection() !== $connection) {
@@ -410,7 +421,6 @@ class ModelPersistence
             if (! $parent->exists) {
                 return null;
             }
-            $this->validate(true, $parent->getConnection());
             $query = $this->relationship($context, $parent, ['name' => $relationship, 'many' => $selector !== null, 'mapping' => $this]);
 
             if ($selector !== null) {
@@ -478,7 +488,7 @@ class ModelPersistence
 
         try {
             return $this->transaction($context, $connection, function () use ($context, $record, $submit): array {
-                $fresh = $this->editResource?->resolveActionRecord($this->recordKey($record), $this->editResource->scopedQuery(), lock: true) ?? $context->newQuery($record)->whereKey($record->getKey())->lockForUpdate()->firstOrFail();
+                $fresh = $this->editRecords?->resolveActionRecord($this->recordKey($record), $this->editRecords->scopedQuery(), lock: true) ?? $context->newQuery($record)->whereKey($record->getKey())->lockForUpdate()->firstOrFail();
                 $writing = $context->writingSubjects();
                 $writing->replaceSubject($fresh);
                 $writing->publishSubjects();
@@ -506,7 +516,6 @@ class ModelPersistence
      */
     public function getDisplayRecords(Context $context, Model $parent, string $name): array
     {
-        $this->validate(true, $parent->getConnection());
         $relationship = $this->relationship($context, $parent, ['name' => $name, 'many' => true, 'mapping' => $this]);
         $records = $this->loadedRecords($context, $relationship);
 
@@ -583,7 +592,7 @@ class ModelPersistence
     {
         $record = $context->getSubject($this->model);
         $scopes = $this->submittedScopes($tree, $submitted);
-        $connection = app($this->model)->getConnection();
+        $connection = $this->newModel()->getConnection();
         // An application's change takes precedence. Work after the commit, such as `afterSave()`, isn't part of this one.
         $change = app(CurrentChange::class)->change ? null : $change;
 
@@ -675,7 +684,7 @@ class ModelPersistence
         if ($this->generationUsing === null) {
             $record = $context->getSubject();
 
-            return $record instanceof Model ? $this->editResource?->getGeneration($record) : null;
+            return $record instanceof Model ? $this->editRecords?->resource?->getGeneration($record) : null;
         }
         $generation = $context->evaluate($this->generationUsing);
 
@@ -979,7 +988,7 @@ class ModelPersistence
         $mapping = $tree === null ? $this->mapping($schemaSource->withSubjectScope($context->getSubjectScope())) : $this->resolvedMapping($tree, $source, $submitted);
         $conditions = [];
         $links = [];
-        $target = $record ?? app($this->model);
+        $target = $record ?? $this->newModel();
 
         foreach ($mapping['relationships'] as $path => $configuration) {
             $columns = $configuration['mapping']->linkColumns;
@@ -1518,10 +1527,14 @@ class ModelPersistence
         if (! $record instanceof Model || ! $record instanceof $this->model || ($mustExist && ! $record->exists)) {
             throw new LogicException('ModelPersistence requires a saved native record of the mapped model.');
         }
-        $native = app($this->model)->getConnection();
+        $native = $this->newModel()->getConnection();
 
         if ($record->getConnection() !== $native || ($connection !== null && $native !== $connection)) {
             throw new LogicException('The persistence tree must use one native database connection.');
+        }
+
+        if ($this->prototype !== null && $record->getTable() !== $this->prototype->getTable()) {
+            throw new LogicException('The record must use the mapped model table.');
         }
 
         return $record;
@@ -1603,7 +1616,7 @@ class ModelPersistence
             $component = $entry->component;
             $path = substr($entry->path, strlen($prefix));
 
-            if (($relationship = $component->getRelationship($this->model)) !== null) {
+            if (($relationship = $component->getRelationship($this->prototype ?? $this->model)) !== null) {
                 $mapping = $relationship['mapping']->withSchema($component, $component instanceof Field && $entry->isServerHidden($source, $source->state));
 
                 if ($mapping->linkColumns !== [] && (! $provided || $entry->isHidden($source, $source->state) || $entry->isDisabled($source, $source->state))) {
@@ -1705,7 +1718,7 @@ class ModelPersistence
                 continue;
             }
             $path = trim($container . '.' . ($component instanceof Field ? $component->getName() : $component->getStatePath()), '.');
-            $relationship = $component->getRelationship($loading ?? $this->model);
+            $relationship = $component->getRelationship($loading ?? $this->prototype ?? $this->model);
             $here = $context?->at($context->state, FormState::relative($context->getContainer(), $container));
 
             if ($component instanceof Field && $here !== null && $loading === null && ! $reconstruct) {
@@ -1893,6 +1906,10 @@ class ModelPersistence
             $configuration['mapping']->model = $relationship->getRelated()::class;
         } elseif (! $relationship instanceof MorphTo && $relationship->getRelated()::class !== $configuration['mapping']->model) {
             throw new LogicException('The relationship must match the mapped model.');
+        }
+
+        if ($configuration['mapping']->model !== Model::class) {
+            $configuration['mapping']->prototype = $relationship->getRelated();
         }
 
         $configuration['mapping']->validate(true, $record->getConnection());

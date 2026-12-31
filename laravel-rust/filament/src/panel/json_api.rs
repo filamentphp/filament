@@ -30,16 +30,32 @@ pub(super) async fn negotiate(request: Request, next: Next) -> Response {
     json_response(response, write).with_header(header::CONTENT_TYPE, MEDIA_TYPE)
 }
 
+/// The JSON:API document for an error, as an API response renders it.
+#[cfg(feature = "agents")]
+pub(crate) fn error_document(error: &laravel::Error, write: bool) -> Value {
+    error_body(error.status(), Some(error), write)
+}
+
+fn error_body(status: StatusCode, error: Option<&laravel::Error>, write: bool) -> Value {
+    let mut body = json!({"errors": [error_object(status, error)]});
+    if write {
+        body["meta"] =
+            json!({"outcome": if status.is_client_error() { "rejected" } else { "unknown" }});
+    }
+    body
+}
+
 fn json_response(mut response: Response, write: bool) -> Response {
     if (response.status().is_client_error() || response.status().is_server_error())
         && response.extensions().get::<ActionResponse>().is_none()
     {
         // Laravel has already reported and rendered the error. Keep its headers and extensions,
         // but never forward the rendered body, which can include debugging information.
-        let mut body = json!({"errors": [error_object(&response)]});
-        if write {
-            body["meta"] = json!({"outcome": if response.status().is_client_error() { "rejected" } else { "unknown" }});
-        }
+        let error = response
+            .extensions()
+            .get::<Handled>()
+            .map(|handled| &*handled.error);
+        let body = error_body(response.status(), error, write);
         *response.body_mut() = Json(body).into_response().into_http().into_body();
         for header in [
             header::CONTENT_LENGTH,
@@ -55,11 +71,10 @@ fn json_response(mut response: Response, write: bool) -> Response {
     response
 }
 
-fn error_object(response: &Response) -> Value {
-    let status = response.status();
+fn error_object(status: StatusCode, error: Option<&laravel::Error>) -> Value {
     let title = status.canonical_reason().unwrap_or("Error");
     let mut object = json!({"status": status.as_str(), "title": title});
-    if let Some(Handled { error, .. }) = response.extensions().get::<Handled>() {
+    if let Some(error) = error {
         if status == StatusCode::BAD_REQUEST
             && let Some(InvalidSelection(parameter)) = error.downcast_ref()
         {

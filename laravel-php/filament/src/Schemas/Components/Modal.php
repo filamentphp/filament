@@ -5,7 +5,7 @@ namespace Filament\Schemas\Components;
 use Closure;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
-use Filament\Actions\ResourceAction;
+use Filament\Actions\RecordAction;
 use Filament\Alignment;
 use Filament\Context;
 use Filament\Expression;
@@ -423,7 +423,7 @@ class Modal extends Surface
         $form = $this->submitForm === null ? Form::make('form')->schema($schema)->submitAction(false) : clone $this->submitForm;
         $fill = $this->fillActionForm;
 
-        if ($context !== null && $owner instanceof ResourceAction && $owner->requiresExistingRecord()) {
+        if ($context !== null && $owner instanceof RecordAction && $owner->requiresExistingRecord()) {
             $form->subject($context->getSubject() ?? abort(404));
         }
 

@@ -29,7 +29,7 @@ func TestSchemaTabsKeepScopedExpressionsAndKeysWhenBuiltByACallback(t *testing.T
 	filled := filament.State("name").IsFilled()
 	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
 		schemas.NewTabs("Old").StatePath("account").Label("User's settings").
-			PersistTabInQueryStringKey("old").PersistTabInQueryString().
+			PersistTabInQueryStringKey("old").PersistTabInQueryStringHistory(true).PersistTabInQueryString().
 			Tabs(func(ctx *filament.Context) ([]*schemas.Tab, error) {
 				return []*schemas.Tab{
 					schemas.NewTab("Résumé").Schema([]filament.Component{forms.NewTextInput("name").Default("Ada")}),
@@ -43,6 +43,7 @@ func TestSchemaTabsKeepScopedExpressionsAndKeysWhenBuiltByACallback(t *testing.T
 	client.Get(editPage).AssertOK().
 		AssertProp(group+".key", "form.users-settings::account::tabs").
 		AssertProp(group+".props.tabQueryStringKey", "tab").
+		AssertPropMissing(group+".props.tabQueryStringHistory").
 		AssertProp(group+".schema.0.key", "form.users-settings::account::tabs.resume::tab").
 		AssertProp(tab+".key", "form.users-settings::account::tabs.review").
 		AssertProp(tab+".props", map[string]any{"label": "Review", "badge": 2, "badgeColor": "success"}).
@@ -70,7 +71,7 @@ func TestSchemaTabsKeepDottedRelativeKeysAndSeparatePanelIDsFromHeaders(t *testi
 func TestSchemaTabsDiscardReplacedSettingsAndCallbacks(t *testing.T) {
 	removed := func(*filament.Context) (string, error) { panic("removed callback ran") }
 	tabs := schemas.NewTabs().Label(removed).WithoutLabel().
-		PersistTabInQueryStringKey(removed).WithoutTabInQueryString().
+		PersistTabInQueryStringKey(removed).PersistTabInQueryStringHistory(true).WithoutTabInQueryString().
 		Vertical(true).Vertical(false).Scrollable(false).Scrollable(true).Contained(false).Contained(true).
 		ActivateTabOnFocus(true).ActivateTabOnFocus(false).PersistTab(true).PersistTab(false).ActiveTab(2).ActiveTab(1).
 		Tabs([]*schemas.Tab{

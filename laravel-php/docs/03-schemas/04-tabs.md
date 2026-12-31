@@ -227,4 +227,6 @@ Tabs::make('Settings')
 
 Opening `?settings=billing` selects Billing even if the browser remembers a different tab. Pass `null` to disable query string persistence.
 
+Use `persistTabInQueryString('settings', history: true)` to let users move between tabs with the browser's Back and Forward buttons.
+
 <DynamicSetting language="php" methods="persistTabInQueryString()" expressions="browser" />

@@ -1,0 +1,28 @@
+{
+    "projects": [
+        { "id": 1, "name": "Atlas" },
+        { "id": 2, "name": "Orion" }
+    ],
+    "tasks": [
+        { "id": 11, "project_id": 1, "name": "Review" },
+        { "id": 12, "project_id": 2, "name": "Release" },
+        { "id": 13, "project_id": 1, "name": "Draft" },
+        { "id": 14, "project_id": 1, "name": "Private" },
+        { "id": 15, "project_id": 1, "name": "Excluded" }
+    ],
+    "links": [
+        { "id": 31, "project_id": 1, "task_id": 11 },
+        { "id": 21, "project_id": 1, "task_id": 13 },
+        { "id": 27, "project_id": 2, "task_id": 11 },
+        { "id": 25, "project_id": 1, "task_id": 11 },
+        { "id": 29, "project_id": 1, "task_id": 11 },
+        { "id": 23, "project_id": 1, "task_id": 13 }
+    ],
+    "visibleKeys": ["11", "13", "14"],
+    "descendingLinks": ["31", "29", "25", "23", "21"],
+    "viewTab": "View",
+    "arabicViewTab": "عرض",
+    "pageTitle": "Manage Atlas Tasks",
+    "arabicPageTitle": "إدارة Atlas Tasks",
+    "denied": 404
+}

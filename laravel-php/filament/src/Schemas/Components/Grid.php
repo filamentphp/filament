@@ -6,9 +6,12 @@ use Closure;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Schema;
+use Filament\Schemas\Concerns\EntanglesStateWithSingularRelationship;
 
 class Grid extends Component
 {
+    use EntanglesStateWithSingularRelationship;
+
     /** @param array<string, int | Closure | null> | int | Expression<mixed> | Closure | null $columns */
     public static function make(array | int | Expression | Closure | null $columns = 2): static
     {

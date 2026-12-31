@@ -10,9 +10,23 @@ use super::Resource;
 use crate::agents::Source;
 use crate::collaboration::audience::record_target;
 use crate::forms::BoxFuture;
+use crate::panel::auth::digest;
 use crate::{Context, Page};
 
 impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
+    pub(crate) fn task_version(&self, access: &A, model: &M) -> laravel::Result<String> {
+        // Include native columns omitted by model serialization.
+        let columns = M::META
+            .columns
+            .iter()
+            .map(|column| format!("{:?}", (column.value)(model)))
+            .collect::<Vec<_>>();
+        Ok(digest(serde_json::to_vec(&(
+            columns,
+            self.read_identifier(access, model)?,
+        ))?))
+    }
+
     pub(super) fn bind_agent<'a>(
         context: &'a Context,
         page: &'a Page,
@@ -47,21 +61,36 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
             let slug = context.resource_slug().or_abort(404)?;
             let resource = context.panel.resource::<M, A>(slug)?;
             let record = context.subject::<M>()?;
-            for member in source.participants.values() {
-                // Middleware access cannot be assumed to represent another participant.
-                let Some(user) = member.user.downcast_ref::<A>() else {
-                    source.participants.clear();
-                    break;
-                };
-                if !resource.can_view_any(user).await?
-                    || (record.is_some()
-                        && resource
-                            .find_viewable(user, context.page_record_key::<M>()?, false)
-                            .await?
-                            .is_none())
-                {
-                    source.participants.clear();
-                    break;
+            if let (Some(options), Some(model)) = (&mut source.tasks, &record) {
+                let access =
+                    resource.table_access.expect("registered resource page")(context).await?;
+                options.record = Some((
+                    resource.task_version(&access, model)?,
+                    resource.actions.clone(),
+                ));
+            }
+            for participants in std::iter::once(&mut source.participants).chain(
+                source
+                    .tasks
+                    .as_mut()
+                    .map(|options| &mut options.participants),
+            ) {
+                for member in participants.values() {
+                    // Middleware access cannot be assumed to represent another participant.
+                    let Some(user) = member.user.downcast_ref::<A>() else {
+                        participants.clear();
+                        break;
+                    };
+                    if !resource.can_view_any(user).await?
+                        || (record.is_some()
+                            && resource
+                                .find_viewable(user, context.page_record_key::<M>()?, false)
+                                .await?
+                                .is_none())
+                    {
+                        participants.clear();
+                        break;
+                    }
                 }
             }
             if let Some(settings) = &page.agent_context {

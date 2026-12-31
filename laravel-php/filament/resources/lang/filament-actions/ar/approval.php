@@ -30,6 +30,7 @@ return [
     'changed' => 'تغيّرت القيمة',
     'decision' => ':label من قِبل :reviewer في :date',
     'decision_description' => ':action · مقدّم الطلب: :requester',
+    'decision_description_agent' => ':action · اقترحه المساعد نيابةً عن :requester',
     'entry_label' => ':action، :date',
     'errors' => [
         'cannot_revise' => 'لم يعد بالإمكان تعديل هذا الطلب.',
@@ -52,6 +53,14 @@ return [
     ],
     'former_user' => 'مستخدم سابق',
     'hidden_fields' => 'يتضمن الطلب :count تغييرًا لا يمكنك عرضها.|يتضمن الطلب تغييرًا واحدًا لا يمكنك عرضه.|يتضمن الطلب تغييرين لا يمكنك عرضهما.|يتضمن الطلب :count تغييرات لا يمكنك عرضها.|يتضمن الطلب :count تغييرًا لا يمكنك عرضها.|يتضمن الطلب :count تغييرًا لا يمكنك عرضها.',
+    'inbox' => [
+        'change' => ':original ← :value',
+        'open' => 'فتح السجل',
+        'reviewers' => 'المراجعون',
+        'title' => 'مراجعة :action على :target',
+        'title_selection' => 'مراجعة :action على السجلات المحددة',
+        'title_without_record' => 'مراجعة :action',
+    ],
     'modal' => [
         'actions' => [
             'apply' => [
@@ -80,6 +89,7 @@ return [
     ],
     'replacement_warning' => 'سيحلّ تقديم طلب جديد لهذا الإجراء محلّ هذه الموافقة.',
     'requested_by' => 'مقدّم الطلب: :requester',
+    'requested_by_agent' => 'اقترحه المساعد نيابةً عن :requester',
     'requested_changes' => 'التغييرات المطلوبة',
     'run_failed' => 'فشل التنفيذ',
     'status' => [

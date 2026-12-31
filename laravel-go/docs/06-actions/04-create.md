@@ -6,7 +6,7 @@ title: Create action
 
 To create a record without a model, configure [a data source with `CreateUsing()`](../resources/data-sources#writing-through-a-source). You can also bind it directly with `actions.NewCreateAction().Source(source)`.
 
-Register `actions.NewCreateAction()` on a [resource](../resources/overview) and add it to the list page header. The **New project** button opens the resource form in a modal. Submitting it creates a project, closes the modal and shows a **Created** notification.
+Add `actions.NewCreateAction()` to the list page header. The **New project** button opens the [resource](../resources/overview) form in a modal unless the resource has a [create page](../resources/creating-records).
 
 ```go
 import (
@@ -17,25 +17,17 @@ import (
 	"github.com/filamentphp/filament-laravel-go/tables"
 )
 
-func Projects() (*filament.Resource[models.Project], error) {
-	definition := actions.NewCreateAction()
-	projects := filament.NewResource[models.Project]().
+func Projects() *filament.Resource[models.Project] {
+	return filament.NewResource[models.Project]().
 		Form(filament.NewSchema(
 			forms.NewTextInput("name").Required(true),
 		)).
 		Table(tables.NewTable().
 			Columns(tables.NewTextColumn("name"))).
-		Actions(definition)
-
-	button, err := actions.Lookup(projects, "create")
-	if err != nil {
-		return nil, err
-	}
-
-	return projects.Pages(map[string]*filament.Page{
-		"index": filament.NewListRecords("/").
-			HeaderActions(button),
-	}), nil
+		Pages(map[string]*filament.Page{
+			"index": filament.NewListRecords("/").
+				HeaderActions(actions.NewCreateAction()),
+		})
 }
 ```
 
@@ -86,7 +78,9 @@ actions.NewCreateAction().
 
 ## Redirecting after creation
 
-The user stays on the current page by default. Use `SuccessRedirectURL()` to redirect after creating a record, such as to one of the resource's [record pages](../resources/listing-records#generating-urls-to-resource-pages). **Create & create another** skips the redirect.
+When a create modal opens from a list page's header, saving reloads the current URL, including the query string. Use `WithoutSuccessRedirectURL()` to skip the reload. **Create & create another** always skips the redirect.
+
+Use `SuccessRedirectURL()` to redirect to another page, such as one of the resource's [record pages](../resources/listing-records#generating-urls-to-resource-pages):
 
 ```go
 import (
@@ -295,8 +289,29 @@ actions.NewCreateAction().
 
 ## Displaying the form on a page
 
-Register a [create page](../resources/creating-records) and run the action receipt migration to open the form from the list page instead of in a modal. Configure the page's form, hooks, notification and redirect on the registered create action, not the list header button.
+Register a [create page](../resources/creating-records) and run the action receipt migration to open the form from the list page instead of in a modal. The page uses the resource form by default. Register a create action to customize the page's form, hooks, notification or redirect.
 
-To display the form directly on another page, add `button.GetForm()` to the page's content after looking up the action.
+To display the form directly on another page, add `button.GetForm()` to the page's content. Supply `Model[models.Project]()` and `Schema()` on the action or use a shared action from `actions.Lookup()`.
 
-To create a record without a page, call `RunCreate()` on the definition you passed to `Actions()` or on a button returned by `actions.Lookup()`, such as `button.RunCreate(ctx, projects, map[string]any{"name": "Atlas"})`.
+## Running the action without a page
+
+Without a resource, give the action a schema and pass the model type to `RunRecord()`. Use `AuthorizeUsing()` to check the signed-in caller's permission. Standalone actions don't inherit policies from resources for the same model.
+
+```go
+import (
+	"context"
+	"app/models"
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
+
+func CreateProject(ctx context.Context, name string, authorize func(*filament.Context) error) (*models.Project, error) {
+	return actions.NewCreateAction().
+		AuthorizeUsing(authorize).
+		Schema(filament.NewSchema(forms.NewTextInput("name").Required(true))).
+		RunRecord[models.Project](ctx, map[string]any{"name": name})
+}
+```
+
+Use `Model[models.Project]()` when placing this action on a page without a resource. For a [shared action](overview#sharing-an-action-across-interfaces), call `button.RunCreate(ctx, projects, data)` on the registered definition or a button returned by `actions.Lookup()`.

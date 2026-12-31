@@ -3,7 +3,9 @@
 namespace Filament\Resources;
 
 use Closure;
+use Filament\Actions\ActionRecords;
 use Filament\Actions\Concerns\HasActions;
+use Filament\Actions\ParentRelationship;
 use Filament\Agents\Concerns\HasAgent;
 use Filament\Auth\ModelAuthorization;
 use Filament\Context;
@@ -21,7 +23,6 @@ use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletingScope;
-use Illuminate\Database\Query\Grammars\SQLiteGrammar;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\CursorPaginator;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -34,6 +35,7 @@ use ReflectionMethod;
 
 class Resource
 {
+    use Concerns\BelongsToParent;
     use Concerns\BelongsToTenant;
     use Concerns\CanBeInspected;
     use Concerns\EvaluatesResourceCallbacks;
@@ -89,6 +91,23 @@ class Resource
 
     protected ?Closure $readIdentifierUsing = null;
 
+    /** @var array<class-string<RelationManagers\RelationManager> | RelationManagers\RelationManager | RelationManagers\RelationGroup> */
+    protected array $relations = [];
+
+    /** @param array<class-string<RelationManagers\RelationManager> | RelationManagers\RelationManager | RelationManagers\RelationGroup> $relations */
+    public function relations(array $relations): static
+    {
+        $this->relations = $relations;
+
+        return $this;
+    }
+
+    /** @return array<class-string<RelationManagers\RelationManager> | RelationManagers\RelationManager | RelationManagers\RelationGroup> */
+    public function getRelations(): array
+    {
+        return $this->relations;
+    }
+
     /** @var list<string> | Closure */
     protected array | Closure $relationships = [];
 
@@ -129,6 +148,18 @@ class Resource
     {
         $this->model = $model ?? $this->model;
         $this->list = RecordList::make();
+    }
+
+    /** @internal */
+    public function getActionRecords(): ActionRecords
+    {
+        $parent = $this->resolveParentRegistration();
+
+        return app(ActionRecords::class, [
+            'model' => $this->getSource() === null ? $this->getModel() : null,
+            'resource' => $this,
+            'parent' => $parent === null ? null : app(ParentRelationship::class, ['registration' => $parent]),
+        ]);
     }
 
     /** @param class-string<Model> | null $model */
@@ -1123,16 +1154,7 @@ class Resource
             return $this->resolveRecord($key) ?? throw (new ModelNotFoundException)->setModel($this->getModel(), [$key]);
         }
 
-        if ($lock) {
-            // SQLite ignores `FOR UPDATE`. Reserve the writer before reading, even in a deferred transaction.
-            if ($query->getQuery()->getGrammar() instanceof SQLiteGrammar) {
-                (clone $query)->toBase()->whereRaw('0 = 1')->update([$query->getModel()->getKeyName() => null]);
-            }
-
-            $query->lockForUpdate();
-        }
-
-        return $query->whereKey($key)->firstOrFail([$query->qualifyColumn('*')]);
+        return ActionRecords::find($query, $key, $lock);
     }
 
     /**
@@ -1225,7 +1247,8 @@ class Resource
     /**
      * @param  array<string, mixed>  $filters
      * @param  array<string, string>  $columnSearches
-     * @return LengthAwarePaginator<int, Record> | Paginator<int, Record> | CursorPaginator<int, Record>
+     * @param  array{all?: list<string>, page?: list<string>, groups?: list<string>}  $summaries
+     * @return array{LengthAwarePaginator<int, Record> | Paginator<int, Record> | CursorPaginator<int, Record>, array{all?: object, page?: object, groups?: list<array{id: string, key: ?string, values: object}>}}
      *
      * @internal
      */
@@ -1242,14 +1265,104 @@ class Resource
         array $columnSearches = [],
         ?string $grouping = null,
         ?string $groupingDirection = null,
-    ): LengthAwarePaginator | Paginator | CursorPaginator {
+        array $summaries = [],
+    ): array {
         if ($this->source !== null) {
-            return $this->withoutTableDefaults(fn () => $this->sourcePage($list, $filters, $sort, $direction, $page, $perPage, $cursor, $searchTerm, $columnSearches, $grouping, $groupingDirection, $api));
+            // A data source has no summaries, so any requested scope is unknown.
+            if (($scope = array_key_first($summaries)) !== null) {
+                throw new InvalidSelection("summaries.{$scope}");
+            }
+
+            return [$this->withoutTableDefaults(fn () => $this->sourcePage($list, $filters, $sort, $direction, $page, $perPage, $cursor, $searchTerm, $columnSearches, $grouping, $groupingDirection, $api)), []];
         }
 
-        [$query, $selection] = $this->withoutTableDefaults(fn (): array => $this->listQuery($list, $filters, $sort, $direction, $page, $perPage, $api, search: $searchTerm, columnSearches: $columnSearches, grouping: $grouping, groupingDirection: $groupingDirection));
+        [$query, $selection, $definition] = $this->withoutTableDefaults(fn (): array => $this->listQuery($list, $filters, $sort, $direction, $page, $perPage, $api, search: $searchTerm, columnSearches: $columnSearches, grouping: $grouping, groupingDirection: $groupingDirection));
+        $position = $selection->resolveCursor([$query->getModel()::class, 'api', $this->getSlug(), $list], $page, $cursor);
+        $this->applyListFilters($query, $selection, true);
+        $records = ($summaries === []) ? null : clone $query;
+        $results = $this->paginateFilteredQuery($query, $selection, $page, $position);
 
-        return $this->paginateQuery($query, $selection, $page, true, $cursor, ['api', $this->getSlug(), $list]);
+        return [$results, $records === null ? [] : $this->summarizeForApi($records, $selection, $definition, $summaries, $results->items())];
+    }
+
+    /**
+     * Summarizes every record a list matches, such as for a widget. Pass one summary ID for its value, or several for their values keyed by ID.
+     *
+     * @param  string | list<string>  $summaries
+     * @param  array<string, mixed>  $filters
+     * @param  array<string, string>  $columnSearches
+     */
+    public function summarize(string | array $summaries, ?string $list = null, array $filters = [], ?string $search = null, array $columnSearches = []): mixed
+    {
+        if ($this->source !== null) {
+            throw new LogicException('A data source does not support summaries.');
+        }
+
+        $ids = (array) $summaries;
+        [$query, $selection, $definition] = $this->listQuery($list, $filters, search: $search, columnSearches: $columnSearches);
+        $this->applyListFilters($query, $selection, false);
+        $available = $this->listSummaries($query, $selection, $definition->getSummarizers(), $ids, $this);
+
+        if (array_diff($ids, array_keys($available->getSummarizers())) !== []) {
+            throw new InvalidSelection('summaries');
+        }
+
+        $values = $available->all($ids);
+
+        return is_string($summaries) ? $values[$summaries] : $values;
+    }
+
+    /**
+     * Calculates the summaries an API read requests. Each requested summary must be one the list offers for that scope.
+     *
+     * @param  Builder<Model>  $records
+     * @param  array{all?: list<string>, page?: list<string>, groups?: list<string>}  $requested
+     * @param  array<int, Record>  $page
+     * @return array{all?: object, page?: object, groups?: list<array{id: string, key: ?string, values: object}>}
+     */
+    private function summarizeForApi(Builder $records, ListSelection $selection, RecordList $list, array $requested, array $page): array
+    {
+        $summaries = $this->listSummaries($records, $selection, $list->getSummarizers(), array_values(array_unique(array_merge(...array_values($requested)))), $this);
+        $offered = array_keys($summaries->getSummarizers());
+        $result = [];
+
+        foreach ($requested as $scope => $ids) {
+            $allowed = match ($scope) {
+                'all' => $list->hasAllTableSummary(),
+                'page' => $list->hasPageSummary(),
+                'groups' => $summaries->canSummarizeGroups(),
+            };
+
+            if ((! $allowed) || (array_diff($ids, $offered) !== [])) {
+                throw new InvalidSelection("summaries.{$scope}");
+            }
+        }
+
+        if (isset($requested['all'])) {
+            $result['all'] = (object) $summaries->all($requested['all']);
+        }
+
+        if (isset($requested['page'])) {
+            $result['page'] = (object) $summaries->page($requested['page'], array_values(array_map(static fn (Record $record): int | string => $record->key, $page)));
+        }
+
+        if (isset($requested['groups'])) {
+            $keys = [];
+
+            foreach ($page as $record) {
+                $keys[$record->group['key'] ?? ''] = true;
+            }
+
+            $result['groups'] = [];
+
+            foreach ($summaries->groups($requested['groups'], array_values(array_map(static fn (Record $record): int | string => $record->key, $page))) as $group) {
+                if (isset($keys[$group['key'] ?? ''])) {
+                    $result['groups'][] = ['id' => $selection->grouping?->getId() ?? '', 'key' => $group['key'], 'values' => (object) $group['values']];
+                }
+            }
+        }
+
+        return $result;
     }
 
     /**
@@ -1292,7 +1405,7 @@ class Resource
      * @param  array<string, Attribute> | null  $attributes
      * @param  array<string, true>  $declared
      * @param  array<string, string>  $columnSearches
-     * @return array{Builder<Model>, ListSelection}
+     * @return array{Builder<Model>, ListSelection, RecordList}
      */
     private function listQuery(?string $list, array $filters, ?string $sort = null, string $direction = 'asc', int $page = 1, ?int $perPage = null, Api | DataSource | null $reads = null, ?array $attributes = null, array $declared = [], ?string $search = null, array $columnSearches = [], bool $forOptions = false, ?string $grouping = null, ?string $groupingDirection = null): array
     {
@@ -1347,7 +1460,7 @@ class Resource
                 forOptions: $forOptions,
             );
 
-            return [$query, $selection];
+            return [$query, $selection, $definition];
         } finally {
             $this->readingTable = $previous;
         }

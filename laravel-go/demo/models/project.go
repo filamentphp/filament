@@ -11,7 +11,8 @@ type Project struct {
 	CreatedAt      time.Time `json:"created_at"`
 	UpdatedAt      time.Time `json:"updated_at"`
 
-	Organization *Organization `json:"organization,omitzero" model:"belongs_to"`
-	Tasks        []Task        `json:"tasks,omitzero" model:"has_many"`
-	Brief        *ProjectBrief `json:"brief,omitzero" model:"has_one"`
+	Organization *Organization     `json:"organization,omitzero" model:"belongs_to"`
+	Tasks        []Task            `json:"tasks,omitzero" model:"has_many"`
+	Templates    []ProjectTemplate `json:"templates,omitzero" model:"belongs_to_many"`
+	Brief        *ProjectBrief     `json:"brief,omitzero" model:"has_one"`
 }

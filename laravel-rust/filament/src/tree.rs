@@ -697,15 +697,35 @@ impl Tree {
         if self.entries[index].field().is_some() {
             called.component_key = self.entries[index].key.as_deref().map(Arc::from);
         }
+        let owner = Entry::action_table(&self.entries, index);
+        #[cfg(feature = "database")]
+        if let Some(Inner::Node(node)) = self.entries[index]
+            .component
+            .as_ref()
+            .map(|component| &*component.0)
+            && node
+                .action
+                .as_ref()
+                .is_some_and(|action| action.file.is_some())
+        {
+            // An export in a non-action table slot must not fall back to the model query.
+            let on_table = self.ancestors(index).into_iter().any(|ancestor| {
+                matches!(self.entries[ancestor].component.as_ref().map(|component| &*component.0),
+                    Some(Inner::Node(node)) if node.table.is_some())
+            });
+            called.file_component = self.entries[index]
+                .key
+                .as_deref()
+                .filter(|_| owner.is_some() || (!on_table && table.is_none()))
+                .map(|key| (Arc::from(key), on_table));
+        }
         if let Some(input) = table
-            && let Some((owner, node)) = Entry::action_table(&self.entries, index)
+            && let Some((owner, node)) = owner
             && let Some(table) = &node.table
         {
             called.table = Some(Arc::new(TableRequest {
                 table: Arc::clone(table),
                 context: self.at(context, owner),
-                #[cfg(feature = "database")]
-                action: self.entries[index].key.as_deref().map(Arc::from),
                 input,
             }));
         }
@@ -2126,7 +2146,7 @@ impl Tree {
         at.requires_read_only |= self.with_ancestors(index).iter().any(|&index| {
             matches!(
                 self.entries[index].component.as_ref().map(|component| &*component.0),
-                Some(Inner::Node(node)) if node.polling_interval.is_some() || node.realtime.is_some() || node.lazy_loaded.is_some()
+                Some(Inner::Node(node)) if node.polling_interval.is_some() || node.has_realtime_configuration() || node.lazy_loaded.is_some()
             )
         });
         at
@@ -2312,19 +2332,45 @@ impl Tree {
         else {
             return Ok(None);
         };
-        let Some(condition) = &node.realtime else {
+        if !node.has_realtime_configuration() {
             return Ok(None);
-        };
+        }
         if at.is_mounted() || !self.realtime_target(index) {
             return Err(laravel::Error::msg(
                 "real-time updates require a keyed, read-only page component",
             ));
         }
-        if !condition.resolve(at).await? {
+        #[cfg(feature = "database")]
+        let list = node.realtime_list.as_deref();
+        #[cfg(not(feature = "database"))]
+        let list: Option<&str> = None;
+        if list.is_none()
+            && let Some(condition) = &node.realtime
+            && !condition.resolve(at).await?
+        {
             return Ok(None);
         }
         #[cfg(feature = "database")]
-        let list_channel = if let Some(list) = &node.list_subscription {
+        let list_channel = if let Some(slug) = list {
+            let list_channel = at
+                .panel
+                .resources
+                .iter()
+                .find(|resource| resource.slug == slug)
+                .and_then(|resource| resource.list_channel)
+                .ok_or_else(|| {
+                    laravel::Error::msg(format!(
+                        "realtime_list() requires a registered model-backed resource with a table, not [{slug}]"
+                    ))
+                })?;
+            // A list signal reveals when its model changes, so only viewers of the list may join.
+            match list_channel(at, slug).await {
+                Ok(Some(channel)) => Some(channel),
+                Ok(None) => return Ok(None),
+                Err(error) if matches!(error.status().as_u16(), 401 | 403) => return Ok(None),
+                Err(error) => return Err(error),
+            }
+        } else if let Some(list) = &node.list_subscription {
             list.authorize.resolve(at).await?;
             if node.subject_key.is_none() {
                 Some(list.channel.resolve(at).await?)
@@ -2419,7 +2465,10 @@ impl Tree {
 
                 if result.lazy_loaded.is_none() {
                     result.realtime = match updates {
-                        None if node.realtime.is_some() && !own.hidden && !inherited.hidden => {
+                        None if node.has_realtime_configuration()
+                            && !own.hidden
+                            && !inherited.hidden =>
+                        {
                             self.subscription(index, &at).await?
                         }
                         updates => updates,
@@ -2648,6 +2697,41 @@ impl<'a> Children<'a> {
         children
     }
 
+    fn component_scope(component: &Component, defaults: &EntryScope) -> Option<EntryScope> {
+        let mut scope = defaults.clone();
+        match &*component.0 {
+            // View actions can present a record using disabled form fields.
+            Inner::Form(form) if scope.read_only_table && form.disabled.value() != Some(&true) => {
+                return None;
+            }
+            Inner::Node(node) => {
+                // Bulk actions target model keys, not individual links. Omit them from routing too.
+                #[cfg(feature = "database")]
+                if scope.table_uses_link_keys && node.is_bulk_action() {
+                    return None;
+                }
+                if scope.read_only_table
+                    && (node
+                        .action
+                        .as_ref()
+                        .is_some_and(|action| action.writes || node.surfaces.opens_editor())
+                        || node.methods.values().any(|method| method.mode.writes()))
+                {
+                    return None;
+                }
+                if let Some(table) = &node.table {
+                    scope.read_only_table |= table.read_only();
+                    #[cfg(feature = "database")]
+                    {
+                        scope.table_uses_link_keys = table.uses_link_keys();
+                    }
+                }
+            }
+            _ => {}
+        }
+        Some(scope)
+    }
+
     fn location(&self, parent: Option<&Entry>, position: usize) -> String {
         match parent {
             // A collection's slot at position zero and its item keyed `0` are distinct.
@@ -2778,21 +2862,24 @@ pub(crate) async fn root(schema: &Schema, context: &Context) -> laravel::Result<
 }
 
 /// Resolves `children`, inside components whose absolute key has the levels `keys` and whose
-/// state path has the levels `state`.
+/// state path has the levels `state_path`.
 pub(crate) async fn resolve<'a>(
     children: impl Into<Children<'a>>,
     keys: &[String],
-    state: &[String],
+    state_path: &[String],
     mode: Mode<'_>,
 ) -> laravel::Result<Tree> {
-    let children = children.into();
+    let mut children = children.into();
     let mut entries = Vec::new();
     let values = match mode {
-        Mode::Live { state: values, .. } => {
-            settle(&mut entries, &children, keys, state, values, mode).await?
+        Mode::Live { context, state, .. } => {
+            // Mounted dialogs and forms start new trees, not new write permissions.
+            children.inherited.read_only_table |= context.entry_scope.read_only_table;
+            children.defaults.read_only_table |= context.entry_scope.read_only_table;
+            settle(&mut entries, &children, keys, state_path, state, mode).await?
         }
         Mode::Static(_) => {
-            walk(&mut entries, &children, keys, state, None, mode).await?;
+            walk(&mut entries, &children, keys, state_path, None, mode).await?;
             Arc::default()
         }
     };
@@ -3102,6 +3189,11 @@ fn walk<'f>(
     mode: Mode<'f>,
 ) -> WalkFuture<'f> {
     Box::pin(async move {
+        let keys = if children.body.uses_page_keys {
+            &[]
+        } else {
+            keys
+        };
         children.bind_lazy_schema(entries, parent)?;
         children.expect_collections(state, mode);
         let (inherited, body) = children
@@ -3124,18 +3216,35 @@ fn walk<'f>(
                 state
             };
 
+            // Bind after callbacks have supplied their children, before checking or resolving
+            // the action's subject. Item actions share the resolved item's defaults.
+            let slot = position < children.slots.len()
+                && parent.is_none_or(|parent| entries[parent].item.is_none());
+            let defaults = if slot {
+                &children.inherited
+            } else {
+                &children.defaults
+            };
+            #[cfg(feature = "database")]
+            let bound_action = match &defaults.action_host {
+                Some(host) => host.bind(component)?,
+                None => None,
+            };
+            #[cfg(feature = "database")]
+            let component = bound_action.as_ref().unwrap_or(component);
             let inherited_form = mode.inherited_form(component);
             let component = inherited_form.as_ref().unwrap_or(component);
+            let Some(defaults) = Children::component_scope(component, defaults) else {
+                continue;
+            };
             check_component(component, children, entries, parent, mode)?;
 
             #[cfg(feature = "database")]
             check_relationship(entries, component, parent)?;
 
             let mut here = Entry::new(Some(component), keys, state, location.clone(), parent);
+            here.defaults = defaults;
             here.may_submit_when_hidden = children.may_submit_when_hidden;
-            // Item actions use the resolved item's subject and defaults, just like its guards.
-            let slot = position < children.slots.len()
-                && parent.is_none_or(|parent| entries[parent].item.is_none());
             // Slot visibility reads the owner's scope. Its schema still reads the child scope.
             if slot
                 && let Some(parent) = parent
@@ -3146,11 +3255,6 @@ fn walk<'f>(
             here.from_dynamic_schema = parent.is_some_and(|parent| {
                 entries[parent].from_dynamic_schema || (!slot && entries[parent].dynamic)
             });
-            here.defaults = if slot {
-                children.inherited.clone()
-            } else {
-                children.defaults.clone()
-            };
 
             if let Mode::Live {
                 context,
@@ -3176,31 +3280,19 @@ fn walk<'f>(
 
             match &*component.0 {
                 Inner::Node(node) => {
+                    #[cfg(feature = "database")]
+                    if let Some(table) = &node.table {
+                        here.defaults.action_host = match mode {
+                            Mode::Static(_) => table.action_host(None),
+                            Mode::Live { context, state, .. } => {
+                                table.action_host(Some(&here.context(context).sharing(state)))
+                            }
+                        };
+                    }
                     walk_node(entries, node, here, keys, state, mode).await?;
                 }
                 Inner::Form(form) => {
-                    let key = Some(form.key.as_str()).filter(|key| !key.is_empty());
-                    let inner_keys = key.map_or_else(|| keys.to_vec(), |key| with(keys, key));
-                    let absolute = key.map(|_| inner_keys.join("."));
-                    let index = push(
-                        entries,
-                        Entry {
-                            key: absolute,
-                            ..here
-                        },
-                    );
-
-                    if matches!(mode, Mode::Static(_)) {
-                        walk(
-                            entries,
-                            &Children::from(&form.schema),
-                            &inner_keys,
-                            &[],
-                            Some(index),
-                            mode,
-                        )
-                        .await?;
-                    }
+                    walk_form(entries, form, here, keys, mode).await?;
                 }
                 Inner::Field(field) => {
                     walk_field(entries, &**field, here, keys, state, mode).await?;
@@ -3210,6 +3302,38 @@ fn walk<'f>(
 
         Ok(())
     })
+}
+
+async fn walk_form(
+    entries: &mut Vec<Entry>,
+    form: &Form,
+    here: Entry,
+    keys: &[String],
+    mode: Mode<'_>,
+) -> laravel::Result<()> {
+    let key = Some(form.key.as_str()).filter(|key| !key.is_empty());
+    let inner_keys = key.map_or_else(|| keys.to_vec(), |key| with(keys, key));
+    let absolute = key.map(|_| inner_keys.join("."));
+    let index = push(
+        entries,
+        Entry {
+            key: absolute,
+            ..here
+        },
+    );
+
+    if matches!(mode, Mode::Static(_)) {
+        walk(
+            entries,
+            &Children::from(&form.schema),
+            &inner_keys,
+            &[],
+            Some(index),
+            mode,
+        )
+        .await?;
+    }
+    Ok(())
 }
 
 fn check_component(
@@ -3398,14 +3522,7 @@ async fn walk_node(
 
     // Resolve selection from the actual schema, including callback-provided toolbars.
     #[cfg(feature = "database")]
-    if node.is_bulk_action()
-        && let Some((owner, table)) = Entry::action_table(entries, index)
-    {
-        if table.resource_reads.is_empty() {
-            return Err(laravel::Error::msg("bulk actions require a resource table"));
-        }
-        entries[owner].table_has_bulk_actions = true;
-    }
+    register_bulk_action(entries, node, index)?;
 
     let parent = Some(index);
     let mut inherited = entries[index].defaults.clone();
@@ -3477,6 +3594,28 @@ async fn walk_node(
         mode,
     )
     .await
+}
+
+#[cfg(feature = "database")]
+fn register_bulk_action(
+    entries: &mut [Entry],
+    node: &CustomComponent,
+    index: usize,
+) -> laravel::Result<()> {
+    if node.is_bulk_action()
+        && let Some((owner, table)) = Entry::action_table(entries, index)
+    {
+        if table
+            .table
+            .as_ref()
+            .and_then(|table| table.selection())
+            .is_none()
+        {
+            return Err(laravel::Error::msg("bulk actions require a table query"));
+        }
+        entries[owner].table_has_bulk_actions = true;
+    }
+    Ok(())
 }
 
 async fn walk_record_actions(

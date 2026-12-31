@@ -10,18 +10,24 @@ use Filament\Inspection;
 use Filament\Localization;
 use Filament\Panel;
 use Filament\Resources\Record;
-use Filament\Resources\Resource;
 use Filament\Resources\ViewSchema;
 use Filament\Schema;
-use Illuminate\Auth\Access\Response;
 use Illuminate\Database\Eloquent\Model;
 use LogicException;
 
-class ViewAction extends ResourceAction
+class ViewAction extends RecordAction
 {
     protected bool $refreshesRecord = true;
 
     protected ?Closure $mutateRecordDataUsing = null;
+
+    private ?Closure $configureEditActionUrl = null;
+
+    /** @internal */
+    public function configureEditActionUrlUsing(Closure $callback): void
+    {
+        $this->configureEditActionUrl = $callback;
+    }
 
     public static function getDefaultName(): string
     {
@@ -31,6 +37,7 @@ class ViewAction extends ResourceAction
     public static function make(?string $key = null): static
     {
         return parent::make($key ?? static::getDefaultName())
+            ->openFromUrl()
             ->label(static fn (): string => Localization::get('filament-actions::view.single.label'))
             ->color('gray');
     }
@@ -47,38 +54,39 @@ class ViewAction extends ResourceAction
         return $this->resource?->inspectAuthorization($inspection, 'view');
     }
 
-    protected function resourceAuthorizationResponse(Resource $resource, Model | Record | null $record): Response
-    {
-        return $record === null ? Response::denyAsNotFound() : $resource->getViewAuthorizationResponse($record);
-    }
-
     public function isAuthorized(Context $context): bool
     {
         $this->ensureRegistered?->__invoke($context);
 
-        return Panel::fromRequest($context->request)->hasRegisteredResource($this->resource()) && parent::isAuthorized($context);
+        return ($this->resource === null || Panel::fromRequest($context->request)->hasRegisteredResource($this->resource)) && parent::isAuthorized($context);
     }
 
     protected function hasModal(): bool
     {
-        return true;
+        return $this->url === null;
     }
 
     protected function resolveSurfaces(): array
     {
+        if ($this->url !== null) {
+            return [];
+        }
+
         if ($this->hasOperation() || $this->using !== null || $this->requiresConfirmation || $this->fillFormFromArgument !== null) {
             throw new LogicException('A view action only displays a record.');
         }
 
-        $resource = $this->resource();
+        $resource = $this->resource;
         $modal = $this->configuredModal()
             ->withDefaultHeading(fn (Context $context): string => Localization::get('filament-actions::view.single.modal.heading', ['label' => $this->getRecordTitle($context)]))
             ->withActionSchema($this->details(...), null, null)
             ->lazy();
 
-        if (in_array('edit', $resource->getRegisteredActionNames(), true) && ($edit = $resource->getAction('edit')) instanceof EditAction) {
+        if ($resource !== null && in_array('edit', $resource->getRegisteredActionNames(), true) && ($edit = $resource->getAction('edit')) instanceof EditAction) {
+            $this->configureEditActionUrl?->__invoke($edit);
+
             // A successful edit would leave the previous record values on screen.
-            if ($edit->cancelParentActions === false) {
+            if ($edit->hasModal() && $edit->cancelParentActions === false) {
                 $edit->cancelParentActions($this->getKey() ?? static::getDefaultName());
             }
 
@@ -90,7 +98,7 @@ class ViewAction extends ResourceAction
 
     private function details(Context $context): Schema
     {
-        $resource = $this->resource();
+        $resource = $this->resource;
         $record = $context->getSubject();
 
         if (! $record instanceof Model && ! $record instanceof Record) {

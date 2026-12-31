@@ -611,6 +611,10 @@ When a handler [accepts background work](../actions/overview#starting-background
 
 Use `GET /api/staff/imports/actions/start/results/{requestId}` in the same panel and tenant as the original requester. Each read checks current permissions. `meta.outcome` stays `accepted` until the job reports `success`, `failure`, `partialSuccess` or `unknown`. `meta.result` contains only the values the job supplied that you can still read through the API.
 
+## Offering records to agents
+
+[Resource tools](../panels/agents#offering-resource-tools) let an agent read, list, create and update records with these settings, even without API routes. Each tool takes the matching route's query parameters as nested arguments, such as `filter.status` and `page.number`, and returns the same document.
+
 ## Generating an OpenAPI document
 
 Add `OpenAPI(true)` to the `staff` panel to register `GET /api/staff/openapi.json`. Fetch the [OpenAPI 3.1](https://spec.openapis.org/oas/v3.1.0.html) document as `application/json` with the same credentials you use for the API:
@@ -783,6 +787,27 @@ If the list sets `DefaultGroup()` without `Groups()`, the API keeps that groupin
 Identify a group by its `id` and nullable `key`. Use `title` and the optional `description` for display. Pagination counts records, so a group may span pages.
 
 An unavailable grouping, including one requested with cursor pagination, returns `400` with `errors[0].source.parameter` set to `groupBy`.
+
+### Summarizing records
+
+API clients may request the list's [summaries](../tables/summaries) by ID. Pass `summaries[all]` for all matching records, `summaries[page]` for the current page and `summaries[groups]` for each group on the page, as comma-separated IDs:
+
+`GET /api/staff/orders?groupBy=status&summaries[all]=total_sum&summaries[groups]=total_sum,total_count` returns raw values in `meta.summaries`:
+
+```json
+{
+    "meta": {
+        "summaries": {
+            "all": { "total_sum": 650 },
+            "groups": [
+                { "id": "status", "key": "paid", "values": { "total_sum": 400, "total_count": 2 } }
+            ]
+        }
+    }
+}
+```
+
+A group's values cover all its records, even when it spans pages. A request for a summary the caller can't read, or for a scope the list doesn't show, returns `400` with `errors[0].source.parameter` set to the scope's parameter, such as `summaries[all]`. Simple and cursor pagination only offer `summaries[all]` when the list [summarizes all records](../tables/summaries#choosing-which-summaries-to-show), and cursor pagination doesn't offer `summaries[groups]`. The OpenAPI document lists the IDs each scope offers.
 
 ### Searching and sorting by attribute
 

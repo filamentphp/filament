@@ -190,11 +190,75 @@ Agent::make(ProjectAssistant::class)
 
 Accept `Filament\Context $context` in the tool's constructor to use the original page's subject and verified tenant. Check the caller's permission in the shared action each time the tool runs, and return only the permitted fields.
 
-Give each tool a unique, nonblank name other than `readContext`, `suggestChange`, `editDraft` or `showView`. Use `tools([])` to remove all application tools.
+Give each tool a unique, nonblank name other than `readContext`, `suggestChange`, `editDraft`, `showView`, `askUser` or `requestAction`. Use `tools([])` to remove all application tools.
 
 Only offer trusted, read-only tools while the caller may read their results. Removing a tool hides conversations that used it, even after deselection.
 
 Don't add tools or private history through the agent's instructions or middleware. Provider-hosted tools run outside Filament's permission checks. Filament withholds answers that use them or need SDK tool approval. SDK approval doesn't confirm a suggestion or grant business approval.
+
+## Offering resource tools
+
+Use `resourceTools()` to let the agent read, list, create or update a resource's records. Map each resource slug to its operations:
+
+```php
+use App\Ai\Agents\ProjectAssistant;
+use Filament\Agents\Agent;
+
+Agent::make(ProjectAssistant::class)
+    ->resourceTools([
+        'orders' => ['read', 'list', 'create', 'update'],
+        'customers' => ['read', 'list'],
+    ]);
+```
+
+<DynamicSetting language="php" methods="resourceTools()" expressions="none" />
+
+Each operation adds a tool under **Access**, such as `orders_read`, `orders_list`, `orders_create` and `orders_update`. Each named list in the resource's [API `lists()`](../resources/api#choosing-attributes-and-lists) adds a tool such as `orders_list_active`. Use `resourceTools([])` to remove them.
+
+The resource must [declare its attributes](../resources/api#enabling-the-api). Tools read and write the same attributes as the [resource API](../resources/api), with the same `only()`, list, search, filter, sort, grouping, [summary](../tables/summaries) and page settings, whether or not you enable its routes. Each call returns the API's JSON:API document.
+
+On a resource backed by a [data source](../resources/data-sources), tools offer only what the source supports. Asking for a write the source doesn't define, or a read it can't serve, is a configuration error.
+
+Create and update tools run the resource's registered `CreateAction` or `EditAction` straight away, with the same authorization, validation, [stale record checks](../resources/api#rejecting-stale-records) and approvals as the API. Like the API, a tool never requests approval, so when the create action requires it, a call succeeds only with an approved request's `meta.approvalId`. Filament offers a tool only while the user may view or create records, and checks access again on every call. A resource whose create or edit action belongs to a [parent resource](../actions/relationships#sharing-related-actions-across-interfaces) can't offer that tool, since the API nests those writes under the parent record. To let the agent suggest changes for someone else to apply instead, [propose them from a task](#proposing-changes-for-review).
+
+Each call runs the panel's shared `middleware()`, access check, tenant check and `tenantMiddleware()`, but not `apiMiddleware()`. Keep business restrictions in policies or shared middleware.
+
+## Using resource tools without pages
+
+Pass the same map to `ResourceTools::make()` to use resource tools in any Laravel AI agent, such as one behind your own chat endpoint. `getTools()` checks that the authenticated user may access the panel and the tenant you pass:
+
+```php
+namespace App\Ai\Agents;
+
+use App\Models\Organization;
+use Filament\Agents\ResourceTools;
+use Laravel\Ai\Contracts\Agent;
+use Laravel\Ai\Contracts\HasTools;
+use Laravel\Ai\Promptable;
+
+class OrderAssistant implements Agent, HasTools
+{
+    use Promptable;
+
+    public function __construct(
+        protected Organization $organization,
+    ) {}
+
+    public function instructions(): string
+    {
+        return 'Help staff find and update orders.';
+    }
+
+    public function tools(): iterable
+    {
+        return ResourceTools::make([
+            'orders' => ['read', 'list', 'update'],
+        ])->getTools('staff', tenant: $this->organization);
+    }
+}
+```
+
+The panel may have no pages. Pass `tenant` only for a panel with [tenancy](tenancy).
 
 ## Offering views
 
@@ -252,3 +316,117 @@ Sharing requires the author and at least one other authorized participant. If th
 Shared conversations exclude private history, page data and tools. Other participants can read answers but can't continue the conversation or see the questions, unless the answers quote them.
 
 Use `audienceUsing(null)` to stop offering shared answers. You may [replace the assistant](../../../ui/docs/03-custom-components.md#replacing-the-assistant) for one panel or the whole application.
+
+## Delegating a task
+
+Use `tasks()` to add **Delegate task** to the assistant. The requester starts a separate task and can return to history to check its progress, answer questions or read the result:
+
+```php
+use App\Ai\Agents\ProjectAssistant;
+use Filament\Agents\Agent;
+
+Agent::make(ProjectAssistant::class)
+    ->tasks();
+```
+
+<DynamicSetting language="php" methods="tasks()" expressions="none" />
+
+Configure an asynchronous [Laravel queue](https://laravel.com/docs/queues) and run `php artisan queue:work` so the task can continue after sign-out. Put access checks in the panel, page, agent and action policies, since the worker has no browser session.
+
+The requester chooses which saved values and read-only tools to include. Tasks offer read and list resource tools, but never create or update tools, because nobody is there to confirm a change. Tasks don't use unsaved drafts or table controls.
+
+The agent can call `askUser` to pause until the assignee answers. Filament rechecks access and resumes as the original requester, passing the answer as the tool result. Use `tasks(false)` to disable tasks, including access to existing tasks.
+
+## Allowing a task to request an action
+
+Pass the names of [retryable actions](../06-actions/01-overview.md#retrying-an-action-safely) registered on the resource to `taskActions()`. On a record page, the requester chooses which actions a private task may request:
+
+```php
+use App\Ai\Agents\ProjectAssistant;
+use Filament\Agents\Agent;
+
+Agent::make(ProjectAssistant::class)
+    ->tasks()
+    ->taskActions(['sync']);
+```
+
+<DynamicSetting language="php" methods="taskActions()" expressions="none" />
+
+Use an action that takes the current record and either no input or a fixed, flat schema of editable, submitted fields. Exclude passwords and uploads.
+
+If the requester loses access to a result the agent received, Filament hides the task and prevents it from resuming.
+
+The requester confirms the target and validated input. If the action [requires approval](../06-actions/09-approvals.md), the requester can check the decision and resume after review.
+
+If the record changes, the agent must reconsider the change and request fresh confirmation. A cancellation request becomes **Stopped** when the agent stops. Stopping leaves completed actions intact and lets accepted work continue independently. Reopen the task to check those outcomes.
+
+## Proposing changes for review
+
+Add an action that [lets the reviewer apply changes](../06-actions/09-approvals.md#letting-the-reviewer-apply-changes) to `taskActions()` to let a task propose changes to the record. For example, an assistant can draft a corrected delivery address for someone else to apply:
+
+```php
+use App\Actions\CorrectAddress;
+use App\Models\Order;
+use App\Models\User;
+use Filament\Actions\Action;
+use Filament\Actions\Approval;
+use Filament\Forms\Components\TextInput;
+
+Action::make('correctAddress')
+    ->schema([
+        TextInput::make('delivery_address')
+            ->required(),
+    ])
+    ->requiresApproval(
+        Approval::make()
+            ->appliedByReviewer()
+            ->authorizeRequestUsing(static fn (User $user, Order $record): bool => $user->can('view', $record))
+            ->authorizeDecisionUsing(static fn (User $user, Order $record): bool => $user->can('update', $record)),
+    )
+    ->retryable()
+    ->authorizeResultUsing(static fn (User $user, ?Order $record): bool =>
+        $record !== null && $user->can('view', $record))
+    ->action(CorrectAddress::class);
+```
+
+Register the action on the order resource, with `delivery_address` as a resource attribute, then pass its name to `taskActions(['correctAddress'])`.
+
+Once the requester confirms the values, Filament stores them as a request in the requester's name, without changing the order. The [timeline](../06-actions/09-approvals.md#reviewing-requests-in-a-timeline) shows that the assistant proposed it on the requester's behalf.
+
+Someone else applies the changes with their own permissions. Nobody can apply their own request, and the agent can't decide or apply anything. When the requester resumes the task, the agent receives the reviewer's decision or how applying the changes ended.
+
+If the requester may [run the action directly](../06-actions/09-approvals.md#letting-some-users-run-the-action-directly), confirming runs it instead of storing a proposal.
+
+## Sharing a task
+
+Use `taskAudienceUsing()` to let the requester share the request, questions, replies and result with a fixed group. On a project record page, authorize each participant as you would when [sharing answers](#sharing-answers):
+
+```php
+use App\Ai\Agents\ProjectAssistant;
+use App\Models\Project;
+use App\Models\User;
+use Filament\Agents\Agent;
+
+Agent::make(ProjectAssistant::class)
+    ->tasks()
+    ->authorizeUsing(static fn (User $participant, Project $subject): bool => $participant->can('view', $subject))
+    ->taskAudienceUsing(static fn (Project $subject) => $subject->members);
+```
+
+Include the requester and at least one other authorized user. The requester can reassign a question within that group without granting access to anything else. If the group changes or anyone loses access, the shared task becomes unavailable.
+
+Shared tasks exclude page data, application tools and actions. Use `taskAudienceUsing(null)` to remove the sharing option.
+
+## Adding tasks to the inbox
+
+Add `Tasks::inbox()` to your [inbox](../03-schemas/09-inbox.md) sources to list outstanding questions, confirmations and reviews:
+
+```php
+use Filament\Agents\Tasks;
+use Filament\Schemas\Components\Inbox;
+
+Inbox::make()
+    ->sources([Tasks::inbox()]);
+```
+
+The assignee can answer a question from the inbox, and the requester can confirm or decline a requested action, or resume once its review has a decision. **Open task** opens the task in the assistant. Filament refuses a response to a task that moved on after the inbox loaded.

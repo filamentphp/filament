@@ -6,9 +6,12 @@ import {
     registerAgentViews,
     registerComponents,
     type TableProps,
+    TranslationProvider,
 } from '@filament-hq/ui/react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { within } from 'storybook/test'
+
+import arabic from '../../../laravel-rust/filament/src/lang/ar.json'
 
 import { component, form, SchemaStory, textInput } from './support/schema'
 import { methodsUrl, type MethodRequest, type Server } from './support/server'
@@ -19,6 +22,13 @@ const agent = {
         key: 'project-7',
         title: 'Station entrance',
         audience: { key: 'project-team', names: ['Maya', 'Sam'] },
+        tasks: {
+            actions: [
+                { key: 'sync', label: 'Sync inspection' },
+                { key: 'rename', label: 'Rename project' },
+            ],
+            audience: { key: 'inspectors', names: ['Amal', 'Jordan'] },
+        },
         defaults: ['project-name'],
         choices: [
             {
@@ -48,6 +58,19 @@ const agent = {
                 kind: 'tool',
                 field: 'projectSummary',
                 label: 'Project summary',
+            },
+            {
+                key: 'projects-read',
+                kind: 'tool',
+                field: 'projects_read',
+                label: 'Read project',
+            },
+            {
+                key: 'projects-update',
+                kind: 'tool',
+                field: 'projects_update',
+                label: 'Update project',
+                changes: true,
             },
         ],
     },
@@ -180,6 +203,55 @@ function tasks({
     }
 }
 
+function delegate(input: MethodRequest['arguments']) {
+    const { key, title, tasks } = agent.source
+    const shared = input.audience === tasks.audience.key
+    const actions = shared || !Array.isArray(input.actions) ? [] : input.actions
+    const proposal = actions.includes('rename')
+    const confirming = proposal || actions.includes('sync')
+    const thread: AgentConversation = {
+        id: String(conversations.size + 1),
+        revision: 1,
+        title,
+        origin: key,
+        audience: shared ? tasks.audience.names : undefined,
+        messages: [],
+        attached: [],
+        task: {
+            request: String(input.question),
+            requester: 'Alex',
+            status: confirming ? 'confirming' : 'waiting',
+            questions: confirming
+                ? []
+                : [{ question: 'Which entrance should I check?' }],
+            canAnswer: confirming ? undefined : true,
+            assignees: shared ? [{ key: 'amal', name: 'Amal' }] : undefined,
+            confirmation: confirming
+                ? {
+                      action: proposal ? 'Rename project' : 'Sync inspection',
+                      target: title,
+                      input: proposal
+                          ? [
+                                {
+                                    label: 'Name',
+                                    value: 'Station entrance (west)',
+                                },
+                            ]
+                          : [
+                                { label: 'Entrance', value: 'West' },
+                                { label: 'Include lighting', value: 'true' },
+                            ],
+                      available: true,
+                      proposal: proposal || undefined,
+                  }
+                : undefined,
+            operations: [],
+        },
+    }
+    conversations.set(thread.id, thread)
+    return thread
+}
+
 const server: Server = ({ method, arguments: input, state }) => {
     switch (method) {
         case 'list':
@@ -187,14 +259,17 @@ const server: Server = ({ method, arguments: input, state }) => {
                 result: {
                     items: Array.from(
                         conversations.values(),
-                        ({ id, title, messages, audience }) => ({
+                        ({ id, title, messages, audience, task }) => ({
                             id,
                             title,
                             shared: !!audience,
                             updatedAt: new Date().toISOString(),
-                            preview: audience
-                                ? messages[0].answer
-                                : messages[0].question,
+                            taskStatus: task?.status,
+                            preview:
+                                task?.request ??
+                                (audience
+                                    ? messages[0].answer
+                                    : messages[0].question),
                         }),
                     ),
                     hasMore: false,
@@ -204,6 +279,43 @@ const server: Server = ({ method, arguments: input, state }) => {
             return { result: conversations.get(String(input.id)) ?? null }
         case 'send':
             return { result: reply(input) }
+        case 'delegate':
+            return { result: delegate(input) }
+        case 'assign':
+        case 'answer':
+        case 'cancel':
+        case 'decline':
+        case 'confirm': {
+            const thread = conversations.get(String(input.id))
+            if (!thread?.task || input.revision !== thread.revision)
+                return { result: null }
+            thread.revision++
+            const { task } = thread
+            const proposal = task.confirmation?.proposal && task.confirmation
+            task.canAnswer = undefined
+            task.assignees = undefined
+            task.confirmation = undefined
+            if (method === 'assign') {
+                task.assignee = 'Amal'
+            } else if (method === 'answer') {
+                task.questions[0].answer = String(input.answer)
+                task.questions[0].answeredBy = 'Alex'
+                task.status = 'completed'
+                task.result = 'The emergency lighting still needs testing.'
+            } else if (method === 'confirm' && proposal) {
+                task.status = 'review'
+                task.confirmation = proposal
+            } else if (method === 'confirm') {
+                task.operations.push({
+                    action: 'Sync inspection',
+                    outcome: 'accepted',
+                })
+                task.status = 'running'
+            } else {
+                task.status = 'stopped'
+            }
+            return { result: thread }
+        }
         case 'getDiscussions':
             return { result: discussions }
         case 'getRecords':
@@ -228,7 +340,13 @@ const meta = {
             draft: { 'project-name': 'Entrance' },
         })
     },
-    render: () => (
+    render: () => <AgentStory agent={agent} />,
+} satisfies Meta
+
+export default meta
+
+function AgentStory({ agent }: { agent: AgentProps }) {
+    return (
         <AgentScope agent={agent} methodsUrl={methodsUrl}>
             <SchemaStory
                 schema={[
@@ -245,10 +363,65 @@ const meta = {
                 ]}
             />
         </AgentScope>
-    ),
-} satisfies Meta
+    )
+}
 
-export default meta
+export const DelegateTask: StoryObj<typeof meta> = {
+    play: async ({ canvas, canvasElement, userEvent }) => {
+        await userEvent.click(
+            canvas.getByRole('button', { name: 'Ask assistant' }),
+        )
+        const body = within(canvasElement.ownerDocument.body)
+        await userEvent.click(
+            await body.findByRole('button', { name: 'Delegate task' }),
+        )
+        await body.findByRole('textbox', { name: 'Task request' })
+    },
+}
+
+export const SharedQuestion: StoryObj<typeof meta> = {
+    beforeEach() {
+        delegate({
+            question: 'Check the outstanding inspections.',
+            audience: agent.source.tasks.audience.key,
+        })
+    },
+    play: async ({ canvas, canvasElement, userEvent }) => {
+        await userEvent.click(
+            canvas.getByRole('tab', { name: 'Conversations' }),
+        )
+        await userEvent.click(
+            await canvas.findByRole('button', {
+                name: /Check the outstanding inspections/,
+            }),
+        )
+        await within(canvasElement.ownerDocument.body).findByRole('button', {
+            name: 'Assign to Amal',
+        })
+    },
+}
+
+export const ConfirmProposal: StoryObj<typeof meta> = {
+    beforeEach() {
+        delegate({
+            question: 'Suggest a clearer project name.',
+            actions: ['rename'],
+        })
+    },
+    play: async ({ canvas, canvasElement, userEvent }) => {
+        await userEvent.click(
+            canvas.getByRole('tab', { name: 'Conversations' }),
+        )
+        await userEvent.click(
+            await canvas.findByRole('button', {
+                name: /Suggest a clearer project name/,
+            }),
+        )
+        await within(canvasElement.ownerDocument.body).findByRole('button', {
+            name: 'Submit for review',
+        })
+    },
+}
 
 export const InteractiveViews: StoryObj<typeof meta> = {
     beforeEach() {
@@ -477,5 +650,69 @@ export const SharedAnswer: StoryObj<typeof meta> = {
         await within(canvasElement.ownerDocument.body).findByText(
             /Only the person who asked/,
         )
+    },
+}
+
+export const ResourceTools: StoryObj<typeof meta> = {
+    play: async ({ canvas, canvasElement, userEvent }) => {
+        await userEvent.click(
+            canvas.getByRole('button', { name: 'Ask assistant' }),
+        )
+        const body = within(canvasElement.ownerDocument.body)
+        await userEvent.click(
+            await body.findByRole('button', {
+                name: 'Access · Editable draft: Name',
+            }),
+        )
+        await userEvent.click(
+            await body.findByRole('checkbox', { name: /Update project/ }),
+        )
+        await body.findByText(/tools that save records/)
+        await body.findByText(/Changes are saved straight away/)
+    },
+}
+
+const arabicLabels: Record<string, string> = {
+    'project-name': 'الاسم',
+    'project-notes': 'الملاحظات',
+    'project-tasks': 'المهام',
+    'project-summary': 'ملخص المشروع',
+    'projects-read': 'قراءة مشروع',
+    'projects-update': 'تحديث مشروع',
+}
+
+export const ResourceToolsArabic: StoryObj<typeof meta> = {
+    globals: { direction: 'rtl' },
+    render: () => (
+        <TranslationProvider locale="ar" direction="rtl" translations={arabic}>
+            <AgentStory
+                agent={{
+                    ...agent,
+                    source: {
+                        ...agent.source,
+                        title: 'مدخل المحطة',
+                        choices: agent.source.choices.map((choice) => ({
+                            ...choice,
+                            label: arabicLabels[choice.key] ?? choice.label,
+                        })),
+                    },
+                }}
+            />
+        </TranslationProvider>
+    ),
+    play: async ({ canvas, canvasElement, userEvent }) => {
+        await userEvent.click(
+            canvas.getByRole('button', { name: 'اسأل المساعد' }),
+        )
+        const body = within(canvasElement.ownerDocument.body)
+        await userEvent.click(
+            await body.findByRole('button', {
+                name: 'الوصول · مسودة قابلة للتعديل: الاسم',
+            }),
+        )
+        await userEvent.click(
+            await body.findByRole('checkbox', { name: /تحديث مشروع/ }),
+        )
+        await body.findByText(/تُحفظ التغييرات فورًا/)
     },
 }

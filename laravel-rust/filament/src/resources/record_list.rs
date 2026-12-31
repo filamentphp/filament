@@ -2,9 +2,12 @@
 mod cursor;
 mod grouping;
 #[cfg(feature = "database")]
+mod links;
+#[cfg(feature = "database")]
 mod model_groups;
 #[cfg(feature = "database")]
 mod source;
+mod summaries;
 
 #[cfg(feature = "database")]
 use std::any::Any;
@@ -53,6 +56,16 @@ pub(crate) use grouping::{Grouping, GroupingRequest};
 pub use grouping::{IntoDefaultGroup, IntoGroups};
 #[cfg(feature = "database")]
 use model_groups::GroupInput;
+#[cfg(feature = "database")]
+pub(crate) use source::check_no_summaries;
+#[cfg(feature = "database")]
+pub(crate) use summaries::is_summary_id;
+#[cfg(feature = "database")]
+pub(crate) use summaries::{
+    GroupValues, GroupWindow, ListSummaries, ReadWithSummaries, RequestedSummaries, SummaryDisplay,
+};
+#[cfg(feature = "database")]
+pub use summaries::{IntoSummaryIds, Summarize};
 
 /// A field name, model column or callback returning either or `None`. `Kind` is inferred.
 pub trait IntoDefaultSort<A, Kind> {
@@ -186,6 +199,9 @@ pub struct RecordList<A> {
     mode: Option<Rule<A, PaginationMode>>,
     page_sizes: Option<PageSizes<A>>,
     default_page_size: Option<Rule<A, u64>>,
+    summarizers: Vec<summaries::Declared<A>>,
+    page_summary: Option<Rule<A, bool>>,
+    all_table_summary: Option<Rule<A, bool>>,
 }
 
 impl<A> RecordList<A> {
@@ -211,6 +227,9 @@ impl<A> RecordList<A> {
             mode: None,
             page_sizes: None,
             default_page_size: None,
+            summarizers: Vec::new(),
+            page_summary: None,
+            all_table_summary: None,
         }
     }
 
@@ -464,6 +483,19 @@ pub(crate) struct ListLayers<'a, A> {
 }
 
 impl<A> ListLayers<'_, A> {
+    #[cfg(feature = "database")]
+    pub(crate) fn table_query<M: Model>(&self, access: &A, mut query: Builder<M>) -> Builder<M> {
+        for condition in self
+            .table
+            .into_iter()
+            .chain(self.page)
+            .flat_map(|list| &list.conditions)
+        {
+            query = query.filter((condition.0)(access));
+        }
+        query
+    }
+
     pub(super) fn allows(&self, name: &str, private: bool) -> bool {
         self.explicit()
             .chain(self.table)
@@ -1429,7 +1461,7 @@ impl<M: Model, A> Paginate<'_, M, A> {
 
 #[cfg(feature = "database")]
 impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
-    pub(super) fn layers(&self) -> laravel::Result<ListLayers<'_, A>> {
+    pub(crate) fn layers(&self) -> laravel::Result<ListLayers<'_, A>> {
         let resource = match &self.source {
             ListSource::Resource(resource) => resource,
             ListSource::Query { table, named, .. } => return Ok(table.layers(*named)),
@@ -1818,10 +1850,6 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
             .collect()
     }
 
-    #[expect(
-        clippy::too_many_lines,
-        reason = "the page resolves its display, pagination, grouping, sort, filters and search in order"
-    )]
     pub(crate) async fn prepare_page(
         &self,
         display: Option<&DisplayPlan<'_, M>>,
@@ -1881,25 +1909,16 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
         }
 
         // A resource table's query already contains the registered resource's conditions.
-        let scope = match &self.source {
+        let (scope, links) = match &self.source {
             ListSource::Resource(resource) => {
                 let mut scope = resource.scoped_query(self.access, None, mode)?;
                 for condition in layers.all().rev().flat_map(|list| &list.conditions) {
                     scope = scope.filter((condition.0)(self.access));
                 }
-                scope
+                (scope, None)
             }
-            ListSource::Query { query, .. } => {
-                let mut scope = (**query).clone();
-                for condition in layers
-                    .table
-                    .into_iter()
-                    .chain(layers.page)
-                    .flat_map(|list| &list.conditions)
-                {
-                    scope = scope.filter((condition.0)(self.access));
-                }
-                scope
+            ListSource::Query { table, query, .. } => {
+                table.relationship_query(layers.table_query(self.access, (**query).clone()))
             }
         };
         let models = scoped_models(&scope, mode)?;
@@ -1916,8 +1935,14 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
             Some(plan) => plan.select_fields(&mut attributes, &required)?,
             None => BTreeSet::new(),
         };
+        let filtered =
+            (self.reordering.is_none() && self.data.is_none() && layers.has_summarizers())
+                .then(|| query.clone());
         Ok(ListQuery {
+            filtered,
             query,
+            links,
+            link_keys: Vec::new(),
             related_order,
             mode,
             scope,
@@ -2132,6 +2157,9 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
             };
             return Ok((models, pagination));
         }
+        if prepared.links.is_some() && prepared.mode != PaginationMode::Cursor {
+            return prepared.link_page(self.page).await;
+        }
         match prepared.mode {
             PaginationMode::Default => {
                 let page = prepared.query.paginate(size).page(self.page).await?;
@@ -2170,6 +2198,8 @@ pub(super) fn scoped_models<M: Model>(
 #[cfg(feature = "database")]
 pub(crate) struct ListQuery<M: Model, A> {
     pub query: Builder<M>,
+    links: Option<Builder>,
+    pub(crate) link_keys: Vec<u64>,
     related_order: Vec<db::Expr>,
     mode: PaginationMode,
     scope: Builder<M>,
@@ -2179,6 +2209,8 @@ pub(crate) struct ListQuery<M: Model, A> {
     attributes: Vec<SelectedField<M>>,
     pub list: ResolvedList<A>,
     pub tied_boundary: bool,
+    /// The matching records before ordering, kept for a list with summaries.
+    filtered: Option<Builder<M>>,
 }
 
 #[cfg(feature = "database")]

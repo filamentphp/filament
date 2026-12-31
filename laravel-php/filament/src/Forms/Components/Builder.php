@@ -193,10 +193,6 @@ class Builder extends RepeatingField
     public function validate(): void
     {
         $this->validateItemCountConfiguration();
-
-        if ($this->getRelationship() !== null) {
-            throw new LogicException('A builder stores blocks in one attribute. Use a repeater for related records.');
-        }
     }
 
     public function validateFixedSchema(): void

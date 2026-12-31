@@ -169,6 +169,10 @@ fn app(registered: bool) -> laravel::Result<Application> {
     let page = if registered {
         let products = Resource::new(Product::query)
             .actions([&import])
+            .pages([(
+                "warehouse",
+                Page::route("/warehouse").content([import.clone().key("restock")]),
+            )])
             .authorize_edit_using(|_: &User, record: &Product| record.sku != "locked");
         let action = products.action("import")?;
         panel = panel.resources([products]);
@@ -215,11 +219,14 @@ async fn seed() -> laravel::Result<(Value, User)> {
     ))
 }
 async fn upload(app: &Application, user: &User, page: &str, csv: &str) -> Value {
+    upload_for(app, user, page, "import", csv).await
+}
+async fn upload_for(app: &Application, user: &User, page: &str, action: &str, csv: &str) -> Value {
     let response = app
         .post(page)
         .acting_as(user)
         .header("x-filament-upload", "upload")
-        .form([("component", "import")])
+        .form([("component", action)])
         .attach(
             "file",
             Attachment::from_data(csv.as_bytes().to_vec(), "products.csv").mime("text/csv"),
@@ -485,6 +492,41 @@ async fn rejects_invalid_files_and_missing_required_columns_before_dispatch() ->
             );
         }
         assert_eq!(db::table("jobs").count().await?, 0);
+        Ok(())
+    })
+    .await
+}
+
+#[laravel::test]
+async fn inline_imports_enforce_the_resource_pages_edit_policy_in_the_worker() -> laravel::Result<()>
+{
+    let app = app(true)?;
+    app.scope(async || {
+        let (_, user) = seed().await?;
+        db::default_connection()?
+            .query("INSERT INTO products VALUES (2,'locked',1,'','')")
+            .statement()
+            .await?;
+        let page = "/staff/products/warehouse";
+        let file = upload_for(
+            &app,
+            &user,
+            page,
+            "restock",
+            "Item Code,Units\nlocked,4\nA,3\n",
+        )
+        .await;
+        let mut request = submit(file, &json!({"sku":"Item Code","stock":"Units"}));
+        request["component"] = json!("restock");
+        app.post(page)
+            .acting_as(&user)
+            .json(request)
+            .await
+            .assert_ok()
+            .assert_json_path("result.outcome", "accepted");
+        work(&app).await?;
+        assert_eq!(Product::find_or_fail(2).await?.stock, 1);
+        assert_eq!(Product::find_or_fail(1).await?.stock, 3);
         Ok(())
     })
     .await

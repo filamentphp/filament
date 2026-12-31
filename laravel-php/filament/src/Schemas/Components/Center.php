@@ -5,10 +5,13 @@ namespace Filament\Schemas\Components;
 use Closure;
 use Filament\Context;
 use Filament\Expression;
+use Filament\Schemas\Concerns\EntanglesStateWithSingularRelationship;
 use Filament\Width;
 
 class Center extends Component
 {
+    use EntanglesStateWithSingularRelationship;
+
     /** @var Width | string | Expression<Width | string | null> | Closure(mixed ...): (Width | string | null) | null */
     protected Width | string | Expression | Closure | null $maxWidth = null;
 

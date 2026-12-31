@@ -13,6 +13,7 @@ import (
 	"github.com/filamentphp/filament-laravel-go"
 	store "github.com/filamentphp/filament-laravel-go/internal/history"
 	"github.com/filamentphp/filament-laravel-go/internal/localization"
+	"github.com/filamentphp/filament-laravel-go/internal/subjects"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 	laravel "go.laravel.com"
 	"go.laravel.com/auth"
@@ -186,11 +187,17 @@ func ReportChange[T any](ctx context.Context, record *T, before, after db.Values
 	}
 	occurredAt := date.Now(ctx).UTC().Format("2006-01-02T15:04:05.000000Z")
 
+	// Signal live timelines only once the entry exists, even if the model's own signal arrives first.
 	insert := func(ctx context.Context) error {
 		// tenantquery:allow db.Table: Each entry belongs to the model on its writing connection.
-		return db.Table("filament_history").Insert(ctx, db.Values{
+		if err := db.Table("filament_history").Insert(ctx, db.Values{
 			"id": id, "subject": subject, "occurred_at": occurredAt, "payload": string(payload),
-		})
+		}); err != nil {
+			return err
+		}
+		subjects.SignalRecord[filament.Context](ctx, record)
+
+		return nil
 	}
 	if recovery != nil {
 		return insert(ctx)

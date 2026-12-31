@@ -12,7 +12,10 @@ use Filament\Actions\ImportAction;
 use Filament\Forms\Components\TextInput;
 use Filament\Resources\Attribute;
 use Filament\Resources\Filters\Filter;
+use Filament\Resources\RecordList;
 use Filament\Resources\Resource;
+use Filament\Tables\Columns\Summarizers\Range;
+use Filament\Tables\Columns\Summarizers\Sum;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Container\Attributes\CurrentUser;
@@ -23,6 +26,13 @@ class ProductResource extends Resource
     public function getAttributes(): array
     {
         return [Attribute::make('name'), Attribute::fromAttribute(ProductAttribute::Price), Attribute::fromAttribute(ProductAttribute::Stock)];
+    }
+
+    public function configureList(RecordList $list): RecordList
+    {
+        return $list
+            ->summarize('price', Range::make()->money('GBP'))
+            ->summarize('stock', Sum::make());
     }
 
     public function configureTable(Table $table): Table

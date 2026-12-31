@@ -8,7 +8,7 @@ use filament::actions::{
 use filament::forms::{TextInput, Toggle};
 use filament::history::Tracking;
 use filament::resources::{Api, Attribute, Resource};
-use filament::schemas::{Method, Modal, Section, Timeline};
+use filament::schemas::{Inbox, Method, Modal, Section, Timeline};
 use filament::tables::{Table, TextColumn};
 use filament::{Attributes, Color, Context, History, Page, Panel, Schema, Subject};
 use laravel::auth::Access;
@@ -2946,6 +2946,272 @@ async fn requests_stay_hidden_for_a_page_subject_outside_the_resource_query() {
             .update(values! {refunded: 500})
             .await?;
         assert_eq!(sources().await, json!([]));
+        Ok::<_, laravel::Error>(())
+    }))
+    .await
+    .unwrap();
+}
+
+#[laravel::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one inbox follows the requester, reviewer and viewer through a decision"
+)]
+async fn the_inbox_lists_pending_requests_and_decides_them_with_the_same_checks() {
+    let refund = Arc::new(
+        Action::new("refund")
+            .label("Refund")
+            .schema([TextInput::new("amount")
+                .label("Refund amount")
+                .required(true)])
+            .handler(refund)
+            .requires_approval(
+                review()
+                    .reviewable_inputs(["amount"])
+                    .authorize_view_using(|user: &User, _: ApprovalContext<'_, Order>| user.id == 3),
+            ),
+    );
+    let export = Action::new("export")
+        .label("Export orders")
+        .schema([TextInput::new("format")])
+        .handler(adjust)
+        .requires_approval(
+            Approval::new()
+                .reviewable_inputs(["format"])
+                .authorize_request_using(|user: &User, _: ApprovalContext<'_>| user.editor)
+                .authorize_decision_using(|user: &User, _: ApprovalContext<'_>| {
+                    user.email.starts_with("manager")
+                })
+                .authorize_view_using(|user: &User, _: ApprovalContext<'_>| user.id == 3),
+        );
+    let orders = Arc::new(
+        Resource::new(Order::query)
+            .record_title_attribute("id")
+            .actions([&*refund, &export])
+            .pages([("view", Page::route("/{record}"))]),
+    );
+    let order =
+        || Subject::of::<Order>().resolve_using(|_| async { Order::find_or_fail(42).await });
+    // Requests on selected records come from a table in the panel, so request one in a panel request.
+    let owner = Arc::clone(&orders);
+    let bulk = Arc::clone(&refund);
+    let request_selection = Action::new("requestSelection").action(Method::write(
+        move |context: Context, _: Value| {
+            let (orders, refund) = (Arc::clone(&owner), Arc::clone(&bulk));
+            async move {
+                let user = context.request().user::<User>().await?.or_abort(401)?;
+                let selection = orders.select_records(&user, [42, 43]).await?;
+                let requested = refund
+                    .request_bulk_approval(&orders, &user, &selection, json!({"amount": "5"}))
+                    .await?;
+                Ok(requested.id)
+            }
+        },
+    ));
+    let buttons = (
+        refund.for_subject(&orders).unwrap().subject(order()),
+        export.for_user(&orders).unwrap(),
+        request_selection,
+    );
+    let panel = Panel::new("staff")
+        .resources([Arc::clone(&orders)])
+        .can_access_panel::<User>(|_: &User| true)
+        .pages([
+            Page::new("support").content(buttons),
+            Page::new("inbox").content([Inbox::new().sources([Approvals::inbox(&orders)])]),
+        ]);
+    let app = common::without_test_transaction([])
+        .with_env("DATABASE_URL", "sqlite::memory:")
+        .with_providers(|providers| {
+            providers.add(panel);
+        })
+        .with_auth(|auth, _| {
+            auth.session::<Users<User>>();
+        })
+        .create();
+    Box::pin(app.scope(async || {
+        let case = seed().await?;
+        let inbox = &case["inbox"];
+        let (requester, reviewer) = (editor(), reviewer());
+        let stranger = User {
+            id: 3,
+            email: "guest@example.com".to_owned(),
+            ..reviewer.clone()
+        };
+        for (action, state) in [
+            ("refund", json!({"amount": "50"})),
+            ("export", json!({"format": "csv"})),
+        ] {
+            app.post("/staff/support")
+                .acting_as(&requester)
+                .json(common::submit_modal(action, state))
+                .await
+                .assert_ok();
+        }
+        let id = db::table("filament_approval_rounds")
+            .filter(col("snapshot").like("%\"50\"%"))
+            .value::<String>("id")
+            .await?
+            .or_abort(404)?;
+        let items = async |user: &User| {
+            let page = app
+                .get("/staff/inbox")
+                .acting_as(user)
+                .header("X-Inertia", "true")
+                .await
+                .assert_ok()
+                .json();
+            page["props"]["page"]["schema"][0]["schema"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default()
+        };
+        let titles = |items: &[Value]| -> Value {
+            items
+                .iter()
+                .map(|item| item["props"]["title"].clone())
+                .collect()
+        };
+        let decide = async |user: &User, decision: &str, explanation: Value| {
+            let component = format!("inbox.approval-{id}.{decision}");
+            let state = json!({"explanation": explanation});
+            app.post("/staff/inbox")
+                .acting_as(user)
+                .json(common::submit_modal(&component, state))
+                .await
+        };
+
+        // Requesters wait for someone else, so their own requests aren't work for them.
+        assert_eq!(items(&requester).await, Vec::<Value>::new());
+
+        let listed = items(&reviewer).await;
+        assert_eq!(titles(&listed), inbox["titles"]);
+        assert_eq!(listed[1]["key"], format!("inbox.approval-{id}"));
+        assert_eq!(listed[1]["props"]["assignee"], inbox["assignee"]);
+        assert_eq!(
+            json!(common::inbox_actions(&listed[1])),
+            inbox["reviewerActions"]
+        );
+        assert_eq!(listed[1]["schema"][3]["props"]["url"], "/staff/orders/42");
+        let redirect = listed[1]["schema"][2]["props"]["successRedirectUrl"]
+            .as_str()
+            .unwrap();
+        assert_eq!(url::Url::parse(redirect)?.path(), "/staff/inbox");
+        let mut recordless = inbox["reviewerActions"].clone();
+        recordless
+            .as_array_mut()
+            .unwrap()
+            .retain(|action| action != "open");
+        assert_eq!(json!(common::inbox_actions(&listed[0])), recordless);
+        assert_eq!(
+            listed[1]["schema"][0]["surfaces"]["modal"]["props"]["description"],
+            format!(
+                "Refund · Requested by {}",
+                case["names"]["requester"].as_str().unwrap()
+            )
+        );
+        let modal = app
+            .post("/staff/inbox")
+            .acting_as(&reviewer)
+            .json(common::call(
+                &format!("inbox.approval-{id}.approve"),
+                "prepareSurface",
+                json!({"surface": "modal", "mount": {}}),
+                json!({}),
+            ))
+            .await
+            .assert_ok()
+            .json();
+        let fields = &modal["result"]["schema"][0]["schema"];
+        assert_eq!(fields[0]["props"]["label"], "Order");
+        assert_eq!(fields[1]["props"]["label"], "Refund amount");
+        assert_eq!(fields[1]["props"]["state"], "50");
+        assert_eq!(fields[2]["props"]["label"], "Explanation (optional)");
+
+        let listed = items(&stranger).await;
+        assert_eq!(listed.len(), 2);
+        assert_eq!(listed[1]["props"]["assignee"]["mine"], false);
+        assert_eq!(
+            json!(common::inbox_actions(&listed[1])),
+            inbox["viewerActions"]
+        );
+        decide(&stranger, "approve", Value::Null)
+            .await
+            .assert_status(404);
+
+        // Losing permission between loading the inbox and deciding refuses the decision.
+        let former = User {
+            email: "former@example.com".to_owned(),
+            ..reviewer.clone()
+        };
+        decide(&former, "approve", Value::Null)
+            .await
+            .assert_status(404);
+        let overlong = decide(&reviewer, "requestChanges", json!("a".repeat(2001))).await;
+        assert!(
+            overlong.assert_ok().json()["result"]["errors"]
+                .get("explanation")
+                .is_some()
+        );
+        assert_eq!(round(&id).await?.decision, None);
+        decide(
+            &reviewer,
+            "requestChanges",
+            inbox["explanation"]["submitted"].clone(),
+        )
+        .await
+        .assert_ok();
+        let decided = round(&id).await?;
+        assert_eq!(decided.decision.as_deref(), Some("changesRequested"));
+        assert_eq!(json!(decided.explanation), inbox["explanation"]["stored"]);
+        let decided_by = db::table("filament_approval_rounds")
+            .filter(col("id").eq(&id))
+            .value::<String>("reviewer")
+            .await?;
+        assert_eq!(decided_by.as_deref(), Some(r#"["users",2]"#));
+        assert_eq!(titles(&items(&reviewer).await), json!([inbox["titles"][0]]));
+        decide(&reviewer, "approve", Value::Null)
+            .await
+            .assert_status(404);
+
+        // A request on selected records lists them, so the reviewer knows what they're deciding.
+        let selection_id = app
+            .post("/staff/support")
+            .acting_as(&requester)
+            .json(common::call("requestSelection", "action", json!({}), json!({})))
+            .await
+            .assert_ok()
+            .json()["result"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let listed = items(&reviewer).await;
+        let item = listed
+            .iter()
+            .find(|item| item["key"] == format!("inbox.approval-{selection_id}"))
+            .unwrap();
+        assert_eq!(item["props"]["title"], inbox["selection"]["title"]);
+        let modal = app
+            .post("/staff/inbox")
+            .acting_as(&reviewer)
+            .json(common::call(
+                &format!("inbox.approval-{selection_id}.reject"),
+                "prepareSurface",
+                json!({"surface": "modal", "mount": {}}),
+                json!({}),
+            ))
+            .await
+            .assert_ok()
+            .json();
+        let records = &modal["result"]["schema"][0]["schema"][0]["props"];
+        assert_eq!(records["label"], inbox["selection"]["label"]);
+        let texts: Value = records["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["text"].clone())
+            .collect();
+        assert_eq!(texts, inbox["selection"]["records"]);
         Ok::<_, laravel::Error>(())
     }))
     .await

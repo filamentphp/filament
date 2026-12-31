@@ -5,8 +5,10 @@ import type {
     RuleBuilderProps,
     SchemaComponent,
     TableProps,
+    TableSummary,
 } from '@filament-hq/ui/react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
+import type { ReactElement } from 'react'
 
 import {
     actionGroup,
@@ -260,6 +262,81 @@ type Story = StoryObj<typeof meta>
 
 /** Sorting, filters and pagination request pages from the story's in-memory server. */
 export const Default: Story = {}
+
+const relatedRows = (selection: Selection) => ({
+    ...viewRows(selection),
+    heading: 'Projects',
+})
+
+const relatedProjects = component(
+    'group',
+    {},
+    {
+        key: 'relationManagerTabs.projects.relation-projects',
+        schema: [table(relatedRows({ ...firstPage, perPage: 5 }))],
+    },
+)
+
+export const RelationManager: Story = {
+    parameters: {
+        server: ((request) => {
+            if (request.method === 'filament:load') return { result: relatedProjects }
+            if (request.method === 'getRecords') {
+                return { result: relatedRows(request.arguments as unknown as Selection) }
+            }
+            return viewServer(request)
+        }) satisfies Server,
+    },
+    render: () => (
+        <SchemaStory
+            wide
+            schema={[
+                component(
+                    'tabs',
+                    {
+                        label: null,
+                        contained: false,
+                        tabQueryStringKey: 'relation',
+                        tabQueryStringHistory: true,
+                    },
+                    {
+                        key: 'relationManagerTabs',
+                        schema: [
+                            component(
+                                'tab',
+                                { label: 'View' },
+                                {
+                                    key: 'relationManagerTabs._content',
+                                    schema: [
+                                        section({ heading: 'Workspace' }, [
+                                            text('North'),
+                                        ]),
+                                    ],
+                                },
+                            ),
+                            component(
+                                'tab',
+                                { label: 'Projects' },
+                                {
+                                    key: 'relationManagerTabs.projects',
+                                    schema: [
+                                        component('group', {}, {
+                                            key: relatedProjects.key,
+                                            lazyLoaded: {
+                                                target: 'schema',
+                                                fields: [],
+                                            },
+                                        }),
+                                    ],
+                                },
+                            ),
+                        ],
+                    },
+                ),
+            ]}
+        />
+    ),
+}
 
 function projectHeader(
     position: 'adaptive' | 'bottom',
@@ -704,6 +781,129 @@ export const Arabic: Story = {
             />
         </TranslationProvider>
     ),
+}
+
+function viewAction(project: Project, close: string): SchemaComponent {
+    return button(
+        'View',
+        {
+            actionName: 'view',
+            openFromUrl: true,
+            surface: 'modal',
+            trigger: 'link',
+            size: 'sm',
+            color: 'gray',
+        },
+        {
+            key: `projects.recordActions-${project.key}.view`,
+            surfaces: {
+                modal: {
+                    key: 'modal',
+                    applyForm: null,
+                    unsavedChangesAlert: false,
+                    props: {
+                        heading: project.name,
+                        description: null,
+                        submitActionLabel: close,
+                        cancelActionLabel: close,
+                    },
+                    content: {
+                        schema: [
+                            textEntry('Owner', project.owner),
+                            textEntry('Open tasks', String(project.tasks)),
+                            slot('footer', [
+                                button(close, {
+                                    modalLabel: 'cancel',
+                                    close: true,
+                                    color: 'gray',
+                                }),
+                            ]),
+                        ],
+                    },
+                },
+            },
+        },
+    )
+}
+
+/**
+ * A `?tableAction=view&tableActionRecord=…` link opens the row's dialog, even
+ * for a record on another page, and reports a record that is no longer available.
+ */
+function dialogLinkStory(
+    record: string,
+    close: string,
+    wrap = (story: ReactElement) => story,
+): Story {
+    const withView = (selection: Selection) => {
+        const props = page(selection)
+        return {
+            ...props,
+            recordActionsPosition: 'after_columns' as const,
+            records: props.records.map((row) => ({
+                ...row,
+                recordAction: `projects.recordActions-${row.key}.view`,
+                recordActions: [
+                    viewAction(
+                        projects.find(({ key }) => key === row.key)!,
+                        close,
+                    ),
+                ],
+            })),
+        }
+    }
+    const server: Server = ({ method, arguments: selection }) => {
+        if (method !== 'getRecord')
+            return { result: withView(selection as unknown as Selection) }
+        const project = projects.find(({ key }) => key === selection.key)
+        return {
+            result: {
+                record: project
+                    ? withView({
+                          ...firstPage,
+                          perPage: projects.length,
+                      }).records.find(({ key }) => key === project.key)
+                    : null,
+            },
+        }
+    }
+
+    return {
+        parameters: { server },
+        beforeEach: () => {
+            const previous = location.href
+            const url = new URL(previous)
+            url.searchParams.set('tableAction', 'view')
+            url.searchParams.set('tableActionRecord', record)
+            history.replaceState(history.state, '', url)
+            return () => history.replaceState(history.state, '', previous)
+        },
+        render: () =>
+            wrap(
+                <SchemaStory
+                    wide
+                    schema={[table(withView({ ...firstPage, perPage: 5 }))]}
+                />,
+            ),
+    }
+}
+
+export const RecordDialogLink = dialogLinkStory('1015', 'Close')
+export const RecordDialogLinkUnavailableArabic: Story = {
+    ...dialogLinkStory('9999', 'إغلاق', (story) => (
+        <TranslationProvider
+            locale="ar"
+            translations={{
+                'filament-actions::edit.single.unavailable':
+                    'لم يعد هذا السجل متاحًا.',
+                'filament::components/pagination.overview':
+                    'عرض :first إلى :last من :total نتيجة',
+            }}
+        >
+            {story}
+        </TranslationProvider>
+    )),
+    globals: { direction: 'rtl' },
 }
 
 function filterStory(settings: Partial<TableProps>): Story {
@@ -1438,16 +1638,19 @@ function viewRows(selection: Selection) {
     }
 }
 
+const viewServer: Server = ({ method, arguments: selection }) =>
+    method === 'openRecord'
+        ? { result: `#project-${String(selection.key)}` }
+        : { result: viewRows(selection as unknown as Selection) }
+
 /** Only Website redesign and Billing migration have accessible View pages. */
 export const ViewRecord: Story = {
-    parameters: {
-        server: (({ method, arguments: selection }) =>
-            method === 'openRecord'
-                ? { result: `#project-${String(selection.key)}` }
-                : { result: viewRows(selection as unknown as Selection) }) satisfies Server,
-    },
+    parameters: { server: viewServer },
     render: () => (
-        <SchemaStory wide schema={[table(viewRows({ ...firstPage, perPage: 5 }))]} />
+        <SchemaStory
+            wide
+            schema={[table(viewRows({ ...firstPage, perPage: 5 }))]}
+        />
     ),
 }
 
@@ -1726,4 +1929,301 @@ export const BulkSelection: Story = {
             ]}
         />
     ),
+}
+
+function projectSummary(
+    heading: string,
+    list: Project[],
+    { arabic = false } = {},
+): TableSummary {
+    const total = list.reduce((sum, project) => sum + project.tasks, 0)
+    const dates = list.map((project) => project.updated).sort()
+    const number = (value: number, digits = 0) =>
+        value.toLocaleString(arabic ? 'ar-EG' : 'en-US', {
+            maximumFractionDigits: digits,
+        })
+    return {
+        heading,
+        columns: {
+            tasks: [
+                { label: arabic ? 'المجموع' : 'Sum', state: number(total) },
+                {
+                    label: arabic ? 'المتوسط' : 'Average',
+                    state: number(list.length ? total / list.length : 0, 1),
+                },
+            ],
+            updated: [
+                {
+                    label: arabic ? 'النطاق' : 'Range',
+                    range: dates.length ? [dates[0], dates.at(-1)!] : [],
+                },
+            ],
+        },
+    }
+}
+
+const projectsFor = (keys: string[], source = projects) =>
+    source.filter((project) => keys.includes(project.key))
+
+interface SummarySettings {
+    /** Only the all records row, headed "Summary". */
+    single?: boolean
+    arabic?: boolean
+    settings?: Partial<TableProps>
+}
+
+function summaryPage(
+    selection: Selection,
+    { single = false, arabic = false, settings = {} }: SummarySettings = {},
+): TableProps {
+    const result = page(selection)
+    const matching = page({ ...selection, page: 1, perPage: 1000 }).records
+    const shown = projectsFor(result.records.map(({ key }) => key))
+    const all = projectsFor(matching.map(({ key }) => key))
+    return {
+        ...result,
+        ...settings,
+        summaries: single
+            ? {
+                  all: projectSummary(arabic ? 'الملخص' : 'Summary', all, {
+                      arabic,
+                  }),
+              }
+            : {
+                  page: projectSummary(
+                      arabic ? 'هذه الصفحة' : 'This page',
+                      shown,
+                      { arabic },
+                  ),
+                  all: projectSummary(
+                      arabic ? 'جميع السجلات' : 'All records',
+                      all,
+                      { arabic },
+                  ),
+              },
+    }
+}
+
+function summaryStory(options: SummarySettings & { perPage?: number }): Story {
+    const { perPage = 5, ...settings } = options
+    return {
+        parameters: {
+            server: (({ method, arguments: selection }) => ({
+                result:
+                    method === 'getRecords'
+                        ? summaryPage(
+                              selection as unknown as Selection,
+                              settings,
+                          )
+                        : null,
+            })) satisfies Server,
+        },
+        render: () => (
+            <SchemaStory
+                wide
+                schema={[
+                    table(summaryPage({ ...firstPage, perPage }, settings)),
+                ]}
+            />
+        ),
+    }
+}
+
+/** A page row and an all records row under the summarized columns, including a range of dates. */
+export const Summaries = summaryStory({})
+/** One page of records shows only the all records row, headed "Summary". */
+export const SingleSummary = summaryStory({ single: true, perPage: 25 })
+
+const statusTitle = (status: Project['status']) =>
+    status[0].toUpperCase() + status.slice(1)
+
+function groupSummaryPage(
+    selection: Selection,
+    settings: Partial<TableProps> = {},
+): TableProps {
+    const grouping = 'status'
+    const source = projects.slice(0, 9)
+    const result = page({ ...selection, grouping }, source)
+    const shown = projectsFor(
+        result.records.map(({ key }) => key),
+        source,
+    )
+    const groups = [...new Set(shown.map((project) => project.status))]
+    return {
+        ...result,
+        groups: [{ id: 'status', label: 'Status' }],
+        grouping,
+        groupingDirection: 'asc',
+        collapsible: true,
+        ...settings,
+        summaries: {
+            all: projectSummary('Summary', source),
+        },
+        groupSummaries: groups.map((status) => ({
+            id: 'status',
+            key: status,
+            ...projectSummary(
+                `${statusTitle(status)} summary`,
+                source.filter((project) => project.status === status),
+            ),
+        })),
+    }
+}
+
+function groupSummaryStory(settings: Partial<TableProps> = {}): Story {
+    return {
+        parameters: {
+            server: (({ method, arguments: selection }) => ({
+                result:
+                    method === 'getRecords'
+                        ? groupSummaryPage(
+                              selection as unknown as Selection,
+                              settings,
+                          )
+                        : null,
+            })) satisfies Server,
+        },
+        render: () => (
+            <SchemaStory
+                wide
+                schema={[table(groupSummaryPage(firstPage, settings))]}
+            />
+        ),
+    }
+}
+
+/** Each group's summary follows its last record and hides with the collapsed group. */
+export const GroupSummaries = groupSummaryStory()
+/** Group summaries sit in the group header row and stay visible while the group is collapsed. */
+export const GroupSummariesInHeader = groupSummaryStory({
+    summariesInHeader: true,
+})
+
+function groupsOnlyPage(): TableProps {
+    const source = projects.slice(0, 9)
+    return {
+        ...page(firstPage, source),
+        columns: columns.filter(({ name }) => name !== 'status'),
+        records: [],
+        groups: [{ id: 'status', label: 'Status' }],
+        grouping: 'status',
+        groupingDirection: 'asc',
+        groupsOnly: true,
+        total: 3,
+        summaries: { all: projectSummary('Summary', source) },
+        groupSummaries: statuses.map((status) => ({
+            id: 'status',
+            key: status,
+            ...projectSummary(
+                statusTitle(status),
+                source.filter((project) => project.status === status),
+            ),
+        })),
+    }
+}
+
+/** Only each group's summary, with the group title as its heading, and no records. */
+export const GroupsOnly: Story = {
+    parameters: {
+        server: (({ method }) => ({
+            result: method === 'getRecords' ? groupsOnlyPage() : null,
+        })) satisfies Server,
+    },
+    render: () => <SchemaStory wide schema={[table(groupsOnlyPage())]} />,
+}
+
+function summaryLayoutStory(stacked: boolean): Story {
+    const content = (input: Record<string, unknown>): TableProps => {
+        const result = layoutPage(input, stacked)
+        const shown = projectsFor(
+            result.records.map(({ key }) => key),
+            bulkProjects,
+        )
+        return {
+            ...result,
+            summaries: {
+                page: projectSummary('This page', shown),
+                all: projectSummary('All records', bulkProjects),
+            },
+        }
+    }
+    const server: Server = (request) =>
+        request.method === 'getRecords'
+            ? { result: content(request.arguments) }
+            : bulkServer(request)
+    return {
+        parameters: { server },
+        render: () => <SchemaStory wide schema={[table(content({}))]} />,
+    }
+}
+
+/** A column layout lists its summaries in a separate table after the records. */
+export const SummariesColumnLayout = summaryLayoutStory(false)
+/** Narrow the viewport below `sm` to see the stacked list and its summary table. */
+export const SummariesStackedOnMobile = summaryLayoutStory(true)
+
+/** Server HTML, and HTML or Markdown the browser sanitizes, as text entries do. */
+export const SummaryHtml: Story = {
+    render: () => (
+        <SchemaStory
+            wide
+            schema={[
+                table({
+                    ...page({ ...firstPage, perPage: 3 }),
+                    summaries: {
+                        all: {
+                            heading: 'Summary',
+                            columns: {
+                                owner: [
+                                    {
+                                        label: 'Lead',
+                                        state: {
+                                            html: '<strong>Ada Lovelace</strong>',
+                                            plain: 'Ada Lovelace',
+                                        },
+                                    },
+                                ],
+                                status: [
+                                    {
+                                        label: 'Health',
+                                        state: '<em>On track</em><script>alert(1)</script>',
+                                        html: true,
+                                    },
+                                ],
+                                tasks: [
+                                    {
+                                        label: 'Sum',
+                                        state: '**123** open',
+                                        html: true,
+                                        markdown: true,
+                                    },
+                                    {
+                                        label: 'Hidden label',
+                                        labelHidden: true,
+                                        state: '41',
+                                    },
+                                    { label: 'Not counted', state: null },
+                                ],
+                                updated: [
+                                    { label: 'Since', range: ['2026-11-01'] },
+                                ],
+                            },
+                        },
+                    },
+                }),
+            ]}
+        />
+    ),
+}
+
+export const SummariesArabic: Story = {
+    ...summaryStory({ arabic: true }),
+    globals: { direction: 'rtl' },
+    decorators: [
+        (Story) => (
+            <TranslationProvider locale="ar" direction="rtl" translations={{}}>
+                <Story />
+            </TranslationProvider>
+        ),
+    ],
 }

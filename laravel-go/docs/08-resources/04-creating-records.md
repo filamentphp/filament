@@ -15,26 +15,19 @@ import (
 	"github.com/filamentphp/filament-laravel-go/tables"
 )
 
-func Projects() (*filament.Resource[models.Project], error) {
-	projects := filament.NewResource[models.Project]().
+func Projects() *filament.Resource[models.Project] {
+	return filament.NewResource[models.Project]().
 		Form(filament.NewSchema(
 			forms.NewTextInput("name").Required(true),
 			forms.NewTextInput("status").Default("draft"),
 		)).
 		Table(tables.NewTable().
 			Columns(tables.NewTextColumn("name"))).
-		Actions(actions.NewCreateAction())
-
-	button, err := actions.Lookup(projects, "create")
-	if err != nil {
-		return nil, err
-	}
-
-	return projects.Pages(map[string]*filament.Page{
-		"index": filament.NewListRecords("/").
-			HeaderActions(button),
-		"create": filament.NewCreateRecord("/create"),
-	}), nil
+		Pages(map[string]*filament.Page{
+			"index": filament.NewListRecords("/").
+				HeaderActions(actions.NewCreateAction()),
+			"create": filament.NewCreateRecord("/create"),
+		})
 }
 ```
 
@@ -44,11 +37,11 @@ The receipt must commit before the save, so don't wrap the request in a database
 
 ## Authorizing access
 
-Filament checks the signed-in user's [resource access](overview#authorizing-resource-access) and `AuthorizeCreateUsing()` before showing the link, opening the page or handling any component request, including submission. For [tenant-scoped resources](../panels/tenancy), Filament associates the new record with the current tenant.
+Filament checks the signed-in user's [resource access](overview#authorizing-resource-access), `AuthorizeCreateUsing()` and the page's `AuthorizeAccess()` before showing the default link, opening the page or handling any component request, including submission. For [tenant-scoped resources](../panels/tenancy), Filament associates the new record with the current tenant.
 
 ## Customizing the creation process
 
-Configure the action in `Actions()` to [change validated data](../actions/create#customizing-data-before-saving), [replace the write](../actions/create#customizing-the-creation-process) or [run code after saving](../actions/create#lifecycle-hooks). To keep the draft open, [halt the action with a message](../actions/create#halting-the-creation-process).
+The page uses the resource form by default. Register `actions.NewCreateAction()` in `Actions()` to [change validated data](../actions/create#customizing-data-before-saving), [replace the write](../actions/create#customizing-the-creation-process) or [run code after saving](../actions/create#lifecycle-hooks). To keep the draft open, [halt the action with a message](../actions/create#halting-the-creation-process).
 
 Create pages don't support actions that require [approval](../actions/approvals).
 

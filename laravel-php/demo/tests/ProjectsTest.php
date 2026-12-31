@@ -8,6 +8,7 @@ use Filament\Facades\FilamentRealtime;
 
 // These tests count and edit the projects they create, so start without the seeded samples.
 beforeEach(function (): void {
+    Task::query()->delete();
     ProjectBrief::query()->delete();
     Project::query()->delete();
 });

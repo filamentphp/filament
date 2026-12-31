@@ -178,13 +178,6 @@ class KeyValue extends Field
         return $this;
     }
 
-    public function validate(): void
-    {
-        if ($this->getRelationship() !== null) {
-            throw new LogicException("Key-value field [{$this->getName()}] doesn't support relationship(). Use a repeater to edit related records.");
-        }
-    }
-
     public function getItemSchema(?Context $context = null): ?Schema
     {
         $defaults = [Localization::get('filament-forms::components.key_value.fields.key.label'), Localization::get('filament-forms::components.key_value.fields.value.label')];

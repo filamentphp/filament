@@ -1,6 +1,9 @@
 package filament
 
 import (
+	"context"
+	"strings"
+
 	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"go.laravel.com/model"
 )
@@ -18,57 +21,65 @@ func NewDeleteAction() *Action {
 		failure: "filament-actions::delete.single.failure",
 		builtIn: "actions.NewDeleteAction",
 		ability: abilityDelete,
-		bind: func(source ActionSource, template *Action) registeredAction {
-			resource, ok := source.(interface {
-				bindDelete(*Action) registeredAction
-			})
-			if !ok {
-				panic("filament: register a delete action on a resource")
-			}
-
-			return resource.bindDelete(template)
-		},
 	}
 
 	return action
 }
 
-func (r *Resource[T]) bindDelete(template *Action) registeredAction {
+func (r *modelRecords[T]) bindDelete(template *Action) registeredAction {
 	action := template.resourceAction
 	action.heading = NewProp[string](func(ctx *Context) (string, error) {
 		return localization.Get(ctx, "filament-actions::delete.single.modal.heading", "label", r.singularLabel()), nil
 	})
-	action.defaults = r.deleteDefaults
+	action.defaults = func(ctx *Context, props map[string]any) error {
+		if ctx.where.inMenu {
+			props["icon"] = HeroiconTrash
+		}
+		if action.parent != nil || r.host == nil {
+			return nil
+		}
+
+		return r.host.deleteDefaults(ctx, props)
+	}
 	using, ok := action.using.(func(*Context, *T) error)
 	if !ok && action.using != nil {
 		panic("filament: Using must match the resource's model type")
 	}
 
-	return r.bindResourceAction(template, r.AuthorizeDelete, Method{writes: true, call: func(ctx *Context, _ map[string]any) (any, error) {
+	return r.bindResourceAction(template, func(ctx context.Context, record *T) error {
+		if r.host == nil {
+			return nil
+		}
+
+		return r.host.AuthorizeDelete(ctx, record)
+	}, Method{writes: true, call: func(ctx *Context, _ map[string]any) (any, error) {
 		record := ctx.subject.instance.(*T)
-		if r.source != nil {
-			here, err := r.sourceContext(ctx)
+		if action.source != nil {
+			here, err := action.source.sourceContext(ctx)
 			if err != nil {
 				return nil, err
 			}
 
-			return nil, r.source.delete(here, any(record).(*Record))
+			return nil, action.source.source.delete(here, any(record).(*Record))
 		}
+		var err error
 		if using != nil {
-			return nil, using(ctx, record)
+			err = using(ctx, record)
+		} else {
+			// tenantquery:allow model.Delete: The resource locked this record in the verified tenant scope before authorizing deletion.
+			err = model.Delete(ctx, record)
+		}
+		if err != nil || action.parent == nil {
+			return nil, err
 		}
 
-		// tenantquery:allow model.Delete: The resource locked this record in the verified tenant scope before authorizing deletion.
-		return nil, model.Delete(ctx, record)
+		return checkRelationshipOwnership(func() error { return action.parent.check(ctx, nil, true) }), nil
 	}})
 }
 
 func (r *Resource[T]) deleteDefaults(ctx *Context, props map[string]any) error {
-	if ctx.where.inMenu {
-		props["icon"] = HeroiconTrash
-	}
 	key := r.pageRecordKey(ctx)
-	if _, configured := props["successRedirectUrl"]; configured || key == "" {
+	if _, configured := props["successRedirectUrl"]; configured || key == "" || !strings.HasPrefix(ctx.where.key, "headerActions.") {
 		return nil
 	}
 	actual, err := resourceRouteKey(ctx.subjectInstance(), "")

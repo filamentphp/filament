@@ -36,8 +36,11 @@ use App\Models\Project;
 use App\Models\ProjectTemplate;
 use App\Models\User;
 use Filament\Actions\Action;
+use Filament\Actions\Approvals;
 use Filament\Actions\CreateAction;
+use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
+use Filament\Actions\ViewAction;
 use Filament\Auth\MultiFactor\App\AppAuthentication;
 use Filament\Facades\FilamentHistory;
 use Filament\Facades\FilamentRealtime;
@@ -52,14 +55,18 @@ use Filament\Panel;
 use Filament\Resources\Attribute;
 use Filament\Resources\DataSource;
 use Filament\Resources\Filters\SelectFilter;
+use Filament\Resources\Filters\TextFilter;
 use Filament\Resources\Pages\CreateRecord;
 use Filament\Resources\Pages\EditRecord;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Resources\Pages\ListTab;
+use Filament\Resources\Pages\ManageRecords;
+use Filament\Resources\Pages\ManageRelatedRecords;
 use Filament\Resources\Pages\RecordPage;
 use Filament\Resources\Pages\ViewRecord;
 use Filament\Resources\Record;
 use Filament\Resources\RecordList;
+use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Resources\Resource;
 use Filament\Schema;
 use Filament\Schemas\Components\CollaborationCenter;
@@ -126,6 +133,7 @@ class FilamentServiceProvider extends ServiceProvider
                 Discussions::make()->navigationIcon(Heroicon::OutlinedChatBubbleLeftRight),
                 Page::make('collaboration-center')->title('Collaboration center')->navigationIcon(Heroicon::OutlinedInbox)->content([CollaborationCenter::make()]),
                 app(Products::class, ['products' => $products])->navigationIcon(Heroicon::OutlinedShoppingBag),
+                Page::make('inbox')->navigationIcon(Heroicon::OutlinedInboxStack)->content([Inbox::make()->sources([Approvals::inbox($products)])]),
                 Sections::make()->navigationGroup('Components'),
                 Callouts::make()->navigationGroup('Components'),
                 EmptyStates::make()->navigationGroup('Components'),
@@ -144,14 +152,24 @@ class FilamentServiceProvider extends ServiceProvider
         $countries = $this->countries();
         Route::middleware('auth')->group($countries->register(...));
 
+        $sharedTemplates = Resource::make(ProjectTemplate::class)
+            ->recordTitleAttribute('name')
+            ->form(Schema::make()->components([TextInput::make('name')->required()->maxLength(100)]))
+            ->actions([CreateAction::make(), ViewAction::make(), EditAction::make(), DeleteAction::make()]);
+
         Panel::make('app')
             ->brandName('App')
             ->sidebarFullyCollapsibleOnDesktop()
             ->middleware(['auth'])
             ->resources([
-                Resource::make(ProjectTemplate::class)
-                    ->table(Table::make()->columns([TextColumn::make('name')->sortable()])->defaultSort('name'))
-                    ->pages(['index' => ListRecords::route('/')->subheading('These templates are shared across all workspaces.')]),
+                $sharedTemplates
+                    ->table(Table::make()
+                        ->columns([TextColumn::make('name')->sortable()->searchable()])
+                        ->defaultSort('name')
+                        ->recordActions([$sharedTemplates->getAction('view'), $sharedTemplates->getAction('edit'), $sharedTemplates->getAction('delete')]))
+                    ->pages(['index' => ManageRecords::route('/')
+                        ->subheading('These templates are shared across all workspaces.')
+                        ->headerActions([$sharedTemplates->getAction('create')])]),
                 Resource::make(Organization::class)
                     ->modelLabel('workspace')
                     ->authorizeResourceUsing(static fn (User $user): bool => $user->is_admin)
@@ -170,7 +188,29 @@ class FilamentServiceProvider extends ServiceProvider
 
         $templates = Resource::make(ProjectTemplate::class)
             ->scopeToTenant(false)
-            ->attributes([Attribute::make('name')]);
+            ->attributes([Attribute::make('name'), Attribute::make('created_at')])
+            ->recordTitleAttribute('name')
+            ->authorizeEditUsing(static fn (User $user): bool => $user->is_admin)
+            ->form(Schema::make()->components([TextInput::make('name')->required()->maxLength(100)]))
+            ->infolist(Schema::make()->components([
+                TextEntry::make('name'),
+                TextEntry::make('created_at')->label('Created')->dateTime(),
+            ]))
+            ->actions([ViewAction::make(), EditAction::make()]);
+        // Clicking a row opens the view dialog, and Edit links admins to the full edit page.
+        $templates
+            ->table(Table::make()
+                ->columns([TextColumn::make('name')->sortable()])
+                ->recordActions([$templates->getAction('view'), $templates->getAction('edit')]))
+            ->pages([
+                'index' => ListRecords::route('/')->subheading('Templates are shared across all workspaces.'),
+                'edit' => EditRecord::route('/{record}/edit'),
+            ]);
+
+        $tasks = Table::make()
+            ->columns([TextColumn::make('position')->sortable(), TextColumn::make('name')->sortable()])
+            ->filters([TextFilter::make('name')])
+            ->persistFiltersInSession();
 
         $projects = Resource::make(Project::class)
             ->authorizeCreateUsing(static fn (User $user): bool => $user->is_admin)
@@ -178,6 +218,10 @@ class FilamentServiceProvider extends ServiceProvider
             ->attributes(ProjectAttribute::class)
             ->recordTitleAttribute('name')
             ->relationships(['brief'])
+            ->relations([
+                'tasks' => RelationManager::make('tasks')->table($tasks),
+                'templates' => RelationManager::make('templates')->relatedResource($templates),
+            ])
             ->lists(['briefed' => RecordList::make()->modifyQueryUsing(static fn (Builder $query) => $query->whereHas('brief'))])
             ->dataSource(static fn (DataSource $source) => $source
                 ->lists(['briefed'])
@@ -239,8 +283,12 @@ class FilamentServiceProvider extends ServiceProvider
                             Action::make('refresh')->label('Refresh')->color('gray')->refreshForm('edit'),
                             Action::make('summary')->label('Summary')->color('gray')
                                 ->url(static fn (Project $record): string => $projects->getUrl('summary', ['record' => $record])),
+                            Action::make('tasks')->label('View tasks')->color('gray')
+                                ->visible(static fn (Project $record): bool => $projects->canAccessRecordPage('tasks', $record))
+                                ->url(static fn (Project $record): string => $projects->getUrl('tasks', ['record' => $record])),
                         ]),
-                        'view' => ViewRecord::route('/{record}'),
+                        'view' => ViewRecord::route('/{record}')->combinedRelationManagerTabsWithContent(),
+                        'tasks' => ManageRelatedRecords::route('/{record}/tasks')->relationship('tasks')->table($tasks),
                         'brief' => EditRecord::route('/{record}/edit/brief')->form([
                             Section::make()->relationship('brief')->contained(false)->schema([
                                 TextInput::make('summary')->label('Brief summary')->required()->maxLength(255),

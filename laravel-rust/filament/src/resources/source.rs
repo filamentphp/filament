@@ -28,6 +28,7 @@ impl ResourceRecord for Record<String> {
     type Id = String;
     type Provider = Arc<DataSource>;
     type Mapping = SourceWrite;
+    type Parent<A> = ();
 
     fn hooks(mapping: &mut Self::Mapping) -> &mut crate::actions::WriteHooks<Self> {
         &mut mapping.hooks
@@ -174,11 +175,11 @@ impl SourceResource {
     pub(crate) fn check_scope(&self, context: &Context) -> laravel::Result<()> {
         if self.is_scoped_to_tenant
             && (context.panel.has_tenancy()
-                || self.tenant_registration.get().is_some_and(Option::is_some))
+                || self.registration.get().is_some_and(|(_, scoped)| *scoped))
         {
             let tenant = context.request().extension::<Verified>().or_abort(403)?;
             if !Arc::ptr_eq(&tenant.panel, &context.panel)
-                || self.tenant_registration.get().is_some()
+                || self.registration.get().is_some()
                     && !context.panel.resources.iter().any(|entry| {
                         (entry.definition.as_ref() as &dyn std::any::Any)
                             .downcast_ref::<Self>()
@@ -481,9 +482,9 @@ impl<T: 'static> From<Arc<SourceResource>> for RegisteredResource<T> {
         let scoped = resource.is_scoped_to_tenant && TypeId::of::<T>() != TypeId::of::<Public>();
         assert_eq!(
             resource
-                .tenant_registration
-                .get_or_init(|| scoped.then(|| Arc::downgrade(&resource)))
-                .is_some(),
+                .registration
+                .get_or_init(|| (Arc::downgrade(&resource), scoped))
+                .1,
             scoped,
             "use separate resources for tenant-scoped and non-tenant panels"
         );
@@ -491,10 +492,13 @@ impl<T: 'static> From<Arc<SourceResource>> for RegisteredResource<T> {
             registration: Registration {
                 slug: resource.slug.clone(),
                 model: TypeId::of::<Record<String>>(),
+                observe_creates: None,
                 #[cfg(feature = "agents")]
                 record_target: |_, _| Ok(None),
                 participants: BTreeMap::new(),
                 register_list: |_, _, _| {},
+                // A data source has no list signals; its tables poll instead.
+                list_channel: None,
                 pages: resource.register_pages(),
                 panels: Arc::clone(&resource.pages.panels),
                 global_search: None,

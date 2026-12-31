@@ -26,7 +26,7 @@ func NewAssociateAction() relationshipBuilder { return "associate" }
 // NewDissociateAction clears the foreign key on one has_many record.
 func NewDissociateAction() relationshipBuilder { return "dissociate" }
 
-// RelationshipAction configures the picker before placing the registered action.
+// RelationshipAction configures the picker for changing links to related records.
 type RelationshipAction[Parent, Related any] struct {
 	*Action
 	verb, name                             string
@@ -40,13 +40,20 @@ type RelationshipAction[Parent, Related any] struct {
 	insensitive                            *filament.Prop[bool]
 }
 
-// Relationship names a relationship on the resource record and the related title column.
+// Relationship names a relationship on the owner record and the related title column.
 func (b relationshipBuilder) Relationship[Parent, Related any, V string | func(*filament.Context) (string, error)](name string, title V) *RelationshipAction[Parent, Related] {
 	verb := string(b)
 	action := &RelationshipAction[Parent, Related]{Action: NewAction(verb), verb: verb, name: name, another: filament.NewProp[bool](true)}
 	fields.BindRelationshipAction(action.Action, reflect.TypeFor[Parent](), reflect.TypeFor[Related](), name, verb, action.picker)
 
 	return action.RecordTitleAttribute(title)
+}
+
+// Record supplies the owner when the host doesn't provide one.
+func (a *RelationshipAction[Parent, Related]) Record[V *Parent | func(*filament.Context) (*Parent, error)](owner V) *RelationshipAction[Parent, Related] {
+	a.Action.Record[Parent](owner)
+
+	return a
 }
 
 // Key distinguishes multiple actions of the same kind on one resource.

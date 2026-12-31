@@ -5,13 +5,14 @@ import "github.com/filamentphp/filament-laravel-go/internal/wire"
 // Tabs shows one of its child tabs at a time.
 type Tabs struct {
 	tabLabel[*Tabs]
-	activeTab          Prop[int]
-	tabQueryStringKey  *Prop[string]
-	persistTab         Prop[bool]
-	vertical           Prop[bool]
-	contained          Prop[bool]
-	scrollable         Prop[bool]
-	activateTabOnFocus Prop[bool]
+	activeTab             Prop[int]
+	tabQueryStringKey     *Prop[string]
+	tabQueryStringHistory bool
+	persistTab            Prop[bool]
+	vertical              Prop[bool]
+	contained             Prop[bool]
+	scrollable            Prop[bool]
+	activateTabOnFocus    Prop[bool]
 }
 
 // NewTabs returns a horizontal group with an optional accessible label.
@@ -63,6 +64,14 @@ func (t *Tabs) PersistTabInQueryString() *Tabs {
 // PersistTabInQueryStringKey stores the selected tab in the named query parameter.
 func (t *Tabs) PersistTabInQueryStringKey[V textSetting](key V) *Tabs {
 	t.tabQueryStringKey = new(NewProp[string](key))
+	t.tabQueryStringHistory = false
+
+	return t
+}
+
+// PersistTabInQueryStringHistory adds a browser history entry on each tab change instead of replacing the current entry.
+func (t *Tabs) PersistTabInQueryStringHistory(history bool) *Tabs {
+	t.tabQueryStringHistory = history
 
 	return t
 }
@@ -70,6 +79,7 @@ func (t *Tabs) PersistTabInQueryStringKey[V textSetting](key V) *Tabs {
 // WithoutTabInQueryString turns off query string persistence.
 func (t *Tabs) WithoutTabInQueryString() *Tabs {
 	t.tabQueryStringKey = nil
+	t.tabQueryStringHistory = false
 
 	return t
 }
@@ -120,6 +130,9 @@ func (t *Tabs) Render(_ *Context) (Node, error) {
 	}
 	if t.tabQueryStringKey != nil {
 		props["tabQueryStringKey"] = MapProp(*t.tabQueryStringKey, wire.TextOrNull)
+		if t.tabQueryStringHistory {
+			props["tabQueryStringHistory"] = true
+		}
 	}
 	for _, flag := range []struct {
 		name     string

@@ -140,6 +140,10 @@ impl<User: Authenticatable + Model, Tenant> Panel<User, Tenant> {
         let accounts = self.accounts_mut();
         accounts.pages.profile.simple = true;
         accounts.profile = Some(Profile {
+            #[cfg(feature = "agents")]
+            name: columns.name,
+            #[cfg(feature = "agents")]
+            requester: crate::panel::auth::RequesterCheck::model::<User>(),
             missing_verification_column: columns.verified_at.is_none()
                 && (laravel_http::auth::verify_of::<User>().is_some()
                     || User::META.columns.iter().any(|column| {

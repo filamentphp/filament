@@ -14,6 +14,7 @@ beforeEach(function (): void {
     $this->seed();
 
     // These tests count and edit the projects they create, so start without the seeded samples.
+    Task::query()->delete();
     ProjectBrief::query()->delete();
     Project::query()->delete();
 });

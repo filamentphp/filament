@@ -65,9 +65,15 @@ func TestSharingOneProjectNameKeepsProjectEditorsAndRefreshScopesSeparate(t *tes
 	}
 	owner.PostJSON(path, refresh).AssertOK().AssertJSONPath("state.name", "Launch").AssertJSONFragment(map[string]any{"brief.summary": "Draft"})
 	reader.PostJSON(path, refresh).AssertNotFound()
+	// The save and its history entry each signal the project, so allow both.
 	messages := broadcasts.Broadcasts()
-	if len(messages) != 1 || messages[0].Channels[0].String() != subscription["channel"] {
+	if len(messages) == 0 {
 		t.Fatal("expected a signal for the shared project")
+	}
+	for _, message := range messages {
+		if message.Channels[0].String() != subscription["channel"] {
+			t.Fatalf("expected only signals for the shared project, got %v", message.Channels)
+		}
 	}
 	reader.PostJSON(path, read).AssertOK().AssertJSONPath("result.schema.0.props.content", "Launch").AssertJSONCount("result.schema", 1)
 	readerPage := reader.Get(path).AssertProp("page.schema.1.schema.0.props.state.name", "Private").AssertPropMissing("page.schema.1.schema.0.props.realtime")

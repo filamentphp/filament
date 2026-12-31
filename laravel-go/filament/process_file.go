@@ -11,11 +11,13 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"reflect"
 	"strings"
 	"unicode"
 
 	"github.com/filamentphp/filament-laravel-go/internal/keys"
 	"github.com/filamentphp/filament-laravel-go/internal/localization"
+	"github.com/filamentphp/filament-laravel-go/internal/subjects"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 	laravel "go.laravel.com"
 	"go.laravel.com/auth"
@@ -71,7 +73,7 @@ func (l fileLimits) check(ctx context.Context, count int, field string) error {
 
 type fileOrigin struct {
 	ComponentOrigin
-	RawQuery string
+	Host, RawQuery string
 }
 
 type fileRequest struct {
@@ -97,6 +99,79 @@ type fileDownload struct {
 	Import     bool
 }
 
+type fileBinding struct {
+	registeredAction
+	model, definition reflect.Type
+}
+
+func (r *modelRecords[T]) bindFile[Input importInput | exportInput](template *Action, definition any, prepare func(*Context, map[string]any) (Input, error), process func(*Context, []byte) (*fileResult, error)) registeredAction {
+	binding := receiptBinding[map[string]any, ActionReceipt]{template: template, guard: func(ctx context.Context, _ ActionRequest[map[string]any]) (bool, error) {
+		return false, r.authorizeViewAny(ctx)
+	}}
+	if r.host != nil {
+		binding.resource = r.host
+	}
+	method := Method{writes: true, call: func(ctx *Context, data map[string]any) (any, error) {
+		input, err := prepare(ctx, data)
+		if err != nil {
+			return nil, err
+		}
+		mounted := binding
+		mounted.mounted = ctx
+		result, err := mounted.invoke(ctx.Context, nil, "", func(accepted context.Context) (ActionReceipt, error) {
+			here := *ctx
+			here.Context = accepted
+
+			return startFile(&here, input)
+		})
+		if upload, ok := any(input).(importInput); ok && err != nil {
+			upload.delete(ctx)
+		}
+
+		return pageHandlerResult(result, err)
+	}}
+	registered := r.bindResourceAction(template, func(ctx context.Context, _ *T) error {
+		memo := memoOf(ctx)
+
+		return auth.Allow(memo != nil && memo.panel != nil && memo.panel.auth != nil && (r.host == nil || memo.panel.resources[r.host.slug] == r.host))
+	}, method)
+	registered.receipts = binding.methods(nil)
+	registered.processFile = process
+	template.resourceAction.file = &fileBinding{registered, r.resourceModel(), reflect.TypeOf(definition)}
+
+	return registered
+}
+
+func (f *fileBinding) identity(ctx *Context) (receiptIdentity, error) {
+	origin := CaptureComponentOrigin(ctx)
+	if origin == nil || !f.isRegistered(ctx) || ctx.recordAction != nil {
+		return receiptIdentity{}, auth.DenyAsNotFound()
+	}
+	resource, _ := f.owner.(ResourceReader)
+	identity, err := actionReceiptIdentity(ctx, resource, f.template)
+	if err != nil {
+		return receiptIdentity{}, err
+	}
+	model, err := subjects.ModelDigest(ctx, f.model, identity.Resource)
+	if err != nil {
+		return receiptIdentity{}, err
+	}
+	if !f.template.registered {
+		identity.Resource = ""
+	}
+	definition := f.definition
+	if definition.Kind() == reflect.Pointer {
+		definition = definition.Elem()
+	}
+	var operation any = "import"
+	if f.template.export != nil {
+		operation = f.template.export.bulk
+	}
+	identity.Mount, err = receiptHash(origin, []any{identity.Scope, ctx.Request().Host, ctx.Request().URL.RawQuery, model, definition.PkgPath(), definition.String(), operation})
+
+	return identity, err
+}
+
 func startFile(ctx *Context, input any) (ActionReceipt, error) {
 	origin := CaptureComponentOrigin(ctx)
 	if origin == nil || memoOf(ctx).panel.auth == nil {
@@ -116,7 +191,7 @@ func startFile(ctx *Context, input any) (ActionReceipt, error) {
 	payload, err := crypt.Encrypt(ctx, fileRequest{
 		ReceiptID: receipt.ID, Tenant: request.PathValue("tenant"), Input: data,
 		Import: importing, Locale: lang.Locale(ctx),
-		Origin: fileOrigin{ComponentOrigin: *origin, RawQuery: request.URL.RawQuery},
+		Origin: fileOrigin{ComponentOrigin: *origin, Host: request.Host, RawQuery: request.URL.RawQuery},
 	})
 	if err != nil {
 		return receipt, err
@@ -197,35 +272,9 @@ func (j processFile) process(ctx context.Context, identity ActionReceiptIdentity
 	if identity.Target != "" {
 		return auth.DenyAsNotFound()
 	}
-	registry, ok := optionalServices[*inspectedPanels](ctx)
-	if !ok || registry.panels[identity.Panel] == nil {
-		return auth.DenyAsNotFound()
-	}
-	panel := registry.panels[identity.Panel]
-	if panel.auth == nil || panel.HasTenancy() != (input.Tenant != "") {
-		return auth.DenyAsNotFound()
-	}
-	ctx, user, err := panel.auth.fileRequester(ctx, identity)
+	panel, current, user, err := queuedPage(ctx, identity, input.Tenant, input.Origin.Host, input.Origin.RawQuery)
 	if err != nil {
 		return err
-	}
-	ctx = context.WithValue(ctx, panelKey{}, panel)
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, panel.path, nil)
-	if err != nil {
-		return err
-	}
-	request.URL.RawQuery = input.Origin.RawQuery
-	request.SetPathValue("tenant", input.Tenant)
-	current := web.NewRequest(request).WithContext(ctx)
-	if panel.HasTenancy() {
-		tenant, err := panel.tenancy.identify(current, panel, user, input.Tenant)
-		if err != nil {
-			return err
-		}
-		if tenant == nil {
-			return auth.DenyAsNotFound()
-		}
-		current = current.WithContext(context.WithValue(ctx, tenantKey{}, tenant))
 	}
 	*download = fileDownload{Identity: identity, Origin: input.Origin, Import: input.Import}
 	here, registered, err := panel.fileAction(current, *download)
@@ -244,7 +293,43 @@ func (j processFile) process(ctx context.Context, identity ActionReceiptIdentity
 	return result.publish(here, j.ReceiptID, user, download)
 }
 
-func (a *PanelLogin[U]) fileRequester(ctx context.Context, identity ActionReceiptIdentity) (context.Context, auth.Authenticatable, error) {
+// A synchronous queue may still carry the respondent's panel, user and tenant.
+func queuedPage(ctx context.Context, identity ActionReceiptIdentity, tenantKeyValue, host, query string) (*Panel, *web.Request, auth.Authenticatable, error) {
+	registry, ok := optionalServices[*inspectedPanels](ctx)
+	if !ok || registry.panels[identity.Panel] == nil {
+		return nil, nil, nil, auth.DenyAsNotFound()
+	}
+	panel := registry.panels[identity.Panel]
+	if panel.auth == nil || panel.HasTenancy() != (tenantKeyValue != "") {
+		return nil, nil, nil, auth.DenyAsNotFound()
+	}
+	ctx = context.WithValue(ctx, memoKey{}, nil)
+	ctx = context.WithValue(ctx, tenantKey{}, nil)
+	ctx = context.WithValue(ctx, panelKey{}, panel)
+	ctx, user, err := panel.auth.queuedRequester(ctx, identity)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, panel.path, nil)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	request.Host = host
+	request.URL.RawQuery = query
+	request.SetPathValue("tenant", tenantKeyValue)
+	current := web.NewRequest(request).WithContext(ctx)
+	if panel.HasTenancy() {
+		tenant, err := panel.tenancy.identify(current, panel, user, tenantKeyValue)
+		if err != nil || tenant == nil {
+			return nil, nil, nil, cmpError(err, auth.DenyAsNotFound())
+		}
+		current = current.WithContext(context.WithValue(ctx, tenantKey{}, tenant))
+	}
+
+	return panel, current, user, nil
+}
+
+func (a *PanelLogin[U]) queuedRequester(ctx context.Context, identity ActionReceiptIdentity) (context.Context, auth.Authenticatable, error) {
 	if identity.RequesterType != receiptModelTable(new(U)) {
 		return nil, nil, auth.DenyAsNotFound()
 	}
@@ -264,7 +349,7 @@ func (a *PanelLogin[U]) fileRequester(ctx context.Context, identity ActionReceip
 
 func (p *Panel) fileAction(request *web.Request, download fileDownload) (*Context, registeredAction, error) {
 	identity, origin := download.Identity, download.Origin
-	if p.auth == nil || p.id != identity.Panel || auth.ID(request) != identity.RequesterID || receiptModelTable(p.auth.currentUser(request)) != identity.RequesterType {
+	if origin.Host != request.Host || identity.Mount == "" || p.auth == nil || p.id != identity.Panel || auth.ID(request) != identity.RequesterID || receiptModelTable(p.auth.currentUser(request)) != identity.RequesterType {
 		return nil, registeredAction{}, auth.DenyAsNotFound()
 	}
 	tenant, _ := request.Value(tenantKey{}).(*identifiedTenant)
@@ -281,33 +366,35 @@ func (p *Panel) fileAction(request *web.Request, download fileDownload) (*Contex
 	if err != nil {
 		return nil, registeredAction{}, err
 	}
-	if bound == nil {
+	if bound == nil || bound.disabled {
 		return nil, registeredAction{}, auth.DenyAsNotFound()
 	}
 	action, ok := bound.component.(*Action)
-	if !ok || (action.imports != nil) != download.Import {
+	if !ok || (action.imports != nil) != download.Import || action.resourceAction == nil || action.resourceAction.file == nil || action.receipts == nil || action.isRegistered == nil || !action.isRegistered(bound.ctx) {
 		return nil, registeredAction{}, auth.DenyAsNotFound()
 	}
-	var registered registeredAction
-	if resource := p.resources[identity.Resource]; resource != nil {
-		registered = resource.action(identity.Action)
-		if registered.processFile == nil || action.lookup == nil || action.lookup.template != registered.template || action.isRegistered == nil || !action.isRegistered(bound.ctx) {
+	file := action.resourceAction.file
+	if identity.Resource != "" {
+		resource := p.resources[identity.Resource]
+		if resource == nil || action.lookup == nil || action.lookup.template != resource.action(identity.Action).template {
 			return nil, registeredAction{}, auth.DenyAsNotFound()
 		}
 		// A placement can replace the action's settings, but cannot relax the registration's access rules.
 		if download.Import {
-			if err := registered.template.authorizer()(bound.ctx); err != nil {
+			if err := file.template.authorizer()(bound.ctx); err != nil {
 				return nil, registeredAction{}, err
 			}
-			for _, restriction := range []Prop[bool]{registered.template.hidden, registered.template.disabled} {
+			for _, restriction := range []Prop[bool]{file.template.hidden, file.template.disabled} {
 				if restricted, err := restriction.Resolve(bound.ctx); err != nil || restricted {
 					return nil, registeredAction{}, auth.DenyAsNotFound()
 				}
 			}
 		}
-	} else if identity.Resource == "" && action.standaloneImport() && action.GetKey() == identity.Action {
-		registered = registeredAction{template: action, processFile: action.imports.process}
-	} else {
+	} else if action.lookup != nil {
+		return nil, registeredAction{}, auth.DenyAsNotFound()
+	}
+	current, err := file.identity(bound.ctx)
+	if err != nil || current.Mount != identity.Mount || current.Resource != identity.Resource || current.Action != identity.Action {
 		return nil, registeredAction{}, auth.DenyAsNotFound()
 	}
 	tree := bound.ctx.where.tree
@@ -316,7 +403,7 @@ func (p *Panel) fileAction(request *web.Request, download fileDownload) (*Contex
 		return nil, registeredAction{}, auth.DenyAsNotFound()
 	}
 
-	return bound.ctx, registered, nil
+	return bound.ctx, file.registeredAction, nil
 }
 
 func (f *fileResult) publish(ctx *Context, receiptID string, user auth.Authenticatable, download *fileDownload) error {

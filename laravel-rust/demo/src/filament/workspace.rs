@@ -2,22 +2,35 @@ mod follow_up_calls;
 pub mod project_views;
 mod projects;
 
-use filament::actions::{Action, CreateAction, EditAction};
+use filament::actions::{Action, CreateAction, EditAction, ViewAction};
 use filament::auth::AppAuthentication;
+use filament::forms::TextInput;
 use filament::infolists::TextEntry;
 use filament::pages::tenancy::{EditTenantProfile, RegisterTenant};
+use filament::resources::filters::TextFilter;
 use filament::resources::pages::{
-    CreateRecord, EditRecord, ListRecords, ListTab, RecordPage, ViewRecord,
+    CreateRecord, EditRecord, ListRecords, ListTab, ManageRelatedRecords, RecordPage, ViewRecord,
 };
+use filament::resources::relation_managers::RelationManager;
 use filament::resources::{Attribute, DataSource, RecordList, Resource};
 use filament::schemas::{Inbox, Section, Text};
-use filament::tables::TextColumn;
+use filament::tables::{Table, TextColumn};
 use filament::{Color, Context, Heroicon, Page, Panel};
 use laravel::model::Relation;
 use laravel::{Enum, OrAbort, str};
 
-use crate::models::{Organization, Project, ProjectBrief, ProjectTemplate, User};
+use crate::models::{Organization, Project, ProjectBrief, ProjectTemplate, Task, User};
 use project_views::ProjectAttribute;
+
+fn tasks(table: Table<User>) -> Table<User> {
+    table
+        .columns([
+            TextColumn::new(Task::position).sortable(true),
+            TextColumn::new(Task::name).sortable(true),
+        ])
+        .filters([TextFilter::new(Task::name)])
+        .persist_filters_in_session(true)
+}
 
 pub fn panel() -> Panel<User, Organization> {
     let create = CreateAction::new()
@@ -27,6 +40,7 @@ pub fn panel() -> Panel<User, Organization> {
             Ok(data)
         })
         .preserve_form_data_when_creating_another(["brief.summary"]);
+    let templates = shared_templates();
     let projects = Resource::<_, User>::new(Project::query)
         .authorize_create_using(|user: &User| user.is_admin)
         .authorize_edit_using(|user: &User, _: &Project| user.is_admin)
@@ -57,6 +71,13 @@ pub fn panel() -> Panel<User, Organization> {
             .attributes(ProjectAttribute::VARIANTS)
             .record_title_attribute(Project::name)
             .relationships([Project::brief])
+            .relations([
+                ("tasks", RelationManager::new(Project::tasks).table(tasks)),
+                (
+                    "templates",
+                    RelationManager::new(Project::templates).related_resource(&templates),
+                ),
+            ])
             .lists([("briefed", RecordList::new().filter(Project::brief.exists()))])
             .data_source(|source: DataSource<User>| {
                 source.lists(["briefed"]).only((
@@ -112,7 +133,11 @@ pub fn panel() -> Panel<User, Organization> {
                         ]),
                 ),
                 ("create", CreateRecord::route("/create")),
-                ("view", ViewRecord::route("/{record}")),
+                (
+                    "view",
+                    ViewRecord::route("/{record}")
+                        .combined_relation_manager_tabs_with_content(true),
+                ),
                 (
                     "edit",
                     EditRecord::route("/{record}/edit").header_actions([
@@ -124,6 +149,17 @@ pub fn panel() -> Panel<User, Organization> {
                             .label("Summary")
                             .color(Color::Gray)
                             .url(|context: Context| record_url(context, "summary")),
+                        Action::new("tasks")
+                            .label("View tasks")
+                            .color(Color::Gray)
+                            .visible(|context: Context| async move {
+                                let project = context.subject::<Project>()?.or_abort(404)?;
+                                context
+                                    .resource::<Project, User>("projects")?
+                                    .can_access_record_page(&context, "tasks", &project)
+                                    .await
+                            })
+                            .url(|context: Context| record_url(context, "tasks")),
                     ]),
                 ),
                 (
@@ -156,10 +192,15 @@ pub fn panel() -> Panel<User, Organization> {
                             ))
                         })]),
                 ),
+                (
+                    "tasks",
+                    ManageRelatedRecords::route("/{record}/tasks")
+                        .relationship(Project::tasks)
+                        .table(tasks)
+                        .into(),
+                ),
             ])])
-        .resources([Resource::<_, User>::new(ProjectTemplate::query)
-            .scope_to_tenant(false)
-            .attributes([Attribute::new(ProjectTemplate::name)])]);
+        .resources([templates]);
 
     let page = projects::page(panel.clone());
     let workspace = panel.clone();
@@ -218,4 +259,39 @@ async fn record_url(context: Context, page: &str) -> laravel::Result<String> {
         .page(page)
         .record(project.as_ref())
         .build()
+}
+
+/// Opens a view dialog when a row is clicked, and Edit links admins to the full edit page.
+fn shared_templates() -> Resource<ProjectTemplate, User> {
+    let templates = Resource::<_, User>::new(ProjectTemplate::query)
+        .scope_to_tenant(false)
+        .attributes([
+            Attribute::new(ProjectTemplate::name),
+            Attribute::new(ProjectTemplate::created_at),
+        ])
+        .record_title_attribute(ProjectTemplate::name)
+        .authorize_edit_using(|user: &User, _: &ProjectTemplate| user.is_admin)
+        .form([TextInput::new(ProjectTemplate::name)
+            .required(true)
+            .max_length(100)])
+        .infolist([
+            TextEntry::new("name"),
+            TextEntry::new("created_at").label("Created").date_time(),
+        ])
+        .actions([&ViewAction::new(), &EditAction::new()]);
+    let view = templates.action("view").expect("registered view action");
+    let edit = templates.action("edit").expect("registered edit action");
+    templates
+        .table(move |table| {
+            table
+                .columns([TextColumn::new(ProjectTemplate::name).sortable(true)])
+                .record_actions([view.clone(), edit.clone()])
+        })
+        .pages([
+            (
+                "index",
+                ListRecords::route("/").subheading("Templates are shared across all workspaces."),
+            ),
+            ("edit", EditRecord::route("/{record}/edit")),
+        ])
 }

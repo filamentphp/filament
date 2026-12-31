@@ -146,11 +146,11 @@ trait HasRecordSource
      * @param  array<int | string, Record>  $subjects
      * @return LengthAwarePaginator<int, Record> | Paginator<int, Record> | CursorPaginator<int, Record>
      */
-    public function paginateSource(ListSelection $selection, ?string $list, int $page, ?string $cursor, array $scope, array &$subjects = []): LengthAwarePaginator | Paginator | CursorPaginator
+    public function paginateSource(ListSelection $selection, ?string $list, int $page, ?string $cursor, array $scope, array &$subjects = [], ?string $key = null): LengthAwarePaginator | Paginator | CursorPaginator
     {
         $source = $this->source ?? throw new LogicException('Expected a source-backed resource.');
         [$rows, $pagination] = $source->load(
-            new DataRequest(list: $list, page: $page, cursor: $cursor),
+            new DataRequest(key: $key, list: $list, page: $page, cursor: $cursor),
             $selection->perPage,
             $selection,
             $this->getSourceTenant(),

@@ -4,8 +4,11 @@ namespace Filament\Schemas;
 
 use Filament\Actions\Action;
 use Filament\Actions\ActionInterrupted;
+use Filament\Actions\ActionRecords;
 use Filament\Actions\ActionResult;
-use Filament\Actions\ResourceAction;
+use Filament\Actions\BulkAction;
+use Filament\Actions\ExportBulkAction;
+use Filament\Actions\RecordAction;
 use Filament\Context;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Form;
@@ -51,6 +54,9 @@ class Tree
 
     /** @var array<string, list<ResolvedComponent>> */
     private array $children = [];
+
+    /** @var array<string, ActionRecords | null> */
+    private array $tableActionRecords = [];
 
     /** @var list<array{ResolvedComponent, Context, Context}> */
     private array $deferredSlots = [];
@@ -225,6 +231,18 @@ class Tree
         $owner = $parent->persistenceOwner ?? $this->persistenceOwner;
 
         foreach ($components as $index => $component) {
+            if ($component instanceof Action && $component->isWriting() && ($context->isReadOnlyRelationship || $parent?->isInReadOnlyRelationship())) {
+                continue;
+            }
+
+            if (($component instanceof BulkAction || $component instanceof ExportBulkAction) && array_any($ancestors, static fn (ResolvedComponent $entry): bool => $entry->component instanceof Table && $entry->component->allowsDuplicates($context))) {
+                continue;
+            }
+
+            if ($component instanceof RecordAction) {
+                $component = $component->copyForConfiguration();
+            }
+
             // Slot visibility belongs to the owner, even when its children have their own state path.
             if ($component instanceof Slot && $parent !== null && ($hidden = $component->getHiddenExpression())) {
                 $component = (clone $component)->hidden($hidden->scopedTo($parent->container));
@@ -279,9 +297,29 @@ class Tree
                 $binding = $context->withResolvedComponent($entry);
             }
 
+            $address = $key . '/' . $componentLocation;
+            $binding = $component instanceof Form ? $context : $binding->at(clone $state, $container);
+
+            if ($component instanceof RecordAction) {
+                $table = array_find(array_reverse($ancestors), static fn (ResolvedComponent $entry): bool => $entry->component instanceof Table);
+
+                if ($table?->component instanceof Table) {
+                    // Each row has its own tree. Evaluate the source once on the tree that owns the table.
+                    $records = $table->tree->tableActionRecords[$table->location] ??= $table->component->getActionRecords($table->context($context, $state));
+
+                    if ($component->bindDefaults($binding, $records, $address, $table->component->getTableRelationship())) {
+                        $records?->resource?->configureActionUrl($component);
+                    }
+                } elseif (($page = $context->getResourcePage()) !== null) {
+                    $page->configureAction($component, $binding, $address, isHeader: str_starts_with($key, 'headerActions.'));
+                } else {
+                    $component->bindDefaults($binding, null, $address);
+                }
+            }
+
             $bound = $component instanceof Form
                 ? $context
-                : $component->bindSubjectContext($binding->at(clone $state, $container), $key . '/' . $componentLocation);
+                : $component->bindSubjectContext($binding, $address);
 
             if ($display !== null && ! $component instanceof Field) {
                 if ($bound->getSubject() === null || ($scope = $bound->getSubjectScope()) === null) {
@@ -448,7 +486,7 @@ class Tree
         }
 
         $this->collectFields($children, $childContext, $childPath);
-        $this->resolve($children->getComponents(), $childContext, $state, $entry->key, $childPath, $ancestors, $entry->location);
+        $this->resolve($children->getComponents(), $childContext, $state, $children->usesPageKeys ? '' : $entry->key, $childPath, $ancestors, $entry->location);
     }
 
     /** Lets a schema or visibility callback read a collection that comes after it. */
@@ -570,14 +608,14 @@ class Tree
         $selection = json_decode(json_encode($table, JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR);
         $record = is_array($selection) ? $owner->component->resolveRecord($here, $selection) : null;
 
-        if ($record === null && (($context->wireRequest->method ?? null) !== 'actionResult' || $owner->component->getResourceSlug() === null)) {
+        if ($record === null && (($context->wireRequest->method ?? null) !== 'actionResult' || $owner->component->getResourceSlug() === null || $owner->component->allowsDuplicates($here))) {
             return null;
         }
 
         $here = $here->withSubjectScope(new SubjectScope($record === null ? null : $record::class, $record, $here->getSubjectScope()));
         $entry = new self($actions, $here, $state, $root, parent: $owner)->find($key);
 
-        if ($record === null && (! $entry?->component instanceof ResourceAction || ! $entry->component->hasResultAuthorization() || ($entry->component->getRegistration()[0] ?? null) !== $owner->component->getResourceSlug())) {
+        if ($record === null && (! $entry?->component instanceof RecordAction || ! $entry->component->hasResultAuthorization() || ($entry->component->getRegistration()[0] ?? null) !== $owner->component->getResourceSlug())) {
             return null;
         }
 
@@ -634,7 +672,7 @@ class Tree
 
         if ($entry->isHidden($context, $state)) {
             if (
-                $entry->component instanceof ResourceAction &&
+                $entry->component instanceof RecordAction &&
                 $entry->component->requiresExistingRecord() &&
                 $request['method'] === 'action' &&
                 $method->isWriting() &&
@@ -646,7 +684,7 @@ class Tree
             abort(404);
         }
 
-        abort_if($readOnly && ! $method->isReading(), 403, Localization::get('filament-schemas::errors.read_only'));
+        abort_if(! $method->isReading() && ($readOnly || $context->isReadOnlyRelationship || $entry->isInReadOnlyRelationship()), 403, Localization::get('filament-schemas::errors.read_only'));
         abort_if((! $method->isReading() || $entry->isRecordAction()) && $entry->isDisabled($context, $state), 403, Localization::get('filament-schemas::errors.disabled'));
 
         $here = $entry->context($context, $state);

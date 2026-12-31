@@ -2,10 +2,8 @@
 
 namespace Filament\Resources\Pages;
 
-use Filament\Actions\CreateAction;
 use Filament\Localization;
 use Filament\Schema;
-use Filament\Schemas\Components\Component;
 use Filament\Tables\Table;
 use LogicException;
 
@@ -52,16 +50,6 @@ class ListRecords extends Page
         return $this->breadcrumb ?? Localization::get('filament-panels::resources/pages/list-records.breadcrumb');
     }
 
-    protected function getHeaderActionsForSchema(): Schema
-    {
-        $schema = parent::getHeaderActionsForSchema();
-
-        return $schema->components(array_map(
-            fn (Component $component): Component => $component instanceof CreateAction ? $component->forListPage($this->getResource()) : $component,
-            $schema->getComponents(),
-        ));
-    }
-
     public function configureContent(Schema $schema): Schema
     {
         return $this->content === [] ? $schema->components([$this->getTable()]) : $schema;
@@ -73,7 +61,7 @@ class ListRecords extends Page
         $resource = $this->getResource();
 
         if ($tabs === []) {
-            return $resource->getTable();
+            return $resource->getTable()->defaultToRecordDialogs();
         }
 
         $default = $this->getDefaultActiveTab() ?? array_key_first($tabs);
@@ -92,6 +80,6 @@ class ListRecords extends Page
             }
         }
 
-        return $resource->getTableForList($tabs[$default]->getList())->listTabs($tabs, (string) $default);
+        return $resource->getTableForList($tabs[$default]->getList())->listTabs($tabs, (string) $default)->defaultToRecordDialogs();
     }
 }

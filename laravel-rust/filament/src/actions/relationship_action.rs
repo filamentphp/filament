@@ -11,7 +11,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::api::Configuration;
-use super::resource_action::Prebuilt;
+use super::resource_action::{ActionAccess, ActionRecord, Prebuilt, Source};
 use super::save_record::Data;
 use super::{
     Action, ActionApi, ActionFailed, Exposed, HandlerKind, Placement, RegisteredAction,
@@ -40,6 +40,8 @@ type Hook = Arc<dyn Fn(Context) -> CallbackFuture<()> + Send + Sync>;
 type Write<N> = Arc<dyn Fn(Context, N) -> CallbackFuture<()> + Send + Sync>;
 type Configure = Arc<dyn Fn(Select) -> Select + Send + Sync>;
 type Columns = Prop<Vec<AttributeName<String>>>;
+type Run<M> =
+    Arc<dyn Fn(Context, Data, Option<TenantOwnership<M>>) -> CallbackFuture<()> + Send + Sync>;
 type Bind<M, N> = Arc<
     dyn Fn(Select, Prop<AttributeName<String>>, Prop<bool>, Option<Columns>) -> RecordSelect<M, N>
         + Send
@@ -201,13 +203,13 @@ impl<M: Model, N: Model> Process<M, N> {
     }
 }
 
-struct Registered<M: Model, N: Model> {
+struct Prepared<M: Model, N: Model> {
     action: Arc<Action>,
     process: Arc<Process<M, N>>,
     schema: Schema,
 }
 
-/// A registered action that changes links on a saved resource record.
+/// An action that changes links on a saved record.
 #[derive(Clone)]
 pub struct RelationshipAction<M: Model, N: Model, const LINK: bool, const PIVOT: bool> {
     action: Action,
@@ -226,7 +228,7 @@ pub struct RelationshipAction<M: Model, N: Model, const LINK: bool, const PIVOT:
     after: Option<Hook>,
     schema: Option<Schema>,
     api: Option<ActionApi<Data, bool>>,
-    registered: Arc<OnceLock<Registered<M, N>>>,
+    registered: Arc<OnceLock<Prepared<M, N>>>,
 }
 
 impl<M: Model, N: Model, const LINK: bool, const PIVOT: bool>
@@ -294,6 +296,20 @@ impl<M: Model, N: Model, const LINK: bool, const PIVOT: bool>
     fn changed(mut self) -> Self {
         self.registered = Arc::default();
         self
+    }
+
+    /// Sets the owner of the relationship instead of inheriting the page record.
+    #[must_use]
+    pub fn record<Kind>(mut self, owner: impl Into<ActionRecord<M, Kind>>) -> Self {
+        self.action = self.action.with_record(owner);
+        self.changed()
+    }
+
+    /// Checks the owner before offering or changing links.
+    #[must_use]
+    pub fn authorize(mut self, authorized: impl Into<Prop<bool>>) -> Self {
+        self.action = self.action.authorize(authorized);
+        self.changed()
     }
 
     /// Sets the registered name instead of the default verb.
@@ -504,10 +520,59 @@ impl<M: Model, N: Model, const LINK: bool, const PIVOT: bool>
         self.changed()
     }
 
-    fn registration(&self) -> laravel::Result<&Registered<M, N>> {
+    fn prepare(&self) -> Prepared<M, N> {
+        let select = self.picker();
+        let schema = self
+            .schema
+            .clone()
+            .unwrap_or_else(|| Schema::new([select.field.clone()]));
+        let process = Arc::new(Process {
+            select,
+            another: self.another.clone(),
+            before: self.before.clone(),
+            using: self.using.clone(),
+            after: self.after.clone(),
+        });
+        let mut action = self.action.clone().schema(schema.clone());
+        if self.using.is_some() {
+            action.handler_kind = Some(HandlerKind::Using(ResourceAbility::Relationship));
+        }
+        Prepared {
+            action: Arc::new(action),
+            process,
+            schema,
+        }
+    }
+
+    fn registration(&self) -> laravel::Result<&Prepared<M, N>> {
         self.registered
             .get()
             .ok_or_else(|| laravel::Error::msg("relationship action is not registered here"))
+    }
+
+    /// Changes links on the explicit owner without publishing a shared action.
+    ///
+    /// # Errors
+    /// Returns lookup, authorization, validation or write errors.
+    pub async fn run_standalone<A: Authenticatable>(
+        mut self,
+        context: &Context,
+        data: Data,
+    ) -> laravel::Result<bool> {
+        if self.api.is_some() {
+            return Err(laravel::Error::msg(
+                "register the relationship action to expose it through the API",
+            ));
+        }
+        let user = context.request().user::<A>().await?.or_abort(401)?;
+        let key = self.action.record_key::<M>(context).await?;
+        self.action.source = Source::Standalone(None);
+        let records = super::ActionRecords {
+            resource: None,
+            access: &user,
+            context,
+        };
+        Box::pin(Self::execute(&self.prepare(), records, key, data, None)).await
     }
 
     /// Runs the registered action against a freshly locked parent. Returns `false` for a
@@ -522,7 +587,20 @@ impl<M: Model, N: Model, const LINK: bool, const PIVOT: bool>
         key: M::Key,
         data: Data,
     ) -> laravel::Result<bool> {
-        Box::pin(self.execute(resource, access, key, data, None)).await
+        let context = Context::for_caller(access).await?;
+        let records = super::ActionRecords {
+            resource: Some(resource),
+            access,
+            context: &context,
+        };
+        Box::pin(Self::execute(
+            self.registration()?,
+            records,
+            key,
+            data,
+            None,
+        ))
+        .await
     }
 
     /// Runs only if the read identifier still matches the parent.
@@ -537,40 +615,57 @@ impl<M: Model, N: Model, const LINK: bool, const PIVOT: bool>
         data: Data,
         identifier: &str,
     ) -> laravel::Result<bool> {
-        Box::pin(self.execute(resource, access, key, data, Some(identifier))).await
+        let context = Context::for_caller(access).await?;
+        let records = super::ActionRecords {
+            resource: Some(resource),
+            access,
+            context: &context,
+        };
+        Box::pin(Self::execute(
+            self.registration()?,
+            records,
+            key,
+            data,
+            Some(identifier),
+        ))
+        .await
     }
 
     async fn execute<A: Authenticatable>(
-        &self,
-        resource: &Resource<M, A>,
-        access: &A,
+        prepared: &Prepared<M, N>,
+        records: super::ActionRecords<'_, M, A>,
         key: M::Key,
         data: Data,
         identifier: Option<&str>,
     ) -> laravel::Result<bool> {
-        let registered = self.registration()?;
-        resource.actions.require(&registered.action)?;
-        let context = Context::for_caller(access).await?;
-        resource.authorize_view_any(access).await?;
-        let feedback = resource
-            .with_action_record(
-                access,
+        prepared.action.check_registration(records.resource)?;
+        if let Some(resource) = records.resource {
+            resource.authorize_view_any(records.access).await?;
+        }
+        let feedback = records
+            .with_record(
                 key,
-                &registered.action,
+                &prepared.action,
+                None,
                 identifier,
-                async |parent| {
-                    resource.authorize_view(access, &parent).await?;
-                    let context = context.for_record(Some(parent));
+                async |parent, _| {
+                    if let Some(resource) = records.resource {
+                        resource.authorize_view(records.access, &parent).await?;
+                    }
+                    let context = records.context.for_record(Some(parent));
+                    if !prepared.action.is_authorized(&context).await? {
+                        return Err(laravel::abort(403));
+                    }
                     let input = Form::new("input")
-                        .schema(registered.schema.clone())
+                        .schema(prepared.schema.clone())
                         .action_input(&context, &data)
                         .await?;
-                    registered
+                    prepared
                         .process
                         .run_shared(
                             context,
                             serde_json::from_value(input)?,
-                            resource.tenant_ownership()?,
+                            records.ownership()?,
                         )
                         .await
                 },
@@ -588,17 +683,23 @@ impl<M: Model, N: Model, const LINK: bool, const PIVOT: bool>
         resource: &Resource<M, A>,
     ) -> laravel::Result<Action> {
         let registered = self.registration()?;
-        let process = Arc::clone(&registered.process);
-        let resolve = Prebuilt::resolver(&registered.action, resource);
-        let method = Method::write(move |context, input: Data| {
-            let process = Arc::clone(&process);
-            let owner = resolve(&context);
-            async move {
-                process
-                    .run(context, input, owner?.tenant_ownership()?)
-                    .await
-            }
-        });
+        self.modal_placement(Arc::clone(&registered.process))
+            .place(&registered.action, Some(resource))
+    }
+
+    pub(super) fn into_inline(self) -> (Action, RelationshipPlacement<M>) {
+        assert!(
+            self.api.is_none(),
+            "register the relationship action to expose it through the API"
+        );
+        let prepared = self.prepare();
+        (
+            Arc::unwrap_or_clone(prepared.action),
+            self.modal_placement(prepared.process),
+        )
+    }
+
+    fn modal_placement(&self, process: Arc<Process<M, N>>) -> RelationshipPlacement<M> {
         let (heading, failure) = match (LINK, PIVOT) {
             (true, true) => (
                 "filament-actions::attach.single.modal.heading",
@@ -617,8 +718,54 @@ impl<M: Model, N: Model, const LINK: bool, const PIVOT: bool>
                 "filament-actions::dissociate.single.notifications.failed.title",
             ),
         };
-        let (action, mut defaults) = Prebuilt::bind(
-            &registered.action,
+        RelationshipPlacement {
+            verb: Self::VERB,
+            link: LINK,
+            failure,
+            heading: Prop::translated_with(
+                heading,
+                vec![("label", process.select.name().singular().headline())],
+            ),
+            another: self.another.clone(),
+            run: Arc::new(move |context, data, ownership| {
+                let process = Arc::clone(&process);
+                Box::pin(async move { process.run(context, data, ownership).await })
+            }),
+        }
+    }
+}
+
+// The host knows the owner model and caller, but not the picker's related model.
+pub(super) struct RelationshipPlacement<M: Model> {
+    verb: &'static str,
+    link: bool,
+    failure: &'static str,
+    heading: Prop<String>,
+    another: Prop<bool>,
+    run: Run<M>,
+}
+
+impl<M: Model> RelationshipPlacement<M> {
+    pub(super) fn place<A: ActionAccess>(
+        &self,
+        definition: &Arc<Action>,
+        resource: Option<&Resource<M, A>>,
+    ) -> laravel::Result<Action> {
+        let run = Arc::clone(&self.run);
+        let resolve = Prebuilt::form_resolver(definition, resource);
+        let method = Method::write(move |context, input: Data| {
+            let run = Arc::clone(&run);
+            let owner = resolve(&context);
+            async move {
+                let ownership = match owner? {
+                    Some(owner) => owner.tenant_ownership()?,
+                    None => TenantOwnership::for_model(&context)?,
+                };
+                run(context, input, ownership).await
+            }
+        });
+        let (action, mut defaults) = Prebuilt::bind_locked(
+            definition,
             resource,
             method,
             |owner, user, parent| {
@@ -628,22 +775,16 @@ impl<M: Model, N: Model, const LINK: bool, const PIVOT: bool>
                         .await
                 })
             },
-            failure,
+            self.failure,
         )?;
         defaults.form_subject = Some(Subject::of::<M>().resolve_using(|context| async move {
             Ok((*context.mount_owner().subject::<M>()?.or_abort(404)?).clone())
         }));
-        defaults.primary_submit_for_gray_trigger = LINK;
-        let verb = Self::VERB;
+        defaults.primary_submit_for_gray_trigger = self.link;
+        defaults.heading = Some(self.heading.clone());
+        let verb = self.verb;
         let label = Prop::translated(format!(
             "filament-actions::{verb}.single.modal.actions.{verb}.label"
-        ));
-        defaults.heading = Some(Prop::translated_with(
-            heading,
-            vec![(
-                "label",
-                registered.process.select.name().singular().headline(),
-            )],
         ));
         let another = (self.another.value() != Some(&false)).then(|| {
             Action::new(format!("{verb}Another"))
@@ -805,26 +946,12 @@ impl<M: Model + Serialize, N: Model, A: Authenticatable, const LINK: bool, const
 {
     fn definition(&self) -> Arc<Action> {
         let registered = self.registered.get_or_init(|| {
-            let select = self.picker();
-            let schema = self
-                .schema
-                .clone()
-                .unwrap_or_else(|| Schema::new([select.field.clone()]));
-            let process = Arc::new(Process {
-                select,
-                another: self.another.clone(),
-                before: self.before.clone(),
-                using: self.using.clone(),
-                after: self.after.clone(),
-            });
-            let mut action = self.action.clone().schema(schema.clone());
-            if self.using.is_some() {
-                action.handler_kind = Some(HandlerKind::Using(ResourceAbility::Relationship));
-            }
+            let mut prepared = self.prepare();
             if let Some(api) = &self.api {
-                let process = Arc::clone(&process);
+                let process = Arc::clone(&prepared.process);
+                let action = Arc::make_mut(&mut prepared.action);
                 action.api = Some(Arc::new(Exposed::<M, A>::relationship(
-                    &action,
+                    action,
                     api.clone(),
                     move |context, data, ownership| {
                         let process = Arc::clone(&process);
@@ -832,11 +959,7 @@ impl<M: Model + Serialize, N: Model, A: Authenticatable, const LINK: bool, const
                     },
                 )));
             }
-            Registered {
-                action: Arc::new(action),
-                process,
-                schema,
-            }
+            prepared
         });
         Arc::clone(&registered.action)
     }

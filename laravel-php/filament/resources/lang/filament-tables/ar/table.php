@@ -219,6 +219,25 @@ return [
             ],
         ],
     ],
+    'summary' => [
+        'heading' => 'الملخص',
+        'subheadings' => [
+            'all' => 'كافة :label',
+            'group' => 'ملخص :group',
+            'page' => 'هذه الصفحة',
+        ],
+        'summarizers' => [
+            'average' => [
+                'label' => 'المتوسط',
+            ],
+            'count' => [
+                'label' => 'العدد',
+            ],
+            'sum' => [
+                'label' => 'المجموع',
+            ],
+        ],
+    ],
     'tabs' => [
         'label' => 'تصفية السجلات',
     ],

@@ -67,9 +67,9 @@ test('a direct action can mark several fields, a group and the whole form until 
     const check = page.getByRole('button', { name: 'Check order' })
     await check.click()
     const summary = page.locator('.fi-fo-actions-error')
-    await expect(summary.getByText('Check both names.')).toHaveCount(1)
-    await expect(summary).toContainText('Review the order.')
-    await expect(page.getByText('Check delivery.')).toHaveCount(2)
+    // The summary lists only the error that no field or group displays.
+    await expect(summary).toHaveText('Review the order.')
+    await expect(page.getByText('Check delivery.')).toHaveCount(1)
     for (const input of await page.getByRole('textbox').all()) {
         await expect(input).toHaveAccessibleDescription('Check both names.')
     }
@@ -2136,7 +2136,8 @@ for (const name of ['', 'Ada']) {
                 state: { name },
                 component,
                 strict: true,
-                query: '?action=settings.review',
+                // Classic's links name the action. Its full key also works.
+                query: name ? '?action=review' : '?action=settings.review',
             },
         )
         if (name) {

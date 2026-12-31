@@ -8,14 +8,14 @@ use Filament\Actions\ActionReceipts;
 use Filament\Actions\ApprovalConflict;
 use Filament\Actions\ApprovalRequest;
 use Filament\Actions\DeleteOrRestoreAction;
+use Filament\Actions\Files\FileAction;
 use Filament\Actions\Files\StartFile;
-use Filament\Actions\ImportAction;
+use Filament\Actions\ParentRelationship;
 use Filament\Actions\StaleRecord;
 use Filament\Context;
 use Filament\Localization;
 use Filament\Resources\Api;
 use Filament\Resources\Resource;
-use Filament\Schemas\ComponentOrigin;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Auth\AuthenticationException;
@@ -123,21 +123,23 @@ trait HasActionReceipts
         if ($fresh) {
             $started = false;
             $reportedOutcome = null;
-            $run = static function (self $action) use ($key, $data, $receipt, &$started): mixed {
+            $run = static function (self $action) use ($key, $data, $receipt, &$started, &$reportedOutcome): mixed {
                 $started = true;
+                $result = $action->invokeHandler($key, $data, null, $receipt);
+                $reportedOutcome = $action->feedback?->outcome;
 
-                return $action->invokeHandler($key, $data, null, $receipt);
+                return $result;
             };
 
             try {
                 $result = match (true) {
                     $this->approval !== null => $this->runApproved($key, $data, $readIdentifier, $approval?->id, $run, reportedOutcome: $reportedOutcome),
                     $this->requiresRecordLock || $this->requiresReadIdentifier || $readIdentifier !== null => $this->withCurrentRecord($key, null, $readIdentifier, $run),
-                    default => $run($this),
+                    default => $run(clone $this),
                 };
             } catch (Throwable $exception) {
                 // Nothing ran when the approval or the record check refused the attempt.
-                if (! $started && ($exception instanceof StaleRecord || $this->approval !== null)) {
+                if (! $started && ($exception instanceof StaleRecord || $this->approval !== null || $this->checkRecordUsing !== null)) {
                     app(ActionReceipts::class)->settle($receipt->id, 'failure');
                 }
 
@@ -255,18 +257,38 @@ trait HasActionReceipts
     }
 
     /** @internal */
-    public function resolveResult(string $requestId, ?Api $api, ?Context $row = null): ActionReceipt
+    public function resolveResult(string $requestId, ?Api $api, ?Context $row = null, ?Context $page = null): ActionReceipt
     {
-        $resource = $this->receiptResource();
-        $identity = $this->receiptIdentity($resource);
+        $identity = $this->acceptedReceiptIdentity($page);
         [$receipt, $stored] = app(ActionReceipts::class)->find($identity['scope'], $requestId);
         abort_unless($stored['action'] === $identity['action'] && $stored['resource'] === $identity['resource'], 404);
+        abort_unless(($stored['mount'] ?? null) === ($identity['mount'] ?? null), 404);
         $key = $stored['target'];
 
-        $table = $row->wireRequest->table ?? null;
+        if ($identity['resource'] === null) {
+            abort_unless($key === null && $api === null && $row === null, 404);
+            $this->authorizeReceiptResult(null, null, $requestId, null);
 
-        if ((! is_string($key) && $key !== null) || ($row !== null && (! $table instanceof stdClass || $key !== ($table->key ?? null)))) {
+            return $receipt;
+        }
+
+        $resource = $this->resource ?? abort(404);
+
+        if (! is_string($key) && $key !== null) {
             abort(404);
+        }
+
+        if ($row !== null) {
+            $table = $row->wireRequest->table ?? null;
+
+            if (! $table instanceof stdClass) {
+                abort(404);
+            }
+
+            // A duplicate link's table key identifies the pivot, not the receipt target.
+            $subject = $row->getSubject();
+            $target = $subject instanceof Model ? $subject->getKey() : ($table->key ?? null);
+            abort_unless((is_string($target) || is_int($target)) && $key === (string) $target, 404);
         }
 
         $record = $this->authorizeReceipt($resource, $key, $requestId, null, $row);
@@ -290,22 +312,6 @@ trait HasActionReceipts
         return new ActionReceipt($requestId, $receipt->outcome, $data);
     }
 
-    protected function isStandaloneImport(): bool
-    {
-        return $this instanceof ImportAction && $this->handler === StartFile::class && $this->resource === null && $this->registeredName === null;
-    }
-
-    private function standaloneImportResult(Context $context, string $requestId): ActionReceipt
-    {
-        $identity = $this->receiptIdentity(null, $context);
-        [$receipt, $stored] = app(ActionReceipts::class)->find($identity['scope'], $requestId);
-        abort_unless($stored['resource'] === null && $stored['action'] === $identity['action'] && $stored['target'] === null
-            && isset($stored['mount']) && $stored['mount'] === ($identity['mount'] ?? null), 404);
-        $this->authorizeReceiptResult(null, null, $requestId, null);
-
-        return new ActionReceipt($requestId, $receipt->outcome, $receipt->data);
-    }
-
     private function receiptResource(): Resource
     {
         $this->ensureRegistered?->__invoke(null);
@@ -317,8 +323,35 @@ trait HasActionReceipts
         return $this->resource;
     }
 
-    /** @return array{scope: array<string, mixed>, action: ?string, resource: ?string, mount?: list<?string>} */
-    private function receiptIdentity(?Resource $resource, ?Context $context = null): array
+    /** @return array{scope: array<string, mixed>, action: ?string, resource: ?string, mount?: string} */
+    private function acceptedReceiptIdentity(?Context $page): array
+    {
+        if ($page === null || ! $this instanceof FileAction || $this->handler !== StartFile::class || $this->isRetryable() || $this->authorizeResultUsing === null) {
+            return $this->receiptIdentity($this->receiptResource());
+        }
+
+        $identity = $this->getRegistration() === null
+            ? ['scope' => $this->receiptScope(), 'resource' => null, 'action' => $this->getKey()]
+            : $this->receiptIdentity($this->receiptResource());
+
+        return [...$identity, 'mount' => $this->fileMount($page)];
+    }
+
+    /** @return array{scope: array<string, mixed>, action: ?string, resource: string} */
+    private function receiptIdentity(Resource $resource): array
+    {
+        return [
+            'scope' => [
+                ...$this->receiptScope(),
+                ...($this->parentRelationship === null ? [] : ['parent' => $this->parentRelationship->identity($resource)]),
+            ],
+            'resource' => $resource->getSlug(),
+            'action' => $this->registeredName,
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private function receiptScope(): array
     {
         $user = Context::currentUser() ?? throw new AuthenticationException;
         $tenant = request()->attributes->get('filament.tenant');
@@ -328,27 +361,11 @@ trait HasActionReceipts
             throw new AuthenticationException;
         }
 
-        $identity = [
-            'scope' => [
-                'requester' => [Auth::getDefaultDriver(), $user instanceof Model ? $user->getMorphClass() : $user::class, (string) $identifier],
-                'panel' => request()->route('filamentPanel'),
-                'tenant' => $tenant instanceof Model ? [$tenant->getMorphClass(), $tenant->getKey()] : null,
-            ],
-            'resource' => $resource?->getSlug(),
-            'action' => $this->registeredName ?? $this->getKey(),
+        return [
+            'requester' => [Auth::getDefaultDriver(), $user instanceof Model ? $user->getMorphClass() : $user::class, (string) $identifier],
+            'panel' => request()->route('filamentPanel'),
+            'tenant' => $tenant instanceof Model ? [$tenant->getMorphClass(), $tenant->getKey()] : null,
         ];
-
-        if ($resource === null) {
-            if ($context === null || ! $this->isStandaloneImport() || ! $this->hasResultAuthorization()) {
-                throw new LogicException('A standalone import requires a mounted page action with result authorization.');
-            }
-
-            // The same key on a different page or in another slot must not expose this result.
-            $origin = ComponentOrigin::capturePage($context);
-            $identity['mount'] = [$origin['route'], $origin['page'], $origin['record'], ComponentOrigin::key($context) ?? abort(404)];
-        }
-
-        return $identity;
     }
 
     /** @param array<array-key, mixed> | null $data */
@@ -376,6 +393,10 @@ trait HasActionReceipts
 
         abort_if($row !== null && $subject === null && $record !== null, 404);
 
+        if ($this->parentRelationship !== null && $record !== null) {
+            ParentRelationship::requireMember($row ?? app(Context::class, ['request' => request()]), $this->parentRelationship->resolve($resource), $record, lock: false);
+        }
+
         if ($this->approval !== null) {
             $resource->authorizeViewAny();
 
@@ -383,7 +404,6 @@ trait HasActionReceipts
                 $resource->authorizeView($record);
             }
         }
-
         $this->authorizeReceiptResult($record, $key, $requestId, $data);
 
         return $record;

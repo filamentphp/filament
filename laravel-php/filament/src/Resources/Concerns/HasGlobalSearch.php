@@ -4,6 +4,8 @@ namespace Filament\Resources\Concerns;
 
 use Closure;
 use DateTimeInterface;
+use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\EnumPresentation;
 use Filament\Resources\Attribute;
 use Filament\Resources\DataSource;
@@ -166,7 +168,8 @@ trait HasGlobalSearch
         return $this->defaultGlobalSearchResultUrl($record);
     }
 
-    private function defaultGlobalSearchResultUrl(Record $record, ?Model $row = null): ?string
+    /** @param  list<string>  $dialogs */
+    private function defaultGlobalSearchResultUrl(Record $record, ?Model $row = null, array $dialogs = []): ?string
     {
         $panel = $this->resolvePagePanel();
         $model = $row ?? app($this->getModel());
@@ -196,7 +199,47 @@ trait HasGlobalSearch
             }
         }
 
+        if ($row === null) {
+            return null;
+        }
+
+        // Without an accessible record page, open the record's dialog on the list.
+        foreach ($dialogs as $name) {
+            if (($name === 'edit') && ! $this->canEdit($row)) {
+                continue;
+            }
+
+            $parameters = ['tableAction' => $name, 'tableActionRecord' => (string) $record->key];
+
+            if ($panel->canAccessPageDestination($panel->getResourcePage($this, 'index'), null, http_build_query($parameters))) {
+                return $this->getUrl(parameters: $parameters, isAbsolute: false);
+            }
+        }
+
         return null;
+    }
+
+    /**
+     * The `view` and `edit` record actions that open their dialog from a URL, in that order.
+     *
+     * @return list<string>
+     */
+    private function getUrlRecordDialogs(): array
+    {
+        $components = $this->getTable()->getRecordActions();
+        $dialogs = [];
+
+        while (($component = array_pop($components)) !== null) {
+            if ($component instanceof Action && in_array($component->getKey(), ['view', 'edit'], true) && $component->opensFromUrl()) {
+                $dialogs[] = $component->getKey();
+            }
+
+            if ($component instanceof ActionGroup && ! $component->hasDynamicSchema()) {
+                array_push($components, ...$component->getSchema()->getComponents());
+            }
+        }
+
+        return array_values(array_intersect(['view', 'edit'], $dialogs));
     }
 
     /** @return array{Builder<Model>, array<string, Attribute>, ListSearch}|null */
@@ -334,6 +377,7 @@ trait HasGlobalSearch
         $matches = [];
         $results = [];
         $customUrl = $this->globalSearchResultUrl !== null || new ReflectionMethod($this, 'getGlobalSearchResultUrl')->getDeclaringClass()->getName() !== self::class;
+        $dialogs = ($customUrl || ! $this->hasPage('index')) ? [] : $this->getUrlRecordDialogs();
 
         foreach ($rows as $row) {
             if (! $this->canView($row)) {
@@ -365,7 +409,7 @@ trait HasGlobalSearch
                 }
             }
 
-            $url = $customUrl ? $this->getGlobalSearchResultUrl($record) : $this->defaultGlobalSearchResultUrl($record, $row);
+            $url = $customUrl ? $this->getGlobalSearchResultUrl($record) : $this->defaultGlobalSearchResultUrl($record, $row, $dialogs);
 
             if ($url === null || blank($url) || ($customUrl && ! $this->resolvePagePanel()->canOpenGlobalSearchResult($this, $row, $url))) {
                 continue;

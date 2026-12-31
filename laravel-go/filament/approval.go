@@ -239,8 +239,9 @@ func (c approvalCallback) authorize(ctx context.Context, record any, target Appr
 
 // ApprovalRequest is one round of review. A revision starts a new one.
 type ApprovalRequest struct {
-	ID       string
-	approval *boundApproval
+	ID        string
+	approval  *boundApproval
+	parentKey any
 }
 
 // Approve records the current user's approval. Only the first decision counts.
@@ -379,7 +380,15 @@ func (r *ApprovalRequest) decide(ctx context.Context, decision string, explanati
 		return err
 	}
 
-	return r.approval.recordDecision(ctx, r.ID, decision, explanation)
+	return r.approval.recordDecision(r.context(ctx), r.ID, decision, explanation)
+}
+
+func (r *ApprovalRequest) context(ctx context.Context) context.Context {
+	if r.parentKey != nil {
+		return context.WithValue(ctx, r.approval.rounds.parent, r.parentKey)
+	}
+
+	return ctx
 }
 
 func (b *boundApproval) recordDecision(ctx context.Context, id, decision string, explanation *string) error {
@@ -397,6 +406,7 @@ func (r *ApprovalRequest) load(ctx context.Context, reading bool) (approvalRound
 	if r.approval == nil {
 		return approvalRound{}, approvalSnapshot{}, nil, errors.New("filament: this action does not require approval")
 	}
+	ctx = r.context(ctx)
 	if err := r.approval.check(ctx); err != nil {
 		return approvalRound{}, approvalSnapshot{}, nil, err
 	}
@@ -480,20 +490,26 @@ func (a *Action) approvalInputLabel(ctx *Context, name string) (string, bool, er
 		return "", false, nil
 	}
 
-	return findApprovalInputLabel(ctx, schema.value, name)
+	for _, field := range inputFields(schema.value) {
+		if field.base().name == name {
+			label, err := field.base().label.resolve(ctx, nil)
+
+			return label, err == nil, err
+		}
+	}
+
+	return "", false, nil
 }
 
-func findApprovalInputLabel(ctx *Context, schema *Schema, name string) (string, bool, error) {
+// inputFields returns the fields at the top level of a form's input, in order.
+func inputFields(schema *Schema) []Field {
 	if schema == nil {
-		return "", false, nil
+		return nil
 	}
+	var fields []Field
 	for _, component := range schema.components {
 		if field, ok := component.(Field); ok {
-			if field.base().name == name {
-				label, err := field.base().label.resolve(ctx, nil)
-
-				return label, err == nil, err
-			}
+			fields = append(fields, field)
 
 			continue
 		}
@@ -503,12 +519,10 @@ func findApprovalInputLabel(ctx *Context, schema *Schema, name string) (string, 
 			continue
 		}
 		child, _ := settings.schema.Value()
-		if label, found, err := findApprovalInputLabel(ctx, child, name); err != nil || found {
-			return label, found, err
-		}
+		fields = append(fields, inputFields(child)...)
 	}
 
-	return "", false, nil
+	return fields
 }
 
 // WithoutApproval removes the approval requirement.
@@ -569,7 +583,7 @@ func bindApproval[T any](template *Action, resource *Resource[T]) *boundApproval
 	return &boundApproval{
 		definition: approval,
 		template:   template,
-		rounds:     approvalRounds{name: prefix + template.GetKey(), source: resource, sharedPanels: approval.sharedPanels},
+		rounds:     approvalRounds{name: prefix + template.GetKey(), source: resource, sharedPanels: approval.sharedPanels, parent: template.parentRelationship()},
 		check:      func(ctx context.Context) error { return checkAction(ctx, resource, template) },
 		identity:   func(ctx context.Context, record any) (string, error) { return history.Identity(ctx, record.(*T)) },
 		panels:     resource.resourcePanels,
@@ -580,6 +594,11 @@ func bindApproval[T any](template *Action, resource *Resource[T]) *boundApproval
 			record, err := resource.findModel(ctx, key, false)
 			if err != nil {
 				return nil, err
+			}
+			if parent := template.parentRelationship(); parent != nil {
+				if err := parent.check(ctx, &record, false); err != nil {
+					return nil, err
+				}
 			}
 
 			return &record, resource.AuthorizeView(ctx, &record)
@@ -818,7 +837,12 @@ func (b *boundApproval) request(ctx context.Context, snapshot approvalSnapshot, 
 		return nil, err
 	}
 
-	return &ApprovalRequest{ID: id, approval: b}, nil
+	request := &ApprovalRequest{ID: id, approval: b}
+	if b.rounds.parent != nil {
+		request.parentKey = ctx.Value(b.rounds.parent)
+	}
+
+	return request, nil
 }
 
 // A bulk round has no single target, and a standalone round uses the supplied key.

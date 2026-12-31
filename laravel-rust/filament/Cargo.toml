@@ -61,6 +61,7 @@ html5gum = "0.9"
 icu_casemap = "2.4"
 # The date name provider API can change between ICU4X minor releases.
 icu_datetime = { version = "~2.4", default-features = false, features = ["compiled_data"] }
+icu_decimal = "2.4"
 icu_experimental = "0.7"
 icu_locale_core = "2.4"
 icu_provider = "2.4"

@@ -23,10 +23,24 @@ pub(crate) struct SourceSelection {
     page: u64,
     cursor: Option<String>,
     option_search: Option<String>,
+    /// Limits the read to these record keys, such as a dialog link's record.
+    pub keys: Option<Vec<String>>,
 }
 
 fn unsupported() -> laravel::Error {
     laravel::Error::msg("a resource list may only narrow its data source's capabilities")
+}
+
+/// A data source's records provider has no way to calculate summaries.
+pub(crate) fn check_no_summaries<'a>(
+    mut lists: impl Iterator<Item = &'a RecordList<Context>>,
+) -> laravel::Result<()> {
+    if lists.any(|list| !list.summarizers.is_empty()) {
+        return Err(laravel::Error::msg(
+            "a data source does not support summaries",
+        ));
+    }
+    Ok(())
 }
 
 // Validate the provider's override against its declarations, not this caller's projection.
@@ -102,6 +116,7 @@ impl SourceSelection {
         layer: &RecordList<Context>,
         inherited: bool,
     ) -> laravel::Result<()> {
+        check_no_summaries(std::iter::once(layer))?;
         if !layer.conditions.is_empty()
             || layer.search_using.is_some()
             || !layer.named_sorts.is_empty()
@@ -253,7 +268,7 @@ impl SourceSelection {
                     list_name: self.name.clone(),
                     list: input,
                     search: self.option_search.clone(),
-                    keys: None,
+                    keys: self.keys.clone(),
                 },
                 Some(resource),
             )
@@ -394,6 +409,7 @@ impl Paginate<'_, Record<String>, Context> {
             table: None,
             narrowed: None,
         };
+        check_no_summaries(layers.all())?;
         if layers
             .all()
             .any(|list| !list.conditions.is_empty() || list.search_using.is_some())
@@ -463,6 +479,7 @@ impl Paginate<'_, Record<String>, Context> {
             page: self.page,
             cursor: self.cursor.take(),
             option_search: request.and_then(|input| input.option_search.clone()),
+            keys: None,
         };
         if let Some(provider) = provider {
             selection.narrow(context, &provider, true)?;

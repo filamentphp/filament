@@ -7,7 +7,6 @@ use Closure;
 use Filament\Color;
 use Filament\Context;
 use Filament\Expression;
-use Filament\Persistence\ModelPersistence;
 use Filament\Schemas\Components\Badge;
 use Filament\Schemas\Components\Button;
 use Filament\Schemas\Components\Component;
@@ -67,11 +66,6 @@ abstract class ActionTrigger extends Component implements RendersDisabledState
         return $this->canGrow === null ? ['grow' => false] : parent::getGrowthProps($context);
     }
 
-    public function relationship(string $name, bool | Expression | Closure $condition = true, ModelPersistence | Closure | null $persistence = null, string | Closure | null $relatedModel = null): static
-    {
-        throw new LogicException('Actions and action groups cannot configure a relationship.');
-    }
-
     public function parentForm(string | bool $form = true): static
     {
         $this->parentForm = $form;
@@ -125,6 +119,12 @@ abstract class ActionTrigger extends Component implements RendersDisabledState
         }
 
         return $this;
+    }
+
+    /** @internal */
+    final public function opensFromUrl(): bool
+    {
+        return ($this->flags['openFromUrl'] ?? false) !== false;
     }
 
     /** @param bool | Expression<bool> | Closure $condition */
@@ -248,6 +248,16 @@ abstract class ActionTrigger extends Component implements RendersDisabledState
     }
 
     /**
+     * The label for text the server renders, or `null` when only the browser can evaluate it.
+     *
+     * @internal
+     */
+    public function getServerLabel(Context $context): ?string
+    {
+        return $this->label instanceof Expression ? null : (string) $context->evaluate($this->label, $this);
+    }
+
+    /**
      * @internal
      *
      * @return array<string, mixed>
@@ -271,6 +281,11 @@ abstract class ActionTrigger extends Component implements RendersDisabledState
 
         foreach ($this->options as $name => $option) {
             $value = $context->prop($name, $option, $this);
+
+            if ($name === 'successRedirectUrl' && $value === null) {
+                continue;
+            }
+
             $props[$name] = $name === 'arguments' ? (object) $value : $value;
         }
 

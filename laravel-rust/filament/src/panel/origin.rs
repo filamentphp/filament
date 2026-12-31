@@ -33,23 +33,37 @@ use crate::tree::Tree;
 #[derive(Clone)]
 pub(crate) struct Origin {
     pub(crate) slug: String,
-    extensions: Extensions,
 }
+
+#[derive(Clone)]
+struct Viewer(Extensions);
 
 #[cfg(feature = "agents")]
 #[derive(Clone)]
 pub(crate) struct EditViewer(pub(crate) Arc<Context>);
 
-pub(super) fn remember(request: &mut Request, page: &Page) {
+pub(super) fn remember_viewer(request: &mut Request) {
     // Preserve the recipient's guard, session and verified tenant, before adding page bindings.
     let extensions = request.extensions_mut().clone();
+    request.extensions_mut().insert(Viewer(extensions));
+}
+
+pub(super) fn remember(request: &mut Request, page: &Page) {
+    remember_viewer(request);
     request.extensions_mut().insert(Origin {
         slug: page.slug().to_owned(),
-        extensions,
     });
 }
 
 impl Settings {
+    pub(super) fn has_action_pages(&self) -> bool {
+        self.pages.iter().any(|page| {
+            page.resource.as_ref().is_some_and(|resource| {
+                matches!(resource.name.as_str(), "create" | "edit" | "view")
+            })
+        })
+    }
+
     pub(crate) async fn file_request(
         self: &Arc<Self>,
         url: &str,
@@ -472,11 +486,7 @@ async fn rebind(
     }
     let mut request = Request::from_http(make_request()?);
     let extensions = request.extensions_mut();
-    *extensions = recipient
-        .extension::<Origin>()
-        .or_abort(404)?
-        .extensions
-        .clone();
+    *extensions = recipient.extension::<Viewer>().or_abort(404)?.0.clone();
     extensions.remove::<OriginalUri>();
     #[cfg(feature = "agents")]
     extensions.remove::<EditViewer>();

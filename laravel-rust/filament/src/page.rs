@@ -20,7 +20,7 @@ use crate::notifications::Text;
 use crate::panel::MethodRequest;
 use crate::props::Prop;
 #[cfg(feature = "database")]
-use crate::resources::pages::Kind;
+use crate::resources::pages::{Kind, Managers};
 #[cfg(feature = "database")]
 use crate::schemas::presence;
 use crate::schemas::{
@@ -123,14 +123,26 @@ impl<const N: usize> From<[Breadcrumb; N]> for Prop<Vec<Breadcrumb>> {
 
 /// A page of a panel, served at the panel's path followed by its slug, such as `/admin/settings`.
 #[derive(Clone, Debug)]
+#[cfg_attr(
+    feature = "database",
+    expect(
+        clippy::struct_excessive_bools,
+        reason = "each flag is an independent page setting"
+    )
+)]
 pub struct Page {
     slug: String,
     pub(crate) access_authorization: Option<Prop<Access>>,
     pub(crate) resource: Option<ResourcePage>,
     #[cfg(feature = "database")]
     pub(crate) route_kind: Option<Kind>,
+    /// Whether a resource manages its records on this list page, which has no resource breadcrumbs.
+    #[cfg(feature = "database")]
+    pub(crate) manages_records: bool,
     #[cfg(feature = "database")]
     pub(crate) bind_record: Option<BindRecord>,
+    #[cfg(feature = "database")]
+    pub(crate) managers: Box<Managers>,
     #[cfg(feature = "database")]
     pub(crate) has_content: bool,
     header: Option<Box<Schema>>,
@@ -175,7 +187,11 @@ impl Page {
             #[cfg(feature = "database")]
             route_kind: None,
             #[cfg(feature = "database")]
+            manages_records: false,
+            #[cfg(feature = "database")]
             bind_record: None,
+            #[cfg(feature = "database")]
+            managers: Box::default(),
             #[cfg(feature = "database")]
             has_content: false,
             header: None,
@@ -262,6 +278,13 @@ impl Page {
         &self,
         context: &Context,
     ) -> laravel::Result<Access> {
+        #[cfg(feature = "database")]
+        if let Some(related) = &self.managers.related {
+            let access = (related.authorize)(context).await?;
+            if !access.allowed() {
+                return Ok(access);
+            }
+        }
         match &self.access_authorization {
             Some(decision) => decision.resolve(context).await,
             None => Ok(Access::allow()),
@@ -731,7 +754,15 @@ impl Page {
     }
 
     async fn tree_with_layout(&self, context: &Context) -> laravel::Result<(Tree, &Layout)> {
-        let tree = tree::root(&self.schema, context).await?;
+        #[cfg(feature = "database")]
+        let resolved = self
+            .with_relation_managers(context, &self.schema, self.area_keys.len())
+            .await?;
+        #[cfg(feature = "database")]
+        let schema = resolved.as_ref().unwrap_or(&self.schema);
+        #[cfg(not(feature = "database"))]
+        let schema = &self.schema;
+        let tree = tree::root(schema, context).await?;
         let layout = &self.schema.layout;
         #[cfg(feature = "database")]
         let (tree, layout) = if let Some(Kind::View(view)) = &self.route_kind
@@ -745,6 +776,10 @@ impl Page {
                 let areas = self.schema.components.len() - self.area_keys.len();
                 Arc::make_mut(&mut wrapper.components)
                     .extend_from_slice(&self.schema.components[areas..]);
+                let wrapper = self
+                    .with_relation_managers(context, &wrapper, self.area_keys.len())
+                    .await?
+                    .unwrap_or(wrapper);
                 (tree::root(&wrapper, context).await?, &form.layout)
             } else {
                 (tree, layout)
@@ -768,7 +803,11 @@ impl Page {
         if let Some(items) = &self.breadcrumbs {
             return items.resolve(context).await;
         }
-        let Some(resource) = &self.resource else {
+        let resource = self.resource.as_ref();
+        // The resource manages its records on this one page.
+        #[cfg(feature = "database")]
+        let resource = resource.filter(|_| !self.manages_records);
+        let Some(resource) = resource else {
             return Ok(self
                 .breadcrumb
                 .iter()
@@ -831,8 +870,11 @@ impl Page {
         #[cfg(not(feature = "database"))]
         let record_title: Option<String> = None;
         let title = match (&self.title, &record_title) {
-            (Some(PageTitle::Translated(key, _)), Some(record)) => {
-                crate::localization::replace(key, &[("label", record.clone())])
+            (Some(PageTitle::Translated(key, replacements)), Some(record)) => {
+                let mut replacements = replacements.clone();
+                replacements.retain(|(name, _)| *name != "label");
+                replacements.push(("label", record.clone()));
+                crate::localization::replace(key, &replacements)
             }
             _ => self.title_prop().resolve(context).await?,
         };
@@ -952,7 +994,7 @@ impl Page {
             }
             if let Some(Inner::Node(node)) = entry.component.as_ref().map(|component| &*component.0)
             {
-                if node.realtime.is_some()
+                if node.has_realtime_configuration()
                     && (filesystems.is_none()
                         || !entry
                             .key

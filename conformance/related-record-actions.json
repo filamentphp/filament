@@ -1,0 +1,8 @@
+{
+    "parent": 7,
+    "otherParent": 12,
+    "create": { "name": "Ada" },
+    "edit": { "name": "Bea" },
+    "rejected": { "name": "Unrelated" },
+    "relationships": ["reports", "members"]
+}

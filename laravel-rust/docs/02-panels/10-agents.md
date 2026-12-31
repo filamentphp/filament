@@ -215,11 +215,70 @@ Agent::new(Advisor)
 
 <DynamicSetting language="rust" methods="tools()" expressions="none" />
 
-Give each tool a unique, nonblank name other than `readContext`, `suggestChange`, `editDraft` or `showView`. Use `tools(Tools::new())` from `laravel::ai::Tools` to remove all application tools.
+Give each tool a unique, nonblank name other than `readContext`, `suggestChange`, `editDraft`, `showView`, `askUser` or `requestAction`. Use `tools(Tools::new())` from `laravel::ai::Tools` to remove all application tools.
 
 Only register trusted, read-only tools that check permissions each time they run. Return `Tools` from a `tools()` callback using the original page's context to offer a tool only while the caller may read its results. Removing a tool hides conversations that used it, even after deselection.
 
 Don't add tools or private history through the agent's instructions or middleware. Filament withholds answers pending SDK tool approval, which doesn't confirm a suggestion or grant business approval.
+
+## Offering resource tools
+
+Use `resource_tools()` to let the agent read, list, create or update a resource's records. Add each resource slug with its operations:
+
+```rust
+use filament::agents::{Agent, ResourceTools};
+
+#[derive(Clone)]
+#[laravel::ai::agent(instructions = "Help staff find and update orders.")]
+struct Advisor;
+
+Agent::new(Advisor)
+    .resource_tools(
+        ResourceTools::new()
+            .resource("orders", ["read", "list", "create", "update"])
+            .resource("customers", ["read", "list"]),
+    )
+```
+
+<DynamicSetting language="rust" methods="resource_tools()" expressions="none" />
+
+Each operation adds a tool under **Access**, such as `orders_read`, `orders_list`, `orders_create` and `orders_update`. Each named list in the resource's [API `lists()`](../resources/api#choosing-attributes-and-lists) adds a tool such as `orders_list_active`. Use `resource_tools(ResourceTools::new())` to remove them.
+
+The resource must [declare its attributes](../resources/api#enabling-the-api). A model resource must also call `api()`, `api_from_extension()`, `pages()` or `pages_from_extension()`, which choose how it finds the caller. Use `api(false)` to offer tools without API routes. Tools read and write the same attributes as the [resource API](../resources/api), with the same `only()`, list, search, filter, sort, grouping, [summary](../tables/summaries) and page settings, whether or not you enable its routes. Each call returns the API's JSON:API document.
+
+On a resource backed by a [data source](../resources/data-sources), tools offer only what the source supports. Asking for a write the source doesn't define, or a read it can't serve, is a configuration error.
+
+Create and update tools run the resource's registered `CreateAction` or `EditAction` straight away, with the same authorization, validation and [stale record checks](../resources/api#rejecting-stale-records) as the API. Filament offers a tool only while the user may view or create records, and checks access again on every call. A resource whose create or edit action belongs to a [parent resource](../actions/relationships#sharing-related-actions-across-interfaces) can't offer that tool, since the API nests those writes under the parent record. To let the agent suggest changes for someone else to apply instead, [propose them from a task](#proposing-changes-for-review).
+
+Each call runs the panel's shared `middleware()`, access check, tenant check and `tenant_middleware()`, but not `api_middleware()`. Keep business restrictions in resource authorization or shared middleware.
+
+## Using resource tools without pages
+
+Call `tools()` on the same `ResourceTools` to use resource tools in any Laravel AI SDK agent, such as one behind your own chat route. It checks that the request's user may access the panel and the tenant you pass:
+
+```rust
+use filament::agents::ResourceTools;
+use laravel::ai::{Agent as _, Tools};
+use laravel::http::Request;
+
+#[derive(Clone)]
+#[laravel::ai::agent(instructions = "Help staff find and update orders.")]
+struct OrderAssistant;
+
+async fn ask(mut request: Request) -> laravel::Result<String> {
+    let tools: Tools<OrderAssistant> = ResourceTools::new()
+        .resource("orders", ["read", "list", "update"])
+        .tools(&mut request, "staff")
+        .await?;
+    let answer = OrderAssistant
+        .prompt("Which orders are waiting for payment?")
+        .tools(tools)
+        .await?;
+    Ok(answer.text)
+}
+```
+
+The panel may have no pages. For a panel with [tenancy](tenancy), pass the panel ID and tenant instead, such as `.tools(&mut request, ("app", &organization))`.
 
 ## Offering views
 
@@ -293,3 +352,190 @@ Sharing requires the author and at least one other authorized participant. If th
 Shared conversations exclude private history, page data and tools. Other participants can read answers but can't continue the conversation or see the questions, unless the answers quote them.
 
 Use `without_audience_using()` to stop offering shared answers. You may [replace the assistant](../../../ui/docs/03-custom-components.md#replacing-the-assistant) for one panel or the whole application.
+
+## Delegating a task
+
+Use `tasks(true)` to add **Delegate task** to the assistant. The requester starts a separate task and can return to history to check its progress, answer questions or read the result:
+
+```rust
+use filament::agents::Agent;
+
+#[derive(Clone)]
+#[laravel::ai::agent(instructions = "Review the selected projects.")]
+struct Advisor;
+
+Agent::new(Advisor)
+    .tasks(true)
+```
+
+<DynamicSetting language="rust" methods="tasks()" expressions="none" />
+
+On resources, use `pages()` rather than `pages_from_extension()` so the worker can recheck access.
+
+Configure an asynchronous Laravel queue and run `cargo run -- queue:work` so the task can continue after sign-out. Put access checks in the panel, page, agent and action policies, since the worker has no browser session.
+
+The requester chooses which saved values and read-only tools to include. Tasks offer read and list resource tools, but never create or update tools, because nobody is there to confirm a change. When the agent has resource tools or a `tools()` callback, tasks accept any of its tools only with `authorize_using()` or a [profile page](05-authentication.md#enabling-a-profile-page), so Filament can recheck the requester before each call. Tasks don't use unsaved drafts or table controls.
+
+The agent can call `askUser` to pause until the assignee answers. Filament rechecks access and resumes as the original requester, passing the answer as the tool result. Use `tasks(false)` to disable tasks, including access to existing tasks.
+
+## Allowing a task to request an action
+
+Use `agent_tasks(true)` on a [retryable action](../06-actions/01-overview.md#retrying-an-action-safely) to make its typed handler available to the worker. Register it on the resource and pass its name to `task_actions()`. On a record page, the requester chooses which actions a private task may request:
+
+```rust
+use filament::actions::{Action, ResultContext};
+use filament::agents::Agent;
+use filament::resources::Resource;
+
+use crate::models::{Project, User};
+
+#[derive(Clone)]
+#[laravel::ai::agent(instructions = "Check the selected project and sync it when it is out of date.")]
+struct Advisor;
+
+async fn sync_project(user: &User, mut project: Project) -> laravel::Result<()> {
+    if !user.editor || project.organization_id != user.organization_id {
+        return Err(laravel::abort(403));
+    }
+
+    project.update().status("synced").await?;
+    Ok(())
+}
+
+let sync = Action::new("sync")
+    .retryable(true)
+    .record_handler(sync_project)
+    .authorize_result_using(|user: &User, context: ResultContext<'_, Project>| {
+        user.editor && context.record.is_some_and(|project| project.organization_id == user.organization_id)
+    })
+    .agent_tasks(true);
+
+Resource::<_, User>::new(Project::query)
+    .modify_query_using(|user: &User, query| {
+        query.filter(Project::organization_id.eq(user.organization_id))
+    })
+    .actions([&sync])
+    .agent(Agent::new(Advisor)
+        .tasks(true)
+        .task_actions(["sync"]))
+```
+
+<DynamicSetting language="rust" methods="task_actions()" expressions="none" />
+
+Use an action that takes the current record and either no input or a fixed, flat schema of editable, submitted fields. Exclude passwords and uploads. The worker needs a `Send + Sync + 'static` handler and input that supports `Serialize` and `Deserialize`.
+
+Use `agent_tasks(false)` to withdraw an action from all agents. If the requester loses access to a result the agent received, Filament hides the task and prevents it from resuming.
+
+The requester confirms the target and validated input. If the action [requires approval](../06-actions/09-approvals.md), the requester can check the decision and resume after review.
+
+If the record changes, the agent must reconsider the change and request fresh confirmation. A cancellation request becomes **Stopped** when the agent stops. Stopping leaves completed actions intact and lets accepted work continue independently. Reopen the task to check those outcomes.
+
+## Proposing changes for review
+
+Add an action that [lets the reviewer apply changes](../06-actions/09-approvals.md#letting-the-reviewer-apply-changes) to `task_actions()` to let a task propose changes to the record. For example, an assistant can draft a corrected delivery address for someone else to apply:
+
+```rust
+use filament::actions::{Action, Approval, ApprovalContext, ResultContext};
+use filament::forms::TextInput;
+use laravel::model::model;
+use serde::{Deserialize, Serialize};
+
+use crate::models::User;
+
+#[model]
+struct Order {
+    id: u64,
+    organization_id: u64,
+    delivery_address: String,
+}
+
+#[derive(Deserialize, Serialize)]
+struct AddressCorrection {
+    delivery_address: String,
+}
+
+async fn correct_address(user: &User, mut order: Order, input: AddressCorrection) -> laravel::Result<()> {
+    if !user.editor || order.organization_id != user.organization_id {
+        return Err(laravel::abort(403));
+    }
+
+    order.update().delivery_address(input.delivery_address).await?;
+    Ok(())
+}
+
+let correct = Action::new("correctAddress")
+    .schema([
+        TextInput::new(Order::delivery_address)
+            .required(true),
+    ])
+    .retryable(true)
+    .handler(correct_address)
+    .requires_approval(Approval::new()
+        .applied_by_reviewer(true)
+        .authorize_request_using(|user: &User, context: ApprovalContext<'_, Order>| {
+            context.record.is_some_and(|order| order.organization_id == user.organization_id)
+        })
+        .authorize_decision_using(|user: &User, context: ApprovalContext<'_, Order>| {
+            user.editor && context.record.is_some_and(|order| order.organization_id == user.organization_id)
+        }))
+    .authorize_result_using(|user: &User, context: ResultContext<'_, Order>| {
+        context.record.is_some_and(|order| order.organization_id == user.organization_id)
+    })
+    .agent_tasks(true);
+```
+
+Register the action on the order resource, with `delivery_address` as a resource attribute, then pass its name to `task_actions(["correctAddress"])`.
+
+Once the requester confirms the values, Filament stores them as a request in the requester's name, without changing the order. The [timeline](../06-actions/09-approvals.md#reviewing-requests-in-a-timeline) shows that the assistant proposed it on the requester's behalf.
+
+Someone else applies the changes with their own permissions. Nobody can apply their own request, and the agent can't decide or apply anything. When the requester resumes the task, the agent receives the reviewer's decision or how applying the changes ended.
+
+If the requester may [run the action directly](../06-actions/09-approvals.md#letting-some-users-run-the-action-directly), confirming runs it instead of storing a proposal.
+
+## Sharing a task
+
+Use `task_audience_using()` to let the requester share the request, questions, replies and result with a fixed group. On a project record page, authorize each participant as you would when [sharing answers](#sharing-answers):
+
+```rust
+use filament::agents::Agent;
+use laravel::OrAbort;
+
+use crate::models::{Project, User};
+
+#[derive(Clone)]
+#[laravel::ai::agent(instructions = "Review the project plan.")]
+struct Advisor;
+
+Agent::new(Advisor)
+    .tasks(true)
+    .authorize_using(|context, participant: User| async move {
+        let project = context.subject::<Project>()?.or_abort(404)?;
+        Ok(participant.editor && participant.organization_id == project.organization_id)
+    })
+    .task_audience_using(|context| async move {
+        let project = context.subject::<Project>()?.or_abort(404)?;
+        context.new_query::<User>()?
+            .filter(User::organization_id.eq(project.organization_id))
+            .filter(User::editor.eq(true))
+            .get()
+            .await
+    })
+```
+
+Include the requester and at least one other authorized user. The requester can reassign a question within that group without granting access to anything else. If the group changes or anyone loses access, the shared task becomes unavailable.
+
+Shared tasks exclude page data, application tools and actions. Use `without_task_audience_using()` to remove the sharing option.
+
+## Adding tasks to the inbox
+
+Add `Tasks::inbox()` to your [inbox](../03-schemas/09-inbox.md) sources to list outstanding questions, confirmations and reviews:
+
+```rust
+use filament::agents::Tasks;
+use filament::schemas::Inbox;
+
+Inbox::new()
+    .sources([Tasks::inbox()])
+```
+
+The assignee can answer a question from the inbox, and the requester can confirm or decline a requested action, or resume once its review has a decision. **Open task** opens the task in the assistant. Filament refuses a response to a task that moved on after the inbox loaded.

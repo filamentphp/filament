@@ -15,7 +15,6 @@ import (
 
 	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
-	"go.laravel.com/auth"
 	"go.laravel.com/config"
 	"go.laravel.com/storage"
 	"go.laravel.com/validation"
@@ -29,7 +28,7 @@ type importSettings struct {
 	upload       *Upload
 	file         func(*Context, *Upload, string, string, func(*Context) error) Field
 	selectColumn func(*Context, string, string, string, bool, func(*Context) ([]SelectOption, error)) Field
-	process      func(*Context, []byte) (*fileResult, error)
+	importer     any
 }
 
 // NewImportAction connects the actions package's form fields to the shared file worker.
@@ -45,27 +44,14 @@ func NewImportAction(file func(*Context, *Upload, string, string, func(*Context)
 	return action
 }
 
-// Importer derives the model from the importer. Registering it on a resource adds the resource's restrictions.
+// Importer derives the model from the importer. A matching resource adds its restrictions.
 func (a *Action) Importer[T any](importer Importer[T]) *Action {
-	a.importSettings()
 	if nilResourceDefinition(importer) {
 		panic("filament: an import action needs an importer")
 	}
 	checkImporterHooks(importer)
-	a.resourceAction = &resourceAction{builtIn: "actions.NewImportAction", standalone: true,
-		bind: func(source ActionSource, template *Action) registeredAction {
-			resource, ok := source.(*Resource[T])
-			if !ok || template.retryable || template.resourceAction.using != nil {
-				panic("filament: register the import action on its importer's resource")
-			}
-			template.resourceAction.standalone = false
-			template.imports = new(*template.imports)
-
-			return bindImport(template, importer, resource)
-		},
-	}
-	registered := bindImport(a, importer, nil)
-	a.handler, a.receipts = registered.method, registered.receipts
+	a.importSettings().importer = importer
+	a.resourceAction = &resourceAction{builtIn: "actions.NewImportAction", model: actionRecords[T]()}
 
 	return a
 }
@@ -103,68 +89,24 @@ func (a *Action) importSettings() *importSettings {
 	return a.imports
 }
 
-func (a *Action) standaloneImport() bool {
-	return a != nil && a.imports != nil && a.resourceAction != nil && a.resourceAction.standalone && a.lookup == nil
-}
-
-func bindImport[T any](template *Action, definition Importer[T], resource *Resource[T]) registeredAction {
-	settings := template.imports
-	importer := boundImporter[T]{definition: definition, resource: resource, settings: settings}
+func (r *modelRecords[T]) bindImport(template *Action) registeredAction {
+	definition, ok := template.imports.importer.(Importer[T])
+	if !ok || template.retryable || template.resourceAction.using != nil {
+		panic("filament: configure an import action on its importer's model without Retryable or Using")
+	}
+	template.imports = new(*template.imports)
+	importer := boundImporter[T]{definition: definition, resource: r.host, settings: template.imports}
 	template.resourceAction.heading = NewProp[string](func(ctx *Context) (string, error) {
 		label := localization.Get(ctx, "filament-tables::table.default_plural_model_label")
-		if resource != nil {
-			label = resource.pluralLabel()
+		if r.host != nil {
+			label = r.host.pluralLabel()
 		}
 
 		return localization.Get(ctx, "filament-actions::import.modal.heading", "label", label), nil
 	})
 	template.Schema(importer.form)
-	binding := receiptBinding[map[string]any, ActionReceipt]{template: template, guard: func(ctx context.Context, _ ActionRequest[map[string]any]) (bool, error) {
-		if resource == nil {
-			return false, nil
-		}
 
-		return false, resource.AuthorizeViewAny(ctx)
-	}}
-	if resource != nil {
-		binding.resource = resource
-	}
-	method := Method{writes: true, call: func(ctx *Context, data map[string]any) (any, error) {
-		input, err := importer.prepare(ctx, data)
-		if err != nil {
-			return nil, err
-		}
-		result, err := binding.invoke(ctx.Context, nil, "", func(accepted context.Context) (ActionReceipt, error) {
-			here := *ctx
-			here.Context = accepted
-
-			return startFile(&here, input)
-		})
-		if err != nil {
-			input.delete(ctx)
-		}
-
-		return pageHandlerResult(result, err)
-	}}
-	var registered registeredAction
-	if resource != nil {
-		registered = resource.bindResourceAction(template, func(ctx context.Context, _ *T) error {
-			memo := memoOf(ctx)
-			return auth.Allow(memo != nil && memo.panel != nil && memo.panel.auth != nil && memo.panel.resources[resource.slug] == resource)
-		}, method)
-	} else {
-		template.resourceAction.authorize = func(ctx *Context) error {
-			memo := memoOf(ctx)
-			return auth.Allow(memo != nil && memo.panel != nil && memo.panel.auth != nil && auth.ID(ctx) != "")
-		}
-		template.resourceAction.prepareFor = func(ctx *Context, _ any, _ *string, _ bool) error { return template.resourceAction.authorize(ctx) }
-		registered = registeredAction{template: template, method: method}
-	}
-	registered.receipts = binding.methods(nil)
-	settings.process = importer.process
-	registered.processFile = settings.process
-
-	return registered
+	return r.bindFile(template, definition, importer.prepare, importer.process)
 }
 
 func (s *importSettings) csv(ctx *Context) (importCSV, error) {

@@ -4,7 +4,7 @@ title: Export action
 
 ## Exporting records
 
-Use `ExportAction` to export all pages of a filtered [resource table](../tables/overview#displaying-a-resource-table) in the current sort order. Users choose CSV or XLSX, select columns and edit the headings before starting the export.
+Use `ExportAction` to export records from a page or table. Users choose CSV or XLSX, select columns and edit the headings before starting the export.
 
 Set up [action receipts](overview#retrying-an-action-safely) and [database notifications](../notifications/database-notifications) on an authenticated panel. Configure an asynchronous queue and run `cargo run -- queue:work`.
 
@@ -48,9 +48,60 @@ impl Exporter<Order> for OrderExporter {
 
 Filament omits inaccessible columns and rechecks panel, tenant, page, resource and record access in the worker. A value hidden for an individual record leaves an empty cell. Only calculate values from data the user may read.
 
+## Exporting from a page
+
+Use `for_user()` with the panel's authenticated user model to place an action directly on a page. On a standalone page, Filament starts with the exporter's model query:
+
+```rust
+use filament::actions::exports::Exporter;
+use filament::actions::ExportAction;
+use filament::{Context, Page};
+use crate::attributes::Order;
+use crate::models::User;
+
+fn reports(exporter: impl Exporter<Order>) -> laravel::Result<Page> {
+    let export = ExportAction::new()
+        .exporter(exporter)
+        .modify_query_using(|_, query| query.filter(Order::status.eq("sent")))
+        .for_user::<User>()?
+        .authorize(|context: Context| async move {
+            Ok(context.request().user::<User>().await?.is_some_and(|user| user.is_admin))
+        });
+
+    Ok(Page::new("reports")
+        .content([export]))
+}
+```
+
+Authorize the action and restrict the query to orders the caller may export. A standalone export doesn't inherit a resource's access rules. On a tenant panel, use `scope_model_to_tenant::<Order>()` to restrict orders to the current tenant.
+
 ## Adding the actions to a table
 
-Register `ExportAction` on the resource with `actions()` and place it in `toolbar_actions()` using `action()`. Add `ExportBulkAction` to offer **Export selected** when the user [selects records](../tables/actions):
+On a table, `ExportAction` exports all pages of the filtered query in the current sort order. Add `ExportBulkAction` to offer **Export selected** when the user [selects records](../tables/actions):
+
+```rust
+use filament::actions::exports::Exporter;
+use filament::actions::{ExportAction, ExportBulkAction};
+use filament::tables::{Table, TextColumn};
+use crate::attributes::Order;
+use crate::models::User;
+
+fn sent_orders(exporter: impl Exporter<Order> + Copy) -> laravel::Result<Table> {
+    Ok(Table::new()
+        .query(Order::query().filter(Order::status.eq("sent")))
+        .columns([TextColumn::new(Order::id).sortable(true)])
+        .toolbar_actions([
+            ExportAction::new()
+                .exporter(exporter)
+                .for_user::<User>()?,
+            ExportBulkAction::new()
+                .exporter(exporter)
+                .for_user::<User>()?,
+        ]))
+}
+```
+
+On a [resource table](../tables/overview#displaying-a-resource-table) or resource page for the exporter's model, `for_user()` automatically applies the resource's query, record permissions and readable attributes. You may also register the actions with `actions()` and place them using `action()`:
 
 ```rust
 use filament::actions::exports::Exporter;
@@ -196,9 +247,9 @@ ExportColumn::new("tags")
 
 ## Exporting related data
 
-For an `Order` model with `customer` and `order_products` [relationships](../tables/overview#displaying-data-from-relationships), allow them on the resource with `relationships((Order::customer, Order::order_products))`. Scope each relationship to records the user may read, since Filament doesn't apply another resource's view policy.
+For an `Order` model with `customer` and `order_products` [relationships](../tables/overview#displaying-data-from-relationships), allow them with `relationships((Order::customer, Order::order_products))` on the query table or resource. On a resource table, only relationships allowed by the resource are available.
 
-Use dot notation for a single related value, such as `ExportColumn::new("customer.name")`, or a list of values, such as `ExportColumn::new("order_products.quantity")`.
+Use dot notation for a single related value, such as `ExportColumn::new("customer.name")`, or a list of values, such as `ExportColumn::new("order_products.quantity")`. Scope each relationship to records the user may read, since Filament doesn't apply another resource's view policy.
 
 ### Aggregating relationships
 
@@ -230,7 +281,7 @@ ExportColumn::new("largest_quantity")
 
 To [filter an aggregate](../tables/overview#counting-relationships), use `counts_where()`, `exists_where()`, `sum_where()`, `avg_where()`, `min_where()` or `max_where()` with the query callback last.
 
-Exports use the resource's [relationship query permissions](../tables/overview#querying-relationships-without-per-record-serde-checks), including any exceptions to Serde checks.
+Resource exports use the resource's [relationship query permissions](../tables/overview#querying-relationships-without-per-record-serde-checks), including any exceptions to Serde checks.
 
 If the resource declares readable attributes, include the related paths and aggregate names you want to export. If the table uses an aggregate, define it on the export column too, or Filament omits the column rather than reading a stored field with the same name.
 

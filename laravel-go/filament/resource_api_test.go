@@ -1,23 +1,30 @@
 package filament_test
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/agents"
 	"github.com/filamentphp/filament-laravel-go/filters"
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/tables"
+	gocmp "github.com/google/go-cmp/cmp"
+	"go.laravel.com/ai"
+	"go.laravel.com/aitest"
 	"go.laravel.com/auth"
 	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
@@ -981,6 +988,173 @@ func TestResourceAPIRejectsInvalidRouteSegmentsAndAmbiguousOrMissingListsAtStart
 	} {
 		if err := startupError(panel); err == nil || !strings.Contains(err.Error(), "API") {
 			t.Fatalf("got %v, want an API configuration error", err)
+		}
+	}
+}
+
+// toolRunner calls agent tools through the Laravel AI SDK, as a model would.
+type toolRunner struct {
+	call   aitest.Reply
+	result ai.ToolResult
+}
+
+func newToolRunner(client *laraveltest.Client) *toolRunner {
+	runner := &toolRunner{}
+	aitest.New(client).PreventStrayPrompts().RespondFunc(func(request aitest.RecordedRequest) (aitest.Reply, error) {
+		messages := request.Request.Messages
+		if results := messages[len(messages)-1].ToolResults(); len(results) > 0 {
+			runner.result = results[0]
+
+			return aitest.Text("Done."), nil
+		}
+
+		return runner.call, nil
+	})
+
+	return runner
+}
+
+// run returns the named tool's output, and whether the SDK rejected the
+// arguments or the tool failed.
+func (r *toolRunner) run(ctx context.Context, t *testing.T, tools []ai.Tool, name string, arguments any) (map[string]any, bool) {
+	t.Helper()
+	index := slices.IndexFunc(tools, func(tool ai.Tool) bool { return tool.Spec().Name == name })
+	if index < 0 {
+		t.Fatalf("got tools %q, want %s", toolSpecNames(tools), name)
+	}
+	r.call, r.result = aitest.Call(name, arguments), ai.ToolResult{}
+	if _, err := ai.Agent("resource-tools").MaxSteps(2).Tools(tools[index]).Prompt("Use the tool.").Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var output map[string]any
+	if err := json.Unmarshal(r.result.Output, &output); err != nil {
+		t.Fatal(err)
+	}
+
+	return output, r.result.IsError
+}
+
+func toolSpecNames(tools []ai.Tool) []string {
+	names := make([]string, len(tools))
+	for index, tool := range tools {
+		names[index] = tool.Spec().Name
+	}
+
+	return names
+}
+
+// orderedResourceTools reads a fixture's map of resource slugs to operations in order.
+func orderedResourceTools(t *testing.T, raw json.RawMessage) *agents.ResourceTools {
+	t.Helper()
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	tools := agents.NewResourceTools()
+	if _, err := decoder.Token(); err != nil {
+		t.Fatal(err)
+	}
+	for decoder.More() {
+		slug, err := decoder.Token()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var operations []string
+		if err := decoder.Decode(&operations); err != nil {
+			t.Fatal(err)
+		}
+		tools.Resource(slug.(string), operations...)
+	}
+
+	return tools
+}
+
+func TestResourceToolsReadExactlyWhatTheSameCallerReadsThroughTheAPI(t *testing.T) {
+	var cases struct {
+		Offered []struct {
+			Panel, Caller string
+			Resources     json.RawMessage
+			Tools         []string
+		}
+		Arguments []struct {
+			Panel, Tool  string
+			Properties   []string
+			Filter, Page []string
+		}
+		Calls []struct {
+			Panel, Caller, Tool, Path string
+			Arguments                 map[string]any
+		}
+	}
+	var fixture struct{ Projects []db.Values }
+	for path, target := range map[string]any{"agent-tools.json": &cases, "reads.json": &fixture} {
+		data, err := os.ReadFile("../../conformance/" + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(data, target); err != nil {
+			t.Fatal(err)
+		}
+	}
+	client := projectAPIClient(t)
+	ctx := client("guest").Context()
+	if err := db.Table("projects").Insert(ctx, fixture.Projects...); err != nil {
+		t.Fatal(err)
+	}
+	runner := newToolRunner(client("guest"))
+	caller := func(name string) context.Context {
+		return auth.WithUser(ctx, &apiCaller{ID: 1, projectAccess: projectAccess{Tenant: 7, Manager: name == "manager", Blocked: name == "blocked"}})
+	}
+	tools := func(panel, name string, resources *agents.ResourceTools) []ai.Tool {
+		t.Helper()
+		tools, err := resources.Tools(caller(name), panel)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return tools
+	}
+	resources := agents.NewResourceTools().Resource("projects", "read", "list").Resource("catalog", "read", "list")
+
+	for _, test := range cases.Offered {
+		if got := toolSpecNames(tools(test.Panel, test.Caller, orderedResourceTools(t, test.Resources))); !slices.Equal(got, test.Tools) {
+			t.Errorf("%s: got tools %q, want %q", test.Caller, got, test.Tools)
+		}
+	}
+
+	// Go maps don't keep the order of JSON Schema properties.
+	keys := func(schema any) []string {
+		properties, _ := schema.(map[string]any)["properties"].(map[string]any)
+
+		return slices.Sorted(maps.Keys(properties))
+	}
+	for _, test := range cases.Arguments {
+		offered := tools(test.Panel, "manager", resources)
+		schema := offered[slices.IndexFunc(offered, func(tool ai.Tool) bool { return tool.Spec().Name == test.Tool })].Spec().Schema.Raw
+		if got := keys(schema); !slices.Equal(got, slices.Sorted(slices.Values(test.Properties))) {
+			t.Errorf("%s: got arguments %q, want %q", test.Tool, got, test.Properties)
+		}
+		for group, want := range map[string][]string{"filter": test.Filter, "page": test.Page} {
+			if want != nil {
+				if got := keys(schema["properties"].(map[string]any)[group]); !slices.Equal(got, slices.Sorted(slices.Values(want))) {
+					t.Errorf("%s: got %s arguments %q, want %q", test.Tool, group, got, want)
+				}
+			}
+		}
+	}
+
+	for _, test := range cases.Calls {
+		name := cmp.Or(test.Caller, "manager")
+		output, rejected := runner.run(caller(name), t, tools(test.Panel, name, resources), test.Tool, test.Arguments)
+		response := client(name).WithHeader("Accept", apiMediaType).Get(test.Path)
+		if rejected {
+			// The SDK checks arguments against the schema, which describes the values the API accepts.
+			t.Logf("%s: the SDK rejected %v before the tool ran", test.Path, test.Arguments)
+			if response.Status != http.StatusBadRequest || !strings.Contains(fmt.Sprint(output["error"]), "$.") {
+				t.Errorf("%s: the SDK rejected %v with %v, want the API to reject it too, got %d", test.Path, test.Arguments, output, response.Status)
+			}
+
+			continue
+		}
+		if diff := gocmp.Diff(response.JSON[map[string]any](), output); diff != "" {
+			t.Errorf("%s (-api +tool):\n%s", test.Path, diff)
 		}
 	}
 }

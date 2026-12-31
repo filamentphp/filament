@@ -73,6 +73,8 @@ Open `/admin/projects` as each administrator, keeping both windows visible. Rena
 
 As the demo administrator, open `/workspace/north/projects` and `/workspace/south/projects` in separate tabs. Save a project and brief in each. The two [organizations](../docs/02-panels/06-tenancy.md) share templates but keep their projects separate.
 
+Run `cargo run -- db:seed projects`, then open **Website redesign** at `/workspace/north/projects/list`. See the project's tasks and shared templates in [relation managers](../docs/08-resources/07-managing-relationships.md), or open the separate tasks page.
+
 Use the workspace menu to search for another workspace, rename the current one in **Workspace profile**, or choose **Create workspace**. A new account visiting `/workspace` goes straight to the creation form. Saving opens the new workspace's project list.
 
 ## Trying direct uploads to private S3

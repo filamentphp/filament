@@ -45,6 +45,7 @@ import {
     liveProps,
     ownsPlacement,
     registerBuiltIns,
+    refreshedAt,
     retryRefresh,
     visibleWhenEmbedded,
 } from './components'
@@ -301,13 +302,23 @@ export const builtInRenderers: {
         </KeyValueEntry>
     ),
     table: Object.assign(
-        ((props, { key, schema, [retryRefresh]: retry, [liveProps]: live }) => (
+        ((
+            props,
+            {
+                key,
+                schema,
+                [retryRefresh]: retry,
+                [refreshedAt]: changedAt,
+                [liveProps]: live,
+            },
+        ) => (
             <Table
                 initial={props}
                 live={live}
                 componentKey={key}
                 schema={schema}
                 retry={retry}
+                refreshedAt={changedAt}
             />
         )) satisfies ComponentRenderer<SchemaComponentProps['table']>,
         { ownsSlots: true, [retryRefresh]: true },
@@ -537,6 +548,7 @@ const loadedFrom = Symbol('loadedFrom')
 type Node = Exclude<SchemaComponent, { hidden: true }> & {
     [unavailableSubject]?: true
     [retryRefresh]?: () => Promise<void>
+    [refreshedAt]?: number
     [loading]?: (context?: ComponentRendererContext) => ReactNode
     [loadedFrom]?: Node
     /** Renders a loaded deferred entry in the layout it loaded in, so its slots and children stay mounted. */
@@ -1212,7 +1224,8 @@ function refreshAnchor(
             (node.hiddenWhen && evaluate(node.hiddenWhen, values) === true)
         )
             return
-        if (node.key && node.pollingInterval) keys.push(node.key)
+        if (node.key && (node.pollingInterval || node.realtime))
+            keys.push(node.key)
         if (!getComponent(node.type, panel)?.ownsSurfaces)
             node.schema?.forEach(visit)
     }
@@ -1379,6 +1392,7 @@ function SchemaContent({
             const retry = (component as Node)[retryRefresh]
             const context: ComponentRendererContext = {
                 [retryRefresh]: retry,
+                [refreshedAt]: (component as Node)[refreshedAt],
                 [liveProps]: component.expressions,
                 children: (render.hideWhenEmpty || body.some(isVisible)) && (
                     <Schema schema={body} layout={component.schemaLayout} />
@@ -1575,12 +1589,12 @@ function SubjectSubscription({
             url,
             component,
             { channel, scope },
-            (node, sequence) =>
+            (node, sequence, changedAt) =>
                 setViews((views) => {
                     if ((views.get(component)?.sequence ?? 0) > sequence)
                         return views
                     return new Map(views).set(component, {
-                        node,
+                        node: node && { ...node, [refreshedAt]: changedAt },
                         sequence,
                         definition,
                     })
@@ -1601,6 +1615,7 @@ function SubjectSubscription({
                           ),
                   }
                 : undefined,
+            () => latest.current.visible(),
         )
     }, [
         page,
@@ -1645,6 +1660,7 @@ function PollingSubscription({
         async function refresh() {
             const sent = latest.current.form?.currentValues()
             const sequence = nextRefreshSequence()
+            const started = performance.now()
             let node: SchemaComponent | null
             try {
                 node = await latest.current.method.call<SchemaComponent>(
@@ -1675,7 +1691,9 @@ function PollingSubscription({
             )
                 return
             const current =
-                node && !node.hidden && node.key === component ? node : null
+                node && !node.hidden && node.key === component
+                    ? { ...node, [refreshedAt]: started }
+                    : null
             setViews((views) => {
                 if ((views.get(component)?.sequence ?? 0) > sequence)
                     return views

@@ -159,6 +159,10 @@ Only change the ordering. Within each group, Filament applies the list sort and 
 
 In a custom sort, use `query.order_by(...)` to append to the group order. Filament rejects sorts that remove the group order with `unordered()`.
 
+## Summarizing groups
+
+A grouped table shows each group's [summaries](summaries#summarizing-groups-of-records) after its records. You may [show them in the group heading](summaries#showing-group-summaries-in-the-group-heading) or [show only group summaries](summaries#showing-only-group-summaries).
+
 ## Allowing users to collapse groups
 
 Use `collapsible(true)` to let users hide a group's rows:
@@ -212,7 +216,7 @@ Use `grouping_direction_setting_hidden(true)` to hide the direction alone, or `g
 
 ## Grouping a standalone table
 
-Pass a list to `list()` on a standalone table. Settings you specify on the table, such as `paginated()`, override the list defaults in either order:
+Pass a list to `list()` on a standalone table. To group by a related value, declare the [relationship](overview#displaying-data-from-relationships) on the query table:
 
 ```rust
 use crate::models::Project;
@@ -222,8 +226,12 @@ use filament::Context;
 
 Table::<Context>::new()
     .query(Project::query())
-    .list(RecordList::new().groups(["status"]))
+    .relationships([Project::organization])
+    .list(RecordList::new()
+        .groups(["status", "organization.slug"]))
     .columns([TextColumn::new(Project::name)])
 ```
+
+Settings you specify on the table, such as `paginated()`, override the list defaults in either order.
 
 If you [supply your own records](overview#supplying-your-own-records), read `options.grouping` and `options.grouping_direction` in the callback. Offer only groupings your source can order before pagination, and return the grouping value with each record.

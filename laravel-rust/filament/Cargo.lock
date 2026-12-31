@@ -1656,6 +1656,7 @@ dependencies = [
  "html5gum",
  "icu_casemap",
  "icu_datetime",
+ "icu_decimal",
  "icu_experimental",
  "icu_locale_core",
  "icu_provider",

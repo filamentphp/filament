@@ -55,7 +55,7 @@ impl ProcessImport {
         let Some(identity) = ActionReceipts::accepted_identity(id).await? else {
             return Ok(());
         };
-        if identity.resource == "imports"
+        if identity.resource.as_deref() == Some("imports")
             && identity.action == "sync"
             && identity.target == Some(self.key.to_string())
             && identity.panel.as_deref() == Some("staff")

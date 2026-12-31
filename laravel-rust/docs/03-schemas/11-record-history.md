@@ -72,6 +72,25 @@ On a shared database, history follows the record when it moves between tenants. 
 
 Keep the model's morph name, connection name, database name, table name and primary key stable. Changing any of them disconnects the record from its earlier history. Moving the database to another server keeps it.
 
+### Showing new entries as they're recorded
+
+Call `realtime(true)` to add new entries to the top of the timeline after each change commits. [Observe the model](realtime#observing-model-changes) to signal its changes:
+
+```rust
+use filament::History;
+use filament::schemas::Timeline;
+
+use crate::models::{Project, User};
+
+Timeline::new()
+    .sources([History::record::<Project, User>("projects")
+        .realtime(true)])
+```
+
+Filament reads the new entries for each viewer with the same access checks, and removes the timeline if the viewer loses access. [Reported changes](#reporting-writes-that-bypass-model-events) also refresh the timeline.
+
+<DynamicSetting language="rust" methods="realtime()" expressions="none" />
+
 ## Restricting access to history
 
 Use `authorize_using()` to require additional permission. The policy receives the freshly loaded record:

@@ -4,7 +4,6 @@ namespace Filament\Actions;
 
 use Closure;
 use Filament\Context;
-use Filament\Expression;
 use Filament\Forms\Components\Select;
 use Filament\Forms\FormState;
 use Filament\Heroicon;
@@ -12,20 +11,17 @@ use Filament\Inspection;
 use Filament\Localization;
 use Filament\Models\TenantOwnership;
 use Filament\Panel;
-use Filament\Persistence\ModelPersistence;
-use Filament\Resources\Record;
 use Filament\Resources\Resource;
 use Filament\Schema;
 use Filament\Schemas\Components\Modal;
 use Filament\Width;
-use Illuminate\Auth\Access\Response;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Str;
 use LogicException;
 
 /** @internal */
-abstract class RelationshipAction extends ResourceAction
+abstract class RelationshipAction extends RecordAction
 {
     protected const bool LINKING = false;
 
@@ -77,11 +73,8 @@ abstract class RelationshipAction extends ResourceAction
         return static::LINKING ? $action : $action->icon(Heroicon::XMark);
     }
 
-    public function relationship(string $name, string | bool | Expression | Closure | null $titleAttribute = null, ModelPersistence | Closure | null $persistence = null, string | Closure | null $relatedModel = null): static
+    public function relationship(string $name, string | Closure | null $titleAttribute = null): static
     {
-        if (is_bool($titleAttribute) || $titleAttribute instanceof Expression || $persistence !== null) {
-            throw new LogicException('Relationship actions need a title attribute, not a layout condition or persistence.');
-        }
         $this->relationshipName = $name;
 
         return $this->recordTitleAttribute($titleAttribute);
@@ -200,11 +193,6 @@ abstract class RelationshipAction extends ResourceAction
             ->withDefaultSubmitActionLabel(Localization::get("filament-actions::{$verb}.single.modal.actions.{$verb}.label"));
     }
 
-    protected function resourceAuthorizationResponse(Resource $resource, Model | Record | null $record): Response
-    {
-        return $record === null ? Response::denyAsNotFound() : $resource->getViewAuthorizationResponse($record);
-    }
-
     protected function process(Context $context, array $parameters, bool &$started = false, ?ActionReceipt $receipt = null): bool
     {
         $data = is_array($parameters['data']) ? $parameters['data'] : [];
@@ -242,8 +230,10 @@ abstract class RelationshipAction extends ResourceAction
         $tenant = $context->request->attributes->get('filament.tenant');
 
         if ($tenant instanceof Model) {
-            if ($this->resource()->isScopedToTenant()) {
-                new TenantOwnership($tenant, $this->resource()->getTenantOwnershipRelationshipName())->check($parameters['ownerRecord']);
+            if ($this->resource?->isScopedToTenant()) {
+                new TenantOwnership($tenant, $this->resource->getTenantOwnershipRelationshipName())->check($parameters['ownerRecord']);
+            } else {
+                Panel::fromRequest($context->request)->getTenantOwnershipForModel($parameters['ownerRecord']::class, $context->request)?->check($parameters['ownerRecord']);
             }
 
             $ownership = Panel::fromRequest($context->request)->getTenantOwnershipForModel($parameters['relationship']->getRelated()::class, $context->request);

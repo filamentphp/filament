@@ -11,17 +11,15 @@ use Filament\Inspection;
 use Filament\Localization;
 use Filament\Persistence\ModelPersistence;
 use Filament\Resources\DataSource;
-use Filament\Resources\Pages\EditRecord;
 use Filament\Resources\Record;
 use Filament\Resources\Resource;
-use Filament\Schema;
 use Filament\Schemas\Tree;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Arr;
 use LogicException;
 
-class EditAction extends ResourceAction
+class EditAction extends RecordAction
 {
     use SavesRecords;
 
@@ -43,6 +41,7 @@ class EditAction extends ResourceAction
     public static function make(?string $key = null): static
     {
         return parent::make($key ?? static::getDefaultName())->action(SaveRecord::class)
+            ->openFromUrl()
             ->label(static fn (): string => Localization::get('filament-actions::edit.single.label'))
             ->successNotificationTitle(static fn (): string => Localization::get(static::SUCCESS_TITLE_KEY));
     }
@@ -73,27 +72,27 @@ class EditAction extends ResourceAction
         return $source->update($record ?? abort(404), $this->formData($data), $tenant);
     }
 
-    protected function resourceAuthorizationResponse(Resource $resource, Model | Record | null $record): Response
+    protected function recordAccess(Model | Record | null $record): Response
     {
-        if ($record === null || ! $resource->canView($record) || ($record instanceof Model && Resource::isRecordTrashed($record))) {
+        if ($record === null || parent::recordAccess($record)->denied() || ($record instanceof Model && Resource::isRecordTrashed($record))) {
             return Response::denyAsNotFound(Localization::get('filament-actions::edit.single.unavailable'));
         }
 
-        return $resource->getEditAuthorizationResponse($record);
+        return $this->records()->authorization('update', $record);
     }
 
     /** @internal */
     public function getPageAuthorizationResponse(Context $context): Response
     {
         $record = $context->getSubject();
-        $access = $this->resourceAuthorizationResponse($this->resource(), $record instanceof Model || $record instanceof Record ? $record : null);
+        $access = $this->recordAccess($record instanceof Model || $record instanceof Record ? $record : null);
 
         return $access->denied() ? $access : $this->getActionAuthorizationResponse($context);
     }
 
     protected function makeForm(string $key): Form
     {
-        if ($this->resource()->getSource() !== null) {
+        if ($this->resource?->getSource() !== null) {
             return $this->makeActionForm($key)->fillUsing(function (Context $context, Record $record): array {
                 $data = [];
                 $tree = new Tree($this->formSchema(), $context, $context->state);
@@ -108,7 +107,7 @@ class EditAction extends ResourceAction
             });
         }
 
-        $mapping = ModelPersistence::make()->forResourceEdit($this->resource(), $this->getActionAuthorizationResponse(...));
+        $mapping = ModelPersistence::make()->forActionEdit($this->records, $this->getActionAuthorizationResponse(...));
 
         if ($this->fillForm !== null || $this->mutateRecordDataUsing !== null) {
             $mapping->mutateDataBeforeFillUsing($this->mutateFill(...));
@@ -142,41 +141,30 @@ class EditAction extends ResourceAction
     {
         return $this->makeForm($this->key ?? static::getDefaultName())->submitActionLabel(static fn (): string => Localization::get('filament-actions::edit.single.modal.actions.save.label'))
             ->subject(function (Context $context) {
-                $bound = $this->bindSubjectContext($context, 'record');
-                abort_unless($this->isAuthorized($bound), 404);
+                $action = $this->forForm($context);
+                $bound = $action->bindSubjectContext($context, 'record');
+                abort_unless($action->isAuthorized($bound), 404);
 
                 return $bound->getSubject();
             });
     }
 
     /** @internal */
-    public function getPageForm(EditRecord $page): Form
+    public function getPageForm(): Form
     {
-        $schema = $page->getForm();
-        // The page's fields replace the action's, so saving writes only those.
-        $action = $schema->getComponents() === [] ? $this : (clone $this)->schema($schema);
-
-        $resource = $action->resource();
-        $form = $action->makeForm($action->key ?? static::getDefaultName())
-            ->subject($page->getRecord(...))
-            ->submitActionLabel(static fn (): string => Localization::get('filament-panels::resources/pages/edit-record.form.actions.save.label'))
-            ->submitAction(static fn (Action $action): Action => $action->keyBindings(['mod+s']));
-
-        if ($resource->hasPage('index')) {
-            $form->footer(Schema::start([
-                Action::make('cancel')
-                    ->label(static fn (): string => Localization::get('filament-panels::resources/pages/edit-record.form.actions.cancel.label'))
-                    ->color('gray')
-                    ->visible(static fn (Context $context): bool => $resource->getAccessibleIndexUrl($context) !== null)
-                    ->url(static fn (): string => $resource->getUrl()),
-            ]));
-        }
-
-        return $form;
+        return $this->makeForm($this->key ?? static::getDefaultName());
     }
 
     protected function resolveSurfaces(): array
     {
+        if ($this->url !== null) {
+            return [];
+        }
+
+        if ($this->records === null && $this->resource === null) {
+            return $this->surfaces;
+        }
+
         $form = $this->makeForm('form')->submitAction(false);
         $modal = $this->configuredModal()->withDefaultHeading(fn (Context $context): string => Localization::get('filament-actions::edit.single.modal.heading', ['label' => $this->getRecordTitle($context)]));
 

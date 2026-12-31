@@ -83,7 +83,39 @@ The [HTTP API](../resources/api) uses the resource's declared attributes and lis
 
 ### Displaying data from relationships
 
-Use dot notation to display a single value from a `belongs_to` or `has_one` relationship, or a list of values from a `has_many` or `belongs_to_many` relationship. On the registered resource, list the direct relationships the caller may read using `Relationships()`:
+Use dot notation to display a single value from a `belongs_to` or `has_one` relationship, or a list of values from a `has_many` or `belongs_to_many` relationship. On a [query table](#displaying-records-from-a-query), supply the related model types with `Relationships()`:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/tables"
+	"go.laravel.com/model"
+)
+
+type Task struct {
+	ID, ProjectID int64
+	Title string
+}
+
+type Project struct {
+	ID int64
+	Tasks []Task `model:"has_many"`
+}
+
+tables.NewTable().
+	Query[Project](model.Query[Project]()).
+	Relationships(filament.NewRelationship[Task]("tasks")).
+	Columns(
+		tables.NewTextColumn("tasks.title").
+			Searchable(true),
+		tables.NewTextColumn("tasks_count").
+			Counts("tasks"),
+	)
+```
+
+Scope each direct relationship to the records the caller may see, including [tenant ownership](../panels/tenancy) for tenant-specific models.
+
+On a resource table, declare the relationships on the resource instead. Other related columns stay blank:
 
 ```go
 import (
@@ -124,8 +156,6 @@ func Projects() *filament.Resource[Project] {
 			))
 }
 ```
-
-Scope each direct relationship to the records the caller may see, including [tenant ownership](../panels/tenancy) for tenant-specific models. Standalone queries and relationships the resource doesn't allow leave related columns blank.
 
 Use the relationship's `scope` tag to exclude soft-deleted rows with `WhereNull("deleted_at")` or restrict links on a join table. For example, if the `editors` scope uses `WhereEq("memberships.role", "editor")`, both `editors.name` and `Counts("editors")` include only editors of the current project.
 
@@ -995,6 +1025,43 @@ tables.NewTable().
 Use `DefaultSort()` instead of ordering the query. Leave limits and offsets to the table and use `Records()` for unions or custom pagination.
 
 Calling `Query()` again replaces the previous query. Use `WithoutQuery()` before switching to `Records()`.
+
+Use the request connection rather than `On()` for [bulk actions](actions#running-bulk-actions), [exports](../actions/export) and related columns.
+
+### Adding tabs to a query table
+
+Use `ListTabs()` to split the query into tabs, passing the default tab's key first. Each `ModifyQueryUsing()` callback narrows the table's query. Use `Badge()` to count records before applying filters and searches:
+
+```go
+import (
+	"context"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/tables"
+	"go.laravel.com/model"
+)
+
+type Task struct {
+	ID int64
+	Name, Status string
+	IsPublic bool
+}
+
+tables.NewTable().
+	Query[Task](model.Query[Task]().
+		WhereEq("is_public", true)).
+	Columns(tables.NewTextColumn("name")).
+	ListTabs("all",
+		filament.NewListTab("all"),
+		filament.NewListTab("open").
+			ModifyQueryUsing(func(ctx context.Context, query *model.Builder[Task]) *model.Builder[Task] {
+				return query.WhereEq("status", "open")
+			}).
+			Badge(),
+	)
+```
+
+Only [resource tables](#displaying-a-resource-table) can use `ListTab.List()` to select a named list.
 
 ## Supplying your own records
 

@@ -1,6 +1,7 @@
 package filament
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/sha256"
@@ -17,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/filamentphp/filament-laravel-go/internal/history"
+	"github.com/filamentphp/filament-laravel-go/internal/inbox"
 	"github.com/filamentphp/filament-laravel-go/internal/keys"
 	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"go.laravel.com/auth"
@@ -106,7 +108,10 @@ func (a *Approvals[T]) page(ctx *Context, record *T, key, target string, cursor,
 			return nil, err
 		}
 	}
-	actions := a.actions()
+	actions, err := a.actions(ctx, record)
+	if err != nil {
+		return nil, err
+	}
 	page := &TimelinePage{Entries: []TimelineEntry{}}
 	if focus != nil {
 		for _, action := range actions {
@@ -284,6 +289,9 @@ func (a *Approvals[T]) entry(ctx *Context, record *T, key string, row approvalTi
 		"canDecide":   canDecide,
 		"canRun":      canRun,
 	}}
+	if round.isAgentRequest() {
+		entry.Data["agent"] = true
+	}
 	if a.recovery != nil {
 		entry.Data["recoveryOf"] = snapshot.RecoveryOf
 	}
@@ -441,7 +449,11 @@ func (a *Approvals[T]) find(ctx *Context, id string) (approvalAction, *ApprovalR
 		return approvalAction{}, nil, approvalRecord{}, err
 	}
 	if record != nil {
-		for _, action := range a.actions() {
+		actions, err := a.actions(ctx, record)
+		if err != nil {
+			return approvalAction{}, nil, approvalRecord{}, err
+		}
+		for _, action := range actions {
 			row, err := action.approval.rounds.get(ctx, id, false)
 			if err == nil && row.Target != nil && *row.Target == target {
 				return action, &ApprovalRequest{ID: id, approval: action.approval}, approvalRecord{key: key, record: record}, nil
@@ -487,9 +499,9 @@ func (a *Approvals[T]) subject(ctx *Context) (*T, string, string, error) {
 }
 
 // actions returns the resource's approval-required record actions.
-func (a *Approvals[T]) actions() []approvalAction {
+func (a *Approvals[T]) actions(ctx *Context, record *T) ([]approvalAction, error) {
 	if a.recovery != nil {
-		return []approvalAction{{template: a.recovery.action.template, approval: a.recovery.approval}}
+		return []approvalAction{{template: a.recovery.action.template, approval: a.recovery.approval}}, nil
 	}
 	var actions []approvalAction
 	for _, name := range slices.Sorted(maps.Keys(a.resource.actionRegistry)) {
@@ -497,12 +509,21 @@ func (a *Approvals[T]) actions() []approvalAction {
 		if registered.template.approval == nil || registered.approvals == nil || registered.approvals.run == nil {
 			continue
 		}
+		if parent := registered.template.parentRelationship(); parent != nil {
+			allowed, err := approvalAllows(func() error { return parent.check(ctx, record, false) })
+			if err != nil {
+				return nil, err
+			}
+			if !allowed {
+				continue
+			}
+		}
 		actions = append(actions, approvalAction{
 			template: registered.template, approval: bindApproval(registered.template, a.resource), run: registered.approvals.run,
 		})
 	}
 
-	return actions
+	return actions, nil
 }
 
 // approvalAllows reports a denial, a missing user or record as false and returns other errors.
@@ -538,3 +559,237 @@ func approvalTimestamp(value time.Time) string {
 }
 
 var _ TimelineSource = (*Approvals[struct{ ID int64 }])(nil)
+
+type pendingApproval struct {
+	template *Action
+	approval *boundApproval
+	round    approvalRound
+}
+
+// PendingInboxItems is internal to the actions inbox source. It lists the pending
+// requests for the resource's actions that the current user may decide or view, newest first.
+func (a *Approvals[T]) PendingInboxItems(ctx *Context) ([]inbox.Approval, error) {
+	if auth.ID(ctx) == "" {
+		return nil, nil
+	}
+	if allowed, err := a.resource.CanViewAny(ctx); err != nil || !allowed {
+		return nil, err
+	}
+	var rows []pendingApproval
+	for _, name := range slices.Sorted(maps.Keys(a.resource.actionRegistry)) {
+		registered := a.resource.actionRegistry[name]
+		// A child resource's requests belong to a parent record, which only its own pages identify.
+		if registered.template.approval == nil || registered.approvals == nil || registered.approvals.bound == nil || registered.template.parentRelationship() != nil {
+			continue
+		}
+		var rounds []approvalRound
+		allowed, err := approvalAllows(func() (err error) {
+			rounds, err = registered.approvals.bound.rounds.pending(ctx)
+			return err
+		})
+		if err != nil {
+			return nil, err
+		}
+		if !allowed {
+			continue
+		}
+		for _, round := range rounds {
+			rows = append(rows, pendingApproval{template: registered.template, approval: registered.approvals.bound, round: round})
+		}
+	}
+	slices.SortFunc(rows, func(left, right pendingApproval) int {
+		return cmp.Or(right.round.RequestedAt.Compare(left.round.RequestedAt), strings.Compare(right.round.ID, left.round.ID))
+	})
+	var items []inbox.Approval
+	for _, row := range rows {
+		item, err := a.inboxItem(ctx, row)
+		if err != nil {
+			return nil, err
+		}
+		if item != nil {
+			items = append(items, *item)
+		}
+	}
+
+	return items, nil
+}
+
+// inboxItem rechecks the round's records as deciding would, or returns nil when the user
+// requested it or may neither decide nor view it.
+func (a *Approvals[T]) inboxItem(ctx *Context, row pendingApproval) (*inbox.Approval, error) {
+	approval, round := row.approval, row.round
+	if requester, err := isRequester(ctx, round); err != nil || requester {
+		return nil, err
+	}
+	snapshot, err := decodeApprovalSnapshot(round)
+	if err != nil {
+		return nil, err
+	}
+	var records []approvalRecord
+	found, err := approvalAllows(func() (err error) {
+		if records, err = approval.records(ctx, snapshot); err != nil {
+			return err
+		}
+
+		return approval.checkTarget(ctx, round, snapshot, records[0].record)
+	})
+	if status := web.StatusOf(err); err != nil && status >= 400 && status < 500 {
+		return nil, nil
+	}
+	if err != nil || !found {
+		return nil, err
+	}
+	canDecide, err := inboxAllows(func() error { return approval.authorizeReview(ctx, snapshot, records) })
+	if err != nil {
+		return nil, err
+	}
+	if !canDecide {
+		if visible, err := inboxAllows(func() error { return approval.authorizeView(ctx, snapshot, records) }); err != nil || !visible {
+			return nil, err
+		}
+	}
+
+	here := ctx
+	var record *T
+	if snapshot.Targets == nil {
+		if record, _ = records[0].record.(*T); record != nil {
+			here = recordContext(ctx, record)
+		}
+	}
+	label := row.template.GetKey()
+	value, expression, err := row.template.label.resolveProp(here)
+	if err != nil {
+		return nil, err
+	}
+	if text, ok := value.(string); ok && expression == nil {
+		label = text
+	}
+	item := &inbox.Approval{ID: round.ID, CanDecide: canDecide, AppliedByReviewer: approval.definition.appliedByReviewer}
+	switch {
+	case snapshot.Targets != nil:
+		item.Title = localization.Get(ctx, "filament-actions::approval.inbox.title_selection", "action", label)
+	case record != nil:
+		target, err := a.resource.recordTitle(here)
+		if err != nil {
+			return nil, err
+		}
+		item.Title = localization.Get(ctx, "filament-actions::approval.inbox.title", "action", label, "target", target)
+	default:
+		item.Title = localization.Get(ctx, "filament-actions::approval.inbox.title_without_record", "action", label)
+	}
+	requester := localization.Get(ctx, "filament-actions::approval.former_user")
+	if name := participantName(ctx, &round.Requester); name != nil {
+		requester = *name
+	}
+	// Name what's being decided, as the record's timeline does.
+	description := "filament-actions::approval.decision_description"
+	if round.isAgentRequest() {
+		description = "filament-actions::approval.decision_description_agent"
+	}
+	item.Description = localization.Get(ctx, description, "action", label, "requester", requester)
+	switch {
+	case snapshot.Targets != nil:
+		plural := a.resource.pluralLabel()
+		if a.resource.titleCaseModelLabel {
+			plural = str.Title(plural)
+		}
+		entry := inbox.Entry{Name: "requestRecords", Label: plural, Values: []string{}}
+		for _, target := range records {
+			if selected, _ := target.record.(*T); selected != nil {
+				title, err := a.resource.recordTitle(recordContext(ctx, selected))
+				if err != nil {
+					return nil, err
+				}
+				entry.Values = append(entry.Values, title)
+			}
+		}
+		item.Input = append(item.Input, entry)
+	case record != nil:
+		title, err := a.resource.recordTitle(here)
+		if err != nil {
+			return nil, err
+		}
+		item.Input = append(item.Input, inbox.Entry{Name: "requestRecords", Label: a.resource.titleCaseSingularLabel(), Value: title})
+	}
+	input, err := approval.visibleInput(ctx, snapshot, records, true)
+	if err != nil {
+		return nil, err
+	}
+	for _, name := range slices.Sorted(maps.Keys(input)) {
+		label, found, err := row.template.approvalInputLabel(here, name)
+		if err != nil {
+			return nil, err
+		}
+		if !found {
+			label = str.Headline(name)
+		}
+		value, err := approvalInboxValue(ctx, input[name])
+		if err != nil {
+			return nil, err
+		}
+		if original, changed := snapshot.Original[name]; changed {
+			before, err := approvalInboxValue(ctx, original)
+			if err != nil {
+				return nil, err
+			}
+			// Isolate each value so the arrow follows the page's direction, as the timeline's `<bdi>` does.
+			value = localization.Get(ctx, "filament-actions::approval.inbox.change", "original", "\u2068"+before+"\u2069", "value", "\u2068"+value+"\u2069")
+		}
+		item.Input = append(item.Input, inbox.Entry{Name: name, Label: label, Value: value})
+	}
+	if record != nil {
+		if item.URL, err = a.resource.recordPageURL(ctx, record); err != nil {
+			return nil, err
+		}
+	}
+	id := round.ID
+	// Decide as the record's timeline does, which rechecks self-review, the records and the decision permission.
+	item.Decide = func(ctx context.Context, decision string, explanation any) error {
+		status, text, err := approvalDecisionArguments{ID: id, Decision: decision, Explanation: explanation}.resolve(ctx)
+		if err != nil {
+			return err
+		}
+
+		return (&ApprovalRequest{ID: id, approval: approval}).decide(ctx, status, text)
+	}
+
+	return item, nil
+}
+
+// inboxAllows also treats a callback that aborts with 401, 403 or 404 as a denial, so one
+// request can't break the whole inbox.
+func inboxAllows(check func() error) (bool, error) {
+	allowed, err := approvalAllows(check)
+	if status := web.StatusOf(err); err != nil && (status == http.StatusUnauthorized || status == http.StatusForbidden || status == http.StatusNotFound) {
+		return false, nil
+	}
+
+	return allowed, err
+}
+
+// approvalInboxValue shows a value as the record's timeline does. Numbers and structures
+// keep their exact JSON, so the browser can't round a large integer.
+func approvalInboxValue(ctx context.Context, value any) (string, error) {
+	switch value := value.(type) {
+	case nil:
+		return localization.Get(ctx, "filament-schemas::components.timeline.values.not_set"), nil
+	case string:
+		if value == "" {
+			return localization.Get(ctx, "filament-schemas::components.timeline.values.blank"), nil
+		}
+
+		return value, nil
+	case bool:
+		if value {
+			return localization.Get(ctx, "filament-infolists::components.entries.icon.true"), nil
+		}
+
+		return localization.Get(ctx, "filament-infolists::components.entries.icon.false"), nil
+	}
+	var encoded bytes.Buffer
+	encoder := json.NewEncoder(&encoded)
+	encoder.SetEscapeHTML(false)
+	err := encoder.Encode(value)
+
+	return strings.TrimSuffix(encoded.String(), "\n"), err
+}

@@ -209,6 +209,7 @@ func (r *RecordList) resolveGrouping(ctx context.Context, selection *resolvedLis
 			selection.fixedGrouping = true
 		}
 		selection.groups = append(selection.groups, group)
+		selection.summarizesGroups = selection.summarizesGroups || summarizesGroup(group, field, selection.mode)
 		if group.id == chosen {
 			selection.grouping, selection.groupField = group, field
 			options.Grouping = new(chosen)
@@ -286,5 +287,5 @@ func (r *Resource[T]) groupingFields(ctx context.Context, names, only []string, 
 		return nil, err
 	}
 
-	return r.modelFields(ctx, attributes)
+	return r.modelFieldsForTable(ctx, attributes, table)
 }

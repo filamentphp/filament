@@ -17,6 +17,7 @@ import {
 import { FormTargets } from '../form-targets'
 import { sendNotification } from '../notification-queue'
 import { createLazyGroups, LazyGroupsContext } from '../lazy-content'
+import { useRealtimeNavigation } from '../navigation-updates'
 import { Notifications } from '../notifications'
 import { PageHeader } from '../page-header'
 import { usePageNavigation } from '../page-navigation'
@@ -25,8 +26,9 @@ import { PanelLayout } from '../panel-layout'
 import { PresenceScope } from '../presence'
 import { Schema } from '../schema'
 import { SimpleLayout } from '../simple-layout'
+import { bindTabPage } from '../tab-history'
 import { TranslationProvider } from '../translations'
-import { UnsavedChangesAlerts } from '../unsaved-changes'
+import { rememberShownPage, UnsavedChangesAlerts } from '../unsaved-changes'
 
 export interface PageProps {
     panel: Panel
@@ -52,6 +54,9 @@ export default function Page({ panel, page, localization }: PageProps) {
     }, [localization.locale, localization.direction])
 
     usePageNavigation(page)
+    useLayoutEffect(() => {
+        if (bindTabPage(page.methodsUrl)) rememberShownPage()
+    }, [page.methodsUrl])
 
     const scope =
         panel.databaseNotifications?.scope ??
@@ -93,6 +98,12 @@ export default function Page({ panel, page, localization }: PageProps) {
     }, [errorNotifications])
     const Layout = page.simple ? SimpleLayout : PanelLayout
     const lazyGroups = useMemo(createLazyGroups, [page.methodsUrl])
+    const navigation = useRealtimeNavigation(panel, page.methodsUrl)
+    const shown = useMemo(
+        () =>
+            navigation === panel.navigation ? panel : { ...panel, navigation },
+        [panel, navigation],
+    )
 
     const layout = (
         <TranslationProvider {...localization}>
@@ -103,7 +114,7 @@ export default function Page({ panel, page, localization }: PageProps) {
                 broadcastNotifications={panel.broadcastNotifications}
             >
                 <ErrorNotificationsContext.Provider value={errorNotifications}>
-                    <Layout panel={panel} page={page}>
+                    <Layout panel={shown} page={page}>
                         <MethodsUrlContext.Provider
                             key={page.methodsUrl}
                             value={page.methodsUrl}

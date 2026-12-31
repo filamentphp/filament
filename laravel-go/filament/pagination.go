@@ -109,6 +109,7 @@ func (p *RecordPage) metadata() map[string]any {
 type cursorPosition struct {
 	Scope  string
 	Key    jsontext.Value
+	Link   string
 	Value  jsontext.Value
 	Before bool
 	Native string
@@ -183,12 +184,12 @@ func (s *resolvedList) cursorRanges[T any](ctx context.Context, query *model.Bui
 			operator = "<"
 		}
 		sort := s.cursorColumn
+		var value any
 		if sort == "" || sort == key {
 			ranges[0] = query.Scope(func(branch *model.Builder[T]) *model.Builder[T] {
 				return branch.Where(key, operator, boundary)
 			})
 		} else {
-			var value any
 			for _, field := range db.Fields(reflect.TypeFor[T]()) {
 				if field.Column == sort {
 					value, err = cursorBinding[T](field, s.position.Value)
@@ -228,6 +229,14 @@ func (s *resolvedList) cursorRanges[T any](ctx context.Context, query *model.Bui
 					return branch.WhereNotNull(sort)
 				}))
 			}
+		}
+		if s.links != nil {
+			// The rest of this record's links precede the next record, even on a backward seek.
+			same := query.WhereEq(key, boundary).Where("filament_links.filament_link_key", operator, s.position.Link)
+			if sort != "" && sort != key {
+				same = same.WhereEq(sort, value)
+			}
+			ranges = slices.Insert(ranges, 0, same)
 		}
 	}
 	return ranges, nil
@@ -290,11 +299,15 @@ func (s *resolvedList) finishPage(ctx context.Context, rows []Record, positions 
 	if s.hasMore {
 		rows = rows[:s.options.PerPage]
 		positions = positions[:min(len(positions), s.options.PerPage)]
+		if s.links != nil {
+			s.linkKeys = s.linkKeys[:s.options.PerPage]
+		}
 	}
 	if s.mode == PaginationModeCursor && len(rows) > 0 {
 		if s.position.Before {
 			slices.Reverse(rows)
 			slices.Reverse(positions)
+			slices.Reverse(s.linkKeys)
 		}
 		var err error
 		if s.position.Before && s.hasMore || !s.position.Before && s.options.Cursor != "" {
@@ -314,7 +327,7 @@ func (s *resolvedList) finishPage(ctx context.Context, rows []Record, positions 
 	return &RecordPage{items: rows, selection: s}, nil
 }
 
-func uncountedModels[T any](ctx context.Context, query *model.Builder[T], key db.Field, selection *resolvedList, output map[string]resourceField, resource *Resource[T]) (*RecordPage, *resolvedList, error) {
+func uncountedModels[T any](ctx context.Context, query *model.Builder[T], key db.Field, selection *resolvedList, output map[string]resourceField, resource *Resource[T]) (*RecordPage, error) {
 	fields := selection.groupInputs(output)
 	models, err := selection.loadUncounted(ctx, query, key.Column, func(bounded *model.Builder[T]) ([]T, error) {
 		if resource != nil && resource.version == nil && !checksRecords(fields) {
@@ -329,31 +342,37 @@ func uncountedModels[T any](ctx context.Context, query *model.Builder[T], key db
 		return bounded.Get(ctx)
 	})
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	positions, err := selection.positions(models, key)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
+	rows, err := projectModels(ctx, models, key, selection, output, resource)
+	if err != nil {
+		return nil, err
+	}
+	return selection.finishPage(ctx, rows, positions)
+}
+
+func projectModels[T any](ctx context.Context, models []T, key db.Field, selection *resolvedList, output map[string]resourceField, resource *Resource[T]) ([]Record, error) {
+	fields := selection.groupInputs(output)
 	rows := make([]Record, len(models))
+	var err error
 	for index, record := range models {
 		rows[index], err = selection.projectRow(ctx, record, key, fields, resource)
 		if err == nil && resource != nil {
 			rows[index].ReadIdentifier, err = resource.readIdentifier(ctx, &record)
 		}
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 	}
 	if err := loadRelated(ctx, models, rows, fields); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	if err := selection.describeGroups(ctx, rows, output); err != nil {
-		return nil, nil, err
-	}
-	page, err := selection.finishPage(ctx, rows, positions)
 
-	return page, selection, err
+	return rows, selection.describeGroups(ctx, rows, output)
 }
 
 func loadRecords[O any, F recordProvider[O]](ctx *Context, options O, load F) ([]Record, RecordPaginator, error) {

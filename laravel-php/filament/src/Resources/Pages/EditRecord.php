@@ -2,6 +2,7 @@
 
 namespace Filament\Resources\Pages;
 
+use Filament\Actions\Action;
 use Filament\Actions\EditAction;
 use Filament\Context;
 use Filament\Forms\Components\Form;
@@ -18,11 +19,13 @@ use LogicException;
 
 class EditRecord extends RecordPage
 {
+    use Concerns\HasRelationManagers;
+
     protected ?Schema $form = null;
 
     protected function getRecordAccessResponse(): Response
     {
-        return $this->getEditAction()->getPageAuthorizationResponse($this->recordContext(app(Context::class)));
+        return $this->getFormAction(EditAction::class)->getPageAuthorizationResponse($this->recordContext(app(Context::class)));
     }
 
     /** @internal */
@@ -92,20 +95,26 @@ class EditRecord extends RecordPage
         return $schema;
     }
 
-    private function getEditAction(): EditAction
-    {
-        $action = $this->getResource()->getAction('edit');
-
-        if (! $action instanceof EditAction) {
-            throw new LogicException('Register `EditAction::make()` on the resource to use an edit page.');
-        }
-
-        return $action;
-    }
-
     public function getFormContentComponent(): Form
     {
-        return $this->getEditAction()->getPageForm($this)->refreshPageUsing($this->refreshAfterSave(...));
+        $action = $this->getFormAction(EditAction::class);
+        $schema = $this->getForm();
+
+        if ($schema->getComponents() !== []) {
+            $action->schema($schema);
+        }
+
+        $form = $action->getPageForm()
+            ->subject($this->getRecord(...))
+            ->submitActionLabel(static fn (): string => Localization::get('filament-panels::resources/pages/edit-record.form.actions.save.label'))
+            ->submitAction(static fn (Action $action): Action => $action->keyBindings(['mod+s']))
+            ->refreshPageUsing($this->refreshAfterSave(...));
+
+        if ($cancel = $this->getCancelFormAction('filament-panels::resources/pages/edit-record.form.actions.cancel.label')) {
+            $form->footer(Schema::start([$cancel]));
+        }
+
+        return $form;
     }
 
     private function refreshAfterSave(Context $context): string | false | null
@@ -129,6 +138,11 @@ class EditRecord extends RecordPage
         $writing->publishSubjects();
 
         return null;
+    }
+
+    public function getContent(): Schema
+    {
+        return $this->withRelationManagers(parent::getContent());
     }
 
     public function configureContent(Schema $schema): Schema

@@ -739,8 +739,8 @@ it('narrows API reads by target before loading options and falls back only for a
         ->defaultSort('budget', 'desc'));
 
     $api = Api::make()->only(['name']);
-    expect($projects->paginateForApi($api)->first()->attributes)->toBe(['name' => 'Oak'])
-        ->and($projects->paginateForApi(Api::make()->only([]))->pluck('key')->all())->toBe([1, 2, 3, 4, 5, 6, 8])
+    expect($projects->paginateForApi($api)[0]->first()->attributes)->toBe(['name' => 'Oak'])
+        ->and($projects->paginateForApi(Api::make()->only([]))[0]->pluck('key')->all())->toBe([1, 2, 3, 4, 5, 6, 8])
         ->and($projects->paginate()->first()->key)->toBe(8)
         ->and(static fn () => $projects->paginateForApi($api, sort: 'budget'))->toThrow(InvalidSelection::class)
         ->and(static fn () => $projects->paginateForApi($api, filters: ['cost' => 60]))->toThrow(InvalidSelection::class);
@@ -1055,7 +1055,7 @@ it('applies custom operators within each branch and restricts API rules to their
     ]];
 
     $api = Api::make()->only(['name']);
-    $read = static fn (array $rules) => $projects->paginateForApi($api, filters: ['queryBuilder' => json_encode($rules, JSON_THROW_ON_ERROR)]);
+    $read = static fn (array $rules) => $projects->paginateForApi($api, filters: ['queryBuilder' => json_encode($rules, JSON_THROW_ON_ERROR)])[0];
     expect($projects->paginate(filters: ['queryBuilder' => $rules])->pluck('key')->all())->toBe([4, 6])
         ->and(static fn () => $read($rules))->toThrow(InvalidSelection::class);
     $rules['rules'][1] = ['constraint' => 'state', 'operator' => 'hasTasks'];
@@ -2386,22 +2386,35 @@ it('narrows each relationship aggregate independently without widening the reada
         ->searchTable()->searchTableColumns(['tasks.has_open' => '1'])->assertCountTableRecords(1)->assertCanSeeTableRecords([1]);
 });
 
-it('searches related values and sorts by readable values and constrained aggregates before pagination', function (): void {
+it('searches related values and sorts by readable values and constrained aggregates before pagination', function (bool $standalone): void {
     $fixture = json_decode(file_get_contents(__DIR__ . '/../../../conformance/schema-reads.json'), true, flags: JSON_THROW_ON_ERROR)['related'];
     DB::statement('create table organizations (id integer primary key, name text)');
     DB::statement("insert into organizations values (7, 'North'), (9, 'South')");
     DB::statement('create table tasks (id integer primary key, project_id integer, title text, open integer)');
     DB::table('tasks')->insert($fixture['tasks']);
-    $projects = Resource::make(Project::class)->relationships(['organization', 'tasks'])->table(Table::make()->columns([
+    $table = Table::make()->columns([
         TextColumn::make('name')->searchable(),
         TextColumn::make('organization.name')->searchable()->sortable(),
         TextColumn::make('tasks.title')->searchable(isIndividual: true)->sortable(),
         TextColumn::make('open_tasks')->counts(['tasks' => static fn (Builder $query) => $query->where('open', true)])
             ->searchable(isIndividual: true)->sortable(),
-    ])->paginated([1])->defaultSort('open_tasks', 'desc'));
-    Panel::make('admin')->resources([$projects])->pages([Page::make('overview')->content([$projects->getTable()])])->register();
+    ])->paginated([1])->defaultSort('open_tasks', 'desc');
+    $panel = Panel::make('admin');
 
-    $page = page($this, '/admin/overview')->assertCanSeeTableRecords([2])->searchTable($fixture['search']);
+    if ($standalone) {
+        $table->query(Project::query());
+    } else {
+        $projects = Resource::make(Project::class)->relationships(['organization', 'tasks'])->table($table);
+        $panel->resources([$projects]);
+        $table = $projects->getTable();
+    }
+
+    $panel->pages([Page::make('overview')->content([$table])])->register();
+
+    $page = page($this, '/admin/overview')->assertCanSeeTableRecords([2])
+        ->assertTableColumnStateSet('organization.name', 'South', record: 2)
+        ->assertTableColumnStateSet('open_tasks', 2, record: 2)
+        ->searchTable($fixture['search']);
 
     foreach ($fixture['orders'] as $order) {
         $page->sortTable($order['column'], $order['direction'])->assertCanSeeTableRecords([$order['first']]);
@@ -2413,7 +2426,7 @@ it('searches related values and sorts by readable values and constrained aggrega
         ->searchTable()->assertCountTableRecords(1)->assertCanSeeTableRecords([1])
         ->searchTableColumns(['tasks.title' => 'Review 50%'])->assertCountTableRecords(1)->assertCanSeeTableRecords([1])
         ->searchTableColumns([])->searchTable('2')->assertCanSeeTableRecords([2]);
-});
+})->with([false, true]);
 
 it('uses a matching named sort only when the aggregate is readable', function (bool $allowed): void {
     DB::statement('create table tasks (id integer primary key, project_id integer)');

@@ -219,6 +219,25 @@ return [
             ],
         ],
     ],
+    'summary' => [
+        'heading' => 'Summary',
+        'subheadings' => [
+            'all' => 'All :label',
+            'group' => ':group summary',
+            'page' => 'This page',
+        ],
+        'summarizers' => [
+            'average' => [
+                'label' => 'Average',
+            ],
+            'count' => [
+                'label' => 'Count',
+            ],
+            'sum' => [
+                'label' => 'Sum',
+            ],
+        ],
+    ],
     'tabs' => [
         'label' => 'Filter records',
     ],

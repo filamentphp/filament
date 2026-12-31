@@ -6,7 +6,7 @@ use Filament\Actions\BulkAction;
 use Filament\Actions\CreateAction;
 use Filament\Actions\EditAction;
 use Filament\Actions\ExportAction;
-use Filament\Actions\ResourceAction;
+use Filament\Actions\RecordAction;
 use Filament\Actions\ViewAction;
 use Filament\Context;
 use Filament\Expression;
@@ -192,7 +192,7 @@ it('rejects an expression that returns a non-boolean in a dormant branch', funct
         }
 
         // Read the trigger settings without mounting a resource record or a table selection.
-        if ($owner instanceof ResourceAction || $owner instanceof BulkAction) {
+        if ($owner instanceof RecordAction || $owner instanceof BulkAction) {
             match ($method) {
                 'hidden', 'visible' => $owner->getHiddenExpression(),
                 'grow' => $owner->getGrowthProps($context),

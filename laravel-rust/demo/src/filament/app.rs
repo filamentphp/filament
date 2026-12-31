@@ -2,7 +2,9 @@ mod posts;
 
 use std::time::Duration;
 
-use filament::resources::pages::ListRecords;
+use filament::actions::{CreateAction, DeleteAction, EditAction, ViewAction};
+use filament::forms::TextInput;
+use filament::resources::pages::{ListRecords, ManageRecords};
 use filament::resources::{Record, Resource};
 use filament::tables::TextColumn;
 use filament::{Context, Page, Panel};
@@ -19,15 +21,42 @@ pub fn panel(workspace: Panel<User, Organization>) -> Panel {
                 .poll(Duration::from_secs(10))
         })
         .pages([("index", ListRecords::route("/"))]);
+    let delete = DeleteAction::new();
     let templates = Resource::<_, User>::new(ProjectTemplate::query)
-        .table(|table| {
+        .record_title_attribute(ProjectTemplate::name)
+        .form([TextInput::new(ProjectTemplate::name)
+            .required(true)
+            .max_length(100)])
+        .actions([
+            &CreateAction::new(),
+            &ViewAction::new(),
+            &EditAction::new(),
+            &delete,
+        ]);
+    let row_actions = [
+        templates.action("view").expect("registered view action"),
+        templates.action("edit").expect("registered edit action"),
+        delete
+            .for_subject(&templates)
+            .expect("registered delete action"),
+    ];
+    let create = templates
+        .action("create")
+        .expect("registered create action");
+    let templates = templates
+        .table(move |table| {
             table
-                .columns([TextColumn::new(ProjectTemplate::name).sortable(true)])
+                .columns([TextColumn::new(ProjectTemplate::name)
+                    .sortable(true)
+                    .searchable(true)])
                 .default_sort(ProjectTemplate::name)
+                .record_actions(row_actions.clone())
         })
         .pages([(
             "index",
-            ListRecords::route("/").subheading("These templates are shared across all workspaces."),
+            ManageRecords::route("/")
+                .subheading("These templates are shared across all workspaces.")
+                .header_actions([create]),
         )]);
     let organizations = Resource::<_, User>::new(Organization::query)
         .model_label("workspace")

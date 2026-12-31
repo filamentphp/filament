@@ -20,6 +20,7 @@ use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Validation\ValidationException;
 use LogicException;
 use stdClass;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
 /**
  * @phpstan-import-type Round from ApprovalRounds
@@ -49,6 +50,8 @@ class Approval
     protected array $reviewableInputs = [];
 
     private ?Resource $resource = null;
+
+    private ?ParentRelationship $parentRelationship = null;
 
     private bool $requiresTrashedRecord = false;
 
@@ -187,11 +190,12 @@ class Approval
      *
      * @param  array<string, Field>  $fields
      */
-    public function forAction(string $action, ?Resource $resource, array $fields, ?Closure $ensureRegistered, bool $requiresTrashedRecord): static
+    public function forAction(string $action, ?Resource $resource, array $fields, ?Closure $ensureRegistered, bool $requiresTrashedRecord, ?ParentRelationship $parentRelationship): static
     {
         $approval = clone $this;
         $approval->action = $action;
         $approval->resource = $resource;
+        $approval->parentRelationship = $parentRelationship;
         $approval->fields = $fields;
         $approval->ensureRegistered = $ensureRegistered;
         $approval->requiresTrashedRecord = $requiresTrashedRecord;
@@ -202,6 +206,15 @@ class Approval
     /** @internal */
     public function targetsRecord(Model $record): bool
     {
+        if ($this->parentRelationship !== null && $this->resource !== null) {
+            try {
+                $relationship = $this->parentRelationship->resolve($this->resource);
+                ParentRelationship::requireMember(app(Context::class, ['request' => request()]), $relationship, $record, lock: false);
+            } catch (AuthorizationException | ModelNotFoundException) {
+                return false;
+            }
+        }
+
         return $this->requiresTrashedRecord === Resource::isRecordTrashed($record);
     }
 
@@ -223,8 +236,14 @@ class Approval
 
         $this->ensureRegistered?->__invoke(null, true);
 
+        $name = $this->action === null ? 'review:' . $this->name : ($this->isAppliedByReviewer ? 'edit:' : 'action:') . $this->action;
+
+        if ($this->parentRelationship !== null && $this->resource !== null) {
+            $name = json_encode([$name, $this->parentRelationship->identity($this->resource)], JSON_THROW_ON_ERROR);
+        }
+
         return app(ApprovalRounds::class, [
-            'name' => $this->action === null ? 'review:' . $this->name : ($this->isAppliedByReviewer ? 'edit:' : 'action:') . $this->action,
+            'name' => $name,
             'resource' => $this->resource,
             'sharedPanels' => $this->getSharedPanels(),
         ]);
@@ -366,6 +385,52 @@ class Approval
         }
 
         $rounds->decide($id, $decision, $explanation);
+    }
+
+    /**
+     * The records a round targets and whether the current user may decide it, or `null` when they're the requester or may neither decide nor view it.
+     *
+     * @internal
+     *
+     * @param  Round&stdClass  $row
+     * @return array{list<array{?string, ?Model}>, bool} | null
+     */
+    public function review(stdClass $row): ?array
+    {
+        $rounds = $this->rounds();
+
+        if ($rounds->isRequester($row)) {
+            return null;
+        }
+
+        $snapshot = $rounds->snapshot($row);
+
+        try {
+            $records = $this->records($snapshot, $row->target);
+        } catch (AuthorizationException | AuthenticationException | ModelNotFoundException) {
+            return null;
+        } catch (HttpExceptionInterface $exception) {
+            return $exception->getStatusCode() < 500 ? null : throw $exception;
+        }
+
+        // A callback that aborts hides only its own request, so one request can't break the whole inbox.
+        $allows = fn (?Closure $callback): bool => $callback !== null && array_all($records, function (array $target) use ($callback, $snapshot): bool {
+            try {
+                $this->authorize($callback, $target[1], $target[0], $snapshot['input']);
+            } catch (AuthorizationException | AuthenticationException | ModelNotFoundException) {
+                return false;
+            } catch (HttpExceptionInterface $exception) {
+                return in_array($exception->getStatusCode(), [401, 403, 404], true) ? false : throw $exception;
+            }
+
+            return true;
+        });
+
+        if ($allows($this->authorizeDecisionUsing)) {
+            return [$records, true];
+        }
+
+        return $allows($this->authorizeViewUsing) ? [$records, false] : null;
     }
 
     /**

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/filamentphp/filament-laravel-go/internal/keys"
 	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"go.laravel.com/web"
 )
@@ -112,14 +113,14 @@ func (t *Table) WithoutRecordActionsColumnLabel() *Table {
 
 // RecordAction selects the action to open when a row without a RecordURL is clicked.
 func (t *Table) RecordAction[V textSetting](name V) *Table {
-	t.recordAction = new(NewProp[string](name))
+	t.recordAction, t.hasRecordAction = new(NewProp[string](name)), true
 
 	return t
 }
 
 // WithoutRecordAction clears the row click action without removing its trigger.
 func (t *Table) WithoutRecordAction() *Table {
-	t.recordAction = nil
+	t.recordAction, t.hasRecordAction = nil, true
 
 	return t
 }
@@ -168,7 +169,16 @@ func (p *selectedTablePage) actionContext(ctx *Context, index int) (*Context, er
 		return recordContext(ctx, &p.rows[index]), nil
 	}
 
-	return p.selection.actionSubjects[p.identities[index]](ctx)
+	key := p.identities[index]
+	if p.selection.links != nil {
+		var err error
+		key, err = keys.Model(p.rows[index].Key)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	return p.selection.actionSubjects[key](ctx)
 }
 
 func recordActionsKey(table, key string) string {
@@ -186,6 +196,13 @@ func resolveTableActions(ctx *Context, root string, recordActions bool, actions 
 	source := ctx.where.tree
 	resolved := &tree{source: source, rootKeys: source.rootKeys, flags: map[int]ownFlags{}, hiddenUsing: map[int]bool{}, values: ctx.State, stale: true}
 	mode := resolveMode{live: true, recordActions: recordActions, ctx: ctx, state: ctx.State, entryScope: ctx.where.entryScope}
+	if index := source.indexOf(ctx.where.key); index >= 0 {
+		mode.readOnlyRelation = source.entries[index].readOnlyRelation
+		if table, ok := source.entries[index].component.(*Table); ok {
+			mode.actionTable = table
+			mode.usesLinkKeys = table.usesLinkKeys()
+		}
+	}
 	if err := resolved.walk(NewSchema(actions...), levels(root), ctx.where.container, -1, mode); err != nil {
 		return nil, err
 	}
@@ -209,17 +226,36 @@ func (t *Table) renderRecordActions(ctx *Context, key string, row map[string]any
 	}
 	nodes, err := resolved.renderRoots(ctx, ctx.State)
 	row["recordActions"] = nodes
-	if err != nil || t.recordURL != nil || t.recordAction == nil || ctx.where.locked {
+	// A row that links to the view page keeps that link.
+	if err != nil || t.recordURL != nil || row["hasRecordUrl"] == true || ctx.where.locked {
 		return err
 	}
-	name, err := t.recordAction.Resolve(ctx)
-	if err != nil || strings.TrimSpace(name) == "" {
-		return err
+	var names []string
+	switch {
+	case t.recordAction != nil:
+		name, err := t.recordAction.Resolve(ctx)
+		if err != nil {
+			return err
+		}
+		names = []string{name}
+	case t.defaultsToRecordDialogs && !t.hasRecordAction:
+		names = []string{"view", "edit"}
 	}
-	for _, entry := range resolved.entries {
-		if action, ok := entry.component.(actionComponent); ok && action.componentBase().key == name {
-			if canOpenRecordAction(nodes, entry.key) {
+	for _, name := range names {
+		if strings.TrimSpace(name) == "" {
+			continue
+		}
+		for _, entry := range resolved.entries {
+			action, ok := entry.component.(actionComponent)
+			if !ok || action.componentBase().key != name {
+				continue
+			}
+			// A default never replaces a link the user can already see in the row.
+			link, _ := entry.component.(interface{ isURLAction() bool })
+			if canOpenRecordAction(nodes, entry.key) && (t.hasRecordAction || link == nil || !link.isURLAction()) {
 				row["recordAction"] = entry.key
+
+				return nil
 			}
 
 			break
@@ -283,11 +319,18 @@ func (t *tree) appendRecordActions(ctx context.Context, request *methodRequest, 
 		if err != nil {
 			return err
 		}
+		if table.usesLinkKeys() {
+			// Receipt targets identify the model, never a link with the same key.
+			key, err = keys.Model(selected.rows[position].Key)
+			if err != nil {
+				return err
+			}
+		}
 	}
 	var missingFrom ResourceReader
 	if here == nil {
 		// Only a registered result read can outlive its row. Never inherit a page subject.
-		if request.Method != "actionResult" || table.resource == nil {
+		if request.Method != "actionResult" || table.resource == nil || table.usesLinkKeys() {
 			return web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament-actions::action.errors.record_unavailable"))
 		}
 		missingFrom, err = table.resource(source)
@@ -298,7 +341,9 @@ func (t *tree) appendRecordActions(ctx context.Context, request *methodRequest, 
 		here.subject = &subjectScope{subjectType: missingFrom.resourceModel(), parent: source.subject}
 	}
 	children := owner.children
-	mode := resolveMode{live: true, recordActions: true, ctx: here, state: state, entryScope: owner.entryScope}
+	mode := resolveMode{live: true, recordActions: true, actionTable: table, ctx: here, state: state, entryScope: owner.entryScope}
+	mode.readOnlyRelation = owner.readOnlyRelation
+	mode.usesLinkKeys = table.usesLinkKeys()
 	if err := t.walk(NewSchema(table.recordActions...), levels(root), owner.container, index, mode); err != nil {
 		return err
 	}

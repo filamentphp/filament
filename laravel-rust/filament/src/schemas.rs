@@ -55,9 +55,9 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
-#[cfg(feature = "database")]
-use crate::actions::Action;
 use crate::actions::ParentForm;
+#[cfg(feature = "database")]
+use crate::actions::{Action, ActionHost};
 use crate::forms::{AfterStateUpdated, CallbackFuture, Field, Form, FormState};
 use crate::infolists::EntryScope;
 use crate::props::{IntoProps, Prop, Props};
@@ -183,11 +183,14 @@ pub struct Schema {
     pub(crate) inputs: Option<Arc<SchemaInputs>>,
     pub(crate) components: Arc<Vec<Component>>,
     pub(crate) layout: Layout,
+    #[cfg(feature = "database")]
+    pub(crate) action_host: Option<ActionHost>,
     pub(crate) subject: Option<Subject>,
     pub(crate) lazy_loaded: Option<Arc<Prop<bool>>>,
     pub(crate) loading_placeholder: Option<Arc<Prop<Option<HtmlString>>>>,
     /// An isolated editor validates browser values but leaves conversion and storage to the owner.
     pub(crate) edits_draft: bool,
+    pub(crate) uses_page_keys: bool,
     from_state: Option<bool>,
     inline_label: Option<bool>,
 }
@@ -236,10 +239,13 @@ impl Schema {
             inputs: None,
             components: Arc::new(components.into_iter().map(Into::into).collect()),
             layout: Layout::default(),
+            #[cfg(feature = "database")]
+            action_host: None,
             subject: None,
             lazy_loaded: None,
             loading_placeholder: None,
             edits_draft: false,
+            uses_page_keys: false,
             from_state: None,
             inline_label: None,
         }
@@ -332,6 +338,15 @@ impl Schema {
             inline_label: self.inline_label.unwrap_or(parent.inline_label),
             display_only: parent.display_only,
             record_actions: parent.record_actions,
+            #[cfg(feature = "database")]
+            action_host: self
+                .action_host
+                .as_ref()
+                .or(parent.action_host.as_ref())
+                .cloned(),
+            read_only_table: parent.read_only_table,
+            #[cfg(feature = "database")]
+            table_uses_link_keys: parent.table_uses_link_keys,
             local_items: parent.local_items.clone(),
         }
     }
@@ -431,8 +446,8 @@ where
 /// [`CustomComponent`](crate::schemas::CustomComponent) has, to `$type`: `key()`, `state_path()`,
 /// `lazy_loaded()`, `lazy_loading_placeholder()`, `without_lazy_loading_placeholder()`,
 /// `realtime()`, `poll()`, `without_polling()`, `subject_key()`, `without_subject_key()`,
-/// `column_span()`, `column_span_full()`, `column_start()`, `column_order()`, `grid_container()`,
-/// `schema()`, `columns()`, `gap()`, `without_gap()`, `dense()`, `without_dense()`, `after_state_updated()`,
+/// `realtime_list()` and `without_realtime_list()` with the `database` feature, `column_span()`,
+/// `column_span_full()`, `column_start()`, `column_order()`, `grid_container()`, `schema()`, `columns()`, `gap()`, `without_gap()`, `dense()`, `without_dense()`, `after_state_updated()`,
 /// `id()`, `without_id()`, `extra_attributes()`, `merge_extra_attributes()`, `hidden()`, `visible()` and `disabled()`. `$type` keeps them in a `component` field holding a `CustomComponent`, and sets
 /// its props with [`CustomComponent::props`](crate::schemas::CustomComponent::props) when it
 /// converts into a [`Component`](crate::schemas::Component). They're inherent methods, so apps
@@ -561,6 +576,8 @@ macro_rules! component_builders {
                 self
             }
         }
+
+        $crate::__realtime_list_builders!([$($generics)*] $type);
     };
     (@state $type:ty) => {
         impl $type {
@@ -975,6 +992,9 @@ pub struct CustomComponent {
     pub(crate) lazy_loaded_state: Option<Arc<crate::infolists::LazyLoadedState>>,
     pub(crate) polling_interval: Option<Arc<Prop<Option<Duration>>>>,
     pub(crate) subject_key: Option<Arc<Prop<String>>>,
+    /// The slug of the resource whose list refreshes the component.
+    #[cfg(feature = "database")]
+    pub(crate) realtime_list: Option<String>,
     #[cfg(feature = "database")]
     pub(crate) list_subscription: Option<Arc<ListSubscription>>,
     /// Resource lists exposed by this table. `None` denotes the default list.
@@ -1032,6 +1052,7 @@ pub struct CustomComponent {
 /// The settings of an action or action group node.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct ActionNode {
+    pub(crate) writes: bool,
     pub(crate) default_subject: Option<Subject>,
     pub(crate) scoped_subject: Option<Subject>,
     pub(crate) parent_form: Option<ParentForm>,
@@ -1045,9 +1066,15 @@ pub(crate) struct ActionNode {
     /// For an action, the registered definition it places.
     #[cfg(feature = "database")]
     pub(crate) registration: Option<Weak<Action>>,
-    /// The same placement without its modal, for a resource list with a create page.
+    /// The definition before applying the page or table's action defaults.
     #[cfg(feature = "database")]
-    pub(crate) create_page_link: Option<Arc<Action>>,
+    pub(crate) host_action: Option<Arc<Action>>,
+    /// For an action, whether its dialog may open from a URL, unless a callback or expression
+    /// turns it off for the request.
+    #[cfg(feature = "database")]
+    pub(crate) opens_from_url: bool,
+    /// For an action, whether it only navigates to a URL, without methods or surfaces.
+    pub(crate) is_url_action: bool,
     /// For a bulk placement, its own settings, which replace the registered definition's.
     #[cfg(feature = "database")]
     pub(crate) bulk: Option<Arc<Action>>,
@@ -1170,6 +1197,8 @@ impl CustomComponent {
             polling_interval: None,
             subject_key: None,
             #[cfg(feature = "database")]
+            realtime_list: None,
+            #[cfg(feature = "database")]
             list_subscription: None,
             #[cfg(feature = "database")]
             resource_reads: Arc::default(),
@@ -1291,11 +1320,20 @@ impl CustomComponent {
             || self.lazy_loaded.is_some()
             || self.lazy_loaded_state.is_some()
             || self.polling_interval.is_some()
-            || self.realtime.is_some()
+            || self.has_realtime_configuration()
             || self
                 .schema
                 .value()
                 .is_some_and(|schema| schema.lazy_loaded.is_some())
+    }
+
+    /// Whether `realtime()` or `realtime_list()` asks for real-time updates.
+    pub(crate) fn has_realtime_configuration(&self) -> bool {
+        #[cfg(feature = "database")]
+        if self.realtime_list.is_some() {
+            return true;
+        }
+        self.realtime.is_some()
     }
 
     /// Runs every check that `validate_using()` added.
@@ -1330,6 +1368,12 @@ impl CustomComponent {
         }
         if self.subject_key.as_deref().is_some_and(Prop::is_expression) {
             problems.push("subject_key() does not accept an expression".to_owned());
+        }
+        #[cfg(feature = "database")]
+        if self.realtime_list.is_some() && (self.kind == "table" || self.subject_key.is_some()) {
+            problems.push(
+                "realtime_list() requires a read-only component without subject_key(); tables follow their own resource list".to_owned(),
+            );
         }
         if problems.is_empty() {
             Ok(())
@@ -1638,6 +1682,24 @@ impl CustomComponent {
     #[must_use]
     pub fn without_subject_key(mut self) -> Self {
         self.subject_key = None;
+        self
+    }
+
+    /// Refreshes this keyed, read-only page component after a committed change to any record
+    /// of the resource with this slug, without `realtime()`. Viewers who can't view the
+    /// resource's records don't receive its changes.
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn realtime_list(mut self, resource: impl Into<String>) -> Self {
+        self.realtime_list = Some(resource.into());
+        self
+    }
+
+    /// Stops refreshing this component after changes to a resource's records.
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn without_realtime_list(mut self) -> Self {
+        self.realtime_list = None;
         self
     }
 
@@ -1969,6 +2031,9 @@ type MethodSchema = fn(&str, &Value, &str) -> Option<&'static str>;
 pub(crate) struct MethodResponse {
     pub(crate) result: Value,
     pub(crate) replacement: Option<Value>,
+    /// Kept on the server for feedback after a modal hands off its input.
+    #[cfg(feature = "database")]
+    pub(crate) saved_record: Option<crate::subject::Instance>,
 }
 
 impl MethodResponse {
@@ -1985,6 +2050,8 @@ impl From<Value> for MethodResponse {
         Self {
             result,
             replacement: None,
+            #[cfg(feature = "database")]
+            saved_record: None,
         }
     }
 }

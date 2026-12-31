@@ -210,6 +210,11 @@ class ResolvedComponent
         return $this->component instanceof ActionTrigger && array_any($this->ancestors, fn (self $ancestor): bool => $ancestor->component instanceof Table && str_starts_with($this->key, $ancestor->key . '.recordActions-'));
     }
 
+    public function isInReadOnlyRelationship(): bool
+    {
+        return array_any([...$this->ancestors, $this], static fn (self $entry): bool => $entry->component instanceof Table && $entry->component->isRelationshipReadOnly());
+    }
+
     public function isDisabled(Context $context, FormState $state): bool
     {
         return array_any([...$this->ancestors, $this], static fn (self $entry): bool => $entry->component->isDisabled($entry->context($context, $state)));

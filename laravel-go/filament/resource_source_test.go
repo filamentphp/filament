@@ -3,14 +3,19 @@ package filament_test
 import (
 	"context"
 	"errors"
+	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/agents"
 	"github.com/filamentphp/filament-laravel-go/filters"
 	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/tables"
+	gocmp "github.com/google/go-cmp/cmp"
 	"go.laravel.com/auth"
 	"go.laravel.com/db"
 )
@@ -414,6 +419,45 @@ func TestSourceEditModalLoadsPermittedValuesAndSubmitsMappedFields(t *testing.T)
 	}
 }
 
+func TestSourceTableEditInheritsTheProviderFormAndCurrentPolicyWithoutRegistration(t *testing.T) {
+	allowed := true
+	row := filament.Record{Key: "007", Attributes: map[string]any{"name": "Japan"}}
+	source := filament.NewDataSource().Name("countries").Attributes([]filament.HasAttribute{writeAttribute("name")}).
+		Records(func(*filament.Context, filament.DataSourceOptions) ([]filament.Record, error) {
+			return []filament.Record{row}, nil
+		}).UpdateUsing(func(ctx *filament.Context, current *filament.Record, data map[string]any) (filament.Record, error) {
+		if !allowed || current.Key != row.Key || db.InTransaction(ctx) {
+			t.Fatal("expected an authorized provider update without a transaction")
+		}
+		row.Attributes = data
+
+		return row, nil
+	})
+	countries := filament.NewResourceFromSource(source).
+		AuthorizeEditUsing(func(context.Context, *filament.Record) error { return auth.Allow(allowed) }).
+		Form(filament.NewSchema(forms.NewTextInput("title").Attribute("name"))).
+		Pages(map[string]*filament.Page{"edit": filament.NewResourcePage("/{record}/edit")}).
+		Table(tables.NewTable().Columns(tables.NewTextColumn("name")).RecordActions(actions.NewEditAction()))
+	client := newClient(t, filament.NewPanel("admin").Resources(countries).Pages(
+		filament.NewPage("edit").Content(filament.NewSchema(countries.GetTable())),
+	)).ActingAs(&projectUser{ID: 7})
+	const key = "countries.recordActions-303037.edit"
+	client.PostJSON(methodsURL, call("countries", "getRecords", nil, nil)).AssertOK().
+		AssertJSONPath("result.records.0.recordActions.0.props.surface", "modal").
+		AssertJSONMissingPath("result.records.0.recordActions.0.props.url")
+	open := call(key, "prepareSurface", map[string]any{"surface": "modal"}, nil)
+	open["table"] = map[string]any{"component": "countries", "key": "007"}
+	client.PostJSON(methodsURL, open).AssertOK().AssertJSONPath("result.schema.0.props.state.title", "Japan")
+	request := call("form", "submit", map[string]any{}, map[string]any{"title": "France"})
+	save := call(key, "applySurface", map[string]any{"surface": "modal", "key": "modal", "request": request}, nil)
+	save["table"] = open["table"]
+	allowed = false
+	client.PostJSON(methodsURL, save).AssertNotFound()
+	allowed = true
+	client.PostJSON(methodsURL, save).AssertOK()
+	assertJSONEqual(t, row.Attributes, map[string]any{"name": "France"})
+}
+
 func TestSourceEditOnlyInfersPermittedRecordValues(t *testing.T) {
 	row := filament.Record{Key: "007", Attributes: map[string]any{"name": "Japan", "region": "Asia", "private": "secret"}}
 	source := filament.NewDataSource().Name("countries").Only("name", "region").RecordOnly("name", "private").
@@ -545,4 +589,101 @@ func TestSourceResourceRequiresVerifiedTenant(t *testing.T) {
 	if !slices.Equal(tenants, []int64{1, 2, 2}) {
 		t.Fatalf("got tenants %v", tenants)
 	}
+}
+
+type toolInvoiceAttribute string
+
+func (attribute toolInvoiceAttribute) Attribute() *filament.Attribute {
+	switch attribute {
+	case "number":
+		return filament.NewAttribute("number").Sortable(true)
+	case "status":
+		return filament.NewAttribute("status").Options([]filament.SelectOption{{Value: "open"}, {Value: "paid"}})
+	}
+
+	return filament.NewAttribute(string(attribute))
+}
+
+func TestSourceAgentToolsOfferOnlyTheReadsAndWritesTheSourceSupports(t *testing.T) {
+	rows := map[string]filament.Record{
+		"007": {Key: "007", Attributes: map[string]any{"number": "A", "status": "paid", "total": 42}},
+		"B-2": {Key: "B-2", Attributes: map[string]any{"number": "B", "status": "open", "total": 80}},
+	}
+	var filtered []map[string]any
+	source := filament.NewDataSource().Name("invoices").
+		Attributes([]filament.HasAttribute{toolInvoiceAttribute("number"), toolInvoiceAttribute("status"), toolInvoiceAttribute("total")}).
+		List(filament.NewRecordList().Filters([]filament.ListFilter{filters.NewSelectFilter("status").Options([][2]string{{"open", "Open"}, {"paid", "Paid"}})}).Paginated(5)).
+		Records(func(_ *filament.Context, options filament.DataSourceOptions) ([]filament.Record, error) {
+			if options.Keys != nil {
+				var found []filament.Record
+				for _, key := range options.Keys {
+					if row, ok := rows[key]; ok {
+						found = append(found, row)
+					}
+				}
+
+				return found, nil
+			}
+			filtered = append(filtered, options.Filters)
+
+			return []filament.Record{rows["007"], rows["B-2"]}, nil
+		}).
+		UpdateUsing(func(_ *filament.Context, current *filament.Record, data map[string]any) (filament.Record, error) {
+			attributes := maps.Clone(current.Attributes)
+			maps.Copy(attributes, data)
+
+			return filament.Record{Key: current.Key, Attributes: attributes}, nil
+		})
+	resource := filament.NewResourceFromSource(source).Actions(actions.NewEditAction()).API(true)
+	client := newClient(t, filament.NewPanel("staff").Pages().Resources(resource)).ActingAs(&projectUser{ID: 1})
+	ctx := auth.WithUser(client.Context(), &projectUser{ID: 1})
+	tools, err := agents.NewResourceTools().Resource("invoices", "read", "list", "update").Tools(ctx, "staff")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := toolSpecNames(tools); !slices.Equal(got, []string{"invoices_read", "invoices_list", "invoices_update"}) {
+		t.Fatalf("got tools %q", got)
+	}
+	runner := newToolRunner(client)
+	call := func(name string, arguments map[string]any) (map[string]any, bool) {
+		t.Helper()
+
+		return runner.run(ctx, t, tools, name, arguments)
+	}
+
+	listed, rejected := call("invoices_list", map[string]any{"filter": map[string]any{"status": "open"}})
+	if diff := gocmp.Diff(client.WithHeader("Accept", apiMediaType).Get("/api/staff/invoices?filter[status]=open").AssertOK().JSON[map[string]any](), listed); rejected || diff != "" {
+		t.Errorf("list (-api +tool):\n%s", diff)
+	}
+	if output, _ := call("invoices_list", map[string]any{"filter": map[string]any{"notes": "x"}}); !strings.HasPrefix(fmt.Sprint(output["errors"]), "[map[source:map[parameter:filter[notes]] status:400 ") {
+		t.Errorf("unsupported filter: got %v", output)
+	}
+	// The schema publishes the source's sorts and page sizes, so the SDK
+	// rejects these before the tool runs, as the API rejects them.
+	for path, arguments := range map[string]map[string]any{
+		"$.page.size": {"page": map[string]any{"size": 10}},
+		"$.sort":      {"sort": "status"},
+	} {
+		if output, rejected := call("invoices_list", arguments); !rejected || !strings.HasPrefix(fmt.Sprint(output["error"]), path+":") {
+			t.Errorf("%s: got %v", path, output)
+		}
+	}
+	client.Get("/api/staff/invoices?page[size]=10").AssertStatus(400).AssertJSONPath("errors.0.source.parameter", "page[size]")
+	client.Get("/api/staff/invoices?sort=status").AssertStatus(400).AssertJSONPath("errors.0.source.parameter", "sort")
+	if read, _ := call("invoices_read", map[string]any{"key": "007"}); fmt.Sprint(read["data"].(map[string]any)["attributes"].(map[string]any)["number"]) != "A" {
+		t.Errorf("read: got %v", read)
+	}
+	if updated, _ := call("invoices_update", map[string]any{"key": "007", "attributes": map[string]any{"number": "AB"}}); fmt.Sprint(updated["data"].(map[string]any)["attributes"].(map[string]any)["number"]) != "AB" {
+		t.Errorf("update: got %v", updated)
+	}
+	if _, err := agents.NewResourceTools().Resource("invoices", "create").Tools(ctx, "staff"); err == nil || !strings.Contains(err.Error(), "CreateUsing") {
+		t.Errorf("create: got %v", err)
+	}
+
+	source.Record(false)
+	if _, err := agents.NewResourceTools().Resource("invoices", "read").Tools(ctx, "staff"); err == nil || !strings.Contains(err.Error(), "requires record lookups") {
+		t.Errorf("read without lookups: got %v", err)
+	}
+	// Both list calls reached the provider with the filter.
+	assertJSONEqual(t, filtered, []map[string]any{{"status": "open"}, {"status": "open"}})
 }

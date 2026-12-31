@@ -78,7 +78,7 @@ func TestActionsRejectConflictingConfigurationBeforeCallingDynamicSchemas(t *tes
 		{actions.NewActionGroup("tools").AfterStateUpdated(hook), "AfterStateUpdated"},
 		{actions.NewAction("edit").ClearAfterStateUpdatedHooks(), "AfterStateUpdated"},
 		{actions.NewActionGroup("tools").ClearAfterStateUpdatedHooks(), "AfterStateUpdated"},
-		{actions.NewAction("edit").Relationship[persistedArticle, persistedDetails]("Details"), "cannot configure a Relationship"},
+		{actions.NewAction("edit").ComponentBase.Relationship[persistedArticle, persistedDetails]("Details"), "cannot configure a Relationship"},
 		{actions.NewActionGroup("tools").Relationship[persistedArticle, persistedDetails]("Details"), "cannot configure a Relationship"},
 		{actions.NewAction("edit").RelationshipCondition(true), "cannot configure a Relationship"},
 		{actions.NewActionGroup("tools").RelationshipCondition(func(*filament.Context) (bool, error) { panic("unused condition ran") }), "cannot configure a Relationship"},

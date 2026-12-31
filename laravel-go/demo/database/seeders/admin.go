@@ -66,6 +66,16 @@ func admin(ctx context.Context) error {
 		}
 	}
 
+	var websiteTemplates []int64
+	for _, name := range []string{"Product launch", "Design review", "Team retreat"} {
+		template, _, err := model.FirstOrCreate[models.ProjectTemplate](ctx, db.Values{"name": name}, nil)
+		if err != nil {
+			return err
+		}
+		if name != "Team retreat" {
+			websiteTemplates = append(websiteTemplates, template.ID)
+		}
+	}
 	type brief struct{ project, summary string }
 	projects := map[string][]brief{
 		"north": {
@@ -88,6 +98,16 @@ func admin(ctx context.Context) error {
 			if err != nil {
 				return err
 			}
+			if project.Name == "Website redesign" {
+				for index, name := range []string{"Review wireframes", "Prepare launch copy", "Schedule accessibility review"} {
+					if _, _, err := model.FirstOrCreate[models.Task](ctx, db.Values{"project_id": project.ID, "name": name}, db.Values{"position": index + 1}); err != nil {
+						return err
+					}
+				}
+				if _, err := model.AttachMissingTo(ctx, &project, "templates", websiteTemplates...); err != nil {
+					return err
+				}
+			}
 			if seeded.summary == "" {
 				continue
 			}
@@ -105,11 +125,6 @@ func admin(ctx context.Context) error {
 		{Name: "Walnut bookends", Price: 45, Stock: 12},
 	} {
 		if _, _, err := model.FirstOrCreate[models.Product](ctx, db.Values{"name": product.Name}, db.Values{"price": product.Price, "stock": product.Stock}); err != nil {
-			return err
-		}
-	}
-	for _, name := range []string{"Product launch", "Design review", "Team retreat"} {
-		if _, _, err := model.FirstOrCreate[models.ProjectTemplate](ctx, db.Values{"name": name}, nil); err != nil {
 			return err
 		}
 	}

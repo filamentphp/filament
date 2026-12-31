@@ -450,7 +450,8 @@ test('a custom footer submits the primary action form and exposes general reject
     await expect(summary).toBeVisible()
     await expect(summary).toContainText('Duplicate member.')
     await expect(summary).toContainText('Record changed.')
-    await expect(summary).toContainText('Choose another name.')
+    // The field beside the summary already shows its own error.
+    await expect(summary).not.toContainText('Choose another name.')
     await expect(dialog.getByRole('textbox')).toBeFocused()
     await expect(dialog.getByRole('textbox')).toBeInViewport({ ratio: 1 })
     await expect(dialog.getByRole('textbox')).toHaveAccessibleDescription(

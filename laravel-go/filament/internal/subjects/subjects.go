@@ -15,6 +15,7 @@ import (
 	"strings"
 	"uuid"
 
+	laravel "go.laravel.com"
 	"go.laravel.com/broadcast"
 	"go.laravel.com/config"
 	"go.laravel.com/crypt"
@@ -58,6 +59,43 @@ func (r *Registry[C]) ListChannel(ctx context.Context, record reflect.Type, colu
 	}
 
 	return broadcast.Private("filament.subject." + digest), nil
+}
+
+// SignalRecord signals only the record's own channel after commit, such as
+// after its history changes, when the application observes its model.
+// Failures are reported, so a committed write is never retried.
+func SignalRecord[C any](ctx context.Context, record any) {
+	registry := installed[C](ctx)
+	if registry == nil {
+		return
+	}
+	if _, observed := registry.Models[reflect.Indirect(reflect.ValueOf(record)).Type()]; !observed {
+		return
+	}
+	channel, err := registry.Channel(ctx, record)
+	if err == nil {
+		err = db.AfterCommit(ctx, func(ctx context.Context) error {
+			if err := broadcast.SendNow(ctx, channel, "filament.subject.changed", struct{}{}); err != nil {
+				laravel.Report(ctx, err)
+			}
+
+			return nil
+		})
+	}
+	if err != nil {
+		laravel.Report(ctx, err)
+	}
+}
+
+// installed returns the registry, or nil when the application doesn't install real-time updates.
+func installed[C any](ctx context.Context) (registry *Registry[C]) {
+	defer func() {
+		if recover() != nil {
+			registry = nil
+		}
+	}()
+
+	return laravel.ServicesOf[*Registry[C]](ctx)
 }
 
 // Channels snapshots the record and its current and previous list owners before commit.

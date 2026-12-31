@@ -278,7 +278,7 @@ abstract class EditableColumn extends Column
                 $mapping = ModelPersistence::make()->withModel($record::class)->withSchema([$field]);
 
                 if ($resource !== null) {
-                    $mapping->forResourceEdit($resource);
+                    $mapping->forActionEdit($resource->getActionRecords());
                 } else {
                     $mapping->authorizeUsing(static fn (Operation $operation, Model $subject): bool => $operation === Operation::Update && $subject->is($record));
                 }

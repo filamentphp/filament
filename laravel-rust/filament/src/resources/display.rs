@@ -30,7 +30,7 @@ use crate::{Context, Subject};
 
 pub(super) struct Loaded {
     pub(super) values: Vec<Value>,
-    calculations: Vec<(usize, Row)>,
+    calculations: Vec<(usize, Arc<Row>)>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -80,6 +80,12 @@ fn name<M: Model>(relation: impl Relation<M>) -> &'static str {
 
 #[doc(hidden)]
 pub struct Relationships<M>(BTreeMap<&'static str, Relationship<M>>);
+
+impl<M> Default for Relationships<M> {
+    fn default() -> Self {
+        Self(BTreeMap::new())
+    }
+}
 
 fn direct_query<M: Model, R: Relation<M>>(
     context: &Context,
@@ -175,11 +181,11 @@ async fn related<M: Model + Serialize, R: Relation<M>>(
         });
     }
 
+    // Several links can display the same parent. Share its related rows across all occurrences.
     let key = M::META.key;
-    let indices: HashMap<_, _> = parents
+    let mut models: HashMap<_, _> = parents
         .iter()
-        .enumerate()
-        .map(|(index, parent)| (key.get(parent).clone(), index))
+        .map(|parent| (key.get(parent).clone(), (Vec::new(), None)))
         .collect();
     let calculated = calculations.is_some();
     let query = if rows == RelatedRows::None {
@@ -202,7 +208,7 @@ async fn related<M: Model + Serialize, R: Relation<M>>(
             )
             .add_select([db::col("filament_items.*")])
     } else {
-        let items = many(context, parent, relation, indices.keys().cloned())?;
+        let items = many(context, parent, relation, models.keys().cloned())?;
         // Without an order, MySQL can return each record's related values in join order.
         let order = |table: &str| db::col(format!("{table}.{}", R::Related::META.key.name())).asc();
         match calculations {
@@ -216,8 +222,6 @@ async fn related<M: Model + Serialize, R: Relation<M>>(
             None => items.order_by(order(R::Related::META.table)),
         }
     };
-    let mut models = vec![Vec::new(); parents.len()];
-    let mut results = Vec::new();
     let parent_column = if calculated || definition.holds_one() {
         "filament_key"
     } else {
@@ -225,36 +229,34 @@ async fn related<M: Model + Serialize, R: Relation<M>>(
     };
     let mut cursor = query.into_query().cursor();
     while let Some(row) = cursor.try_next().await? {
-        let index = *indices
-            .get(&row.try_get::<M::Key>(parent_column)?)
-            .or_abort(404)?;
-        if rows != RelatedRows::All {
-            results.push((index, row));
-            continue;
-        }
-        let first = models[index].is_empty();
-        if row
-            .try_get::<Option<<R::Related as Model>::Key>>(R::Related::META.key.name())?
-            .is_some()
+        let parent_key = row.try_get::<M::Key>(parent_column)?;
+        let (items, result) = models.get_mut(&parent_key).or_abort(404)?;
+        if rows == RelatedRows::All
+            && row
+                .try_get::<Option<<R::Related as Model>::Key>>(R::Related::META.key.name())?
+                .is_some()
         {
-            models[index].push(R::Related::from_row(&row)?);
+            items.push(R::Related::from_row(&row)?);
         }
-        if calculated && first {
-            results.push((index, row));
+        if calculated && result.is_none() {
+            *result = Some(Arc::new(row));
         }
     }
-    let values = if rows == RelatedRows::All {
-        parents
-            .iter()
-            .zip(models)
-            .map(|(parent, models)| published_models(parent, relation, &models))
-            .collect::<laravel::Result<_>>()?
-    } else {
-        Vec::new()
-    };
+
+    let mut values = Vec::new();
+    let mut calculations = Vec::new();
+    for (index, parent) in parents.iter().enumerate() {
+        let (items, result) = &models[key.get(parent)];
+        if rows == RelatedRows::All {
+            values.push(published_models(parent, relation, items)?);
+        }
+        if let Some(row) = result {
+            calculations.push((index, Arc::clone(row)));
+        }
+    }
     Ok(Loaded {
         values,
-        calculations: results,
+        calculations,
     })
 }
 
@@ -755,18 +757,41 @@ pub(crate) struct DisplayPlan<'a, M: Model> {
 }
 
 impl<'a, M: Model + Serialize> DisplayPlan<'a, M> {
+    fn export_query_table(context: &Context) -> Option<(&Table, &Context)> {
+        let request = context.table.as_ref()?;
+        let table = (&*request.table as &dyn Any).downcast_ref::<Table>()?;
+        Some((table, &request.context))
+    }
+
     pub(crate) async fn export_columns<A>(
         context: &Context,
-        resource: &Resource<M, A>,
+        resource: Option<&Resource<M, A>>,
         access: &A,
-        layers: ListLayers<'_, A>,
+        layers: Option<ListLayers<'_, A>>,
         only: Option<&[AttributeName]>,
         columns: Vec<ExportColumn>,
-    ) -> laravel::Result<Vec<ExportColumn>> {
-        let (declared, readable) = Attributes::access::<M>(resource.attributes.as_ref(), access)?;
-        let denied = Aggregate::denied_sources(resource, access)?;
-        let (_, table) = resource.readable_attributes();
-        let relationships = resource.allowed_relationships(access);
+    ) -> laravel::Result<(Vec<ExportColumn>, Relationships<M>)> {
+        let attributes = resource.and_then(|resource| resource.attributes.as_ref());
+        let (declared, readable) = Attributes::access::<M>(attributes, access)?;
+        let mut denied = resource
+            .map(|resource| Aggregate::denied_sources(resource, access))
+            .transpose()?
+            .unwrap_or_default();
+        let table = resource.and_then(|resource| resource.readable_attributes().1);
+        let query_table = Self::export_query_table(context);
+        let relationships = if let Some(resource) = resource {
+            resource.allowed_relationships(access)
+        } else if let Some((table, caller)) = query_table {
+            denied.extend(table.columns.iter().filter_map(|column| {
+                column
+                    .attribute_case()?
+                    .restricts_view()
+                    .then_some(column.cell.name.name)
+            }));
+            table.query_relationships(caller)?
+        } else {
+            Relationships::default()
+        };
         let mut seen = BTreeSet::new();
         let mut allowed = Vec::new();
         for column in columns {
@@ -778,11 +803,10 @@ impl<'a, M: Model + Serialize> DisplayPlan<'a, M> {
             }
             let cell = &column.column.cell;
             cell.name.resolve::<M>()?;
-            if !layers.selects(name)
+            if layers.as_ref().is_some_and(|layers| !layers.selects(name))
                 || only.is_some_and(|fields| !fields.iter().any(|field| field.name == name))
                 || !readable.contains(name)
-                    && (declared.contains(name)
-                        || resource.attributes.is_some() && column.state.is_none())
+                    && (declared.contains(name) || attributes.is_some() && column.state.is_none())
             {
                 continue;
             }
@@ -795,6 +819,7 @@ impl<'a, M: Model + Serialize> DisplayPlan<'a, M> {
                     continue;
                 }
             } else if table.is_some_and(|table| table.has_aggregate(name))
+                || query_table.is_some_and(|(table, _)| table.has_aggregate(name))
                 || name.contains('.') && !relationships.allows_path(name)
             {
                 continue;
@@ -803,38 +828,29 @@ impl<'a, M: Model + Serialize> DisplayPlan<'a, M> {
                 allowed.push(column);
             }
         }
-        Ok(allowed)
+        Ok((allowed, relationships))
     }
 
     pub(crate) fn export<A>(
         context: &'a Context,
-        resource: &Resource<M, A>,
+        resource: Option<&Resource<M, A>>,
         access: &A,
         columns: &'a [ExportColumn],
+        relationships: Relationships<M>,
     ) -> laravel::Result<Self> {
-        let paths: Vec<_> = columns
-            .iter()
-            .filter(|column| column.column.cell.aggregate.is_none())
-            .map(ExportColumn::name)
-            .filter(|name| name.contains('.'))
-            .collect();
-        let mut plan = Self::data(
-            context,
-            resource,
-            access,
-            BTreeSet::new(),
-            &paths,
-            BTreeMap::new(),
-            |_| true,
-        )?;
+        let mut plan = Self::empty(context);
+        plan.relationships = relationships;
         if columns.iter().any(|column| column.column.cell.related()) {
-            if paths.is_empty() {
-                plan.relationships = resource.allowed_relationships(access);
-            }
-            if let Some(attributes) = &resource.attributes {
+            if let Some(attributes) = resource.and_then(|resource| resource.attributes.as_ref()) {
                 for (field, case) in attributes.names::<M>(access, None)? {
                     if let Some(case) = case {
                         plan.cases.insert(field.name, case);
+                    }
+                }
+            } else if let Some((table, _)) = Self::export_query_table(context) {
+                for column in &table.columns {
+                    if let Some(case) = column.attribute_case() {
+                        plan.column_cases.insert(column.cell.name.name, case);
                     }
                 }
             }
@@ -843,12 +859,13 @@ impl<'a, M: Model + Serialize> DisplayPlan<'a, M> {
             let cell = &column.column.cell;
             if let Some(aggregate) = &cell.aggregate {
                 plan.aggregates.push((column.name(), aggregate));
-            } else if !column.name().contains('.')
-                && (column.state.is_none()
-                    || M::META
-                        .columns
-                        .iter()
-                        .any(|field| field.field == column.name()))
+            } else if let Some((relationship, field)) = column.name().split_once('.') {
+                plan.paths.push((column.name(), relationship, field));
+            } else if column.state.is_none()
+                || M::META
+                    .columns
+                    .iter()
+                    .any(|field| field.field == column.name())
             {
                 plan.private.push(SelectedField::new(cell.name)?);
             }
@@ -934,9 +951,10 @@ impl<'a, M: Model + Serialize> DisplayPlan<'a, M> {
         plan.visible.retain(|name| allowed.contains(name));
         plan.searchable
             .retain(|name| allowed.contains(name.as_str()));
-        if let Some(source) = registered {
-            plan.relationships = source.resource.allowed_relationships(access);
-        }
+        plan.relationships = match registered {
+            Some(source) => source.resource.allowed_relationships(access),
+            None => table.query_relationships(access)?,
+        };
         for name in allowed {
             let aggregate = aggregates.get(name).copied();
             let (relationship, field) = if let Some(aggregate) = aggregate {
@@ -1105,12 +1123,14 @@ impl<'a, M: Model + Serialize> DisplayPlan<'a, M> {
         if let Some(table) = resource.and_then(|resource| resource.readable_attributes().1) {
             requested.retain(|name, _| aggregates.contains_key(name) || !table.has_aggregate(name));
         }
-        if let Some(resource) = resource
-            && aggregates
-                .values()
-                .any(|aggregate| aggregate.column.is_some())
+        if aggregates
+            .values()
+            .any(|aggregate| aggregate.column.is_some())
         {
-            let denied = Aggregate::denied_sources(resource, access)?;
+            let denied = resource
+                .map(|resource| Aggregate::denied_sources(resource, access))
+                .transpose()?
+                .unwrap_or_default();
             requested.retain(|name, _| {
                 aggregates
                     .get(name)
@@ -1577,7 +1597,7 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
         let slug = self.slug.clone();
         Subject::of::<DisplaySubject>().resolve_using(move |_| {
             let subject = RecordSubject::<M, A> {
-                slug: slug.clone(),
+                slug: Some(slug.clone()),
                 key: Some(key.clone()),
                 caller,
                 root: OnceLock::new(),
@@ -1590,14 +1610,14 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
         })
     }
 
-    // The page or action has already resolved and authorized the record through this resource.
+    // The page or action has already resolved and authorized the record.
     pub(crate) fn view_subject(
-        &self,
+        owner: Option<&Self>,
         record: Arc<M>,
         caller: ResolveAccess<A>,
     ) -> RecordSubject<M, A> {
         RecordSubject {
-            slug: self.slug.clone(),
+            slug: owner.map(|resource| resource.slug.clone()),
             key: None,
             caller,
             root: OnceLock::from(record),
@@ -1612,7 +1632,7 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
 type ViewItem = (Instance, Arc<Value>);
 
 pub(crate) struct RecordSubject<M: Model, A> {
-    slug: String,
+    slug: Option<String>,
     key: Option<Prop<M::Key>>,
     caller: ResolveAccess<A>,
     root: OnceLock<Arc<M>>,
@@ -1623,15 +1643,22 @@ pub(crate) struct RecordSubject<M: Model, A> {
 }
 
 impl<M: Model + Serialize, A: Send + Sync + 'static> RecordSubject<M, A> {
+    fn resource<'a>(&'a self, context: &'a Context) -> laravel::Result<Option<&'a Resource<M, A>>> {
+        self.slug
+            .as_deref()
+            .map(|slug| context.panel.resource(slug))
+            .transpose()
+    }
+
     pub(crate) async fn retain_view_values(
         &self,
         context: &Context,
         changed: &mut Map<String, Value>,
         readable: &Map<String, Value>,
     ) -> laravel::Result<()> {
-        let resource = context.panel.resource::<M, A>(&self.slug)?;
+        let resource = self.resource(context)?;
         let access = (self.caller)(context).await?;
-        let relationships = resource.allowed_relationships(&access);
+        let relationships = resource.map(|resource| resource.allowed_relationships(&access));
         changed.retain(|name, value| {
             if let Some(original) = readable.get(name) {
                 if let (Value::Object(values), Value::Object(original)) = (value, original) {
@@ -1639,9 +1666,11 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> RecordSubject<M, A> {
                 }
                 return true;
             }
-            resource.attributes.is_none()
+            resource.is_none_or(|resource| resource.attributes.is_none())
                 && !name.contains('.')
-                && !relationships.0.contains_key(name.as_str())
+                && !relationships
+                    .as_ref()
+                    .is_some_and(|relationships| relationships.0.contains_key(name.as_str()))
                 && !M::META.columns.iter().any(|column| {
                     column.name == name
                         || column.field == name
@@ -1656,7 +1685,9 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> RecordSubject<M, A> {
         context: &Context,
         name: &str,
     ) -> laravel::Result<Option<(Relationship<M>, BTreeSet<&'static str>)>> {
-        let resource = context.panel.resource::<M, A>(&self.slug)?;
+        let Some(resource) = self.resource(context)? else {
+            return Ok(None);
+        };
         let access = (self.caller)(context).await?;
         let Some(relation) = resource.allowed_relationships(&access).0.remove(name) else {
             return Ok(None);
@@ -1665,7 +1696,7 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> RecordSubject<M, A> {
         let Some(attributes) = &resource.attributes else {
             return Ok(Some((relation, columns)));
         };
-        let model = &**self.root(context, resource, &access).await?;
+        let model = &**self.root(context, Some(resource), &access).await?;
         let mut readable = BTreeSet::new();
         for (field, case) in attributes.names::<M>(&access, None)? {
             let Some((relationship, column)) = field.name.split_once('.') else {
@@ -1715,13 +1746,14 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> RecordSubject<M, A> {
     async fn root(
         &self,
         context: &Context,
-        resource: &Resource<M, A>,
+        resource: Option<&Resource<M, A>>,
         access: &A,
     ) -> laravel::Result<&Arc<M>> {
         if let Some(key) = &self.key
             && self.root.get().is_none()
         {
             let record = resource
+                .or_abort(404)?
                 .find_viewable(access, key.resolve(context).await?, false)
                 .await?
                 .or_abort(404)?;
@@ -1755,11 +1787,14 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> ReadDisplay for RecordSubje
                 return Ok(None);
             };
             let parent = self.root.get().or_abort(404)?.clone();
-            let resource = context.panel.resource::<M, A>(&self.slug)?;
+            let resource = self.resource(context)?;
             let changed = self
                 .values
                 .as_ref()
-                .filter(|_| self.replaces_data || resource.attributes.is_some())
+                .filter(|_| {
+                    self.replaces_data
+                        || resource.is_some_and(|resource| resource.attributes.is_some())
+                })
                 .map(|data| data.get(name).cloned().unwrap_or_default());
             Ok(Some(Box::new(move |record: &dyn Any| {
                 let mut values = (relation.project_item)(&parent, record)?;
@@ -1911,7 +1946,7 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> ReadDisplay for RecordSubje
         paths: Option<&'a [AttributeName<&'a str>]>,
     ) -> BoxFuture<'a, Value> {
         Box::pin(async move {
-            let resource = context.panel.resource::<M, A>(&self.slug)?;
+            let resource = self.resource(context)?;
             let mut values = Map::new();
             if let Some(changed) = &self.values {
                 let Some(paths) = paths else {
@@ -1926,7 +1961,7 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> ReadDisplay for RecordSubje
                 // Inferred relationships aren't part of the root data passed to the
                 // mutation. Keep loading them only when a component asks for them.
                 if self.replaces_data
-                    || resource.attributes.is_some()
+                    || resource.is_some_and(|resource| resource.attributes.is_some())
                     || !paths.iter().any(|path| path.name.contains('.'))
                 {
                     return Ok(Value::Object(values));
@@ -1934,18 +1969,15 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> ReadDisplay for RecordSubje
             }
             let access = (self.caller)(context).await?;
             let model = &**self.root(context, resource, &access).await?;
-            let (attributes, table) = resource.readable_attributes();
+            let (attributes, table) = resource.map_or((None, None), Resource::readable_attributes);
             // The view schema, not the list table, selects display attributes. An explicit
             // resource declaration still limits both the values and callback inputs.
-            let names = if self.key.is_none() && resource.attributes.is_none() {
+            let names = if self.key.is_none()
+                && resource.is_none_or(|resource| resource.attributes.is_none())
+            {
+                let columns = M::META.columns;
                 let requested = paths.map_or_else(
-                    || {
-                        M::META
-                            .columns
-                            .iter()
-                            .map(|column| column.field.into())
-                            .collect()
-                    },
+                    || columns.iter().map(|column| column.field.into()).collect(),
                     <[_]>::to_vec,
                 );
                 let mut names = Vec::new();
@@ -1953,7 +1985,7 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> ReadDisplay for RecordSubje
                     let name = field.resolve::<M>()?;
                     if name.contains('.')
                         || (self.values.is_none()
-                            && M::META.columns.iter().any(|column| column.field == name))
+                            && columns.iter().any(|column| column.field == name))
                     {
                         names.push((field, None));
                     }
@@ -1964,7 +1996,10 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> ReadDisplay for RecordSubje
             } else {
                 return Ok(Value::Object(Map::new()));
             };
-            let relationships = resource.allowed_relationships(&access);
+            let relationships = resource.map_or_else(
+                || Relationships(BTreeMap::new()),
+                |resource| resource.allowed_relationships(&access),
+            );
             let mut fields = Vec::new();
             for (field, case) in names {
                 if let Some((name, column)) = field.name.split_once('.') {
@@ -2014,7 +2049,7 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> ReadDisplay for RecordSubje
 
     fn record<'a>(&'a self, context: &'a Context) -> BoxFuture<'a, (TypeId, Instance)> {
         Box::pin(async move {
-            let resource = context.panel.resource::<M, A>(&self.slug)?;
+            let resource = self.resource(context)?;
             let access = (self.caller)(context).await?;
             let record: Instance = self.root(context, resource, &access).await?.clone();
             Ok((TypeId::of::<M>(), record))

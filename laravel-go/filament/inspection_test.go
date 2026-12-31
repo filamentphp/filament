@@ -13,12 +13,14 @@ import (
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/agents"
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/history"
 	"github.com/filamentphp/filament-laravel-go/realtime"
 	"github.com/filamentphp/filament-laravel-go/schemas"
 	"github.com/filamentphp/filament-laravel-go/tables"
 	gocmp "github.com/google/go-cmp/cmp"
+	"go.laravel.com/ai"
 	"go.laravel.com/auth"
 	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
@@ -133,6 +135,7 @@ func staffPanel(rateLimit int, renameAPI bool) *filament.Panel {
 	}
 
 	return filament.NewPanel("staff").
+		Agent(agents.NewAgent(ai.Agent("staff-assistant")).ResourceTools(agents.NewResourceTools().Resource("projects", "read", "list"))).
 		Resources(projects).
 		Pages(filament.NewPage("overview").Content([]filament.Component{rename, remove, projects.GetTable()})).
 		OpenAPI(true)
@@ -670,4 +673,43 @@ func TestInspectCommandRejectsStateWithoutAUserAndAMissingSavedInspection(t *tes
 		AssertErrorOutputContains("Pass --user with --state.")
 	client.CommandArgs([]string{"filament:inspect", "staff", "--compare=" + missing}).AssertFailed().
 		AssertErrorOutputContains("There is no inspection at [" + missing + "].")
+}
+
+func TestInspectionListsWhereAgentsOfferResourceToolsWithoutRunningCallbacks(t *testing.T) {
+	projects := filament.NewResource[project]().Attributes(apiProjectAttributes).
+		Actions(actions.NewCreateAction(), actions.NewEditAction(), actions.NewDeleteAction()).
+		Agent(agents.NewAgent(ai.Agent("project-assistant")).ResourceTools(agents.NewResourceTools().Resource("projects", "create", "update")))
+	// A source that looks records up but has no lists still lists its read tool.
+	countries := filament.NewResourceFromSource(filament.NewDataSource().Name("countries").Attributes(dataCountryAttributes).DefaultList(false).
+		Records(func(*filament.Context, filament.DataSourceOptions) ([]filament.Record, error) {
+			t.Error("inspection read the source's records")
+
+			return nil, nil
+		})).
+		Agent(agents.NewAgent(ai.Agent("country-assistant")).ResourceTools(agents.NewResourceTools().Resource("countries", "read")))
+	panel := filament.NewPanel("staff").Resources(projects, countries).
+		Agent(agents.NewAgent(ai.Agent("staff-assistant")).ResourceTools(func(*filament.Context) (*agents.ResourceTools, error) {
+			t.Error("inspection ran the ResourceTools() callback")
+
+			return nil, nil
+		}))
+	facts, err := panel.Inspect().Facts(newClient(t, panel).Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertFacts(t, map[string]any{
+		"interfaces.agent.resourceTools.panel.state":        "unknown",
+		"resources.projects.actions.create.agent.tool":      "projects_create",
+		"resources.projects.actions.create.agent.agents":    []any{"resources.projects"},
+		"resources.projects.actions.edit.agent.tool":        "projects_update",
+		"resources.projects.actions.edit.agent.input.state": "dynamic",
+		"resources.projects.actions.delete.agent":           nil,
+		"resources.projects.reads.record.agent":             nil,
+		"resources.countries.reads.record.agent.tool":       "countries_read",
+		"resources.countries.reads.record.agent.agents":     []any{"resources.countries"},
+		"resources.countries.reads.list":                    nil,
+	}, facts)
+	if got := factAt(facts, "interfaces.agent.resourceTools").(map[string]any)["resources.projects"]; !matchesFact(map[string]any{"state": "fixed", "value": map[string]any{"projects": []any{"create", "update"}}}, got) {
+		t.Errorf("got %v, want the resource agent's fixed tools", got)
+	}
 }

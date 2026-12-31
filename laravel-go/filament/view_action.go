@@ -34,7 +34,7 @@ func (r *Resource[T]) GetInfolist() *Schema { return r.infolist.snapshot() }
 
 // NewViewAction displays the current resource record in a read-only modal.
 func NewViewAction() *Action {
-	action := NewAction("view").Label(translated("filament-actions::view.single.label")).Color(ColorGray).Icon(func(ctx *Context) (string, error) {
+	action := NewAction("view").OpenFromURL(true).Label(translated("filament-actions::view.single.label")).Color(ColorGray).Icon(func(ctx *Context) (string, error) {
 		if ctx.where.inMenu {
 			return HeroiconEye, nil
 		}
@@ -44,16 +44,6 @@ func NewViewAction() *Action {
 	action.resourceAction = &resourceAction{
 		builtIn: "actions.NewViewAction",
 		ability: abilityView,
-		bind: func(source ActionSource, template *Action) registeredAction {
-			resource, ok := source.(interface {
-				bindView(*Action) registeredAction
-			})
-			if !ok {
-				panic("filament: register a view action on a resource")
-			}
-
-			return resource.bindView(template)
-		},
 	}
 
 	return action
@@ -63,7 +53,7 @@ func (a *ActionBase[Self]) isView() bool {
 	return a.resourceAction != nil && a.resourceAction.ability == abilityView
 }
 
-func (r *Resource[T]) bindView(template *Action) registeredAction {
+func (r *modelRecords[T]) bindView(template *Action) registeredAction {
 	if template.resourceAction.using != nil || template.approval != nil {
 		panic("filament: a view action has no operation to replace or approve")
 	}
@@ -77,28 +67,28 @@ func (r *Resource[T]) bindView(template *Action) registeredAction {
 	})
 	template.resourceAction.viewModal = r.viewModal
 
-	return r.bindResourceAction(template, r.AuthorizeView, Method{})
+	return r.bindResourceAction(template, r.authorizeView, Method{})
 }
 
-func (r *Resource[T]) viewSubject(record *T) *Subject {
+func (r *modelRecords[T]) viewSubject(record *T) *Subject {
 	subject := NewSubject[T]().ResolveUsing(func(*Context) (*T, error) { return record, nil })
 	display := newDisplaySubject()
 	display.load = func(ctx *Context, paths []string) (map[string]any, error) {
 		return r.viewData(ctx, record, paths)
 	}
 	display.relationship = func(ctx *Context, name string) (*viewRelationship, error) {
-		if ctx.subjectInstance() != record {
+		if ctx.subjectInstance() != record || r.host == nil {
 			return nil, nil
 		}
 
-		return r.viewRelationship(ctx, record, name)
+		return r.host.viewRelationship(ctx, record, name)
 	}
 	subject.view = display
 
 	return subject
 }
 
-func (r *Resource[T]) mutateViewData(ctx *Context, display *displaySubject, mutate func(*Context, map[string]any) (map[string]any, error), replace bool) error {
+func (r *modelRecords[T]) mutateViewData(ctx *Context, display *displaySubject, mutate func(*Context, map[string]any) (map[string]any, error), replace bool) error {
 	values, err := display.load(ctx, nil)
 	if err != nil {
 		return err
@@ -107,20 +97,21 @@ func (r *Resource[T]) mutateViewData(ctx *Context, display *displaySubject, muta
 	if err != nil {
 		return err
 	}
+	inferred := r.host == nil || r.host.attributes == nil
 	for name, value := range changed {
-		if _, readable := values[name]; readable || r.attributes == nil && computedViewKey[T](name) {
+		if _, readable := values[name]; readable || inferred && computedViewKey[T](name) {
 			display.values[name] = value
 		}
 	}
 	// Inferred record data has no relationship columns. Load only the
 	// related paths requested by the schema, never the original root values.
-	display.relatedOnly = r.attributes == nil && !replace
+	display.relatedOnly = inferred && !replace
 	display.complete = !display.relatedOnly
 
 	return nil
 }
 
-func (r *Resource[T]) viewModal(action *Action, modal *modalSettings) error {
+func (r *modelRecords[T]) viewModal(action *Action, modal *modalSettings) error {
 	if action.hasOperation() || action.canRequireConfirmation() || modal.apply != nil || modal.fill != nil || modal.hasBody() {
 		return errors.New("filament: a view action only displays a record; configure its schema on the action")
 	}
@@ -128,11 +119,13 @@ func (r *Resource[T]) viewModal(action *Action, modal *modalSettings) error {
 	switch {
 	case action.actionSchema != nil:
 		modal.schema = *action.actionSchema
-	case len(r.infolist.children()) > 0:
-		modal.schema = fixed(r.GetInfolist())
+	case r.host == nil:
+		modal.schema = fixed(NewSchema())
+	case len(r.host.infolist.children()) > 0:
+		modal.schema = fixed(r.host.GetInfolist())
 	default:
 		fallback = true
-		modal.schema = fixed(r.GetForm())
+		modal.schema = fixed(r.host.GetForm())
 	}
 	modal.lazy = new(true)
 	modal.viewDetails = func(ctx *Context, schema *Schema) (*Schema, error) {
@@ -157,15 +150,20 @@ func (r *Resource[T]) viewModal(action *Action, modal *modalSettings) error {
 
 		return schema.Subject(subject), nil
 	}
-	edit := r.action("edit").template
+	if r.host == nil {
+		return nil
+	}
+	edit := r.host.action("edit").template
 	if edit == nil || edit.resourceAction == nil || edit.resourceAction.ability != abilityEdit || modal.footer != nil || len(modal.extraFooterActions) > 0 {
 		return nil
 	}
-	button, err := LookupAction(r, "edit")
+	button, err := LookupAction(r.host, "edit")
 	if err != nil {
 		return err
 	}
-	if button.cancelParentActions == nil {
+	if action.linkViewEditToPage && button.canUsePageDestination() {
+		button.linkToResourcePage(r.host, "edit")
+	} else if button.opensModal() && button.cancelParentActions == nil {
 		button.CancelParentActions(action.GetKey())
 	}
 	modal.extraFooterActions = []ActionGroupItem{button}
@@ -319,14 +317,14 @@ func (r *Resource[T]) viewAttributes(ctx *Context, record *T, paths []string) ([
 	return allowed, nil
 }
 
-func (r *Resource[T]) viewData(ctx *Context, record *T, paths []string) (map[string]any, error) {
-	if r.attributes != nil {
-		attributes, err := r.viewAttributes(ctx, record, paths)
+func (r *modelRecords[T]) viewData(ctx *Context, record *T, paths []string) (map[string]any, error) {
+	if r.host != nil && r.host.attributes != nil {
+		attributes, err := r.host.viewAttributes(ctx, record, paths)
 		if err != nil {
 			return nil, err
 		}
 
-		return r.displayValues(ctx, record, attributes)
+		return r.host.displayValues(ctx, record, attributes)
 	}
 
 	// The modal need not display the same columns as the table.

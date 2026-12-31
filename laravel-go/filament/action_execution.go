@@ -441,8 +441,31 @@ func (a *ActionBase[Self]) process(ctx *Context, handler Method, arguments map[s
 
 func (a *ActionBase[Self]) callWithHooks(ctx *Context, handler Method, arguments map[string]any) (any, error) {
 	if a.before != nil {
+		var key any
+		if a.resourceAction != nil && a.resourceAction.parent != nil && a.requiresRecordLock {
+			key = a.resourceAction.parent.childKey(ctx.subjectInstance())
+		}
 		if err := a.before(ctx); err != nil {
 			return nil, err
+		}
+		if a.resourceAction != nil && a.resourceAction.parent != nil {
+			parent := a.resourceAction.parent
+			owner, err := parent.resolve(ctx, true)
+			if err != nil {
+				return nil, err
+			}
+			parent.bindScope(ctx, owner)
+			if key != nil {
+				if !sameSelector(key, parent.childKey(ctx.subjectInstance())) {
+					return nil, auth.DenyAsNotFound()
+				}
+				if err := parent.member(ctx, parent.local(owner), key, true); err != nil {
+					return nil, err
+				}
+				if err := parent.reauthorize(ctx, key); err != nil {
+					return nil, err
+				}
+			}
 		}
 	}
 	result, err := handler.call(ctx, arguments)

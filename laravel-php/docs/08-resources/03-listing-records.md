@@ -23,6 +23,72 @@ Filament checks [resource access](overview#authorizing-resource-access) before s
 
 If you omit `index`, Filament leaves the resource out of navigation. Resources have no pages by default. You can still read their records and [enable the API](api).
 
+## Managing records in dialogs
+
+For a simple resource, register `ManageRecords` as `index` instead and manage every record on that page. The [create](../actions/create), [view](../actions/view), [edit](../actions/edit) and [delete](../actions/delete) actions open dialogs:
+
+```php
+use Filament\Actions\CreateAction;
+use Filament\Actions\DeleteAction;
+use Filament\Actions\EditAction;
+use Filament\Actions\ViewAction;
+use Filament\Resources\Pages\ManageRecords;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
+
+public function getActions(): array
+{
+    return [
+        CreateAction::make(),
+        ViewAction::make(),
+        EditAction::make(),
+        DeleteAction::make(),
+    ];
+}
+
+public function configureTable(Table $table): Table
+{
+    return $table
+        ->columns([TextColumn::make('name')])
+        ->recordActions([
+            $this->getAction('view'),
+            $this->getAction('edit'),
+            $this->getAction('delete'),
+        ]);
+}
+
+public function getPages(): array
+{
+    return [
+        'index' => ManageRecords::route('/')
+            ->headerActions([$this->getAction('create')]),
+    ];
+}
+```
+
+`ManageRecords` is a list page without breadcrumbs. Dialogs use the same authorization, hooks, notifications and [conflict protection](overview#protecting-editors-against-conflicts) as the resource's [create](creating-records) and [edit](editing-records) pages. After a save, Filament refreshes the table and keeps its tab, filters, sort order and page.
+
+You may register any of those pages alongside `ManageRecords`, for example a full `edit` page with a view dialog. On any resource list page, clicking a row opens its `view` action, or its `edit` action when it has no `view` action, unless the table has a record URL or `recordAction()`, or a `view` page links the row. Use [`recordAction()`](../tables/actions#opening-an-action-when-a-row-is-clicked) to choose another action, or `recordAction(null)` to turn this off.
+
+### Linking to a record's dialog
+
+Link to a row action's dialog with `tableAction` and `tableActionRecord`, or to a header action's dialog with `action`:
+
+```php
+use App\Models\Project;
+use Filament\Resources\Resource;
+
+function projectDialogLinks(Resource $projects, Project $project): array
+{
+    return [
+        'edit' => $projects->getUrl(parameters: ['tableAction' => 'edit', 'tableActionRecord' => $project->getKey()]),
+        'create' => $projects->getUrl(parameters: ['action' => 'create']),
+    ];
+}
+```
+
+The dialog opens even when the record is on another page of the table, as long as its default tab and filters include the record. The link only opens it, and Filament checks access to the record and action first. To stop an action opening from a URL, use [`openFromUrl(false)`](../actions/modals#opening-an-action-from-a-url).
+
 ## Using tabs to filter the records
 
 Override `getTabs()` on a `ListRecords` page to display tabs above the table. Use `list()` to select a [named list](overview#defining-named-lists), or `modifyQueryUsing()` to narrow the query:
@@ -90,6 +156,8 @@ ListTab::make()
 Each badge runs a count query, even with simple or cursor pagination. Omit `badge()` or pass `false` to skip the count.
 
 <DynamicSetting language="php" methods="badge()" expressions="none" />
+
+When the table uses [`realtime()`](../tables/overview#refreshing-live-lists) or [`poll()`](../schemas/polling), the counts refresh for each viewer.
 
 ### Setting the default active tab
 

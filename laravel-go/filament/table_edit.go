@@ -55,7 +55,9 @@ func newTableEditor[T any](resource *Resource[T], key string) *tableEditor {
 
 			return resource.AuthorizeEdit(ctx, record)
 		})
-		mapping.editResource = resource
+		if resource != nil {
+			mapping.editResource = resource.recordsForActions()
+		}
 
 		return mapping.form().save(ctx, []Component{field}, true)
 	}
@@ -170,6 +172,9 @@ func (t *Table) updateTableColumnState(ctx *Context, input map[string]any) (any,
 	result, err := t.refreshEditedRecord(ctx, arguments, key)
 	if err != nil {
 		return nil, unconfirmedColumnSave(ctx, name, err)
+	}
+	if selected.selection.links != nil {
+		result["reload"] = true
 	}
 
 	return result, nil

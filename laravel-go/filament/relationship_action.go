@@ -34,18 +34,15 @@ func init() {
 			heading: NewProp[string](func(ctx *Context) (string, error) {
 				return localization.Get(ctx, prefix+"modal.heading", "label", str.Headline(str.Singular(name))), nil
 			}),
-			bind: func(source ActionSource, template *Action) registeredAction {
-				resource, ok := source.(interface {
-					bindRelationshipAction(*Action, reflect.Type, *fields.RecordSelect) registeredAction
-				})
-				if !ok || name == "" {
-					panic("filament: register a named relationship on its parent resource")
+			buildPicker: func(template *Action) (reflect.Type, *fields.RecordSelect) {
+				if name == "" {
+					panic("filament: provide a relationship name")
 				}
 				if using := template.resourceAction.using; using != nil && reflect.TypeOf(using).In(1) != reflect.PointerTo(related) {
 					panic("filament: Using must match the relationship's related model")
 				}
 
-				return resource.bindRelationshipAction(template, parent, build())
+				return parent, build()
 			},
 		}
 	}
@@ -79,7 +76,7 @@ func (a *resourceAction) configureRelationshipModal(modal *modalSettings, trigge
 	modal.extraFooterActions = append(slices.Clip(modal.extraFooterActions), button)
 }
 
-func (r *Resource[T]) bindRelationshipAction(template *Action, parent reflect.Type, picker *fields.RecordSelect) registeredAction {
+func (r *modelRecords[T]) bindRelationshipAction(template *Action, parent reflect.Type, picker *fields.RecordSelect) registeredAction {
 	if parent != reflect.TypeFor[T]() {
 		panic("filament: the relationship parent must match the resource's model type")
 	}
@@ -95,7 +92,7 @@ func (r *Resource[T]) bindRelationshipAction(template *Action, parent reflect.Ty
 	}
 	action := template.resourceAction
 	action.picker = picker
-	registered := r.bindResourceAction(template, r.AuthorizeView, Method{writes: true, call: func(ctx *Context, data map[string]any) (any, error) {
+	registered := r.bindResourceAction(template, r.authorizeView, Method{writes: true, call: func(ctx *Context, data map[string]any) (any, error) {
 		if ctx.mount["another"] == true {
 			allowed, err := picker.Another.(Prop[bool]).Resolve(ctx)
 			if err != nil {
@@ -119,14 +116,18 @@ func (r *Resource[T]) bindRelationshipAction(template *Action, parent reflect.Ty
 		}
 		// The changed link may itself provide tenant ownership on either side.
 		return checkRelationshipOwnership(func() error {
-			if r.isScopedToTenant {
-				ownership, err := ownershipFor[T](tenant, r.ownership)
-				if err != nil {
-					return err
-				}
-				if err := ownership.check(ctx, &parent, true); err != nil {
-					return err
-				}
+			var ownership *tenantOwnership[T]
+			var err error
+			if r.host == nil {
+				ownership, err = scopedOwnership[T](ctx)
+			} else {
+				ownership, err = r.host.tenantOwnership(ctx)
+			}
+			if err != nil {
+				return err
+			}
+			if err := ownership.check(ctx, &parent, true); err != nil {
+				return err
 			}
 			if _, scoped := tenant.panel.tenancy.scopedModels[picker.Related]; scoped {
 				return checkRelated()
@@ -144,7 +145,7 @@ func (r *Resource[T]) bindRelationshipAction(template *Action, parent reflect.Ty
 		}
 		registered.binding.runAPI = func(ctx context.Context, key string, input map[string]any, identifier *string, _ string) (actionAPIResult, error) {
 			var output actionAPIResult
-			completed, err := action.definition.runRelationship(ctx, r, key, input, identifier, &output)
+			completed, err := action.definition.runRelationship(ctx, r.host, key, input, identifier, &output)
 			if err == nil {
 				_, err = output.project(ctx, template, completed)
 			}
@@ -170,21 +171,22 @@ func (a *Action) runRelationship[T any](ctx context.Context, resource *Resource[
 		button = a
 	}
 
-	return runActionTransaction(ctx, func(transaction context.Context) (bool, error) {
-		// A caller may already have a form with the same key in this request.
-		previous := memoOf(transaction)
-		transaction = withMemo(transaction)
-		if previous != nil {
-			memo := memoOf(transaction)
-			memo.request, memo.panel, memo.page = previous.request, previous.panel, previous.page
-		}
-		here := newContext(transaction, nil)
+	record, err := button.submitRelationship[T](ctx, registered, key, data, identifier, output)
+
+	return record != nil, err
+}
+
+func (button *Action) submitRelationship[T any](ctx context.Context, registered registeredAction, key any, data map[string]any, identifier *string, output *actionAPIResult) (*T, error) {
+	template := registered.template
+
+	return runActionTransaction(ctx, func(transaction context.Context) (*T, error) {
+		here := newContext(withActionMemo(transaction), nil)
 		if err := template.resourceAction.prepare(here, key, identifier); err != nil {
-			return false, err
+			return nil, err
 		}
 		if button.authorize != nil {
 			if err := button.authorize(here); err != nil {
-				return false, err
+				return nil, err
 			}
 		}
 		record := here.subjectInstance().(*T)
@@ -196,19 +198,19 @@ func (a *Action) runRelationship[T any](ctx context.Context, resource *Resource[
 				data, err = template.api.mapInput(here, data)
 			}
 			if err != nil {
-				return false, err
+				return nil, err
 			}
 		}
 		if output == nil || template.api.inputUsing != nil {
 			// Direct callers and input mappers may supply typed lists instead of decoded JSON.
 			data, err = wire.Object(data)
 			if err != nil {
-				return false, err
+				return nil, err
 			}
 		}
 		schema, err := button.actionSchema.Resolve(here)
 		if err != nil {
-			return false, err
+			return nil, err
 		}
 		form := NewForm("form").Subject(NewSubject[T]().ResolveUsing(func(*Context) (*T, error) { return record, nil })).Schema(schema).SubmitDirectly(true)
 		form.submitUsing = func(ctx *Context) (any, error) {
@@ -225,13 +227,16 @@ func (a *Action) runRelationship[T any](ctx context.Context, resource *Resource[
 		if err := form.submitOnce(here, "form", data); err != nil {
 			if value, _ := data["recordId"].(string); value != "" && !template.resourceAction.picker.Linking() {
 				if invalid, ok := errors.AsType[*web.InputError](err); ok && len(invalid.Fields.Messages("recordId")) != 0 {
-					return false, resourceActionFailure{cause: err}
+					return nil, resourceActionFailure{cause: err}
 				}
 			}
 
-			return false, err
+			return nil, err
+		}
+		if here.actionFeedback.outcome != "" {
+			return nil, nil
 		}
 
-		return here.actionFeedback.outcome == "", nil
+		return record, nil
 	})
 }

@@ -203,6 +203,8 @@ export function BillingPanel({ active, open, schema }: {
 
 For a tab list, use the built-in `tabs` renderer with keyed `tab` children. `TabsProps` configures the group and `TabProps` configures each header. Each tab's `schema` contains its panel content.
 
+Set `tabQueryStringKey` to the query parameter that stores the selected tab. Set `tabQueryStringHistory` to `true` to add a browser history entry when the user selects a tab.
+
 If you set `lazyLoadedBadge` on a tab, provide a `getBadge` method on that tab. Return `PreparedProps<TabBadgeProps>` with `props` and any `expressions` the browser should follow.
 
 ### Arranging children with flex
@@ -455,7 +457,7 @@ In a custom interface, read `AgentWorkspaceContext` from `@filament-hq/ui/react`
 
 Use `useComponentMethod('filament:agent')` in the topbar. Pass the current `scope` from `AgentProps` with every request:
 
-- `call('list', { scope, page }, signal)` returns up to 25 conversations and `hasMore`. Pages start at `1`. Each item includes `id`, `title`, `preview`, `shared` and `updatedAt`.
+- `call<AgentConversationList>('list', { scope, page }, signal)` returns up to 25 conversations and `hasMore`. Pages start at `1`. Each item includes `id`, `title`, `preview`, `shared` and `updatedAt`. A delegated task also includes `taskStatus`.
 - `call<AgentConversation>('open', { scope, id }, signal)` checks access and returns the conversation without prompting the agent. Reopen it before displaying messages or applying a suggestion.
 - `call('view', { scope, id, message, view }, signal)` must return `{ available: true }` before each live read. Pass the zero-based positions in `messages` and `views`. Hide the view if the check fails or the entry is `null`. An entry with `result: true` is a saved analysis, not a live view.
 - `write('send', { scope, source: source.key, question })` starts a private conversation. To continue, include its `id` and `revision`. Use the returned `result` as the next `AgentConversation`. Never resend automatically after an error.
@@ -466,7 +468,7 @@ For a new private conversation, preselect available `source.choices` whose keys 
 
 Send only the user's selected keys in `choices`, with current-page draft values in `draft` keyed by choice key. Keep values out of `question`. The agent can request them with `readContext`. Show each answer's `coverage`, excluding tools with `ran: false`.
 
-Only offer tools and tables from the original page. For a selected table on that page, pass `tables[choice.key]` from `workspace.tables.get(choice.component)?.read()` when available. This includes applied filters and sorting, never rows or pending edits.
+Only offer tools and tables from the original page. A tool with `changes: true` saves records as soon as the agent calls it, so tell users before they select it. For a selected table on that page, pass `tables[choice.key]` from `workspace.tables.get(choice.component)?.read()` when available. This includes applied filters and sorting, never rows or pending edits.
 
 Before reading or changing a draft, match the attachment's `key` or suggestion's `choice` to a current `source.choices` entry. The same form and field names may refer to a different record.
 
@@ -477,6 +479,25 @@ Show the change with **Undo**. Restore the original value only in the same unsav
 To start a shared conversation, send `audience: source.audience.key` with a new question and no choices or private history. Never send choices on subsequent shared turns.
 
 Treat conversations with `readOnly` or a `revision` of `0` as read-only. Apply a suggestion only if the reopened conversation's `revision` matches the one reviewed and its `origin` matches the current `source.key`. If the page value changed, ask the user to review and confirm again.
+
+### Delegating tasks
+
+When `source.tasks` is present, offer **Delegate task** separately from chat. Start a private task with `write('delegate', { scope, source: source.key, question, choices, actions })` and use the response's `result` as the next `AgentConversation`.
+
+Send up to 50 distinct `page`, `record`, `selection` and `tool` keys selected from `source.choices`. Exclude `askUser` and `requestAction`, draft values and table state. Let the user select up to 50 distinct actions from `source.tasks.actions`.
+
+For shared tasks, show `source.tasks.audience.names` before the user types. Send `audience: source.tasks.audience.key` with empty `choices` and `actions`. Everyone listed can see the whole request, questions, replies and results, not just the assistant's answers.
+
+When `AgentConversation.task` is present, display its `request`, `requester`, `status`, `questions` and `result` instead of chat messages. Show the other participants from `audience`. Refresh with `open`, never by repeating a write.
+
+For each write, pass `scope` from `AgentProps` and `id` and `revision` from the current conversation. Use the response's `result` as the next `AgentConversation`:
+
+- While `waiting`, send `answer` with the user's `answer` only when `task.canAnswer` is true, even if `readOnly` is true. The requester can use `assign` with an `assignee` key from `task.assignees`.
+- While `confirming`, show the requester `task.confirmation.action`, `target` and `input` before offering `confirm` or `decline`. Display each field's JSON text verbatim to preserve large numbers. Don't send the inputs back.
+- While awaiting `review`, the requester can use `resume` to check the decision. This doesn't approve the action.
+- The requester can use `cancel` to request a stop. Show `cancelling` as pending until the server reports `stopped` or another final status.
+
+Show `task.operations` separately. An `accepted` action can continue after the task stops. An `unknown` or `unavailable` outcome isn't evidence that the action failed.
 
 ## Shipping components in a package
 

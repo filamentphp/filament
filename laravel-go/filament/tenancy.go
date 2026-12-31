@@ -48,6 +48,7 @@ type panelTenancy struct {
 	scopedModels                       map[reflect.Type]string
 	middleware                         []web.Middleware
 	identify                           func(*web.Request, *Panel, any, string) (*identifiedTenant, error)
+	verify                             func(context.Context, *Panel, any, any) (*identifiedTenant, error)
 	resolve                            any
 }
 
@@ -82,6 +83,7 @@ func (p *Panel) Tenant[T any]() *Panel {
 		p.tenancy.keyColumn = keyColumn[T](key)
 	}
 	p.tenancy.identify = identifyTenant[T]
+	p.tenancy.verify = verifyTenantRecord[T]
 	p.tenancy.menuProps = tenantMenu[T]
 	p.tenancy.slug = ""
 	p.tenancy.relationship = ""
@@ -94,6 +96,7 @@ func (p *Panel) WithoutTenant() *Panel {
 	p.tenancy.model = nil
 	p.tenancy.keyColumn = ""
 	p.tenancy.identify = nil
+	p.tenancy.verify = nil
 	p.tenancy.slug = ""
 	p.tenancy.relationship = ""
 
@@ -426,20 +429,44 @@ func identifyTenant[T any](r *web.Request, panel *Panel, user any, key string) (
 	if err != nil || record == nil {
 		return nil, err
 	}
+
+	return verifyTenant(r, panel, member, record, key, key == "" || settings.resolve != nil)
+}
+
+// verifyTenantRecord checks that the user may access a tenant that the
+// application passed, such as for agent tools outside the panel's pages.
+func verifyTenantRecord[T any](ctx context.Context, panel *Panel, user, tenant any) (*identifiedTenant, error) {
+	record, ok := tenant.(*T)
+	if !ok {
+		return nil, fmt.Errorf("filament: panel %q has tenants of type %v, not %T", panel.id, reflect.TypeFor[*T](), tenant)
+	}
+	member, ok := user.(HasTenants[T])
+	if !ok {
+		return nil, nil
+	}
+
+	return verifyTenant(ctx, panel, member, record, "", true)
+}
+
+// verifyTenant checks the user's membership of the tenant identified by key,
+// reloading the stored tenant first when reload is true.
+func verifyTenant[T any](ctx context.Context, panel *Panel, member HasTenants[T], record *T, key string, reload bool) (*identifiedTenant, error) {
+	settings := panel.tenancy
+	column := settings.slugAttribute()
 	id, keyColumn, err := tenantIdentity(record)
 	if err != nil || id == nil {
 		return nil, err
 	}
-	if key == "" || settings.resolve != nil {
+	if reload {
 		// tenantquery:allow model.Find: Check membership against the stored tenant, not the callback's copy.
-		stored, err := model.Find[T](r, id)
+		stored, err := model.Find[T](ctx, id)
 		if err != nil {
 			return nil, err
 		}
 		record = &stored
 	}
 	candidate := *record
-	if allowed, err := member.CanAccessTenant(r, &candidate); !allowed || err != nil {
+	if allowed, err := member.CanAccessTenant(ctx, &candidate); !allowed || err != nil {
 		return nil, err
 	}
 	tenant := &identifiedTenant{panel: panel, record: record, key: id, column: keyColumn, path: panel.path}
@@ -470,7 +497,7 @@ func identifyTenant[T any](r *web.Request, panel *Panel, user any, key string) (
 		if settings.domain == "" {
 			tenant.path = panel.tenantPrefix(panel.path) + url.PathEscape(slug)
 		} else {
-			tenant.path, err = urls.Route(r, "filament."+panel.id+".tenant", "tenant", slug)
+			tenant.path, err = urls.Route(ctx, "filament."+panel.id+".tenant", "tenant", slug)
 			if err != nil {
 				return nil, err
 			}

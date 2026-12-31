@@ -20,10 +20,14 @@ mod inspection;
 pub mod pages;
 mod pagination;
 #[cfg(feature = "database")]
+mod parent_resource_registration;
+#[cfg(feature = "database")]
 mod reads;
 mod record_list;
 #[cfg(feature = "database")]
 mod record_selection;
+#[cfg(feature = "database")]
+pub mod relation_managers;
 pub(crate) mod search;
 #[cfg(feature = "database")]
 pub(crate) mod source;
@@ -86,6 +90,8 @@ use crate::tables::{Direction, PaginationMode, RecordGroup};
 use crate::{Context, Page, Schema};
 #[cfg(feature = "database")]
 pub use api::Api;
+#[cfg(feature = "agents")]
+pub(crate) use api::tools::{Operation as ToolOperation, Spec as ToolSpec};
 #[cfg(feature = "database")]
 pub(crate) use api::{MEDIA_TYPE, Write, is_json_api_attribute, open_api, valid_segment};
 #[cfg(feature = "database")]
@@ -96,23 +102,32 @@ pub use attribute_name::{AttributeName, IntoAttributeNames, IntoRequirements};
 #[cfg(feature = "database")]
 pub(crate) use data_source::panel_routes as data_routes;
 #[cfg(feature = "database")]
+pub(crate) use data_source::record_key;
+#[cfg(feature = "database")]
 pub use data_source::{DataSource, DataSourceOptions};
 #[cfg(feature = "database")]
 pub use display::IntoRelationships;
 #[cfg(feature = "database")]
-pub(crate) use display::{Aggregate, DisplayPlan, DisplaySource};
+pub(crate) use display::{Aggregate, DisplayPlan, DisplaySource, Relationships};
 #[cfg(feature = "database")]
 pub use pagination::RecordPage;
 pub(crate) use pagination::{CursorScope, Pagination};
 #[cfg(feature = "database")]
+pub use parent_resource_registration::{ParentResource, ParentResourceRegistration};
+#[cfg(feature = "database")]
 pub(crate) use reads::DefaultList;
 #[cfg(feature = "database")]
-pub use record_list::Paginate;
+pub(crate) use record_list::is_summary_id;
+#[cfg(feature = "database")]
+pub(crate) use record_list::{
+    GroupValues, GroupWindow, ListQuery, ListSource, ListSummaries, ReadWithSummaries,
+    RequestedSummaries, SummaryDisplay,
+};
 pub(crate) use record_list::{Grouping, GroupingRequest};
 pub use record_list::{IntoDefaultGroup, IntoDefaultSort, IntoGroups, RecordList};
-pub(crate) use record_list::{ListLayers, ResolvedList, Sort};
 #[cfg(feature = "database")]
-pub(crate) use record_list::{ListQuery, ListSource};
+pub use record_list::{IntoSummaryIds, Paginate, Summarize};
+pub(crate) use record_list::{ListLayers, ResolvedList, Sort};
 #[cfg(feature = "database")]
 pub(crate) use record_selection::{
     Destinations, Selectable, SelectionValues, Targets, selection_limit,
@@ -169,6 +184,10 @@ type Version<M, A> = Box<dyn Fn(&A, &M) -> laravel::Result<Value> + Send + Sync>
 type ConfigureTable<A> = Arc<dyn Fn(Table<A>) -> Table<A> + Send + Sync>;
 #[cfg(feature = "database")]
 type EmbeddedTable<M, A> = for<'a> fn(&'a Resource<M, A>, &'a Context) -> BoxFuture<'a, Schema>;
+/// The list channel of the resource with this slug, or `None` for a viewer who can't view its
+/// records.
+#[cfg(feature = "database")]
+pub(crate) type ListChannel = for<'a> fn(&'a Context, &'a str) -> BoxFuture<'a, Option<String>>;
 #[cfg(feature = "database")]
 type AuthorizeResource<A> = Box<dyn Fn(&A) -> BoxFuture<'_, Access> + Send + Sync>;
 #[cfg(feature = "database")]
@@ -209,6 +228,18 @@ impl<A> From<&str> for Rule<A, String> {
 
 impl<A> From<u64> for Rule<A, u64> {
     fn from(value: u64) -> Self {
+        Self(Box::new(move |_| value), Some(value))
+    }
+}
+
+impl<A> From<u32> for Rule<A, u32> {
+    fn from(value: u32) -> Self {
+        Self(Box::new(move |_| value), Some(value))
+    }
+}
+
+impl<A> From<usize> for Rule<A, usize> {
+    fn from(value: usize) -> Self {
         Self(Box::new(move |_| value), Some(value))
     }
 }
@@ -276,6 +307,7 @@ pub trait ResourceRecord: Clone + Send + Sync + 'static {
     type Id: fmt::Debug + Send + Sync;
     type Provider: Send + Sync;
     type Mapping: Clone + Default + Send + Sync;
+    type Parent<A>: Send + Sync;
 
     fn hooks(mapping: &mut Self::Mapping) -> &mut crate::actions::WriteHooks<Self>;
 
@@ -310,6 +342,7 @@ impl<M: Model> ResourceRecord for M {
     type Id = M::Key;
     type Provider = fn() -> Builder<M>;
     type Mapping = ModelPersistence<M>;
+    type Parent<A> = ParentResourceRegistration<M, A>;
 
     fn hooks(mapping: &mut Self::Mapping) -> &mut crate::actions::WriteHooks<Self> {
         &mut mapping.hooks
@@ -323,9 +356,10 @@ pub struct Resource<M: ResourceRecord, A> {
     pub(crate) slug: String,
     pages: pages::Pages<M, A>,
     query: M::Provider,
+    parent: Option<M::Parent<A>>,
     is_scoped_to_tenant: bool,
     tenant_relationship: Option<String>,
-    tenant_registration: OnceLock<Option<Weak<Self>>>,
+    pub(crate) registration: Arc<OnceLock<(Weak<Self>, bool)>>,
     scopes: Vec<Scope<M, A>>,
     form: Schema,
     infolist: Schema,
@@ -342,8 +376,10 @@ pub struct Resource<M: ResourceRecord, A> {
     queryable_relationships: Option<Rule<A, display::Relationships<M>>>,
     table: Option<(Arc<Table<A>>, ConfigureTable<A>)>,
     embedded_table: Option<EmbeddedTable<M, A>>,
+    list_channel: Option<ListChannel>,
     table_access: Option<ResolveAccess<A>>,
-    list: Option<Arc<RecordList<A>>>,
+    page_table: Option<fn(&Self) -> Table<A>>,
+    pub(crate) list: Option<Arc<RecordList<A>>>,
     lists: BTreeMap<&'static str, Arc<RecordList<A>>>,
     pub(crate) actions: Actions,
     pub(crate) create_write: Option<Arc<M::Mapping>>,
@@ -351,6 +387,9 @@ pub struct Resource<M: ResourceRecord, A> {
     pub(crate) delete_write: Option<Arc<DeleteAction<M, A>>>,
     version: Option<Version<M, A>>,
     api: Option<api::Exposure<M, A>>,
+    default_api: OnceLock<Box<Api<A>>>,
+    #[cfg(feature = "agents")]
+    agent_tools: Option<api::tools::Handlers<M, A>>,
     record_title_attribute: Option<AttributeName>,
     global_search: global_search::Settings<A, M::Id>,
     data_source: Option<data_source::Exposure<M, A>>,
@@ -377,9 +416,10 @@ impl<M: ResourceRecord, A> Resource<M, A> {
             pages: pages::Pages::new(label),
             attributes: M::default_attributes(&query),
             query,
+            parent: None,
             is_scoped_to_tenant: true,
             tenant_relationship: None,
-            tenant_registration: OnceLock::new(),
+            registration: Arc::default(),
             scopes: Vec::new(),
             form: Schema::default(),
             infolist: Schema::default(),
@@ -395,7 +435,9 @@ impl<M: ResourceRecord, A> Resource<M, A> {
             queryable_relationships: None,
             table: None,
             embedded_table: None,
+            list_channel: None,
             table_access: None,
+            page_table: None,
             list: Some(Arc::new(RecordList::new())),
             lists: BTreeMap::new(),
             actions: Actions::default(),
@@ -404,6 +446,9 @@ impl<M: ResourceRecord, A> Resource<M, A> {
             delete_write: None,
             version: None,
             api: None,
+            default_api: OnceLock::new(),
+            #[cfg(feature = "agents")]
+            agent_tools: None,
             record_title_attribute: None,
             global_search: global_search::Settings::default(),
             data_source: None,
@@ -877,25 +922,51 @@ impl<M: Model, A> Resource<M, A> {
         self.table = Some((Arc::new(table), Arc::new(configure)));
         self.embedded_table = Some(|resource, context| {
             Box::pin(async move {
-                let access = resource.table_access.unwrap_or(|context| {
-                    if let Some(user) = context.request().extension::<PanelUser<A>>() {
-                        Box::pin(async move { Ok(Caller::Borrowed(&user.0)) })
-                    } else {
-                        request_extension_access(context)
-                    }
-                });
+                let access = resource.table_caller();
                 resource
                     .authorize_view_any(&*access(context).await?)
                     .await?;
                 resource.list.as_ref().or_abort(404)?;
-                let table = resource.table_for(None, access);
+                let table = resource.page_table.map_or_else(
+                    || resource.table_for(None, access),
+                    |get_table| get_table(resource),
+                );
                 if !table.is_embeddable(context).await? {
                     return Err(laravel::abort(404));
                 }
                 Ok(Schema::new([table]))
             })
         });
+        self.list_channel = Some(|context, slug| {
+            Box::pin(async move {
+                let resource = context.panel.resource::<M, A>(slug)?;
+                let access = match resource.table_caller()(context).await {
+                    Ok(access) => access,
+                    Err(error) if matches!(error.status().as_u16(), 401 | 403) => return Ok(None),
+                    Err(error) => return Err(error),
+                };
+                if !resource.can_view_any(&access).await? {
+                    return Ok(None);
+                }
+                Realtime::list_channel::<M>(context, slug).await.map(Some)
+            })
+        });
         self
+    }
+
+    /// The caller that reads the resource's table: the page's access, or else the panel user
+    /// or the request's access.
+    fn table_caller(&self) -> ResolveAccess<A>
+    where
+        A: Send + Sync + 'static,
+    {
+        self.table_access.unwrap_or(|context| {
+            if let Some(user) = context.request().extension::<PanelUser<A>>() {
+                Box::pin(async move { Ok(Caller::Borrowed(&user.0)) })
+            } else {
+                request_extension_access(context)
+            }
+        })
     }
 
     /// Removes the table, restoring key-only attributes unless they're declared.
@@ -903,6 +974,7 @@ impl<M: Model, A> Resource<M, A> {
     pub fn without_table(mut self) -> Self {
         self.table = None;
         self.embedded_table = None;
+        self.list_channel = None;
         self
     }
 
@@ -919,6 +991,7 @@ impl<M: Model, A> Resource<M, A> {
         A: Authenticatable,
     {
         self.table_for(None, request_user_access::<A>)
+            .bind_resource_actions(self)
     }
 
     /// Returns the resource's table like [`get_table()`](Self::get_table), for a named list.
@@ -933,6 +1006,7 @@ impl<M: Model, A> Resource<M, A> {
         A: Authenticatable,
     {
         self.table_for(Some(name), request_user_access::<A>)
+            .bind_resource_actions(self)
     }
 
     /// Returns the resource's table like [`get_table()`](Self::get_table), using verified
@@ -1046,15 +1120,27 @@ impl<M: Model, A> Resource<M, A> {
     where
         M: Serialize,
     {
-        let fields = if let Some(attributes) = &self.attributes {
-            Attributes::record_fields((Some(attributes), None), access, None)?
-        } else {
-            M::META
-                .columns
-                .iter()
-                .map(|column| SelectedField::new(column.field.into()))
-                .collect::<laravel::Result<_>>()?
-        };
+        Self::action_form_columns(Some(self), access, model).await
+    }
+
+    pub(crate) async fn action_form_columns(
+        resource: Option<&Self>,
+        access: &A,
+        model: &M,
+    ) -> laravel::Result<BTreeSet<&'static str>>
+    where
+        M: Serialize,
+    {
+        let fields =
+            if let Some(attributes) = resource.and_then(|resource| resource.attributes.as_ref()) {
+                Attributes::record_fields((Some(attributes), None), access, None)?
+            } else {
+                M::META
+                    .columns
+                    .iter()
+                    .map(|column| SelectedField::new(column.field.into()))
+                    .collect::<laravel::Result<_>>()?
+            };
         let published = serde_json::to_value(model.__without_relations())?;
         let denied = SelectedField::denied(&fields, Some(model)).await?;
         let mut columns = BTreeSet::new();
@@ -1247,6 +1333,12 @@ impl<M: ResourceRecord, A> Resource<M, A> {
     #[must_use]
     pub fn actions<const N: usize>(mut self, actions: [&dyn RegisteredAction<Self>; N]) -> Self {
         self.actions = Actions::new(actions);
+        for (name, action) in self.actions.iter() {
+            assert!(
+                action.parent_relationship.is_none(),
+                "configure the parent on the child resource, not the registered action [{name}]"
+            );
+        }
         self.create_write = None;
         self.edit_write = None;
         self.delete_write = None;
@@ -1297,6 +1389,17 @@ impl<M: ResourceRecord, A> Resource<M, A> {
 
 #[cfg(feature = "database")]
 impl<M: Model, A> Resource<M, A> {
+    /// Summarizes every record a list matches, such as for a widget, after the same access
+    /// rules, filters and searches as its table. Pass one summary ID for its raw value, or an
+    /// array of IDs for their values keyed by ID.
+    pub fn summarize<'a, I: IntoSummaryIds>(
+        &'a self,
+        access: &'a A,
+        ids: I,
+    ) -> Summarize<'a, M, A, I> {
+        Summarize::new(self.paginate(access), ids)
+    }
+
     pub(crate) async fn with_action_record<R>(
         &self,
         access: &A,
@@ -1341,39 +1444,20 @@ impl<M: Model, A> Resource<M, A> {
             Some(query) => query,
             None => self.scoped(access, Some(&key))?,
         };
-        // Laravel exposes the effective connection on hydrated models, not builders.
-        // Use this lookup only to locate the writer. Run on a fresh read inside the transaction.
-        let source = query
-            .clone()
-            .use_write_connection()
-            .find_or_fail(key.clone())
-            .await?;
-        let name = source.__connection().name().ok_or_else(|| {
-            laravel::Error::msg("the scoped action record has no database connection")
-        })?;
-        let connection = db::connection(name)?;
-        if bulk && connection.in_transaction() {
-            return Err(laravel::Error::msg(
-                "bulk actions require independent transactions",
-            ));
-        }
-        // Laravel reserves the SQLite writer with BEGIN IMMEDIATE. Never retry the handler.
-        connection
-            .transaction(async |_| {
-                let query = query.connection(connection.name());
-                let check = read.required || read.identifier.is_some();
-                let query = if bulk || read.lock || check {
-                    query.lock_for_update()
-                } else {
-                    query
-                };
-                let model = query.find_or_fail(key).await?;
+        let check = read.required || read.identifier.is_some();
+        crate::actions::ActionRecords::<M, A>::transaction(
+            query,
+            key,
+            bulk,
+            read.lock || check,
+            async |model| {
                 if check {
                     self.check_read_identifier(access, &model, read.identifier)?;
                 }
                 run(model).await
-            })
-            .await
+            },
+        )
+        .await
     }
 
     pub(crate) fn check_read_identifier(
@@ -1393,7 +1477,8 @@ impl<M: Model, A> Resource<M, A> {
     }
 
     pub(crate) fn tenant_resource(&self) -> Option<&Weak<Self>> {
-        self.tenant_registration.get()?.as_ref()
+        let (resource, scoped) = self.registration.get()?;
+        scoped.then_some(resource)
     }
 
     pub(crate) fn tenant_ownership(&self) -> laravel::Result<Option<TenantOwnership<M>>> {
@@ -1560,10 +1645,12 @@ pub struct RegisteredResource<Tenant = Public> {
 pub(crate) struct Registration {
     pub(crate) slug: String,
     pub(crate) model: TypeId,
+    pub(crate) observe_creates: Option<fn(&mut laravel::event::Dispatcher)>,
     #[cfg(feature = "agents")]
     pub(crate) record_target: Target,
     pub(crate) participants: BTreeMap<Option<String>, Arc<dyn Participants>>,
     pub(crate) register_list: fn(&Realtime, &Settings, &str),
+    pub(crate) list_channel: Option<ListChannel>,
     pub(crate) pages: Vec<Arc<Page>>,
     pub(crate) panels: pages::Panels,
     pub(crate) global_search: Option<global_search::Search>,
@@ -1578,16 +1665,27 @@ impl<T> RegisteredResource<T> {
         // A shared action can capture this same Arc before the panel registers it.
         assert_eq!(
             resource
-                .tenant_registration
-                .get_or_init(|| scope.as_ref().map(|_| Arc::downgrade(&resource)))
-                .is_some(),
+                .registration
+                .get_or_init(|| (Arc::downgrade(&resource), scope.is_some()))
+                .1,
             scope.is_some(),
             "use separate resources for tenant-scoped and non-tenant panels"
         );
+        let custom_create = resource.action_parent().is_some()
+            && resource.actions.iter().any(|(_, action)| {
+                matches!(
+                    action.handler_kind,
+                    Some(crate::actions::HandlerKind::Using(
+                        crate::actions::ResourceAbility::Create
+                    ))
+                )
+            });
         Self {
             registration: Registration {
                 slug: resource.slug.clone(),
                 model: TypeId::of::<M>(),
+                observe_creates: custom_create
+                    .then_some(crate::actions::CreateAction::<M>::observe_creates),
                 #[cfg(feature = "agents")]
                 record_target: record_target::<M>,
                 participants: resource.participants.clone(),
@@ -1605,6 +1703,7 @@ impl<T> RegisteredResource<T> {
                     };
                     realtime.register_list::<M>(&panel.id, slug, column);
                 },
+                list_channel: resource.list_channel,
                 pages: resource.register_pages(),
                 panels: Arc::clone(&resource.pages.panels),
                 global_search: resource.global_search.search,

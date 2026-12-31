@@ -1,7 +1,6 @@
 package filament
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,11 +10,10 @@ import (
 	"strings"
 
 	"github.com/filamentphp/filament-laravel-go/internal/localization"
-	"go.laravel.com/auth"
 	"go.laravel.com/model"
 )
 
-// Exporter declares the columns available to a resource's export actions.
+// Exporter declares the columns available to export actions.
 type Exporter interface {
 	Columns() []*ExportColumn
 }
@@ -53,12 +51,12 @@ func (c *Context) ExportOptions() map[string]any {
 	return cloneValue(options).(map[string]any)
 }
 
-// NewExportAction exports the filtered records from a resource table.
+// NewExportAction exports a model or the filtered records from a table.
 func NewExportAction() *Action {
 	return newExportAction("export", "filament-actions::export.label", false)
 }
 
-// NewExportBulkAction exports the selected records from a resource table.
+// NewExportBulkAction exports the selected records from a table.
 func NewExportBulkAction() *Action {
 	return newExportAction("exportSelected", "filament-actions::export.bulk_label", true)
 }
@@ -73,16 +71,6 @@ func newExportAction(key, label string, bulk bool) *Action {
 	action.resourceAction = &resourceAction{
 		builtIn: name,
 		failure: "filament-actions::export.notifications.failed.title",
-		bind: func(source ActionSource, template *Action) registeredAction {
-			resource, ok := source.(interface {
-				bindExport(*Action) registeredAction
-			})
-			if !ok || nilResourceDefinition(template.export.exporter) || template.retryable || template.resourceAction.using != nil {
-				panic("filament: register an export action with an exporter on a resource")
-			}
-
-			return resource.bindExport(template)
-		},
 	}
 
 	return action
@@ -204,13 +192,19 @@ func (a *Action) exportSettings() *exportSettings {
 	return a.export
 }
 
-func (r *Resource[T]) bindExport(template *Action) registeredAction {
+func (r *modelRecords[T]) bindExport(template *Action) registeredAction {
+	if nilResourceDefinition(template.export.exporter) || template.retryable || template.resourceAction.using != nil {
+		panic("filament: configure an exporter and a model or table for the export action")
+	}
 	checkExporterHooks[T](template.export.exporter)
 
 	settings := new(*template.export)
 	template.export = settings
 	template.resourceAction.heading = NewProp[string](func(ctx *Context) (string, error) {
-		return localization.Get(ctx, "filament-actions::export.modal.heading", "label", r.pluralLabel()), nil
+		if r.host == nil {
+			return localization.Get(ctx, "filament-actions::export.modal.heading", "label", localization.Get(ctx, "filament-tables::table.default_plural_model_label")), nil
+		}
+		return localization.Get(ctx, "filament-actions::export.modal.heading", "label", r.host.pluralLabel()), nil
 	})
 	template.Modal(func(modal *Modal) {
 		if modal.options["width"] == nil {
@@ -228,31 +222,16 @@ func (r *Resource[T]) bindExport(template *Action) registeredAction {
 
 		return export.form(ctx)
 	})
-	binding := receiptBinding[map[string]any, ActionReceipt]{template: template, resource: r, guard: func(ctx context.Context, _ ActionRequest[map[string]any]) (bool, error) {
-		return false, r.AuthorizeViewAny(ctx)
-	}}
-	method := Method{writes: true, call: func(ctx *Context, data map[string]any) (any, error) {
+	prepare := func(ctx *Context, data map[string]any) (exportInput, error) {
 		export, err := r.resolveExport(ctx, settings, nil)
 		if err != nil {
-			return nil, err
+			return exportInput{}, err
 		}
-		if err := export.prepare(ctx, data); err != nil {
-			return nil, err
-		}
+		err = export.prepare(ctx, data)
 
-		return pageHandlerResult(binding.invoke(ctx.Context, nil, "", func(accepted context.Context) (ActionReceipt, error) {
-			here := *ctx
-			here.Context = accepted
-
-			return startFile(&here, export.input)
-		}))
-	}}
-	registered := r.bindResourceAction(template, func(ctx context.Context, _ *T) error {
-		memo := memoOf(ctx)
-		return auth.Allow(memo != nil && memo.panel != nil && memo.panel.auth != nil && memo.panel.resources[r.slug] == r)
-	}, method)
-	registered.receipts = binding.methods(nil)
-	registered.processFile = func(ctx *Context, raw []byte) (*fileResult, error) {
+		return export.input, err
+	}
+	process := func(ctx *Context, raw []byte) (*fileResult, error) {
 		var input exportInput
 		if err := json.Unmarshal(raw, &input); err != nil {
 			return nil, err
@@ -265,7 +244,7 @@ func (r *Resource[T]) bindExport(template *Action) registeredAction {
 		return export.write(ctx)
 	}
 
-	return registered
+	return r.bindFile(template, settings.exporter, prepare, process)
 }
 
 // A mistyped optional hook would otherwise be silently skipped, even when it restricts the query.

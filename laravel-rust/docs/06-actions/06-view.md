@@ -4,7 +4,7 @@ title: View action
 
 ## Viewing a record
 
-Register `ViewAction` on a [resource](../resources/overview) and add it to a record page. When the user clicks **View**, Filament loads the record through the resource query, checks view access again and opens a modal.
+Add `ViewAction` to a [resource](../resources/overview) record page. **View** links to the resource's `view` page. If you're already on a `ViewRecord` page or haven't registered one, Filament loads the record through the resource query, checks view access again and opens a modal.
 
 ```rust
 use filament::Page;
@@ -20,17 +20,18 @@ fn projects() -> laravel::Result<Resource<Project, User>> {
         .form([
             TextInput::new(Project::name),
             TextInput::new(Project::status),
-        ])
-        .actions([&ViewAction::new()]);
+        ]);
 
     let details = Page::route("/{record}")
-        .header_actions([projects.action("view")?]);
+        .header_actions([ViewAction::new()]);
 
     Ok(projects.pages([("details", details)]))
 }
 ```
 
 You may also use a [table row](../tables/actions) or a saved [subject](../forms/subjects) instead of the page's `{record}`.
+
+Without a resource, use `ViewAction::new().record(project).schema([TextInput::new(Project::name)])`. You may also pass a callback returning a saved project to `record()`. Use `authorize()` to restrict access.
 
 The modal displays the resource's infolist without form state. Actions in the infolist keep their own authorization.
 
@@ -117,6 +118,8 @@ Resource::<Project, User>::new(Project::query)
     .actions([&ViewAction::new(), &EditAction::new()])
 ```
 
-Saving closes both dialogs. Cancelling **Edit** returns to **View**.
+On the resource list, **Edit** links to the [edit page](../resources/editing-records) if you registered one. Filament hides the link if the user can't access the page.
+
+Without an edit page, **Edit** opens a second modal. Saving closes both dialogs. Cancelling **Edit** returns to **View**.
 
 For a custom link, [customize the modal footer](modals#customizing-the-footer) and authorize the update at the destination too.

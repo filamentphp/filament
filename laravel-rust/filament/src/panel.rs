@@ -1,3 +1,5 @@
+#[cfg(feature = "agents")]
+pub(crate) mod agent_tools;
 pub mod auth;
 mod embedding;
 #[cfg(feature = "database")]
@@ -5,10 +7,12 @@ mod global_search;
 #[cfg(feature = "database")]
 pub(crate) mod inspection;
 #[cfg(feature = "database")]
-mod json_api;
+pub(crate) mod json_api;
 #[cfg(feature = "database")]
 pub(crate) mod origin;
 mod plugin;
+#[cfg(feature = "database")]
+mod realtime_navigation;
 #[cfg(feature = "database")]
 pub(crate) mod tenancy;
 
@@ -167,7 +171,11 @@ impl Panel {
                 #[cfg(feature = "database")]
                 resources: Vec::new(),
                 #[cfg(feature = "database")]
+                read_only_relation_managers: true.into(),
+                #[cfg(feature = "database")]
                 global_search: global_search::Settings::default(),
+                #[cfg(feature = "database")]
+                realtime_navigation_badges: Vec::new(),
                 #[cfg(feature = "database")]
                 tenancy: None,
                 #[cfg(feature = "database")]
@@ -217,6 +225,17 @@ impl Panel {
 }
 
 impl<User, Tenant> Panel<User, Tenant> {
+    /// Whether relation managers on View pages block writes unless overridden.
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn read_only_relation_managers_on_resource_view_pages_by_default(
+        mut self,
+        condition: impl Into<Prop<bool>>,
+    ) -> Self {
+        self.settings.read_only_relation_managers = condition.into();
+        self
+    }
+
     /// Serves the panel at another path, such as `/` or `/app`. It gets a leading `/` and loses
     /// any trailing one.
     #[must_use]
@@ -641,7 +660,11 @@ pub(crate) struct Settings {
     #[cfg(feature = "database")]
     pub(crate) resources: Vec<Registration>,
     #[cfg(feature = "database")]
+    pub(crate) read_only_relation_managers: Prop<bool>,
+    #[cfg(feature = "database")]
     global_search: global_search::Settings,
+    #[cfg(feature = "database")]
+    realtime_navigation_badges: Vec<String>,
     #[cfg(feature = "database")]
     tenancy: Option<tenancy::Tenancy>,
     #[cfg(feature = "database")]
@@ -786,6 +809,18 @@ impl Settings {
         .await
     }
 
+    async fn navigation_props(
+        &self,
+        context: &Context,
+        page: &Page,
+    ) -> laravel::Result<Vec<GroupProps>> {
+        let path = self.current_path(context.request());
+        self.navigation(context)
+            .await?
+            .props(page, path, context, &self.collapsible_navigation_groups)
+            .await
+    }
+
     fn brand_name(&self) -> String {
         self.brand_name
             .clone()
@@ -866,13 +901,13 @@ impl Settings {
                     .map(|agent| agent.props()),
                 None => None,
             },
+            #[cfg(feature = "database")]
+            realtime_navigation_badges: match current {
+                Some(page) => context.realtime_navigation_subscriptions(page).await?,
+                None => Vec::new(),
+            },
             navigation: match current {
-                Some(page) => {
-                    self.navigation(context)
-                        .await?
-                        .props(page, path, context, &self.collapsible_navigation_groups)
-                        .await?
-                }
+                Some(page) => self.navigation_props(context, page).await?,
                 None => Vec::new(),
             },
             top_navigation: show_navigation && self.top_navigation.resolve(context).await?,
@@ -1015,6 +1050,19 @@ impl Settings {
         }
 
         #[cfg(feature = "database")]
+        for slug in &self.realtime_navigation_badges {
+            if !self
+                .resources
+                .iter()
+                .any(|resource| resource.slug == *slug && resource.list_channel.is_some())
+            {
+                problems.push(format!(
+                    "{panel}: realtime_navigation_badges() requires a registered model-backed resource with a table, not [{slug}]"
+                ));
+            }
+        }
+
+        #[cfg(feature = "database")]
         if let Some(tenancy) = &self.tenancy {
             tenancy
                 .pages
@@ -1104,6 +1152,9 @@ fn register_resources<User>(
     accounts: Option<&Arc<Accounts<User>>>,
 ) {
     for resource in &panel.resources {
+        if let Some(observe) = resource.observe_creates {
+            observe(app.events());
+        }
         resource.panels.lock().expect("resource panels").insert(
             panel.id.clone(),
             (Arc::downgrade(&panel), app.config().app.url.clone()),
@@ -1261,6 +1312,8 @@ impl Context {
                     .any(|registered| std::ptr::eq(registered.as_ref(), page)))
         {
             origin::remember(&mut request, page);
+        } else if panel.has_action_pages() {
+            origin::remember_viewer(&mut request);
         }
         #[cfg(feature = "database")]
         request
@@ -1321,6 +1374,8 @@ impl<User: Clone + Send + Sync + 'static, Tenant: Clone + Send + Sync + 'static>
         });
 
         app.singleton(|_| async { Ok(PanelIds::default()) });
+        #[cfg(feature = "agents")]
+        app.singleton(|_| async { Ok(agent_tools::ToolPanels::default()) });
         #[cfg(feature = "database")]
         {
             app.singleton(|_| async { Ok(inspection::InspectedPanels::default()) });
@@ -1473,6 +1528,12 @@ impl<User: Clone + Send + Sync + 'static, Tenant: Clone + Send + Sync + 'static>
             app.resolve::<inspection::InspectedPanels>().await?.insert(
                 inspection::InspectedPanel::new(Arc::new(panel.clone()), accounts.clone()),
             );
+            #[cfg(feature = "agents")]
+            if !panel.resources.is_empty() {
+                app.resolve::<agent_tools::ToolPanels>()
+                    .await?
+                    .insert(Arc::new(panel.clone()), accounts.clone().map(Arc::new))?;
+            }
             #[cfg(feature = "database")]
             if let Ok(realtime) = app.resolve::<Realtime>().await {
                 for resource in &panel.resources {
@@ -1554,6 +1615,13 @@ fn form_header(request: &Request) -> laravel::Result<Option<Cow<'_, str>>> {
 }
 
 /// Returns `None` for a successful direct submission so the route can choose its redirect.
+#[cfg_attr(
+    feature = "database",
+    expect(
+        clippy::too_many_lines,
+        reason = "one match routes every panel-level component before the page's own"
+    )
+)]
 async fn dispatch(
     page: &Page,
     context: &Context,
@@ -1636,6 +1704,14 @@ async fn dispatch(
         }
         #[cfg(feature = "database")]
         ("filament:globalSearch", _) => return Err(laravel::abort(404)),
+        #[cfg(feature = "database")]
+        (realtime_navigation::COMPONENT, Dispatch::Page) => {
+            return realtime_navigation::respond(context, page, input)
+                .await
+                .map(Some);
+        }
+        #[cfg(feature = "database")]
+        (realtime_navigation::COMPONENT, _) => return Err(laravel::abort(404)),
         #[cfg(feature = "agents")]
         ("filament:agent", Dispatch::Page) => {
             return Box::pin(Conversations::respond(context, page, input))
@@ -1781,6 +1857,9 @@ struct PanelProps {
     #[cfg(feature = "agents")]
     #[serde(skip_serializing_if = "Option::is_none")]
     agent: Option<Value>,
+    #[cfg(feature = "database")]
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    realtime_navigation_badges: Vec<Subscription>,
     navigation: Vec<GroupProps>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     top_navigation: bool,

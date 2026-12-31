@@ -22,12 +22,12 @@ Follow the [installation guide](docs/01-introduction/02-installation.md) to add 
 - [Subjects](docs/04-forms/07-subjects.md) and [Eloquent persistence](docs/04-forms/08-persistence.md) for records, owned relationships and linked records
 - [Real-time updates](docs/03-schemas/07-realtime.md) for read-only components and protected edit forms bound to models or explicitly keyed subjects
 - [Polling](docs/03-schemas/08-polling.md) for timed read-only component refreshes
-- [Inbox](docs/03-schemas/09-inbox.md) for outstanding work by person or group
+- [Inbox](docs/03-schemas/09-inbox.md) for outstanding work by person or group, including review requests and delegated tasks waiting for an answer
 - [Lazy loading](docs/03-schemas/01-overview.md#lazy-loading-a-child-schema) for child schemas, read-only components and [entry values](docs/05-infolists/01-overview.md#loading-entry-state-lazily), individually or in groups
 - [Timelines](docs/03-schemas/09-timeline.md) for activity from independently authorized sources
 - [Presence](docs/03-schemas/09-presence.md) for participants on a page or record and the fields they have in focus
 - [Discussions](docs/03-schemas/10-discussions.md) for conversations on pages and records
-- [Agents](docs/02-panels/10-agents.md) for conversations with your Laravel AI SDK agent, reversible draft edits and suggestions for drafts and tables
+- [Agents](docs/02-panels/10-agents.md) for conversations and delegated tasks with your Laravel AI SDK agent, reversible draft edits and suggestions for drafts and tables
 - [Collaboration center](docs/03-schemas/11-collaboration-center.md) for joined and followed discussions, unread messages and mentions
 - [Record history](docs/03-schemas/11-record-history.md) for tracking changes and optionally restoring retained previous values through a shared action
 - [Infolists](docs/05-infolists/01-overview.md) with text entries, [icon entries](docs/05-infolists/06-icon-entry.md), [color entries](docs/05-infolists/07-color-entry.md), [key-value entries](docs/05-infolists/05-key-value-entry.md) and [repeatable entries](docs/05-infolists/03-repeatable-entry.md)
@@ -38,11 +38,12 @@ Follow the [installation guide](docs/01-introduction/02-installation.md) to add 
 - [Exports](docs/06-actions/12-export.md) of filtered or selected records to private CSV and XLSX files
 - [Approvals](docs/06-actions/09-approvals.md) that bind a reviewer's decision to one execution of a shared action, including bulk actions, actions without a record, changes the reviewer edits and applies, and standalone decisions
 - [Resources](docs/08-resources/01-overview.md) with [list pages](docs/08-resources/03-listing-records.md), [create pages](docs/08-resources/04-creating-records.md), [edit pages](docs/08-resources/05-editing-records.md), [view pages](docs/08-resources/05-viewing-records.md), [custom record pages](docs/08-resources/07-custom-pages.md), scoped lookups, readable attributes, named lists, search, filters, sorting and pagination
+- [Relation managers and relation pages](docs/08-resources/07-managing-relationships.md) for listing a record's related records
 - An opt-in [resource API](docs/08-resources/02-api.md) for reading, creating, updating and deleting records, with searchable lists and an optional OpenAPI 3.1 document for reads and shared record actions
 - [Panel inspection](docs/02-panels/08-inspection.md) of which interfaces expose each read and action, and the restrictions each applies
 - [Localization](docs/02-panels/09-localization.md) with English and Arabic translations and right-to-left layouts
 - [Data sources](docs/08-resources/04-data-sources.md) for browser reads and resources that list, read and optionally write records without a model
-- [Tables](docs/09-tables/01-overview.md) with resource lists, Eloquent queries or application records, text and custom columns, [responsive layouts](docs/09-tables/07-layout.md), [global and individual search](docs/09-tables/01-overview.md#searching-records), [filters](docs/09-tables/02-filters.md), a [query builder](docs/09-tables/03-query-builder.md), [grouping](docs/09-tables/06-grouping.md), record links and [bulk actions on resource tables](docs/09-tables/04-actions.md)
+- [Tables](docs/09-tables/01-overview.md) with resource lists, Eloquent queries or application records, text and custom columns, [responsive layouts](docs/09-tables/07-layout.md), [global and individual search](docs/09-tables/01-overview.md#searching-records), [filters](docs/09-tables/02-filters.md), a [query builder](docs/09-tables/03-query-builder.md), [grouping](docs/09-tables/06-grouping.md), record links and [bulk actions](docs/09-tables/04-actions.md)
 - [Database notifications](docs/10-notifications/02-database-notifications.md) with an unread count and optional pop-ups
 - [Broadcast notifications](docs/10-notifications/03-broadcast-notifications.md) for live pop-ups and updates to the unread count and open list
 - Testing [pages and forms](docs/11-testing/01-overview.md), [tables](docs/11-testing/03-testing-tables.md) and [actions](docs/11-testing/05-testing-actions.md) with Laravel HTTP tests

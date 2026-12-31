@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use laravel::auth::Access;
 use laravel::db::{self, Builder, Values, col};
-use laravel::model::{AnyRelation, Column, IntoKeys, JoinRows, ManyToMany, Model, Relation};
+use laravel::model::{AnyRelation, Column, ManyToMany, Model, Relation};
 use laravel::stream::TryStreamExt;
 use laravel::validation::InvalidInput;
 use laravel_core::lang;
@@ -19,6 +19,7 @@ use super::{
     SelectOptionLabel, SelectOptionPage, SelectSearch,
 };
 use crate::context::PersistenceMode;
+use crate::models::PivotKeys;
 use crate::persistence::{ModelPersistence, model::ActionForm};
 use crate::props::default_label;
 use crate::resources::{AttributeName, attribute_value};
@@ -1013,17 +1014,6 @@ async fn manage<N: Model>(
             Ok(result)
         })
         .await
-}
-
-// Laravel implements `IntoKeys` for each concrete model key, not for `Model::Key`.
-struct PivotKeys<'a, N: Model>(&'a [N::Key]);
-
-impl<N: Model> IntoKeys<N> for PivotKeys<'_, N> {
-    fn __push_keys(self, rows: &mut JoinRows<N>) {
-        for key in self.0 {
-            rows.push(key.clone());
-        }
-    }
 }
 
 async fn sync_pivot<M: Model, N: Model>(

@@ -25,7 +25,13 @@
                                             {
                                                 "key": "history",
                                                 "type": "history",
-                                                "props": { "scope": "$any" },
+                                                "props": {
+                                                    "scope": "$any",
+                                                    "realtime": {
+                                                        "channel": "$any",
+                                                        "scope": "$any"
+                                                    }
+                                                },
                                                 "nextCursor": null,
                                                 "entries": [
                                                     {

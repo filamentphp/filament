@@ -15,6 +15,7 @@ use Filament\Page;
 use Filament\Panel;
 use Filament\Resources\Attribute;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\Inbox;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Timeline;
 use Illuminate\Auth\Access\Response;
@@ -124,7 +125,7 @@ beforeEach(function (): void {
         ]),
     ]);
     $this->products = $products;
-    Panel::make('staff')->resources([$products])->pages([($this->productPage)()])->register();
+    Panel::make('staff')->resources([$products])->pages([($this->productPage)(), Page::make('inbox')->content([Inbox::make()->sources([Approvals::inbox($products)])])])->register();
     $this->path = '/staff/product';
 
     // A tenant panel signs the URL that runs component methods.
@@ -394,6 +395,15 @@ it('allows a decision without applying changes', function (string $decision, str
         ]);
     ($this->review)($id)->assertStatus(409);
 })->with([['reject', 'rejected'], ['requestChanges', 'changesRequested']]);
+
+it('offers only rejecting or requesting changes from the inbox', function (): void {
+    $id = requestCorrection($this);
+    $item = $this->get('/staff/inbox', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.schema.0');
+    $actions = json_decode(file_get_contents(__DIR__ . '/../../../conformance/approval-rounds.json'), true, flags: JSON_THROW_ON_ERROR)['inbox']['appliedByReviewerActions'];
+    expect(array_column($item['schema'], 'key'))->toBe(array_map(static fn (string $action): string => "inbox.approval-{$id}.{$action}", $actions));
+    $this->postJson('/staff/inbox', ['component' => "inbox.approval-{$id}.approve", 'method' => 'action'])->assertNotFound();
+    expect(DB::table('products')->value('price'))->toBe(89);
+});
 
 it('requires access to every form attribute to request or apply and hides unreadable changes', function (): void {
     config(['testing.hideStock' => true]);

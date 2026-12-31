@@ -199,7 +199,7 @@ On a [tenant panel](../panels/tenancy), use `filament.Tenant[Team](ctx)` in ever
 
 Enable each operation separately. `CreateUsing()` and `UpdateUsing()` return the saved record, including its key. `DeleteUsing()` returns an error if deletion fails. Edit and delete require `Records()` and enabled record lookups. To remove an operation, use `WithoutCreateUsing()`, `WithoutUpdateUsing()` or `WithoutDeleteUsing()`.
 
-Configure writes on the source, not with the action's `Using()` method. Register the corresponding built-in actions on the resource to use them in forms and the API:
+Configure writes on the source, not with the action's `Using()` method. Actions on the resource's table inherit its source, form and access checks. To share an action with the API, register it on the resource:
 
 ```go
 import (

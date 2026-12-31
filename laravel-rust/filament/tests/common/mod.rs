@@ -195,6 +195,27 @@ pub fn call(component: &str, method: &str, arguments: Value, state: Value) -> Va
     json!({ "component": component, "method": method, "arguments": arguments, "state": state })
 }
 
+/// The keys of a rendered inbox item's actions, relative to the item, in order.
+pub fn inbox_actions(item: &Value) -> Vec<String> {
+    let prefix = format!("{}.", item["key"].as_str().unwrap());
+    item["schema"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|action| {
+            let key = action["key"].as_str().unwrap();
+            key.strip_prefix(&prefix).unwrap().to_owned()
+        })
+        .collect()
+}
+
+/// The body of a request that submits the form in the modal of the action at `component`.
+pub fn submit_modal(component: &str, state: Value) -> Value {
+    let request = call("form", "submit", json!({}), state);
+    let arguments = json!({"surface": "modal", "key": "modal", "mount": {}, "request": request});
+    call(component, "applySurface", arguments, json!({}))
+}
+
 pub fn record_action_component(table: &str, key: &str, action: &str) -> String {
     let mut component = format!("{table}.recordActions-");
     for byte in key.bytes() {

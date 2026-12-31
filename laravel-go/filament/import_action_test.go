@@ -242,6 +242,40 @@ func TestImportActionProcessesTheSharedRowsOnceAndRollsBackEachFailure(t *testin
 	}
 }
 
+func TestImportActionRejectsAChangedImporterAtTheSameMount(t *testing.T) {
+	type replacement struct{ productImporter }
+	action := actions.NewImportAction()
+	client, jobs, cases := importFixture(t, action)
+	request := importRequest(client, editPage, "import", cases.CSV, cases.Mapping)
+	runImport(t, client, jobs, editPage, request, func() {
+		action.Importer(replacement{})
+	}).AssertNotFound()
+	client.AssertDatabaseHas("filament_action_receipts", db.Values{"outcome": "failure"}).
+		AssertDatabaseCount("filament_notifications", 0).AssertDatabaseCount("import_products", 1)
+}
+
+func TestImportActionInheritsResourcePoliciesWithoutRegistration(t *testing.T) {
+	allowed := true
+	products := filament.NewResource[importProduct]().Slug("products").
+		AuthorizeCreateUsing(func(context.Context) error { return auth.Allow(allowed) }).
+		Pages(map[string]*filament.Page{"index": filament.NewResourcePage("/").Content(filament.NewSchema(
+			actions.NewImportAction().Importer(productImporter{}),
+		))})
+	client := newClient(t, filament.NewPanel("admin").CanAccessPanel[projectUser](true).DatabaseNotifications(true).Resources(products)).ActingAs(&projectUser{ID: 7})
+	if err := db.Table("project_users").Insert(client.Context(), db.Values{"id": 7, "organization_id": 1, "editor": true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := model.Create(client.Context(), &importProduct{SKU: "A", Description: "original"}); err != nil {
+		t.Fatal(err)
+	}
+	jobs := queuetest.New(client)
+	const path = "/admin/products"
+	request := importRequest(client, path, "import", "SKU,Stock,Description\nA,2,Updated\nB,3,New\n", map[string]any{"sku": "SKU", "stock": "Stock", "description": "Description"})
+	runImport(t, client, jobs, path, request, func() { allowed = false }).AssertOK().
+		AssertJSONPath("result.data.rows", 1).AssertJSONPath("result.data.failed", 1)
+	client.AssertDatabaseHas("import_products", db.Values{"sku": "A", "description": "Updated"}).AssertDatabaseMissing("import_products", db.Values{"sku": "B"})
+}
+
 func TestImportActionRedactsSensitiveGuessesAndTheManualMappingButNotRepeatedErrors(t *testing.T) {
 	for _, test := range []struct{ locale, heading, message, fileName string }{
 		{"en", "error", "The row could not be saved.", "failed-rows.csv"},

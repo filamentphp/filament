@@ -1,14 +1,14 @@
 mod pages;
 
 use acme_billing::Billing;
-use filament::actions::Action;
+use filament::actions::{Action, Approvals};
 use filament::auth::AppAuthentication;
 use filament::forms::TextInput;
 use filament::navigation::NavigationGroup;
 use filament::resources::{RecordList, Resource};
-use filament::schemas::{EmptyState, Timeline};
+use filament::schemas::{EmptyState, Inbox, Timeline};
 use filament::tables::TextColumn;
-use filament::{Heroicon, History, Panel};
+use filament::{Heroicon, History, Page, Panel};
 use laravel::session::Session;
 use laravel::time::Timestamp;
 use laravel::validation::InvalidInput;
@@ -28,6 +28,7 @@ pub fn panel(upload_documents_to_s3: bool, shared_project_id: Option<u64>) -> Pa
         ]);
     let tables = pages::tables::page(&projects);
     let (products, products_page) = pages::products::resource_and_page();
+    let inbox = Page::new("inbox").content([Inbox::new().sources([Approvals::inbox(&products)])]);
     Panel::new("admin")
         .brand_name("Admin")
         .global_search_key_bindings(["command+k", "ctrl+k"])
@@ -67,6 +68,7 @@ pub fn panel(upload_documents_to_s3: bool, shared_project_id: Option<u64>) -> Pa
             pages::discussions::page().navigation_icon(Heroicon::OutlinedChatBubbleLeftRight),
             pages::collaboration_center::page().navigation_icon(Heroicon::OutlinedInbox),
             products_page.navigation_icon(Heroicon::OutlinedShoppingBag),
+            inbox.navigation_icon(Heroicon::OutlinedInboxStack),
             pages::sections::page().navigation_group("Components"),
             pages::callouts::page().navigation_group("Components"),
             pages::empty_states::page().navigation_group("Components"),

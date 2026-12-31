@@ -40,6 +40,8 @@ export interface AgentContextChoice {
     component?: string
     label: string
     editable?: true
+    /** A tool that creates or updates records. */
+    changes?: true
 }
 
 export type AgentTableChange = {
@@ -68,7 +70,58 @@ export interface AgentProps {
         choices: AgentContextChoice[]
         defaults?: string[]
         audience?: { key: string; names: string[] }
+        tasks?: {
+            actions: { key: string; label: string }[]
+            audience?: { key: string; names: string[] }
+            /** Tasks can't use the source's tools. */
+            excludesTools?: true
+        }
     }
+}
+
+export interface AgentTask {
+    request: string
+    requester: string
+    status:
+        | 'queued'
+        | 'running'
+        | 'waiting'
+        | 'confirming'
+        | 'review'
+        | 'cancelling'
+        | 'stopped'
+        | 'completed'
+        | 'failed'
+    questions: { question: string; answer?: string; answeredBy?: string }[]
+    assignee?: string
+    canAnswer?: true
+    assignees?: { key: string; name: string }[]
+    confirmation?: {
+        /** The action's label. */
+        action: string
+        target: string
+        /** Each field's label and value. Non-string values are their exact JSON so large integers keep their precision. */
+        input: { label: string; value: string }[]
+        /** Whether the action is still offered. The requester can only decline or cancel when it isn't. */
+        available: boolean
+        /** Confirming stores the input as a proposal that someone else reviews and applies. */
+        proposal?: true
+    }
+    /** Each action's label and the outcome of its request. */
+    operations: { action: string; outcome: string }[]
+    result?: string
+}
+
+export interface AgentConversationList {
+    items: {
+        id: string
+        title: string
+        preview: string
+        shared: boolean
+        updatedAt: string
+        taskStatus?: AgentTask['status']
+    }[]
+    hasMore: boolean
 }
 
 export interface AgentView {
@@ -84,6 +137,7 @@ export interface AgentConversation {
     origin: string
     audience?: string[]
     readOnly?: boolean
+    task?: AgentTask
     edits?: string[]
     attached: (AgentContextChoice & { title: string })[]
     messages: {
@@ -132,6 +186,8 @@ export interface Panel {
     notifications?: NotificationSettings
     databaseNotifications?: DatabaseNotificationsProps
     broadcastNotifications?: RealtimeSubscription
+    /** The live lists whose changes refresh the navigation, joined by the signed-in viewer. */
+    realtimeNavigationBadges?: RealtimeSubscription[]
     globalSearch?: GlobalSearchProps
     agent?: AgentProps
     /** Actions in the top bar or below a simple page. */
@@ -876,6 +932,7 @@ export interface TabsProps {
     /** One-based initial position. Defaults to the first available tab. */
     activeTab?: number
     tabQueryStringKey?: string | null
+    tabQueryStringHistory?: boolean
     persistTab?: boolean
     vertical?: boolean
     contained?: boolean
@@ -1542,7 +1599,34 @@ export type TableLayout = TableColumnVisibility & {
           ))
     )
 
-/** One page of a `table`, also returned by its `getRecords` method. */
+/** One summary value under a column. `state` is formatted text or sanitized HTML; `range` is one or two formatted endpoints. */
+export interface TableSummaryValue {
+    label?: string
+    /** Keep the label for assistive technology but hide it visually. */
+    labelHidden?: true
+    state?: TextContent | null
+    /** Sanitizes a string `state` and renders it as HTML. */
+    html?: true
+    /** Converts a string `state` from Markdown before sanitizing it. Comes with `html`. */
+    markdown?: true
+    range?: string[]
+    /** Localize already rounded, ungrouped decimal text in `state` or each `range` endpoint in the browser. */
+    numberLocale?: string
+    /** ISO 4217 code for a localized monetary amount. */
+    currency?: string
+    /** Text before each localized number. Comes with `numberLocale`. */
+    prefix?: string
+    /** Text after each localized number. Comes with `numberLocale`. */
+    suffix?: string
+}
+
+export interface TableSummary {
+    heading: string
+    /** Summary values keyed by column name, in display order. A column without summaries has no entry. */
+    columns: Record<string, TableSummaryValue[]>
+}
+
+/** One page of a `table`, also returned by its `getRecords` method. Its `getRecord` method returns one row by `key`, from any page of the filtered list when `linked` is true. */
 export type TableProps = Pagination & {
     extraAttributes?: ExtraAttributes
     heading?: TextContent
@@ -1666,6 +1750,13 @@ export type TableProps = Pagination & {
     groupingDirectionSettingHidden?: true
     groupingSettingsInDropdownOnDesktop?: true
     groupRecordsTriggerAction?: ActionTriggerProps
+    /** The page row comes first, then all records. Either may be absent. */
+    summaries?: { page?: TableSummary; all?: TableSummary }
+    /** One per group on the page that ends on it (or every group on the page with `summariesInHeader`). Match a group by `id` and `key` against `records[].group`, never by title. */
+    groupSummaries?: (TableSummary & { id: string; key: string | null })[]
+    summariesInHeader?: true
+    /** Grouped table that shows only each group's summary row, with `heading` as the group title, and no records. `records` is empty; don't show the empty state while `groupSummaries` has entries. Pagination counts groups. */
+    groupsOnly?: true
     /** Additional sort choices that have no matching column. */
     sorts?: { name: string; label: string }[]
     /** The requested column or named sort, or `null` to use the server's default order. */
@@ -1817,7 +1908,8 @@ export interface TimelineEntry {
 export interface TimelineSourcePage {
     key: string
     type: string
-    props: Record<string, FormValue>
+    /** Source-specific props. `realtime` refreshes the source after a change, through its `authorizeRealtime` method. */
+    props: Record<string, FormValue> & { realtime?: RealtimeSubscription }
     entries: TimelineEntry[]
     nextCursor: string | null
 }
@@ -1838,6 +1930,8 @@ export interface ApprovalTimelineEntryData {
     recoveryOf?: string
     /** `null` when the requester no longer exists. */
     requester: string | null
+    /** An agent made the request on the requester's behalf. */
+    agent?: true
     status: 'pending' | 'approved' | 'rejected' | 'changesRequested'
     /** A newer request replaced this one, which keeps its decision but no longer authorizes the action. */
     superseded: boolean

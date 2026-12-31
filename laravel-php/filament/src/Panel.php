@@ -28,6 +28,7 @@ use Filament\Panel\Concerns\HasMultiFactorAuthentication;
 use Filament\Panel\Concerns\HasNotifications;
 use Filament\Panel\Concerns\HasPlugins;
 use Filament\Panel\Concerns\HasProfile;
+use Filament\Panel\Concerns\HasRealtimeNavigationBadges;
 use Filament\Panel\Concerns\HasResourceApi;
 use Filament\Panel\Concerns\HasSidebar;
 use Filament\Panel\Concerns\HasTenancy;
@@ -36,6 +37,7 @@ use Filament\Panel\Concerns\HasTopNavigation;
 use Filament\Panel\Concerns\HasUnsavedChangesAlerts;
 use Filament\Resources\Pages\CreateRecord;
 use Filament\Resources\Pages\EditRecord;
+use Filament\Resources\Pages\ManageRelatedRecords;
 use Filament\Resources\Pages\Page as ResourcePage;
 use Filament\Resources\Pages\RecordPage;
 use Filament\Resources\Pages\ViewRecord;
@@ -66,6 +68,7 @@ class Panel
     use HasNotifications;
     use HasPlugins;
     use HasProfile;
+    use HasRealtimeNavigationBadges;
     use HasResourceApi;
     use HasSidebar;
     use HasTenancy;
@@ -105,6 +108,9 @@ class Panel
     /** @var list<NavigationItem> */
     protected array $navigationItems = [];
 
+    /** @var bool | Closure(mixed ...): bool */
+    protected bool | Closure $hasReadOnlyRelationManagersOnResourceViewPagesByDefault = true;
+
     public function __construct(
         protected string $id,
     ) {
@@ -115,6 +121,18 @@ class Panel
     public static function make(string $id): static
     {
         return app(static::class, ['id' => $id]);
+    }
+
+    public function readOnlyRelationManagersOnResourceViewPagesByDefault(bool | Closure $condition = true): static
+    {
+        $this->hasReadOnlyRelationManagersOnResourceViewPagesByDefault = $condition;
+
+        return $this;
+    }
+
+    public function hasReadOnlyRelationManagersOnResourceViewPagesByDefault(): bool
+    {
+        return app(Context::class)->evaluate($this->hasReadOnlyRelationManagersOnResourceViewPagesByDefault);
     }
 
     public function getId(): string
@@ -307,6 +325,13 @@ class Panel
         $this->validateProfile($slugs);
         $this->validateTenantPages($slugs);
         $this->validateTenantMenu();
+
+        // Name a misconfigured live badge at boot instead of failing every page.
+        foreach ($this->getRealtimeNavigationBadges() as $resource) {
+            if ($this->getResource($resource)->getSource() !== null) {
+                throw new LogicException("Panel [{$this->id}] can't refresh navigation badges from data source resource [{$resource}]. Poll the page instead.");
+            }
+        }
 
         array_push($this->pages, ...array_merge(...array_values($this->pluginPages)));
 
@@ -666,6 +691,10 @@ class Panel
             $panel['broadcastNotifications'] = $subscription;
         }
 
+        if (! $page->isSimple() && $request->route('filamentPage') && ($subscriptions = $this->getRealtimeNavigationSubscriptions($context))) {
+            $panel['realtimeNavigationBadges'] = $subscriptions;
+        }
+
         if (! $page->isSimple() && $request->route('filamentPage') && $this->isGlobalSearchEnabled()) {
             $panel['globalSearch'] = ['keyBindings' => $this->getGlobalSearchKeyBindings(), 'debounce' => $this->getGlobalSearchDebounce($context)];
         }
@@ -743,7 +772,7 @@ class Panel
             return AccessResponse::denyWithStatus(401);
         }
 
-        if ($page instanceof ViewRecord && Context::currentUser() === null) {
+        if (($page instanceof ViewRecord || $page instanceof ManageRelatedRecords) && Context::currentUser() === null) {
             return AccessResponse::denyAsNotFound();
         }
 
@@ -950,14 +979,7 @@ class Panel
     public function getProps(?Page $current, bool $showActions = true): array
     {
         $showNavigation = $current !== null && ! $current->isSimple();
-        $navigation = $current === null ? [] : array_map(static fn (array $group): array => [
-            ...($group['key'] === $group['label'] ? [] : ['key' => $group['key']]),
-            ...($group['label'] === null ? [] : ['label' => $group['label']]),
-            ...($group['icon'] === null ? [] : ['icon' => static::serializeIcon($group['icon'])]),
-            ...($showNavigation && $group['group']?->isCollapsible() === false ? ['collapsible' => false] : []),
-            ...($showNavigation && $group['group']?->isCollapsed() ? ['collapsed' => true] : []),
-            'items' => array_map(static fn (NavigationItem $item): array => $item->getProps(), $group['items']),
-        ], $this->getNavigation($current));
+        $navigation = $current === null ? [] : $this->getNavigationProps($current);
 
         $actions = $showActions ? array_values(array_filter([
             $current === null || $current instanceof Auth\Pages\EditProfile || ! $this->getProfilePage()?->canAccess() ? null : $this->profileAction,
@@ -976,6 +998,25 @@ class Panel
             ...($current !== null && $this->hasUnsavedChangesAlerts() ? ['unsavedChangesAlerts' => true] : []),
             'navigation' => $navigation,
         ];
+    }
+
+    /**
+     * @internal
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function getNavigationProps(Page $current): array
+    {
+        $showNavigation = ! $current->isSimple();
+
+        return array_map(static fn (array $group): array => [
+            ...($group['key'] === $group['label'] ? [] : ['key' => $group['key']]),
+            ...($group['label'] === null ? [] : ['label' => $group['label']]),
+            ...($group['icon'] === null ? [] : ['icon' => static::serializeIcon($group['icon'])]),
+            ...($showNavigation && $group['group']?->isCollapsible() === false ? ['collapsible' => false] : []),
+            ...($showNavigation && $group['group']?->isCollapsed() ? ['collapsed' => true] : []),
+            'items' => array_map(static fn (NavigationItem $item): array => $item->getProps(), $group['items']),
+        ], $this->getNavigation($current));
     }
 
     protected static function serializeIcon(string | BackedEnum $icon): string

@@ -15,6 +15,7 @@ use Filament\Actions\DetachAction;
 use Filament\Actions\DissociateAction;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
+use Filament\Agents\ResourceTools;
 use Filament\Context;
 use Filament\Facades\FilamentHistory;
 use Filament\Facades\FilamentRealtime;
@@ -50,6 +51,7 @@ use Filament\Resources\Pages\RecordPage;
 use Filament\Resources\Pages\ViewRecord;
 use Filament\Resources\Record;
 use Filament\Resources\RecordList;
+use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Resources\Resource;
 use Filament\Schema;
 use Filament\Schemas\Components\Modal;
@@ -80,8 +82,11 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
+use Laravel\Ai\Contracts\Tool;
+use Laravel\Ai\Tools\Request as ToolRequest;
 use LogicException;
 use Symfony\Component\HttpKernel\Exception\HttpException;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 use function Filament\Testing\page;
 
@@ -152,6 +157,18 @@ class RequireTenant
     }
 }
 
+class CloseTenant
+{
+    public static bool $closed = false;
+
+    public function handle(Request $request, Closure $next): mixed
+    {
+        abort_if(static::$closed, 423);
+
+        return $next($request);
+    }
+}
+
 class Member extends User implements HasDefaultTenant, HasTenants
 {
     public array $memberships = [1, 2];
@@ -175,6 +192,7 @@ class Member extends User implements HasDefaultTenant, HasTenants
 }
 
 beforeEach(function (): void {
+    CloseTenant::$closed = false;
     $this->tenancy = json_decode(file_get_contents(__DIR__ . '/../../../conformance/tenancy.json'), true, flags: JSON_THROW_ON_ERROR);
     DB::statement('create table organizations (id integer primary key, slug text)');
     DB::table('organizations')->insert($this->tenancy['organizations']);
@@ -218,6 +236,59 @@ it('scopes source lists, lookups, options and writes to the verified tenant', fu
     $this->call('PATCH', '/api/app/south/projects/007', server: $headers, content: $edit)->assertNotFound();
     $this->call('PATCH', '/api/app/north/projects/007', server: $headers, content: $edit)->assertOk();
     expect($rows['north']['007'])->toBe(['name' => 'Orion'])->and($rows['south'])->not->toHaveKey('007');
+});
+
+it('intersects the owner’s links with the related resource’s tenant scope', function (): void {
+    DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer)');
+    DB::table('projects')->insert($this->tenancy['projects']);
+    DB::statement('create table organization_project (organization_id integer, project_id integer)');
+    DB::table('organization_project')->insert([
+        ['organization_id' => 1, 'project_id' => 11],
+        ['organization_id' => 1, 'project_id' => 12],
+    ]);
+    $projects = Resource::make(Project::class)->table(Table::make()->columns([TextColumn::make('id')]));
+    $organizations = Resource::make(Organization::class)->scopeToTenant(false)
+        ->pages(['view' => ViewRecord::route('/{record}')->content([Text::make('Organization')])])
+        ->relations(['projects' => RelationManager::make('collaborations')->relatedResource($projects)]);
+    Panel::make('app')->tenant(Organization::class, 'slug')->resources([$organizations, $projects])->register();
+
+    $load = ['component' => 'relation-projects', 'method' => 'filament:load'];
+
+    foreach (['north' => '11', 'south' => '12'] as $tenant => $key) {
+        $page = $this->get("/app/{$tenant}/organizations/1", ['X-Inertia' => 'true'])->assertOk()->json('props.page');
+        $this->postJson($page['methodsUrl'], $load)->assertOk()
+            ->assertJsonPath('result.schema.0.props.total', 1)->assertJsonPath('result.schema.0.props.records.0.key', $key);
+    }
+
+    $projects->scopeToTenant(false);
+    $url = $this->get('/app/north/organizations/1', ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
+    $this->postJson($url, $load)->assertOk()->assertJsonPath('result.schema.0.props.total', 2);
+});
+
+it('checks tenant ownership of the related record rather than the link when editing a relation manager cell', function (): void {
+    DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer, approved boolean default 0)');
+    DB::table('projects')->insert($this->tenancy['projects']);
+    DB::statement('create table organization_project (id integer primary key, organization_id integer, project_id integer)');
+    DB::table('organization_project')->insert([
+        ['id' => 31, 'organization_id' => 1, 'project_id' => 11],
+        ['id' => 32, 'organization_id' => 1, 'project_id' => 11],
+        ['id' => 11, 'organization_id' => 1, 'project_id' => 12],
+    ]);
+    $catalogue = Resource::make(Project::class)->slug('catalogue')->scopeToTenant(false)
+        ->table(Table::make()->columns([CheckboxColumn::make('approved')])->allowDuplicates());
+    $organizations = Resource::make(Organization::class)->scopeToTenant(false)
+        ->pages(['view' => ViewRecord::route('/{record}')->content([Text::make('Organization')])])
+        ->relations(['projects' => RelationManager::make('collaborations')->relatedResource($catalogue)->readOnly(false)->lazyLoaded(false)]);
+    Panel::make('app')->tenant(Organization::class, 'slug')->resources([$organizations, Resource::make(Project::class), $catalogue])->register();
+
+    $url = $this->get('/app/north/organizations/1', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.1.schema.0.props.records.2.cells.0.props.disabled', true)->json('props.page.methodsUrl');
+    $update = fn (string $key) => $this->postJson($url, [
+        'component' => 'relation-projects.catalogue', 'method' => 'updateTableColumnState', 'arguments' => ['key' => $key, 'column' => 'approved', 'input' => true],
+    ]);
+    $update('11')->assertNotFound();
+    $update('31')->assertOk()->assertJsonPath('result.record.key', '31')->assertJsonPath('result.reload', true);
+    expect(DB::table('projects')->where('approved', true)->pluck('id')->all())->toBe([11]);
 });
 
 it('creates records for the current API tenant and never edits or deletes another tenant’s records', function (): void {
@@ -638,6 +709,41 @@ it('serves the registered resource pages and rechecks access on every request', 
         ->and($projects->getUrl(panel: 'app', tenant: Organization::findOrFail(2)))->toBe('http://localhost/app/south/projects');
 });
 
+it('keeps query table tabs, related columns and bulk selections within the current tenant', function (): void {
+    DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer)');
+    DB::table('projects')->insert($this->tenancy['projects']);
+    $seen = [];
+    $table = Table::make()->query(Project::query())->columns([TextColumn::make('organization.slug')->searchable()])
+        ->paginated([1])->list(RecordList::make()->groups(['organization.slug']))
+        ->listTabs([
+            'all' => ListTab::make()->badge(),
+            'early' => ListTab::make()->modifyQueryUsing(static fn (Builder $query) => $query->where('id', 11)->orWhere('id', 12))->badge(),
+        ], default: 'all')
+        ->toolbarActions([BulkAction::make('review')->action(static function (Collection $records) use (&$seen): void {
+            $seen[] = $records->modelKeys();
+        })]);
+    Panel::make('app')->tenant(Organization::class, 'slug')->scopeModelToTenant(Project::class)
+        ->pages([Page::make('overview')->content([$table])])->register();
+    $north = $this->get('/app/north/overview', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.perPage', 1)->json('props.page.methodsUrl');
+    $south = $this->get('/app/south/overview', ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
+    $badges = ['component' => 'table', 'method' => 'getTabBadges'];
+    $this->postJson($north, $badges)->assertOk()->assertJsonPath('result', ['all' => '2', 'early' => '1']);
+    $this->postJson($south, $badges)->assertOk()->assertJsonPath('result', ['all' => '1', 'early' => '1']);
+    $token = $this->postJson($north, ['component' => 'table', 'method' => 'getRecords', 'arguments' => [
+        'tab' => 'early', 'selectAll' => true, 'grouping' => 'organization.slug', 'search' => 'north',
+    ]])->assertOk()->assertJsonPath('result.records.0.group.key', 'north')
+        ->assertJsonPath('result.recordSelection.count', 1)->json('result.recordSelection.token');
+    $run = static fn (string $tab): array => [
+        'component' => 'table.toolbarActions.review', 'method' => 'action',
+        'table' => ['component' => 'table', 'selection' => $token, 'search' => 'north', 'tab' => $tab],
+    ];
+    $this->postJson($south, $run('early'))->assertConflict();
+    $this->postJson($north, $run('all'))->assertConflict();
+    $this->postJson($north, $run('early'))->assertOk();
+    expect($seen)->toBe([[11]]);
+});
+
 it('scopes list tabs and their deferred counts to the registered resource', function (): void {
     $cases = json_decode(file_get_contents(__DIR__ . '/../../../conformance/resource-pages.json'), true, flags: JSON_THROW_ON_ERROR);
     DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer)');
@@ -832,13 +938,15 @@ it('scopes custom record pages and saves only a second edit page’s own fields'
         ->modifyQueryUsing(static fn (Builder $query): Builder => $query->whereKeyNot(13))
         ->recordTitleAttribute('name')
         ->form(Schema::make()->components([TextInput::make('name')->required(), TextInput::make('owner')]))
-        ->actions([EditAction::make()])
         ->pages([
             'index' => ListRecords::route('/')->content([Text::make('Projects')]),
             'edit' => EditRecord::route('/{record}/edit'),
+            'view' => ViewRecord::route('/{record}'),
             'contact' => EditRecord::route('/{record}/edit/contact')->form([TextInput::make('owner')])
+                ->headerActions([EditAction::make()])
                 ->authorizeAccess(static fn (Project $record): Response => $record->name === $case['locked'] ? Response::deny() : Response::allow()),
             'details' => ViewRecord::route('/{record}/details')->content([TextEntry::make('owner')])
+                ->headerActions([ViewAction::make()])
                 ->authorizeAccess(static fn (Project $record): Response => $record->name === $case['locked'] ? Response::deny() : Response::allow()),
             'statement' => RecordPage::route('/{record}/statement')
                 ->authorizeAccess(static fn (Project $record): Response => $record->name === $case['locked'] ? Response::deny() : Response::allow())
@@ -862,6 +970,7 @@ it('scopes custom record pages and saves only a second edit page’s own fields'
         ->assertJsonPath('props.page.schema.0.props.content', $case['statementText'])->json('props.page');
     $this->get($case['details'], ['X-Inertia' => 'true'])->assertOk()
         ->assertJsonPath('props.page.title', $case['detailsTitle'])
+        ->assertJsonPath('props.page.headerActions.0.props.surface', 'modal')
         ->assertJsonCount(1, 'props.page.schema')
         ->assertJsonPath('props.page.schema.0.props.state', $case['original']['owner']);
     $inspect = ['component' => 'headerActions.inspect', 'method' => 'action'];
@@ -869,6 +978,7 @@ it('scopes custom record pages and saves only a second edit page’s own fields'
 
     $contact = $this->get($case['contact'], ['X-Inertia' => 'true'])->assertOk()
         ->assertJsonPath('props.page.title', $case['contactTitle'])
+        ->assertJsonPath('props.page.headerActions.0.props.surface', 'modal')
         ->assertJsonPath('props.page.schema.0.props.state', ['owner' => $case['original']['owner']])->json('props.page');
     $save = ['component' => 'edit', 'method' => 'submit', 'state' => $case['draft'], 'editBaseline' => $contact['schema'][0]['props']['editBaseline']];
 
@@ -2306,6 +2416,68 @@ it('scopes resource tables and data sources to the current tenant unless the res
             $this->postJson($path . $slug, $request)->assertNotFound();
         }
     }
+});
+
+it('carries the tenant into every agent tool call without pages', function (): void {
+    DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer, name text)');
+    DB::table('projects')->insert($this->tenancy['projects']);
+    $attributes = [Attribute::make('sponsor_id'), Attribute::make('name')];
+    Panel::make('app')->tenant(Organization::class, 'slug')->pages([])->resources([
+        Resource::make(Project::class)->attributes($attributes)->actions([CreateAction::make(), EditAction::make()]),
+        Resource::make(Project::class)->slug('catalogue')->scopeToTenant(false)->attributes($attributes),
+    ])->register();
+    $call = static function (Organization $tenant, string $name, array $arguments = []): array {
+        $tools = collect(ResourceTools::make(['projects' => ['read', 'list', 'create', 'update'], 'catalogue' => ['list']])->getTools('app', $tenant));
+
+        return json_decode($tools->first(static fn (Tool $tool): bool => $tool->name() === $name)->handle(new ToolRequest($arguments)), true, flags: JSON_THROW_ON_ERROR);
+    };
+
+    foreach ($this->tenancy['visits'] as $visit) {
+        $tenant = Organization::firstWhere('slug', str($visit['path'])->after('/app/')->before('/'));
+
+        if ($visit['status'] !== 200) {
+            expect($visit['status'])->toBe(404)
+                ->and(static fn () => $tenant ? $call($tenant, 'projects_list') : abort(404))->toThrow(NotFoundHttpException::class);
+
+            continue;
+        }
+
+        expect(array_map(intval(...), array_column($call($tenant, 'projects_list')['data'], 'id')))->toBe($visit['projects'])
+            ->and($call($tenant, 'catalogue_list')['data'])->toHaveCount($visit['catalogue'])
+            ->and($call($tenant, 'projects_read', ['key' => (string) $visit['projects'][0]]))->toHaveKey('data')
+            ->and($call($tenant, 'projects_read', ['key' => (string) $visit['sponsored'][0]])['errors'][0]['status'])->toBe('404');
+    }
+
+    [$north, $south] = [Organization::firstWhere('slug', 'north'), Organization::firstWhere('slug', 'south')];
+    expect($call($north, 'projects_create', ['attributes' => ['name' => 'Atlas']])['meta']['outcome'])->toBe('success')
+        ->and(DB::table('projects')->where('name', 'Atlas')->value('organization_id'))->toBe(1)
+        ->and($call($south, 'projects_update', ['key' => '11', 'attributes' => ['name' => 'Orion']])['errors'][0]['status'])->toBe('404')
+        ->and(DB::table('projects')->where('id', 11)->value('name'))->toBeNull();
+    expect(static fn () => ResourceTools::make(['projects' => ['list']])->getTools('app'))->toThrow(LogicException::class, 'Pass the tenant');
+});
+
+it('runs tenant middleware and access checks on every pageless agent tool call', function (): void {
+    DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer, name text)');
+    DB::table('projects')->insert($this->tenancy['projects']);
+    $allowed = true;
+    Panel::make('app')->canAccessPanel(static function () use (&$allowed): bool {
+        return $allowed;
+    })->tenant(Organization::class, 'slug')->tenantMiddleware([RequireTenant::class, CloseTenant::class])->pages([])
+        ->resources([Resource::make(Project::class)->attributes([Attribute::make('name')])])->register();
+    $tools = static fn (string $slug): array => ResourceTools::make(['projects' => ['list']])->getTools('app', Organization::firstWhere('slug', $slug));
+    $call = static fn (Tool $tool): array => json_decode($tool->handle(new ToolRequest([])), true, flags: JSON_THROW_ON_ERROR);
+    [$north] = $tools('north');
+
+    expect($call($north))->toHaveKey('data')
+        ->and(static fn () => $tools('south'))->toThrow(HttpException::class);
+    CloseTenant::$closed = true;
+    expect($call($north)['errors'][0]['status'])->toBe('423');
+    CloseTenant::$closed = false;
+    $allowed = false;
+    expect($call($north)['errors'][0]['status'])->toBe('403');
+    $allowed = true;
+    $this->member->memberships = [];
+    expect($call($north)['errors'][0]['status'])->toBe('404');
 });
 
 it('serves the resource API and its OpenAPI document under the tenant route', function (): void {

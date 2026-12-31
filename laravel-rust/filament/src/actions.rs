@@ -30,7 +30,11 @@ mod import_action;
 #[cfg(feature = "database")]
 pub mod imports;
 #[cfg(feature = "database")]
+mod parent_relationship;
+#[cfg(feature = "database")]
 mod receipts;
+#[cfg(feature = "database")]
+mod records;
 #[cfg(feature = "database")]
 mod relationship_action;
 #[cfg(feature = "database")]
@@ -39,6 +43,8 @@ mod resource_action;
 mod reviewer;
 #[cfg(feature = "database")]
 mod save_record;
+#[cfg(feature = "agents")]
+mod task;
 #[cfg(feature = "database")]
 mod source;
 #[cfg(feature = "database")]
@@ -52,12 +58,14 @@ mod view_action;
 pub use crate::persistence::model::{SaveData as CreateData, SaveData as EditData};
 pub use action::{Action, ActionFormModal, FormFill, ParentActions, ParentForm};
 #[cfg(feature = "database")]
-pub(crate) use action::{ActionExposure, HandlerKind, ResourceAbility};
+pub(crate) use action::{ActionExposure, ActionHost, HandlerKind, ResourceAbility};
 pub use action_group::{ActionGroup, ActionGroupItem};
 #[cfg(feature = "database")]
 pub use api::{ActionApi, StaleRecord};
 #[cfg(feature = "database")]
 pub(crate) use api::{ActionResponse, Description, Exposed};
+#[cfg(feature = "agents")]
+pub(crate) use api::{Document, tool_document};
 #[cfg(feature = "database")]
 pub use approval::{
     Approval, ApprovalContext, ApprovalDecision, ApprovalRequest, ApprovalRounds, ApprovalStatus,
@@ -86,20 +94,28 @@ pub(crate) use handle::{Placement, UiHandler};
 #[cfg(feature = "database")]
 pub use import_action::ImportAction;
 #[cfg(feature = "database")]
+pub(crate) use parent_relationship::{Membership, ParentRelationship};
+#[cfg(feature = "database")]
 pub(crate) use receipts::Pending;
 #[cfg(feature = "database")]
 pub(crate) use receipts::REQUEST_ID_PATTERN;
 #[cfg(feature = "database")]
 pub use receipts::{ActionReceipt, ActionReceiptIdentity, ActionReceipts, ResultContext};
 #[cfg(feature = "database")]
+pub(crate) use records::ActionRecords;
+#[cfg(feature = "database")]
 pub use relationship_action::{
     AssociateAction, AttachAction, DetachAction, DissociateAction, RecordSelectSearchColumns,
     RecordTitle,
 };
 #[cfg(feature = "database")]
+pub use resource_action::ActionRecord;
+#[cfg(feature = "database")]
 pub(crate) use save_record::ActionForm;
 #[cfg(feature = "database")]
 pub use save_record::PreservedData;
+#[cfg(feature = "agents")]
+pub(crate) use task::Confirmation;
 #[cfg(feature = "database")]
 pub use view_action::ViewAction;
 

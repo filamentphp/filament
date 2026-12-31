@@ -4,7 +4,26 @@ title: Actions
 
 ## Introduction
 
-Use `record_actions()` to add [actions](../actions/overview) to each row. On a resource or query table, use `context.subject()` to access the row's model:
+Use `record_actions()` to add [actions](../actions/overview) to each row. You can pass an [edit action](../actions/edit) directly to a resource table. The resource supplies the form and authorization checks, and the table supplies the current record:
+
+```rust
+use filament::actions::EditAction;
+use filament::forms::TextInput;
+use filament::resources::Resource;
+use filament::tables::TextColumn;
+
+use crate::models::{Project, User};
+
+Resource::<_, User>::new(Project::query)
+    .form([TextInput::new(Project::name).required(true)])
+    .table(|table| table
+        .columns([TextColumn::new(Project::name)])
+        .record_actions([EditAction::<Project>::new()]))
+```
+
+**Edit** opens the `edit` page if you defined one, or a modal otherwise. Use `url()` or `modal()` to choose explicitly. On a standalone query table, supply the form with `schema()` and restrict access with `authorize()`.
+
+For a custom action on a resource or query table, use `context.subject()` to access the row's model:
 
 ```rust
 use filament::Context;
@@ -165,7 +184,7 @@ Table::new()
     })
 ```
 
-Use `without_record_action()` to remove the setting. Action keyboard shortcuts apply only to the row with focus.
+Use `without_record_action()` to remove the setting, including a [resource list page's default](../resources/listing-records#managing-records-in-dialogs). Action keyboard shortcuts apply only to the row with focus.
 
 <DynamicSetting language="rust" methods="record_action()" expressions="server" />
 
@@ -277,7 +296,42 @@ Calling `header_actions()` or `toolbar_actions()` again replaces that list. Use 
 
 ## Running bulk actions
 
-Use `toolbar_actions()` or `header_actions()` to place a `BulkAction` on a [resource table](overview#displaying-a-resource-table). Pass the [record action](../actions/overview#running-an-action-on-selected-records) registered on the resource to `BulkAction::new()`:
+Use `toolbar_actions()` or `header_actions()` to place a `BulkAction` on a query or resource table. `BulkAction::inline()` calls your callback once with the selected models and validated form input:
+
+```rust
+use filament::actions::BulkAction;
+use filament::tables::{Table, TextColumn};
+use filament::Context;
+use laravel::OrAbort;
+use serde_json::Value;
+use crate::models::{Project, User};
+
+let archive = BulkAction::inline("archive", |_, records: Vec<Project>, _: Value| async move {
+    for mut project in records {
+        project.update().status("archived").await?;
+    }
+    Ok(())
+})
+    .authorize(|context: Context| async move {
+        Ok(context.request().user::<User>().await?.is_some_and(|user| user.editor))
+    });
+
+Table::new()
+    .query(|context: Context| async move {
+        let user = context.request().user::<User>().await?.or_abort(401)?;
+        Ok(Project::query().filter(Project::organization_id.eq(user.organization_id)))
+    })
+    .columns([TextColumn::new(Project::name)])
+    .toolbar_actions([archive])
+```
+
+Restrict the query to records the caller may access and authorize the operation. Filament reloads the selection and skips records that no longer match the query or selection rules. If no records remain, the callback doesn't run.
+
+On a resource table, give the inline bulk action a key that isn't already registered on the resource.
+
+### Running a registered action for each record
+
+On a [resource table](overview#displaying-a-resource-table), pass the [record action](../actions/overview#running-an-action-on-selected-records) registered on the resource to `BulkAction::new()`:
 
 ```rust
 use filament::actions::{Action, BulkAction};

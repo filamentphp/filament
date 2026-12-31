@@ -51,8 +51,13 @@ type ResourceReader interface {
 	checkReadIdentifiers(location) []error
 	checkFilters(location) []error
 	embeddedTable() *Table
-	tabBadges(ctx *Context, tabs []*ListTab) (map[string]string, error)
+	tabBadges(ctx *Context, table *Table) (map[string]string, error)
 	hasList(name string) bool
+	hasDefaultList() bool
+	backingSource() *DataSource
+	hasDeclaredAttributes() bool
+	resourceLabels() (singular, plural string)
+	apiWritableProperties(ctx *Context, api API, create bool) (map[string]any, error)
 	openAPIOperation(ctx context.Context, api API, endpoint apiRoute, path string) (map[string]any, error)
 	openAPIRecordProperties(ctx context.Context, api API) (map[string]any, error)
 	hasReadIdentifier() bool
@@ -61,25 +66,32 @@ type ResourceReader interface {
 	registeredActions() actionRegistry
 	paginate(ctx context.Context, read listRead, options ...ListOptions) (*RecordPage, *resolvedList, error)
 	resourceSlug() string
-	resourceModel() reflect.Type
+	actionRecordSource
+	actionRelationship(string) *parentRelationship
+	parentForActions() *parentRelationship
 	resourcePages() ([]*Page, error)
 	resolvePageRecord(*Context) (any, error)
 	authorizeRecordPage(*Context) error
+	recordPageKey(*Context, string) (string, error)
 	registerPanel(*Panel)
 	verifiedTenant(context.Context) (*identifiedTenant, error)
 	resourcePanels() []*Panel
 	tenantScopedModel() reflect.Type
 	participantChecks() (reflect.Type, map[string]*participantAuthorization)
 	listOwner(*Panel) (reflect.Type, db.Field, error)
+	sourceBacked() bool
 }
 
 // Resource scopes reads and action lookups to the current caller.
 type Resource[T any] struct {
 	actionRegistry
 	source              *DataSource
+	actionDefinitions   []RegisteredAction
+	parent              *ParentResourceRegistration
 	slug                string
 	panels              []*Panel
 	pages               map[string]*Page
+	relations           []Relation
 	modelLabel          string
 	pluralModelLabel    string
 	breadcrumb          string
@@ -369,6 +381,7 @@ func (r *Resource[T]) GetTableForList(name string) *Table {
 		table.ComponentBase.Key(key)
 	}
 	table.pluralModelLabel = r.pluralLabel()
+	table.actionSource = func(*Context) actionRecordSource { return r }
 	if r.source == nil {
 		table.defaults = *definition
 		// The registered resource's conditions apply in the query instead.
@@ -406,6 +419,9 @@ func (r *Resource[T]) GetTableForList(name string) *Table {
 		listName := read.table.listName(read.tab)
 		if resource.source != nil {
 			request.List = listName
+			if read.key != "" {
+				request.Page, request.Cursor = 1, ""
+			}
 			return resource.sourcePage(ctx, read, request)
 		}
 		list := resource.listDefinition(listName)
@@ -451,12 +467,12 @@ func (r *Resource[T]) tableQuery(ctx context.Context, list *RecordList, tab *Lis
 	return applyListConditions(ctx, query, list.conditions)
 }
 
-func (r *Resource[T]) tabBadges(ctx *Context, tabs []*ListTab) (map[string]string, error) {
+func (r *Resource[T]) tabBadges(ctx *Context, table *Table) (map[string]string, error) {
 	if r.source != nil {
 		return nil, errors.New("filament: list tab badges require a model-backed resource table")
 	}
 	badges := map[string]string{}
-	for _, tab := range tabs {
+	for _, tab := range table.tabs {
 		enabled, err := tab.hasBadge.Resolve(ctx)
 		if err != nil {
 			return nil, err
@@ -472,7 +488,7 @@ func (r *Resource[T]) tabBadges(ctx *Context, tabs []*ListTab) (map[string]strin
 		if err != nil {
 			return nil, err
 		}
-		count, err := query.Count(ctx)
+		count, err := table.tabCount(ctx, query, &resolvedList{mode: PaginationModeDefault}, r.key.Column)
 		if err != nil {
 			return nil, err
 		}
@@ -587,6 +603,43 @@ func (r *Resource[T]) Paginate(ctx context.Context, options ...ListOptions) (*Re
 	return page, err
 }
 
+// Summarize calculates summaries of every record a list matches, such as for
+// a widget, keyed by ID. The options choose the list, filters and searches.
+func (r *Resource[T]) Summarize(ctx context.Context, ids []string, options ...ListOptions) (map[string]any, error) {
+	if r.source != nil {
+		return nil, errSourceSummaries
+	}
+	if err := r.AuthorizeViewAny(ctx); err != nil {
+		return nil, err
+	}
+	selection, err := r.resolveList(ctx, listRead{summarize: true}, options...)
+	if err != nil {
+		return nil, err
+	}
+	query, err := r.query(ctx, nil, selection.definition.modifiers, selection.mode)
+	if err != nil {
+		return nil, err
+	}
+	if query, err = selection.pageQuery(ctx, query, r.key.Column); err != nil {
+		return nil, err
+	}
+	selection.summaries = &summaryPlan{}
+	if selection.summaries.entries, err = selection.summaryEntries(ctx, nil, ids, nil); err != nil {
+		return nil, err
+	}
+	for _, id := range ids {
+		if !slices.ContainsFunc(selection.summaries.entries, func(entry summaryEntry) bool { return entry.id == id }) {
+			return nil, InvalidSelection("summaries")
+		}
+	}
+	summaries, err := bindSummaries(ctx, selection, query)
+	if err != nil || summaries == nil {
+		return map[string]any{}, err
+	}
+
+	return summaries.all(ctx, ids)
+}
+
 func (r *Resource[T]) paginate(ctx context.Context, read listRead, options ...ListOptions) (*RecordPage, *resolvedList, error) {
 	if err := r.AuthorizeViewAny(ctx); err != nil {
 		return nil, nil, err
@@ -613,12 +666,40 @@ func paginateModels[T any](ctx context.Context, query *model.Builder[T], key db.
 	if err != nil {
 		return nil, nil, err
 	}
-
-	pageNumber := pagination.Page{Number: selection.options.Page, Size: selection.options.PerPage}
-	if selection.mode != PaginationModeDefault {
-		return uncountedModels(ctx, query, key, selection, output, resource)
+	summaries, err := bindSummaries(ctx, selection, query)
+	if err != nil {
+		return nil, nil, err
 	}
+	if summaries != nil && summaries.groupsOnly {
+		page, err := summaries.groupsOnlyPage(ctx, selection, func(records []any) ([]Record, error) {
+			models, err := query.Reorder().WhereIn(key.Column, records).Get(ctx)
+			if err != nil {
+				return nil, err
+			}
+
+			return projectModels(ctx, models, key, selection, output, resource)
+		})
+
+		return page, selection, err
+	}
+
+	var page *RecordPage
+	if selection.mode != PaginationModeDefault {
+		page, err = uncountedModels(ctx, query, key, selection, output, resource)
+	} else {
+		page, err = countedModels(ctx, query, key, selection, output, resource)
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return page, selection, summaries.finish(ctx, selection, page)
+}
+
+func countedModels[T any](ctx context.Context, query *model.Builder[T], key db.Field, selection *resolvedList, output map[string]resourceField, resource *Resource[T]) (*RecordPage, error) {
+	pageNumber := pagination.Page{Number: selection.options.Page, Size: selection.options.PerPage}
 	fields := selection.groupInputs(output)
+	var err error
 	var results *pagination.Paginator[T]
 	if resource != nil && resource.version == nil && !checksRecords(fields) {
 		results, err = query.Select(readColumns(key.Column, fields)...).Paginate[T](ctx, pageNumber)
@@ -628,7 +709,7 @@ func paginateModels[T any](ctx context.Context, query *model.Builder[T], key db.
 		results, err = query.Paginate(ctx, pageNumber)
 	}
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
 	page := results.Map(func(record T) Record {
@@ -644,18 +725,18 @@ func paginateModels[T any](ctx context.Context, query *model.Builder[T], key db.
 		return item
 	})
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if selection.grouping != nil {
 		if err := loadRelated(ctx, results.Items(), page.Items(), fields); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		if err := selection.describeGroups(ctx, page.Items(), output); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 	}
 
-	return countedPage(page, selection), selection, nil
+	return countedPage(page, selection), nil
 }
 
 func (r *Resource[T]) resolveList(ctx context.Context, read listRead, options ...ListOptions) (*resolvedList, error) {
@@ -676,7 +757,7 @@ func (r *Resource[T]) resolveList(ctx context.Context, read listRead, options ..
 		return nil, err
 	}
 
-	var fields map[string]resourceField
+	var fields, summaryFields map[string]resourceField
 	var denied map[string]bool
 	if read.offered != nil {
 		fields = maps.Clone(read.offered)
@@ -706,6 +787,23 @@ func (r *Resource[T]) resolveList(ctx context.Context, read listRead, options ..
 		}
 		projection := intersectAllowed(definition.only, only)
 		fields, denied, err = r.readFields(ctx, projection, definitions)
+		if err == nil && (read.fromAPI || read.summarize) {
+			// Dotted names never reach records, but a summary may total a readable to-one value.
+			var names []string
+			for _, summary := range definition.summarizers {
+				if strings.Contains(summary.attribute, ".") && !slices.Contains(names, summary.attribute) {
+					names = append(names, summary.attribute)
+				}
+			}
+			// Check them as group inputs are checked, against a table's own columns.
+			switch {
+			case len(names) == 0:
+			case r.table != nil:
+				summaryFields, err = r.groupingFields(ctx, names, r.tableOnly(request.List, definition), definitions, r.table)
+			default:
+				summaryFields, err = r.groupingFields(ctx, names, projection, definitions, nil)
+			}
+		}
 		read.groupFields = func(names []string) (map[string]resourceField, error) {
 			if r.table != nil {
 				return r.groupingFields(ctx, names, r.tableOnly(request.List, definition), definitions, r.table)
@@ -734,6 +832,17 @@ func (r *Resource[T]) resolveList(ctx context.Context, read listRead, options ..
 	read.modelColumn = persistenceColumn[T]
 
 	selection, err := definition.resolve(ctx, request, fields, read)
+	if err == nil {
+		selection.summaryFields = summaryFields
+	}
+	if err == nil && read.summaries != nil {
+		var ids []string
+		for _, scope := range summaryScopes {
+			ids = append(ids, read.summaries[scope]...)
+		}
+		selection.summaries = &summaryPlan{request: read.summaries}
+		selection.summaries.entries, err = selection.summaryEntries(ctx, nil, ids, nil)
+	}
 	if err == nil && selection.mode == PaginationModeCursor {
 		channel := "resource"
 		if read.fromAPI {
@@ -805,11 +914,24 @@ func (r *Resource[T]) checkFilters(at location) []error {
 
 func (r *Resource[T]) resourceSlug() string { return r.slug }
 
+// A data source without a default list has no lists, as in its API.
+func (r *Resource[T]) hasDefaultList() bool {
+	return r.list != nil && (r.source == nil || r.source.supportsLists())
+}
+
+func (r *Resource[T]) backingSource() *DataSource { return r.source }
+
+func (r *Resource[T]) hasDeclaredAttributes() bool { return r.attributes != nil }
+
+func (r *Resource[T]) resourceLabels() (string, string) { return r.singularLabel(), r.pluralLabel() }
+
 func (r *Resource[T]) resourceModel() reflect.Type { return reflect.TypeFor[T]() }
 
 func (r *Resource[T]) resourcePanels() []*Panel { return r.panels }
 
 func (r *Resource[T]) registerPanel(panel *Panel) { r.panels = append(r.panels, panel) }
+
+func (r *Resource[T]) sourceBacked() bool { return r.source != nil }
 
 func (r *Resource[T]) listOwner(panel *Panel) (reflect.Type, db.Field, error) {
 	if r.source != nil {
@@ -886,6 +1008,10 @@ func (r *Resource[T]) verifiedTenant(ctx context.Context) (*identifiedTenant, er
 }
 
 func (r *Resource[T]) findModel(ctx context.Context, key any, lock bool) (T, error) {
+	return r.recordsForActions().findModel(ctx, key, lock)
+}
+
+func (r *modelRecords[T]) findModel(ctx context.Context, key any, lock bool) (T, error) {
 	var zero T
 	value := reflect.ValueOf(key)
 	if !keys.IsScalar(value.Kind()) && reflect.TypeOf(key) != r.keyType {
@@ -903,7 +1029,7 @@ func (r *Resource[T]) findModel(ctx context.Context, key any, lock bool) (T, err
 		lookup = nil
 	}
 
-	query, err := r.query(ctx, lookup, nil, PaginationModeDefault)
+	query, err := r.query(ctx, lookup)
 	if err != nil {
 		return zero, err
 	}
@@ -912,6 +1038,10 @@ func (r *Resource[T]) findModel(ctx context.Context, key any, lock bool) (T, err
 }
 
 func (r *Resource[T]) findInQuery(ctx context.Context, query *model.Builder[T], key any, lock bool) (T, error) {
+	return r.recordsForActions().findInQuery(ctx, query, key, lock)
+}
+
+func (r *modelRecords[T]) findInQuery(ctx context.Context, query *model.Builder[T], key any, lock bool) (T, error) {
 	if lock {
 		// SQLite ignores FOR UPDATE. Reserve the writer before reading in a deferred transaction.
 		if db.From(ctx).Dialect() == db.SQLite {
@@ -1049,6 +1179,9 @@ func (r *Resource[T]) selectAttributes(ctx context.Context, only []string, decla
 }
 
 func (r *Resource[T]) attributeDefinitions(ctx context.Context, declared map[string]bool) (attributeDefinitions, error) {
+	if r == nil {
+		return nil, nil
+	}
 	var attributes []ResourceAttribute
 	if r.attributes != nil {
 		var err error
@@ -1167,6 +1300,10 @@ func (r *Resource[T]) hasTableAggregate(name string) bool {
 }
 
 func (r *Resource[T]) modelFields(ctx context.Context, attributes []*Attribute) (map[string]resourceField, error) {
+	return r.modelFieldsForTable(ctx, attributes, nil)
+}
+
+func (r *Resource[T]) modelFieldsForTable(ctx context.Context, attributes []*Attribute, table *Table) (map[string]resourceField, error) {
 	if r != nil && r.source != nil {
 		return sourceFields(attributes), nil
 	}
@@ -1180,7 +1317,7 @@ func (r *Resource[T]) modelFields(ctx context.Context, attributes []*Attribute) 
 		if strings.Contains(column, ".") {
 			if reads == nil {
 				var err error
-				reads, err = r.relatedReads(ctx)
+				reads, err = r.tableRelatedReads(ctx, table)
 				if err != nil {
 					return nil, err
 				}

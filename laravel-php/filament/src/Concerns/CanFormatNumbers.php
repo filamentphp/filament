@@ -5,7 +5,7 @@ namespace Filament\Concerns;
 use BackedEnum;
 use Closure;
 use Filament\Context;
-use Illuminate\Support\Number;
+use Filament\Numbers;
 use LogicException;
 
 /**
@@ -28,14 +28,7 @@ trait CanFormatNumbers
             $decimalSeparator = $component->evaluateString($decimalSeparator, $context, $parameters);
             $thousandsSeparator = $component->evaluateString($thousandsSeparator, $context, $parameters);
 
-            if (($decimalSeparator !== null) || ($thousandsSeparator !== null)) {
-                return strtr(
-                    (string) Number::format($state + 0, $decimalPlaces, $maxDecimalPlaces, 'en'),
-                    [',' => $thousandsSeparator ?? ',', '.' => $decimalSeparator ?? '.'],
-                );
-            }
-
-            return Number::format($state + 0, $decimalPlaces, $maxDecimalPlaces, $component->resolveLocale($locale, $context, $parameters));
+            return Numbers::format($state + 0, $decimalPlaces, $maxDecimalPlaces, $decimalSeparator, $thousandsSeparator, $component->resolveLocale($locale, $context, $parameters));
         });
     }
 
@@ -47,22 +40,11 @@ trait CanFormatNumbers
             }
 
             $parameters = ['state' => $state];
-            $currency = $component->evaluate($currency, $context, $parameters) ?? 'usd';
-            $currency = $currency instanceof BackedEnum ? (string) $currency->value : $currency;
-            $divideBy = $component->evaluateInteger($divideBy, $context, $parameters);
-            $state = (float) $state;
 
-            if (! is_string($currency)) {
-                throw new LogicException('A currency must be a string or a backed enum.');
-            }
-
-            if ($divideBy) {
-                $state /= $divideBy;
-            }
-
-            return Number::currency(
-                $state,
-                strtoupper($currency),
+            return Numbers::money(
+                (float) $state,
+                $component->evaluate($currency, $context, $parameters),
+                $component->evaluateInteger($divideBy, $context, $parameters),
                 $component->resolveLocale($locale, $context, $parameters),
                 $component->evaluateInteger($decimalPlaces, $context, $parameters),
             );

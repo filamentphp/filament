@@ -5,15 +5,18 @@ use laravel::OrAbort;
 use laravel::validation::{InvalidInput, Rules, ValidationError};
 use serde_json::{Map, Value};
 
+use super::resource_action::Source;
 use super::{
-    Action, CreateAction, DeleteAction, EditAction, Placement, RegisteredAction, StaleRecord,
+    Action, ActionForm, CreateAction, DeleteAction, EditAction, Placement, RegisteredAction,
+    StaleRecord,
 };
 use crate::Context;
 use crate::forms::Form;
 use crate::props::Prop;
 use crate::resources::source::SourceResource;
 use crate::resources::{DataSource, Record, Resource, Write, is_json_api_attribute};
-use crate::schemas::Method;
+use crate::schemas::{Method, MethodMode, MethodResponse};
+use crate::subject::Instance;
 
 type Data = Map<String, Value>;
 type Row = Record<String>;
@@ -70,10 +73,12 @@ macro_rules! source_action {
             }
             fn placement(&self) -> Option<Placement<SourceResource>> {
                 Some(source_placement(
-                    Arc::clone(&self.action),
-                    Write::$operation,
+                    SourceAction::$operation(
+                        Arc::clone(&self.action),
+                        Arc::new(self.mapping.clone()),
+                    ),
                     self.label.clone(),
-                    self.form.notification.clone(),
+                    Some(self.form.clone()),
                 ))
             }
         }
@@ -84,13 +89,6 @@ source_action!(CreateAction<Row>, Create, create_write);
 source_action!(EditAction<Row>, Update, edit_write);
 
 impl CreateAction<Row> {
-    /// Restricts this action in addition to the resource policies.
-    #[must_use]
-    pub fn authorize(mut self, permission: impl Into<Prop<bool>>) -> Self {
-        self.action = Arc::new((*self.action).clone().authorize(permission));
-        self
-    }
-
     /// Validates and creates a record on a directly bound source.
     ///
     /// # Errors
@@ -135,13 +133,6 @@ impl EditAction<Row> {
 }
 
 impl DeleteAction<Row, Context> {
-    /// Restricts this action in addition to the resource policies.
-    #[must_use]
-    pub fn authorize(mut self, permission: impl Into<Prop<bool>>) -> Self {
-        self.action = Arc::new((*self.action).clone().authorize(permission));
-        self
-    }
-
     /// Binds a data source without registering a resource.
     #[must_use]
     pub fn source(mut self, source: impl Into<Arc<DataSource>>) -> Self {
@@ -175,35 +166,73 @@ impl RegisteredAction<SourceResource> for DeleteAction<Row, Context> {
     }
     fn register_write(&self, resource: &mut SourceResource) {
         resource.require_source(Write::Delete, self.source.as_ref());
-        resource.delete_write = Some(Arc::new(self.clone()));
+        if self.action.name() == Write::Delete.action() {
+            resource.delete_write = Some(Arc::new(self.clone()));
+        }
     }
     fn placement(&self) -> Option<Placement<SourceResource>> {
         Some(source_placement(
-            Arc::clone(&self.action),
-            Write::Delete,
+            SourceAction::Delete(Arc::new(self.clone())),
             None,
             None,
         ))
     }
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "each placement binds the action, access, record identifier and form to the same resource"
-)]
-fn source_placement(
-    definition: Arc<Action>,
-    operation: Write,
-    label: Option<Prop<String>>,
-    notification: Option<super::action::Feedback>,
-) -> Placement<SourceResource> {
-    Arc::new(move |resource| {
-        let identity = Arc::clone(&resource.identity);
-        let action = Arc::clone(&definition);
-        let method = Method::write(move |context, mut input: Data| {
+impl Action {
+    pub(super) fn on_source(mut self, resource: &SourceResource) -> laravel::Result<Self> {
+        let inline = self.inline.take().expect("inline action");
+        self.source = Source::Resource;
+        let placement = if let Some(create) = inline.definition.downcast_ref::<CreateAction<Row>>()
+        {
+            let mut create = create.clone();
+            create.action = Arc::new(self);
+            create.placement()
+        } else if let Some(edit) = inline.definition.downcast_ref::<EditAction<Row>>() {
+            let mut edit = edit.clone();
+            edit.action = Arc::new(self);
+            edit.placement()
+        } else {
+            let mut delete = inline
+                .definition
+                .downcast_ref::<DeleteAction<Row, Context>>()
+                .or_abort(404)?
+                .clone();
+            delete.action = Arc::new(self);
+            delete.placement()
+        };
+        placement.or_abort(404)?(resource)
+    }
+}
+
+// A modal owns its definition and hooks even if the API has a same-named action.
+#[derive(Clone)]
+enum SourceAction {
+    Create(Arc<Action>, Arc<SourceWrite>),
+    Update(Arc<Action>, Arc<SourceWrite>),
+    Delete(Arc<DeleteAction<Row, Context>>),
+}
+
+impl SourceAction {
+    fn definition(&self) -> (&Arc<Action>, Write, Option<&Arc<DataSource>>) {
+        match self {
+            Self::Create(action, mapping) => (action, Write::Create, mapping.source.as_ref()),
+            Self::Update(action, mapping) => (action, Write::Update, mapping.source.as_ref()),
+            Self::Delete(delete) => (&delete.action, Write::Delete, delete.source.as_ref()),
+        }
+    }
+}
+
+fn source_method(binding: SourceAction, identity: Arc<()>) -> Method {
+    Method {
+        mode: MethodMode::Write,
+        validate_parent: false,
+        settle_pending: false,
+        function: Arc::new(move |context, mut input| {
             let resource = context.resource_by_identity::<Row, Context>(&identity);
-            let action = Arc::clone(&action);
-            async move {
+            let binding = binding.clone();
+            Box::pin(async move {
+                let (_, operation, _) = binding.definition();
                 let row = if operation == Write::Create {
                     None
                 } else {
@@ -213,10 +242,9 @@ fn source_placement(
                     .remove("readIdentifier")
                     .or_else(|| context.arguments().get("readIdentifier").cloned());
                 let resource = resource?;
-                resource.actions.require(&action)?;
                 match resource
-                    .run_source_action(
-                        operation,
+                    .process_source_action(
+                        &binding,
                         &context,
                         row.as_ref().map(|row| row.key.as_str()),
                         input,
@@ -232,16 +260,35 @@ fn source_placement(
                     {
                         Err(crate::context::ActionStop::Failure(error.to_string()).into())
                     }
-                    result => result.map(|_| ()),
+                    result => Ok(MethodResponse {
+                        saved_record: result?.map(|record| Arc::new(record) as Instance),
+                        ..Value::Null.into()
+                    }),
                 }
-            }
-        });
+            })
+        }),
+    }
+}
+
+fn source_placement(
+    binding: SourceAction,
+    label: Option<Prop<String>>,
+    form: Option<ActionForm>,
+) -> Placement<SourceResource> {
+    Arc::new(move |resource| {
+        let (definition, operation, source) = binding.definition();
+        resource.require_source(operation, source);
+        let method = source_method(binding.clone(), Arc::clone(&resource.identity));
         let mut action = definition.bind(method, |_| true);
-        if operation != Write::Delete && definition.action_schema().is_none() {
-            action = action.form_schema(Prop::fixed(resource.get_form()));
+        if let Some(mut form) = form.clone() {
+            action.inherit_save_settings(&mut form);
+            action.source_form = Some((Arc::clone(&resource.identity), Arc::new(form)));
+            if definition.action_schema().is_none() {
+                action = action.form_schema(Prop::fixed(resource.get_form()));
+            }
         }
         let identity = Arc::clone(&resource.identity);
-        let check = Arc::clone(&definition);
+        let check = Arc::clone(definition);
         action = action.authorize(move |context: Context| {
             let resource = context.resource_by_identity::<Row, Context>(&identity);
             let check = Arc::clone(&check);
@@ -279,17 +326,6 @@ fn source_placement(
                 "filament-actions::create.single.label",
                 vec![("label", resource.get_model_label().to_owned())],
             ));
-        }
-        if operation != Write::Delete {
-            action = match notification.clone() {
-                Some(super::action::Feedback::Title(title)) => {
-                    action.success_notification_title(title)
-                }
-                Some(super::action::Feedback::Message(message)) => {
-                    action.success_notification(message)
-                }
-                None => action.without_success_notification_title(),
-            };
         }
         if operation != Write::Create {
             let identity = Arc::clone(&resource.identity);
@@ -377,8 +413,32 @@ impl SourceResource {
         identifier: Option<&str>,
         origin: SourceInput,
     ) -> laravel::Result<Option<Row>> {
-        let api = origin == SourceInput::Api;
         let action = self.actions.definition(operation.action()).or_abort(404)?;
+        let binding = match operation {
+            Write::Create => {
+                SourceAction::Create(Arc::clone(action), self.create_write.clone().or_abort(404)?)
+            }
+            Write::Update => {
+                SourceAction::Update(Arc::clone(action), self.edit_write.clone().or_abort(404)?)
+            }
+            Write::Delete => SourceAction::Delete(self.delete_write.clone().or_abort(404)?),
+        };
+        self.process_source_action(&binding, context, key, input, identifier, origin)
+            .await
+    }
+
+    async fn process_source_action(
+        &self,
+        binding: &SourceAction,
+        context: &Context,
+        key: Option<&str>,
+        input: Data,
+        identifier: Option<&str>,
+        origin: SourceInput,
+    ) -> laravel::Result<Option<Row>> {
+        let api = origin == SourceInput::Api;
+        let (action, operation, _) = binding.definition();
+        action.check_registration(Some(self))?;
         if !context.request().authenticated().await? {
             return Err(laravel::abort(401));
         }
@@ -412,25 +472,20 @@ impl SourceResource {
             return Err(laravel::Error::new(409, StaleRecord));
         }
         let source = self.get_source();
-        if operation == Write::Delete {
-            let delete = self.delete_write.as_ref().or_abort(404)?;
-            let record = record.or_abort(404)?;
-            if let Some(before) = &delete.before {
-                before(&bound, record.clone()).await?;
+        let mapping = match binding {
+            SourceAction::Create(_, mapping) | SourceAction::Update(_, mapping) => mapping,
+            SourceAction::Delete(delete) => {
+                let record = record.or_abort(404)?;
+                if let Some(before) = &delete.before {
+                    before(&bound, record.clone()).await?;
+                }
+                source.delete.as_ref().or_abort(404)?(bound.clone(), record.clone()).await?;
+                if let Some(after) = &delete.after {
+                    after(&bound, record).await.map_err(unconfirmed)?;
+                }
+                return Ok(None);
             }
-            source.delete.as_ref().or_abort(404)?(bound.clone(), record.clone()).await?;
-            if let Some(after) = &delete.after {
-                after(&bound, record).await.map_err(unconfirmed)?;
-            }
-            return Ok(None);
-        }
-        let mapping = if operation == Write::Create {
-            &self.create_write
-        } else {
-            &self.edit_write
-        }
-        .as_ref()
-        .or_abort(404)?;
+        };
         let mut data =
             Box::pin(self.source_input(action, context, &bound, operation, origin, input)).await?;
         if let Some(mutate) = &mapping.hooks.mutate_action {

@@ -96,6 +96,10 @@ trait NarrowsSourceList
             throw new LogicException('A data source applies its own filtering, search and sorting. Remove the Eloquent query callbacks.');
         }
 
+        if ($this->getSummarizers() !== []) {
+            throw new LogicException('A data source does not support summaries.');
+        }
+
         if ($queries && ($mode === PaginationMode::Cursor)) {
             throw new LogicException('Cursor pagination does not support named sorts.');
         }

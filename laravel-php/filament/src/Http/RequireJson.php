@@ -6,6 +6,7 @@ use Closure;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
+use Throwable;
 
 class RequireJson
 {
@@ -27,23 +28,8 @@ class RequireJson
         // Keep Laravel's status and headers, without exposing its debug response.
         if (($response->isClientError() || $response->isServerError()) && ($response->headers->get('Content-Type') !== JsonApi::MEDIA_TYPE)) {
             $status = $response->getStatusCode();
-            $error = ['status' => (string) $status, 'title' => Response::$statusTexts[$status] ?? 'Error'];
             $exception = $response->exception ?? null;
-
-            if (($status < 500) && ($exception instanceof AuthorizationException)) {
-                $detail = $exception->getMessage();
-
-                if (! in_array($detail, ['', 'This action is unauthorized.', $error['title']], true)) {
-                    $error['detail'] = $detail;
-                }
-            }
-
-            $document = ['errors' => [$error]];
-
-            if ($request->route('filamentWrite') !== null && ! $request->isMethod('GET')) {
-                $document['meta'] = ['outcome' => $status < 500 ? 'rejected' : 'unknown'];
-            }
-
+            $document = self::errorDocument($status, $exception instanceof Throwable ? $exception : null, $request->route('filamentWrite') !== null && ! $request->isMethod('GET'));
             $response = response()->json($document, $status, $response->headers->all());
 
             foreach (['Content-Length', 'Content-Encoding', 'ETag'] as $header) {
@@ -60,6 +46,31 @@ class RequireJson
         $response->setVary('Accept', false);
 
         return $response;
+    }
+
+    /**
+     * The JSON:API document for an error response, without Laravel's debug details.
+     *
+     * @return array{errors: list<array{status: string, title: string, detail?: string}>, meta?: array{outcome: string}}
+     *
+     * @internal
+     */
+    public static function errorDocument(int $status, ?Throwable $exception, bool $write): array
+    {
+        $error = ['status' => (string) $status, 'title' => Response::$statusTexts[$status] ?? 'Error'];
+
+        if (($status < 500) && ($exception instanceof AuthorizationException)) {
+            $detail = $exception->getMessage();
+
+            if (! in_array($detail, ['', 'This action is unauthorized.', $error['title']], true)) {
+                $error['detail'] = $detail;
+            }
+        }
+
+        return [
+            'errors' => [$error],
+            ...($write ? ['meta' => ['outcome' => $status < 500 ? 'rejected' : 'unknown']] : []),
+        ];
     }
 
     private function supportsContentType(Request $request): bool

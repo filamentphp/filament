@@ -115,8 +115,8 @@ trait HasBulkActions
     {
         $picker = $this->pickerLabels;
 
-        if ($picker === null && ($resource === null || $query === null)) {
-            throw new LogicException('Bulk actions require a resource table.');
+        if ($picker === null && ($query === null || ($resource === null && $this->reorderColumn !== null && ! $this->hasBulkActions($context->getChildComponents(), $context)))) {
+            return [[], []];
         }
 
         $maximum = $this->getMaxSelectableRecords($context);
@@ -139,7 +139,7 @@ trait HasBulkActions
             $labels = $picker(array_map(strval(...), array_keys($chosen + $records)));
             $targets = $query === null
                 ? array_fill_keys(array_keys($labels), [null, null])
-                : RecordSelection::collectTargets($resource, $query, array_keys($labels), false, $selectable);
+                : RecordSelection::collectTargets($resource, $query, array_keys($labels), false, $selectable, isPicker: true);
 
             if ($query === null && $chosen && ($snapshot === null || ($arguments['confirm'] ?? false) === true)) {
                 $pending = $chosen;
@@ -222,7 +222,7 @@ trait HasBulkActions
     }
 
     /**
-     * @return array{\Filament\Resources\Resource, RecordSelection, TableSelection}
+     * @return array{?\Filament\Resources\Resource, RecordSelection, TableSelection}
      *
      * @internal
      */
@@ -238,7 +238,7 @@ trait HasBulkActions
         $context = $this->tableActionContext($context->forComponent($this), $table);
         [$records, $pagination, $list, , $resource, $query, $activeTab] = $this->selectedRecords($context, $table);
 
-        if (! $resource || ! $query) {
+        if (! $query) {
             abort(404);
         }
 
@@ -262,23 +262,20 @@ trait HasBulkActions
             }
         }
 
-        $resolveQuery = function () use ($context, $resource, $list, $filters, $snapshot, $clear, $pageOnly, $tab, $listName): Builder {
-            $resource->authorizeViewAny();
-            [$registeredTable, $definition] = $resource->resolveTableList($listName);
-            $getQuery = $resource->prepareListQuery($definition, $list->paginationMode, $tab?->getModifyQueryUsing());
+        $resolveQuery = function () use ($context, $resource, $list, $filters, $snapshot, $clear, $pageOnly, $tab, $listName, $activeTab, $scope): Builder {
+            $source = $context->evaluate($this->query, $this);
+            [$currentResource, $defaults, $registeredTable, $definition, $getQuery] = $this->prepareTableQuery($context, $source, $tab, $list->paginationMode);
+
+            if ($getQuery === null || $currentResource !== $resource) {
+                throw new InvalidSelection('scope');
+            }
 
             // A preceding write can change which filters and searches are still permitted.
             $current = $list;
             $search = $list->appliedSearch();
 
             if ($snapshot->attributes !== [] || $snapshot->searchTargets) {
-                $defaults = $this->defaults ?? $definition;
-
-                if ($tab && $this->defaults) {
-                    $defaults = $this->defaults->withDefaults($definition);
-                }
-
-                $defaults = (clone $defaults)->defaultSort(null);
+                $defaults->defaultSort(null);
                 $prepared = $defaults->prepareFilters($filters, $context);
                 $query = $getQuery($prepared->withTrashed);
 
@@ -314,6 +311,12 @@ trait HasBulkActions
             } else {
                 $query = $getQuery(false);
             }
+
+            if ($scope !== TableSelection::scope($context, $resource, $listName, $activeTab, $query->getModel())) {
+                throw new InvalidSelection('scope');
+            }
+
+            $this->restrictTableQuery($query, $context, $resource, $list->paginationMode, false);
 
             if ($clear || $pageOnly) {
                 $this->applyListFilters($query, $current, true);

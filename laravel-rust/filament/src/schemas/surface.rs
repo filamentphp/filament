@@ -58,19 +58,28 @@ impl Surfaces {
     }
 
     async fn resolved(&self, context: &Context) -> laravel::Result<Arc<BTreeMap<String, Modal>>> {
-        let Some(defaults) = &self.1 else {
-            return Ok(Arc::clone(&self.0));
+        let mut surfaces = if let Some(defaults) = &self.1 {
+            let mut surfaces = defaults.resolve(context).await?;
+            surfaces.extend(
+                self.0
+                    .iter()
+                    .map(|(name, modal)| (name.clone(), modal.clone())),
+            );
+            for (name, modal) in &surfaces {
+                validate_surface(name, modal)?;
+            }
+            Arc::new(surfaces)
+        } else {
+            Arc::clone(&self.0)
         };
-        let mut surfaces = defaults.resolve(context).await?;
-        surfaces.extend(
-            self.0
-                .iter()
-                .map(|(name, modal)| (name.clone(), modal.clone())),
-        );
-        for (name, modal) in &surfaces {
-            validate_surface(name, modal)?;
+        if context.entry_scope.read_only_table
+            && surfaces
+                .values()
+                .any(|modal| modal.surface.requires_editor())
+        {
+            Arc::make_mut(&mut surfaces).retain(|_, modal| !modal.surface.requires_editor());
         }
-        Ok(Arc::new(surfaces))
+        Ok(surfaces)
     }
 
     pub(crate) fn set(&mut self, name: String, modal: Option<Modal>) {
@@ -84,6 +93,12 @@ impl Surfaces {
 
     pub(crate) fn has_modal(&self) -> bool {
         self.contains("modal")
+    }
+
+    pub(crate) fn opens_editor(&self) -> bool {
+        self.0
+            .get("modal")
+            .is_some_and(|modal| modal.surface.requires_editor())
     }
 
     #[cfg(feature = "database")]
@@ -316,6 +331,10 @@ impl Surface {
             .is_none_or(|schema| !schema.components.is_empty())
     }
 
+    fn requires_editor(&self) -> bool {
+        self.apply.is_some() || !self.fill.is_empty()
+    }
+
     pub(crate) fn footer_target<'a>(&'a self, node: &'a CustomComponent) -> Option<&'a String> {
         match node.parent_form() {
             Some(ParentForm::Inherit(true)) => self.apply.as_ref().map(|(key, _)| key),
@@ -363,6 +382,12 @@ impl Surface {
         mut actions: Schema,
         mode: Mode<'_>,
     ) -> laravel::Result<Tree> {
+        if matches!(mode, Mode::Live { context, .. } if context.entry_scope.read_only_table) {
+            // A footer proxy must not outlive the editor it addresses.
+            Arc::make_mut(&mut actions.components).retain(|component| {
+                !matches!(&*component.0, Inner::Node(node) if self.footer_target(node).is_some())
+            });
+        }
         let mut bound: BTreeMap<String, Vec<Component>> = BTreeMap::new();
         for component in Arc::make_mut(&mut actions.components) {
             let Inner::Node(node) = &*component.0 else {
@@ -441,6 +466,7 @@ impl Surface {
         mounted: &mut Context,
         footer: Schema,
     ) -> laravel::Result<(Tree, Layout)> {
+        mounted.entry_scope.read_only_table = owner.entry_scope.read_only_table;
         let schema = self.schema.resolve(owner).await?;
         let layout = schema.layout.clone();
         let tree = self
@@ -558,15 +584,14 @@ pub(crate) enum Dispatch<'a> {
 
 impl Dispatch<'_> {
     pub(crate) fn check(self, mode: MethodMode) -> laravel::Result<()> {
-        if matches!(
-            self,
-            Self::Embedded
-                | Self::Mounted {
-                    mode: MethodMode::Read,
-                    ..
-                }
-        ) && mode != MethodMode::Read
-        {
+        let read_only = match self {
+            Self::Page => false,
+            Self::Embedded => true,
+            Self::Mounted { mode, owner, .. } => {
+                mode == MethodMode::Read || owner.entry_scope.read_only_table
+            }
+        };
+        if read_only && mode != MethodMode::Read {
             return Err(laravel::abort(403));
         }
         Ok(())

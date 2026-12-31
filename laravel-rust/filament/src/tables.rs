@@ -11,6 +11,7 @@ mod header;
 mod layout;
 mod record_actions;
 mod search;
+pub mod summarizers;
 mod table;
 mod text_column;
 

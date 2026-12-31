@@ -61,7 +61,8 @@ func (p *Page) resolveBreadcrumbs(ctx context.Context, title, recordTitle string
 		return p.breadcrumbs.resolve(ctx, nil)
 	}
 	label := p.breadcrumb
-	if p.resource == nil {
+	// A resource that manages its records on one page has no trail to it.
+	if p.resource == nil || p.manageRecords {
 		if label == "" {
 			return nil, nil
 		}

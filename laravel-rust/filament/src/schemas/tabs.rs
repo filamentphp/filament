@@ -40,6 +40,14 @@ impl Tabs {
     #[must_use]
     pub fn persist_tab_in_query_string_key(mut self, key: impl Into<Prop<Option<String>>>) -> Self {
         self.settings.query_string_key = key.into();
+        self.settings.query_string_history = false;
+        self
+    }
+
+    /// Adds a browser history entry when changing the query parameter instead of replacing it.
+    #[must_use]
+    pub fn persist_tab_in_query_string_history(mut self, history: bool) -> Self {
+        self.settings.query_string_history = history;
         self
     }
 
@@ -47,6 +55,7 @@ impl Tabs {
     #[must_use]
     pub fn without_tab_in_query_string(mut self) -> Self {
         self.settings.query_string_key = Prop::fixed(None);
+        self.settings.query_string_history = false;
         self
     }
 
@@ -94,6 +103,7 @@ impl Default for Tabs {
                 label: Label::default(),
                 active_tab: 1.into(),
                 query_string_key: Prop::fixed(None),
+                query_string_history: false,
                 persist_tab: false.into(),
                 vertical: false.into(),
                 contained: true.into(),
@@ -126,6 +136,7 @@ struct Settings {
     label: Label,
     active_tab: Prop<usize>,
     query_string_key: Prop<Option<String>>,
+    query_string_history: bool,
     persist_tab: Prop<bool>,
     vertical: Prop<bool>,
     contained: Prop<bool>,
@@ -143,6 +154,9 @@ impl Settings {
             props = props
                 .prop("tabQueryStringKey", &self.query_string_key, context)
                 .await?;
+            if self.query_string_history {
+                props = props.insert("tabQueryStringHistory", true);
+            }
         }
         for (name, setting, default) in [
             ("persistTab", &self.persist_tab, false),

@@ -92,3 +92,22 @@ $callActions = static fn (InboxItem $item, Project $project): InboxItem => $item
 ```
 
 Update the shared record once and redirect to refresh the inbox. When anyone opens the inbox again, the source omits the completed call. Reading a notification leaves the call open.
+
+## Listing review requests and agent tasks
+
+Add [`Approvals::inbox()`](../actions/approvals#deciding-requests-in-the-inbox) for each resource whose approval requests you want to list, and [`Tasks::inbox()`](../panels/agents#adding-tasks-to-the-inbox) for delegated tasks waiting for an answer. Pass them alongside your own sources:
+
+```php
+use App\Filament\Resources\Orders\OrderResource;
+use Filament\Actions\Approvals;
+use Filament\Agents\Tasks;
+use Filament\Schemas\Components\Inbox;
+
+Inbox::make()
+    ->sources([
+        Approvals::inbox(OrderResource::class),
+        Tasks::inbox(),
+    ]);
+```
+
+Users decide requests and answer tasks from the inbox with the same permission checks as in the timeline and the assistant.

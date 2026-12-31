@@ -232,62 +232,64 @@ fn catalog() -> Resource<Project, Caller> {
 }
 
 fn project_apis() -> Application {
-    configure()
-        .with_providers(|providers| {
-            let panel = |id| {
-                Panel::new(id)
-                    .open_api(true)
-                    .api_middleware(Authenticate::via::<Tokens>())
-                    .can_access_panel::<Caller>(|caller: &Caller| caller.role != "outsider")
-            };
-            let directory = Resource::new(Project::query)
-                .slug("directory")
-                .attributes([
-                    Attribute::new(Project::name),
-                    Attribute::from_attribute(ProjectAttribute::Budget),
-                ])
-                .list(
-                    RecordList::new()
-                        .default_sort(Project::budget)
-                        .paginated([2]),
-                )
-                .modify_query_using(|caller: &Caller, query| {
-                    query.filter(Project::organization_id.eq(caller.tenant))
-                })
-                .table(|table| {
-                    table
-                        .columns([
-                            TextColumn::new(Project::name),
-                            TextColumn::new(Project::budget).sortable(true),
-                        ])
-                        .default_sort(Project::budget)
-                        .paginated([2])
-                })
-                .api(Api::new().only([Project::name]));
-            providers.add(
-                panel("staff").path("work").resources([
-                    projects().api(|api: Api<Caller>| {
-                        api.lists(["active"])
-                            .only([Project::name, Project::status])
-                            .attribute_schema(
-                                Project::status,
-                                json!({"type":"string", "enum":["open", "closed"]}),
-                            )
-                    }),
-                    directory,
-                    catalog(),
-                    Resource::new(Project::query)
-                        .slug("table-only")
-                        .attributes(ProjectAttribute::VARIANTS)
-                        .table(|table| table.columns([TextColumn::new(Project::name)]))
-                        .lists([("active", RecordList::new())])
-                        .without_attributes()
-                        .api(Api::new().lists(["active"])),
-                ]),
-            );
-            providers.add(panel("office").resources([projects().api(true)]));
-        })
-        .create()
+    project_api_panels().create()
+}
+
+fn project_api_panels() -> ApplicationBuilder {
+    configure().with_providers(|providers| {
+        let panel = |id| {
+            Panel::new(id)
+                .open_api(true)
+                .api_middleware(Authenticate::via::<Tokens>())
+                .can_access_panel::<Caller>(|caller: &Caller| caller.role != "outsider")
+        };
+        let directory = Resource::new(Project::query)
+            .slug("directory")
+            .attributes([
+                Attribute::new(Project::name),
+                Attribute::from_attribute(ProjectAttribute::Budget),
+            ])
+            .list(
+                RecordList::new()
+                    .default_sort(Project::budget)
+                    .paginated([2]),
+            )
+            .modify_query_using(|caller: &Caller, query| {
+                query.filter(Project::organization_id.eq(caller.tenant))
+            })
+            .table(|table| {
+                table
+                    .columns([
+                        TextColumn::new(Project::name),
+                        TextColumn::new(Project::budget).sortable(true),
+                    ])
+                    .default_sort(Project::budget)
+                    .paginated([2])
+            })
+            .api(Api::new().only([Project::name]));
+        providers.add(
+            panel("staff").path("work").resources([
+                projects().api(|api: Api<Caller>| {
+                    api.lists(["active"])
+                        .only([Project::name, Project::status])
+                        .attribute_schema(
+                            Project::status,
+                            json!({"type":"string", "enum":["open", "closed"]}),
+                        )
+                }),
+                directory,
+                catalog(),
+                Resource::new(Project::query)
+                    .slug("table-only")
+                    .attributes(ProjectAttribute::VARIANTS)
+                    .table(|table| table.columns([TextColumn::new(Project::name)]))
+                    .lists([("active", RecordList::new())])
+                    .without_attributes()
+                    .api(Api::new().lists(["active"])),
+            ]),
+        );
+        providers.add(panel("office").resources([projects().api(true)]));
+    })
 }
 
 #[laravel::test]
@@ -2084,4 +2086,309 @@ fn route_segments_and_explicit_list_names_must_be_valid_unique_and_registered() 
             .is_err()
         );
     }
+}
+
+#[cfg(feature = "agents")]
+async fn assistant(request: Request) -> laravel::Result<Response> {
+    super::agent_tools::handle(request, "staff").await
+}
+
+#[cfg(feature = "agents")]
+#[laravel::test]
+async fn offers_agent_tools_that_read_exactly_what_the_same_caller_reads_through_the_api() {
+    let app = project_api_panels()
+        .with_routing(|routing, _| {
+            routing.web(|route| {
+                route
+                    .middleware(Authenticate::via::<Tokens>())
+                    .group(|route| {
+                        route.post("/assistant", assistant);
+                    });
+            });
+        })
+        .create();
+    app.scope(seed).await.expect("seed projects");
+    let cases: Value =
+        serde_json::from_str(include_str!("../../../../conformance/agent-tools.json"))
+            .expect("agent tool cases");
+    let resources = json!({"projects":["read", "list"], "catalog":["read", "list"]});
+    let ask = |caller: &str, input: Value| app.post("/assistant").token(caller).json(input);
+    let names = |tools: &Value| -> Vec<String> {
+        tools
+            .as_array()
+            .expect("tools")
+            .iter()
+            .map(|tool| tool["name"].as_str().expect("name").to_owned())
+            .collect()
+    };
+    let keys = |schema: &Value| -> Vec<String> {
+        schema["properties"]
+            .as_object()
+            .expect("properties")
+            .keys()
+            .cloned()
+            .collect()
+    };
+
+    for case in cases["offered"].as_array().expect("offered") {
+        assert_eq!(case["panel"], "staff");
+        let caller = case["caller"].as_str().expect("caller");
+        let body = ask(caller, json!({"resources":case["resources"]}))
+            .await
+            .assert_ok()
+            .json();
+        assert_eq!(json!(names(&body["tools"])), case["tools"], "{case}");
+    }
+
+    let offered = ask("manager", json!({"resources":resources}))
+        .await
+        .assert_ok()
+        .json();
+    for case in cases["arguments"].as_array().expect("arguments") {
+        let tool = offered["tools"]
+            .as_array()
+            .expect("tools")
+            .iter()
+            .find(|tool| tool["name"] == case["tool"])
+            .expect("offered tool");
+        let schema = &tool["parameters"];
+        assert_eq!(json!(keys(schema)), case["properties"], "{case}");
+        for group in ["filter", "page"] {
+            if let Some(expected) = case.get(group) {
+                assert_eq!(
+                    json!(keys(&schema["properties"][group])),
+                    *expected,
+                    "{case}"
+                );
+            }
+        }
+    }
+
+    for case in cases["calls"].as_array().expect("calls") {
+        let caller = case["caller"].as_str().unwrap_or("manager");
+        let path = case["path"].as_str().expect("path");
+        let result = ask(
+            caller,
+            json!({"resources":resources, "tool":case["tool"], "arguments":case["arguments"]}),
+        )
+        .await
+        .assert_ok()
+        .json();
+        let expected = app
+            .get(path)
+            .token(caller)
+            .header("Accept", MEDIA_TYPE)
+            .await
+            .json();
+        assert_eq!(result["result"], expected, "{path}");
+    }
+}
+
+#[cfg(feature = "agents")]
+#[laravel::test]
+async fn tool_names_must_be_unique_and_tool_lists_must_have_valid_names() {
+    let app = configure()
+        .with_providers(|providers| {
+            providers.add(
+                Panel::new("staff")
+                    .can_access_panel::<Caller>(|_: &Caller| true)
+                    .resources([
+                        projects()
+                            .lists([("read", RecordList::new())])
+                            .api(Api::new().lists(["read"])),
+                        // Only managers may see this resource's tools.
+                        projects()
+                            .slug("projects_list")
+                            .authorize_resource_using(|caller: &Caller| caller.role == "manager")
+                            .api(true),
+                        // Without routes, nothing else checks the list names.
+                        projects()
+                            .slug("drafts")
+                            .lists([("bad.name", RecordList::new())])
+                            .api(Api::new().lists(["bad.name"]))
+                            .api(false),
+                    ]),
+            );
+        })
+        .with_routing(|routing, _| {
+            routing.web(|route| {
+                route
+                    .middleware(Authenticate::via::<Tokens>())
+                    .group(|route| {
+                        route.post("/assistant", assistant);
+                    });
+            });
+        })
+        .create();
+    let ask = |caller: &'static str, resources: Value| {
+        app.post("/assistant")
+            .token(caller)
+            .json(json!({"resources":resources}))
+    };
+    let offered = ask("member", json!({"projects":["list"]}))
+        .await
+        .assert_ok()
+        .json();
+    assert!(
+        offered["tools"]
+            .as_array()
+            .expect("tools")
+            .iter()
+            .any(|tool| tool["name"] == "projects_list_read"),
+        "{offered}"
+    );
+    let hidden = ask("member", json!({"projects_list":["read"]}))
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(hidden["tools"], json!([]), "{hidden}");
+    // A member sees only one of the colliding tools, and the configuration still fails.
+    for (caller, resources, message) in [
+        (
+            "member",
+            json!({"projects":["list"], "projects_list":["read"]}),
+            "the agent tool name [projects_list_read] is already in use",
+        ),
+        (
+            "manager",
+            json!({"projects":["list"], "projects_list":["read"]}),
+            "the agent tool name [projects_list_read] is already in use",
+        ),
+        (
+            "manager",
+            json!({"drafts":["list"]}),
+            "invalid API list name [bad.name] on resource [drafts]",
+        ),
+    ] {
+        let response = ask(caller, resources).await;
+        response.assert_status(500);
+        assert!(response.text().contains(message), "{}", response.text());
+    }
+}
+
+#[cfg(feature = "agents")]
+static PANEL_OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+#[cfg(feature = "agents")]
+async fn revoking_assistant(request: Request) -> laravel::Result<Response> {
+    super::agent_tools::handle_with(request, "staff", || {
+        PANEL_OPEN.store(false, Ordering::SeqCst);
+    })
+    .await
+}
+
+#[cfg(feature = "agents")]
+#[laravel::test]
+async fn a_pageless_tool_call_is_refused_once_panel_access_is_revoked() {
+    let app = configure()
+        .with_providers(|providers| {
+            providers.add(
+                Panel::new("staff")
+                    .can_access_panel::<Caller>(|_: &Caller| PANEL_OPEN.load(Ordering::SeqCst))
+                    .resources([projects().api(true)]),
+            );
+        })
+        .with_routing(|routing, _| {
+            routing.web(|route| {
+                route
+                    .middleware(Authenticate::via::<Tokens>())
+                    .group(|route| {
+                        route.post("/assistant", assistant);
+                        route.post("/revoking-assistant", revoking_assistant);
+                    });
+            });
+        })
+        .create();
+    app.scope(seed).await.expect("seed projects");
+    let input = json!({"resources":{"projects":["list"]}, "tool":"projects_list"});
+    let allowed = app
+        .post("/assistant")
+        .token("manager")
+        .json(input.clone())
+        .await
+        .assert_ok()
+        .json();
+    assert!(allowed["result"]["data"].is_array(), "{allowed}");
+
+    let revoked = app
+        .post("/revoking-assistant")
+        .token("manager")
+        .json(input.clone())
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(revoked["tools"][0]["name"], "projects_list");
+    assert_eq!(revoked["result"]["errors"][0]["status"], "403", "{revoked}");
+    assert!(revoked["result"].get("data").is_none(), "{revoked}");
+    app.post("/assistant")
+        .token("manager")
+        .json(input)
+        .await
+        .assert_status(403);
+}
+
+#[cfg(feature = "agents")]
+static REFUSING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[cfg(feature = "agents")]
+async fn refusing_assistant(request: Request) -> laravel::Result<Response> {
+    super::agent_tools::handle_with(request, "staff", || {
+        REFUSING.store(true, Ordering::SeqCst);
+    })
+    .await
+}
+
+#[cfg(feature = "agents")]
+#[middleware]
+async fn refuse_when_closed(request: Request, next: Next) -> Response {
+    if REFUSING.load(Ordering::SeqCst) {
+        return Response::new("Closed").with_status(429);
+    }
+    next.run(request).await
+}
+
+#[cfg(feature = "agents")]
+#[laravel::test]
+async fn panel_middleware_that_refuses_the_request_stops_a_pageless_tool_call() {
+    let app = configure()
+        .with_providers(|providers| {
+            providers.add(
+                Panel::new("staff")
+                    .middleware(refuse_when_closed)
+                    .can_access_panel::<Caller>(|_: &Caller| true)
+                    .resources([projects().api(true)]),
+            );
+        })
+        .with_routing(|routing, _| {
+            routing.web(|route| {
+                route
+                    .middleware(Authenticate::via::<Tokens>())
+                    .group(|route| {
+                        route.post("/assistant", assistant);
+                        route.post("/refusing-assistant", refusing_assistant);
+                    });
+            });
+        })
+        .create();
+    app.scope(seed).await.expect("seed projects");
+    let input = json!({"resources":{"projects":["list"]}, "tool":"projects_list"});
+    let allowed = app
+        .post("/assistant")
+        .token("manager")
+        .json(input.clone())
+        .await
+        .assert_ok()
+        .json();
+    assert!(allowed["result"]["data"].is_array(), "{allowed}");
+
+    let refused = app
+        .post("/refusing-assistant")
+        .token("manager")
+        .json(input)
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(refused["tools"][0]["name"], "projects_list");
+    assert_eq!(refused["result"]["errors"][0]["status"], "429", "{refused}");
+    assert!(refused["result"].get("data").is_none(), "{refused}");
 }

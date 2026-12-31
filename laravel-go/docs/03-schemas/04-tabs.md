@@ -244,4 +244,6 @@ schemas.NewTabs("Settings").
 
 Opening `?settings=billing` selects Billing even if the browser remembers a different tab. Use `WithoutTabInQueryString()` to disable query string persistence.
 
+By default, selecting a tab replaces the current browser history entry. Call `PersistTabInQueryStringHistory(true)` after `PersistTabInQueryString()` or `PersistTabInQueryStringKey()` to let users move between tabs with Back and Forward.
+
 <DynamicSetting language="go" methods="PersistTabInQueryStringKey()" expressions="browser" />

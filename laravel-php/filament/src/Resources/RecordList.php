@@ -25,6 +25,7 @@ class RecordList
     use Concerns\EvaluatesResourceCallbacks;
     use Concerns\GroupsRecords;
     use Concerns\NarrowsSourceList;
+    use Concerns\SummarizesRecords;
 
     private ?RecordList $defaults = null;
 
@@ -92,6 +93,8 @@ class RecordList
         if ($this->inheritedFilters !== null) {
             $this->inheritedFilters = array_map(static fn (BaseFilter $filter): BaseFilter => clone $filter, $this->inheritedFilters);
         }
+
+        $this->summarizers = array_map(static fn (array $summary): array => [$summary[0], clone $summary[1]], $this->summarizers);
     }
 
     public function modifyQueryUsing(Closure $callback): static
@@ -491,6 +494,10 @@ class RecordList
 
         if ($list->sortQueries !== []) {
             throw new LogicException('Define named sorts on the source list. Use `sorts()` to limit them.');
+        }
+
+        if ($list->summarizers !== []) {
+            throw new LogicException($list->isSourceList ? 'A data source does not support summaries.' : 'Define summaries on the source list. Use `only()` to limit them.');
         }
 
         if ($list->isSourceList) {

@@ -75,6 +75,21 @@ Filament calculates the badge when it builds the navigation. Blank text hides th
 
 <DynamicSetting language="rust" methods="navigation_badge() navigation_badge_color() navigation_badge_tooltip()" expressions="none" />
 
+### Refreshing badges when records change
+
+Use `realtime_navigation_badges()` to rebuild the navigation after a committed change to a resource's model. [Observe the model](../schemas/realtime#observing-model-changes) and pass the slug of each resource whose changes affect a badge:
+
+```rust
+use filament::Panel;
+
+Panel::new("admin")
+    .realtime_navigation_badges(["orders"])
+```
+
+Filament recalculates the badges for each viewer. A viewer who can't view a resource's list doesn't receive its changes.
+
+Each resource needs a model and a table, not a [data source](../resources/data-sources), and follows the [live list](../tables/overview#refreshing-live-lists) requirements, including a direct relationship to the tenant on tenant panels.
+
 ## Sorting navigation items
 
 To move a page in the navigation, use `navigation_sort()`. Items sort from the lowest number, and pages without a sort count as `-1`:

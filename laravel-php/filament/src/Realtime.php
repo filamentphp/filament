@@ -3,6 +3,7 @@
 namespace Filament;
 
 use Closure;
+use Filament\Forms\Components\Form;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Component;
 use Filament\Tables\Table;
@@ -15,6 +16,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Event;
 use LogicException;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 #[Singleton]
 class Realtime
@@ -157,12 +159,37 @@ class Realtime
     /**
      * @internal
      *
-     * @return array{channel: string, scope: string}
+     * @return ($component is Form ? array{channel: string, scope: string} : array{channel: string, scope: string} | null)
      */
-    public function subscription(Context $context, Component $component, string $componentKey): array
+    public function subscription(Context $context, Component $component, string $componentKey): ?array
     {
         $subject = $context->getSubject();
         $key = $component->getSubjectKey($context);
+
+        if (($list = $component->getRealtimeList()) !== null) {
+            $component->validateRealtimeList();
+            $panel = Panel::fromRequest($context->request);
+            $resource = $panel->getResource($list);
+
+            if ($resource->getSource() !== null) {
+                throw new LogicException("Resource [{$list}] reads a data source, so `realtimeList()` can't follow it. Poll the component instead.");
+            }
+
+            // A list signal reveals when its model changes, so only viewers of the list may join.
+            if (! $resource->canViewAny()) {
+                return null;
+            }
+
+            try {
+                $channel = $this->resourceListChannel($context, $panel, $resource);
+            } catch (HttpException $exception) {
+                if ($exception->getStatusCode() !== 403) {
+                    throw $exception;
+                }
+
+                return null;
+            }
+        }
 
         if ($component instanceof Table && ($slug = $component->getResourceSlug()) !== null) {
             $panel = Panel::fromRequest($context->request);
@@ -170,26 +197,7 @@ class Realtime
             $resource->authorizeViewAny();
 
             if ($key === null) {
-                $column = $resource->getListTenantColumn($panel);
-
-                if ($column === false) {
-                    throw new LogicException('Automatic list updates require a direct tenant relationship to its primary key. Use an explicit subject key instead.');
-                }
-
-                $owner = null;
-
-                if ($column !== null) {
-                    $tenant = $context->request->attributes->get('filament.tenant');
-                    $id = $tenant instanceof Model ? $tenant->getKey() : null;
-
-                    if (! is_int($id) && ! is_string($id)) {
-                        abort(403);
-                    }
-
-                    $owner = (string) $id;
-                }
-
-                $channel = $this->listChannel(app($resource->getModel()), $column, $owner);
+                $channel = $this->resourceListChannel($context, $panel, $resource);
             }
         }
 
@@ -201,6 +209,19 @@ class Realtime
             $channel = $this->channel($key ?? $subject);
         }
 
+        return $this->bind($context, $channel, [$context->getComponentDefinitionPath(), $componentKey, $component->getType()], $component);
+    }
+
+    /**
+     * Binds a private channel to the viewer, page and target, so the browser can only join it through the same read.
+     *
+     * @internal
+     *
+     * @param  array<mixed>  $target
+     * @return array{channel: string, scope: string}
+     */
+    public function bind(Context $context, string $channel, array $target, ?Component $component = null): array
+    {
         $request = $context->request;
         $user = $request->user();
         $identifier = $user instanceof Authenticatable ? $user->getAuthIdentifier() : null;
@@ -208,9 +229,58 @@ class Realtime
         abort_if(($this->scopeUsing !== null || $identifier === null) && (! is_string($scope) || trim($scope) === ''), 403);
 
         $binding = [Auth::getDefaultDriver(), $user instanceof Authenticatable ? $user::class : null, $identifier, $context->getTenantIdentity(), $scope,
-            $request->route('filamentPanel'), $request->fullUrl(), $context->getComponentDefinitionPath(), $componentKey, $component->getType(), $channel];
+            $request->route('filamentPanel'), $request->fullUrl(), ...$target, $channel];
 
         return ['channel' => $channel, 'scope' => hash_hmac('sha256', serialize($binding), Crypt::getKey())];
+    }
+
+    /** @internal */
+    public function resourceListChannel(Context $context, Panel $panel, Resource $resource): string
+    {
+        $column = $resource->getListTenantColumn($panel);
+
+        if ($column === false) {
+            throw new LogicException('Automatic list updates require a direct tenant relationship to its primary key. Use an explicit subject key instead.');
+        }
+
+        $owner = null;
+
+        if ($column !== null) {
+            $tenant = $context->request->attributes->get('filament.tenant');
+            $id = $tenant instanceof Model ? $tenant->getKey() : null;
+
+            if (! is_int($id) && ! is_string($id)) {
+                abort(403);
+            }
+
+            $owner = (string) $id;
+        }
+
+        return $this->listChannel(app($resource->getModel()), $column, $owner);
+    }
+
+    /** @internal */
+    public function recordChannel(Model $record): string
+    {
+        return $this->channel($record);
+    }
+
+    /**
+     * Signals only the record's own channel, such as after its history changes.
+     *
+     * @internal
+     */
+    public function signalRecord(Model $record): void
+    {
+        if (! isset($this->models[$record::class])) {
+            return;
+        }
+
+        $channel = $this->channel($record);
+
+        AfterCommit::run($record, static function () use ($channel): void {
+            rescue(static fn () => app(Broadcaster::class)->broadcast([$channel], 'filament.subject.changed'));
+        });
     }
 
     /** @internal */

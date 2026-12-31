@@ -30,6 +30,33 @@ class StatusCard extends Component
 
 Create it with `app(StatusCard::class)` and add it to a schema. It has the other components' settings, such as `key()`, `hidden()` and `schema()`. Register its React renderer under the same type, as the [UI documentation](../../../ui/docs/03-custom-components.md) explains.
 
+### Saving fields through a relationship
+
+To use `relationship()` on a custom layout, add the `Filament\Schemas\Concerns\EntanglesStateWithSingularRelationship` trait. Its fields load and save through the [related record](../forms/persistence#saving-owned-relationships) just as they do in a section:
+
+```php
+use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Component;
+use Filament\Schemas\Concerns\EntanglesStateWithSingularRelationship;
+
+class AddressCard extends Component
+{
+    use EntanglesStateWithSingularRelationship;
+
+    public function getType(): string
+    {
+        return 'address-card';
+    }
+}
+
+app(AddressCard::class)
+    ->relationship('shippingAddress')
+    ->schema([
+        TextInput::make('city'),
+        TextInput::make('country'),
+    ]);
+```
+
 ### Following expressions
 
 To let a prop follow an [expression](expressions) in the browser, resolve it with `$context->prop()` in `getProps()`. `evaluate()` resolves an expression only on the server:

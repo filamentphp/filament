@@ -212,6 +212,11 @@
                 "editable": {
                     "type": "boolean",
                     "const": true
+                },
+                "changes": {
+                    "type": "boolean",
+                    "const": true,
+                    "description": "A tool that creates or updates records."
                 }
             },
             "required": [
@@ -373,6 +378,58 @@
                                 "names"
                             ],
                             "additionalProperties": false
+                        },
+                        "tasks": {
+                            "type": "object",
+                            "properties": {
+                                "actions": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "object",
+                                        "properties": {
+                                            "key": {
+                                                "type": "string"
+                                            },
+                                            "label": {
+                                                "type": "string"
+                                            }
+                                        },
+                                        "required": [
+                                            "key",
+                                            "label"
+                                        ],
+                                        "additionalProperties": false
+                                    }
+                                },
+                                "audience": {
+                                    "type": "object",
+                                    "properties": {
+                                        "key": {
+                                            "type": "string"
+                                        },
+                                        "names": {
+                                            "type": "array",
+                                            "items": {
+                                                "type": "string"
+                                            }
+                                        }
+                                    },
+                                    "required": [
+                                        "key",
+                                        "names"
+                                    ],
+                                    "additionalProperties": false
+                                },
+                                "excludesTools": {
+                                    "type": "boolean",
+                                    "const": true,
+                                    "description": "Tasks can't use the source's tools."
+                                }
+                            },
+                            "required": [
+                                "actions"
+                            ],
+                            "additionalProperties": false
                         }
                     },
                     "required": [
@@ -385,6 +442,215 @@
             },
             "required": [
                 "scope"
+            ],
+            "additionalProperties": false
+        },
+        "AgentTask": {
+            "type": "object",
+            "properties": {
+                "request": {
+                    "type": "string"
+                },
+                "requester": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "queued",
+                        "running",
+                        "waiting",
+                        "confirming",
+                        "review",
+                        "cancelling",
+                        "stopped",
+                        "completed",
+                        "failed"
+                    ]
+                },
+                "questions": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "question": {
+                                "type": "string"
+                            },
+                            "answer": {
+                                "type": "string"
+                            },
+                            "answeredBy": {
+                                "type": "string"
+                            }
+                        },
+                        "required": [
+                            "question"
+                        ],
+                        "additionalProperties": false
+                    }
+                },
+                "assignee": {
+                    "type": "string"
+                },
+                "canAnswer": {
+                    "type": "boolean",
+                    "const": true
+                },
+                "assignees": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "key": {
+                                "type": "string"
+                            },
+                            "name": {
+                                "type": "string"
+                            }
+                        },
+                        "required": [
+                            "key",
+                            "name"
+                        ],
+                        "additionalProperties": false
+                    }
+                },
+                "confirmation": {
+                    "type": "object",
+                    "properties": {
+                        "action": {
+                            "type": "string",
+                            "description": "The action's label."
+                        },
+                        "target": {
+                            "type": "string"
+                        },
+                        "input": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "label": {
+                                        "type": "string"
+                                    },
+                                    "value": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "label",
+                                    "value"
+                                ],
+                                "additionalProperties": false
+                            },
+                            "description": "Each field's label and value. Non-string values are their exact JSON so large integers keep their precision."
+                        },
+                        "available": {
+                            "type": "boolean",
+                            "description": "Whether the action is still offered. The requester can only decline or cancel when it isn't."
+                        },
+                        "proposal": {
+                            "type": "boolean",
+                            "const": true,
+                            "description": "Confirming stores the input as a proposal that someone else reviews and applies."
+                        }
+                    },
+                    "required": [
+                        "action",
+                        "target",
+                        "input",
+                        "available"
+                    ],
+                    "additionalProperties": false
+                },
+                "operations": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "action": {
+                                "type": "string"
+                            },
+                            "outcome": {
+                                "type": "string"
+                            }
+                        },
+                        "required": [
+                            "action",
+                            "outcome"
+                        ],
+                        "additionalProperties": false
+                    },
+                    "description": "Each action's label and the outcome of its request."
+                },
+                "result": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "request",
+                "requester",
+                "status",
+                "questions",
+                "operations"
+            ],
+            "additionalProperties": false
+        },
+        "AgentConversationList": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "id": {
+                                "type": "string"
+                            },
+                            "title": {
+                                "type": "string"
+                            },
+                            "preview": {
+                                "type": "string"
+                            },
+                            "shared": {
+                                "type": "boolean"
+                            },
+                            "updatedAt": {
+                                "type": "string"
+                            },
+                            "taskStatus": {
+                                "type": "string",
+                                "enum": [
+                                    "queued",
+                                    "running",
+                                    "waiting",
+                                    "confirming",
+                                    "review",
+                                    "cancelling",
+                                    "stopped",
+                                    "completed",
+                                    "failed"
+                                ]
+                            }
+                        },
+                        "required": [
+                            "id",
+                            "title",
+                            "preview",
+                            "shared",
+                            "updatedAt"
+                        ],
+                        "additionalProperties": false
+                    }
+                },
+                "hasMore": {
+                    "type": "boolean"
+                }
+            },
+            "required": [
+                "items",
+                "hasMore"
             ],
             "additionalProperties": false
         },
@@ -435,6 +701,9 @@
                 "readOnly": {
                     "type": "boolean"
                 },
+                "task": {
+                    "$ref": "#/definitions/AgentTask"
+                },
                 "edits": {
                     "type": "array",
                     "items": {
@@ -476,6 +745,11 @@
                             "editable": {
                                 "type": "boolean",
                                 "const": true
+                            },
+                            "changes": {
+                                "type": "boolean",
+                                "const": true,
+                                "description": "A tool that creates or updates records."
                             }
                         },
                         "required": [
@@ -712,6 +986,13 @@
                 },
                 "broadcastNotifications": {
                     "$ref": "#/definitions/RealtimeSubscription"
+                },
+                "realtimeNavigationBadges": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/RealtimeSubscription"
+                    },
+                    "description": "The live lists whose changes refresh the navigation, joined by the signed-in viewer."
                 },
                 "globalSearch": {
                     "$ref": "#/definitions/GlobalSearchProps"
@@ -7970,6 +8251,9 @@
                         "null"
                     ]
                 },
+                "tabQueryStringHistory": {
+                    "type": "boolean"
+                },
                 "persistTab": {
                     "type": "boolean"
                 },
@@ -9094,7 +9378,13 @@
                     "type": "object",
                     "additionalProperties": {
                         "$ref": "#/definitions/FormValue"
-                    }
+                    },
+                    "properties": {
+                        "realtime": {
+                            "$ref": "#/definitions/RealtimeSubscription"
+                        }
+                    },
+                    "description": "Source-specific props. `realtime` refreshes the source after a change, through its `authorizeRealtime` method."
                 },
                 "entries": {
                     "type": "array",
@@ -11261,6 +11551,66 @@
                         "groupRecordsTriggerAction": {
                             "$ref": "#/definitions/ActionTriggerProps"
                         },
+                        "summaries": {
+                            "type": "object",
+                            "properties": {
+                                "page": {
+                                    "$ref": "#/definitions/TableSummary"
+                                },
+                                "all": {
+                                    "$ref": "#/definitions/TableSummary"
+                                }
+                            },
+                            "additionalProperties": false,
+                            "description": "The page row comes first, then all records. Either may be absent."
+                        },
+                        "groupSummaries": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "properties": {
+                                    "id": {
+                                        "type": "string"
+                                    },
+                                    "key": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ]
+                                    },
+                                    "heading": {
+                                        "type": "string"
+                                    },
+                                    "columns": {
+                                        "type": "object",
+                                        "additionalProperties": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/TableSummaryValue"
+                                            }
+                                        },
+                                        "description": "Summary values keyed by column name, in display order. A column without summaries has no entry."
+                                    }
+                                },
+                                "required": [
+                                    "columns",
+                                    "heading",
+                                    "id",
+                                    "key"
+                                ]
+                            },
+                            "description": "One per group on the page that ends on it (or every group on the page with `summariesInHeader`). Match a group by `id` and `key` against `records[].group`, never by title."
+                        },
+                        "summariesInHeader": {
+                            "type": "boolean",
+                            "const": true
+                        },
+                        "groupsOnly": {
+                            "type": "boolean",
+                            "const": true,
+                            "description": "Grouped table that shows only each group's summary row, with `heading` as the group title, and no records. `records` is empty; don't show the empty state while `groupSummaries` has entries. Pagination counts groups."
+                        },
                         "sorts": {
                             "type": "array",
                             "items": {
@@ -11839,6 +12189,66 @@
                         },
                         "groupRecordsTriggerAction": {
                             "$ref": "#/definitions/ActionTriggerProps"
+                        },
+                        "summaries": {
+                            "type": "object",
+                            "properties": {
+                                "page": {
+                                    "$ref": "#/definitions/TableSummary"
+                                },
+                                "all": {
+                                    "$ref": "#/definitions/TableSummary"
+                                }
+                            },
+                            "additionalProperties": false,
+                            "description": "The page row comes first, then all records. Either may be absent."
+                        },
+                        "groupSummaries": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "properties": {
+                                    "id": {
+                                        "type": "string"
+                                    },
+                                    "key": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ]
+                                    },
+                                    "heading": {
+                                        "type": "string"
+                                    },
+                                    "columns": {
+                                        "type": "object",
+                                        "additionalProperties": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/TableSummaryValue"
+                                            }
+                                        },
+                                        "description": "Summary values keyed by column name, in display order. A column without summaries has no entry."
+                                    }
+                                },
+                                "required": [
+                                    "columns",
+                                    "heading",
+                                    "id",
+                                    "key"
+                                ]
+                            },
+                            "description": "One per group on the page that ends on it (or every group on the page with `summariesInHeader`). Match a group by `id` and `key` against `records[].group`, never by title."
+                        },
+                        "summariesInHeader": {
+                            "type": "boolean",
+                            "const": true
+                        },
+                        "groupsOnly": {
+                            "type": "boolean",
+                            "const": true,
+                            "description": "Grouped table that shows only each group's summary row, with `heading` as the group title, and no records. `records` is empty; don't show the empty state while `groupSummaries` has entries. Pagination counts groups."
                         },
                         "sorts": {
                             "type": "array",
@@ -12419,6 +12829,66 @@
                         "groupRecordsTriggerAction": {
                             "$ref": "#/definitions/ActionTriggerProps"
                         },
+                        "summaries": {
+                            "type": "object",
+                            "properties": {
+                                "page": {
+                                    "$ref": "#/definitions/TableSummary"
+                                },
+                                "all": {
+                                    "$ref": "#/definitions/TableSummary"
+                                }
+                            },
+                            "additionalProperties": false,
+                            "description": "The page row comes first, then all records. Either may be absent."
+                        },
+                        "groupSummaries": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "properties": {
+                                    "id": {
+                                        "type": "string"
+                                    },
+                                    "key": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ]
+                                    },
+                                    "heading": {
+                                        "type": "string"
+                                    },
+                                    "columns": {
+                                        "type": "object",
+                                        "additionalProperties": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/TableSummaryValue"
+                                            }
+                                        },
+                                        "description": "Summary values keyed by column name, in display order. A column without summaries has no entry."
+                                    }
+                                },
+                                "required": [
+                                    "columns",
+                                    "heading",
+                                    "id",
+                                    "key"
+                                ]
+                            },
+                            "description": "One per group on the page that ends on it (or every group on the page with `summariesInHeader`). Match a group by `id` and `key` against `records[].group`, never by title."
+                        },
+                        "summariesInHeader": {
+                            "type": "boolean",
+                            "const": true
+                        },
+                        "groupsOnly": {
+                            "type": "boolean",
+                            "const": true,
+                            "description": "Grouped table that shows only each group's summary row, with `heading` as the group title, and no records. `records` is empty; don't show the empty state while `groupSummaries` has entries. Pagination counts groups."
+                        },
                         "sorts": {
                             "type": "array",
                             "items": {
@@ -12511,7 +12981,7 @@
                     ]
                 }
             ],
-            "description": "One page of a `table`, also returned by its `getRecords` method."
+            "description": "One page of a `table`, also returned by its `getRecords` method. Its `getRecord` method returns one row by `key`, from any page of the filtered list when `linked` is true."
         },
         "RecordGroup": {
             "type": "object",
@@ -13000,6 +13470,86 @@
                 "label"
             ],
             "additionalProperties": false
+        },
+        "TableSummary": {
+            "type": "object",
+            "properties": {
+                "heading": {
+                    "type": "string"
+                },
+                "columns": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/definitions/TableSummaryValue"
+                        }
+                    },
+                    "description": "Summary values keyed by column name, in display order. A column without summaries has no entry."
+                }
+            },
+            "required": [
+                "heading",
+                "columns"
+            ],
+            "additionalProperties": false
+        },
+        "TableSummaryValue": {
+            "type": "object",
+            "properties": {
+                "label": {
+                    "type": "string"
+                },
+                "labelHidden": {
+                    "type": "boolean",
+                    "const": true,
+                    "description": "Keep the label for assistive technology but hide it visually."
+                },
+                "state": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/TextContent"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "html": {
+                    "type": "boolean",
+                    "const": true,
+                    "description": "Sanitizes a string `state` and renders it as HTML."
+                },
+                "markdown": {
+                    "type": "boolean",
+                    "const": true,
+                    "description": "Converts a string `state` from Markdown before sanitizing it. Comes with `html`."
+                },
+                "range": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "numberLocale": {
+                    "type": "string",
+                    "description": "Localize already rounded, ungrouped decimal text in `state` or each `range` endpoint in the browser."
+                },
+                "currency": {
+                    "type": "string",
+                    "description": "ISO 4217 code for a localized monetary amount."
+                },
+                "prefix": {
+                    "type": "string",
+                    "description": "Text before each localized number. Comes with `numberLocale`."
+                },
+                "suffix": {
+                    "type": "string",
+                    "description": "Text after each localized number. Comes with `numberLocale`."
+                }
+            },
+            "additionalProperties": false,
+            "description": "One summary value under a column. `state` is formatted text or sanitized HTML; `range` is one or two formatted endpoints."
         },
         "TableFiltersProps": {
             "type": "object",
@@ -19927,6 +20477,11 @@
                         "null"
                     ],
                     "description": "`null` when the requester no longer exists."
+                },
+                "agent": {
+                    "type": "boolean",
+                    "const": true,
+                    "description": "An agent made the request on the requester's behalf."
                 },
                 "status": {
                     "type": "string",

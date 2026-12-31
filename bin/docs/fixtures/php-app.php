@@ -35,7 +35,14 @@ namespace App\Models {
      * @property string $status
      * @property-read Collection<int, User> $members
      */
-    class Project extends Model {}
+    class Project extends Model
+    {
+        /** @return HasMany<Task, $this> */
+        public function tasks(): HasMany
+        {
+            return $this->hasMany(Task::class);
+        }
+    }
 
     /** @property int $refunded_amount */
     class Order extends Model {}
@@ -94,6 +101,11 @@ namespace App\Actions {
     interface CorrectProduct
     {
         public function __invoke(Product $record, array $data, User $user): void;
+    }
+
+    interface CorrectAddress
+    {
+        public function __invoke(Order $record, array $data, User $user): void;
     }
 }
 

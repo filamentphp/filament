@@ -6,6 +6,8 @@ import (
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/filters"
+	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/infolists"
 	"github.com/filamentphp/filament-laravel-go/schemas"
 	"github.com/filamentphp/filament-laravel-go/tables"
@@ -18,10 +20,14 @@ import (
 )
 
 func Panel() *filament.Panel {
-	templates := filament.NewResource[models.ProjectTemplate]().
-		ScopeToTenant(false).
-		Attributes([]filament.ResourceAttribute{filament.NewAttribute("name")})
+	templates := sharedTemplates()
+	tasks := tables.NewTable().Columns(tables.NewTextColumn("position").Sortable(true), tables.NewTextColumn("name").Sortable(true)).
+		Filters([]filament.ListFilter{filters.NewTextFilter("name")}).PersistFiltersInSession(true)
 	projectList := filament.NewResource[models.Project]().
+		Relations(
+			filament.NewRelationManager[models.Project, models.Task]("tasks").Key("tasks").Table(tasks),
+			filament.NewRelationManager[models.Project, models.ProjectTemplate]("templates").Key("templates").RelatedResource(templates),
+		).
 		AuthorizeCreateUsing(func(ctx context.Context) error {
 			return auth.Allow(models.CurrentUser(ctx).IsAdmin)
 		}).
@@ -80,10 +86,21 @@ func Panel() *filament.Panel {
 					return urls.Route(ctx, "filament.workspace.pages.projects", "tenant", filament.Tenant[models.Organization](ctx))
 				})),
 		"create": filament.NewCreateRecord("/create"),
-		"view":   filament.NewViewRecord("/{record}"),
+		"view":   filament.NewViewRecord("/{record}").CombinedRelationManagerTabsWithContent(true),
+		"tasks":  filament.NewManageRelatedRecords("/{record}/tasks").Relationship[models.Project, models.Task]("tasks").Table(tasks),
 		"edit": filament.NewEditRecord("/{record}/edit").HeaderActions(
 			actions.NewAction("refresh").Label("Refresh").Color(filament.ColorGray).RefreshForm("edit"),
 			actions.NewAction("summary").Label("Summary").Color(filament.ColorGray).URL(projectPageURL(projectList, "summary")),
+			actions.NewAction("tasks").Label("View tasks").Color(filament.ColorGray).
+				Visible(func(ctx *filament.Context) (bool, error) {
+					project, err := ctx.Subject[models.Project]()
+					if err != nil {
+						return false, err
+					}
+
+					return projectList.CanAccessRecordPage(ctx, "tasks", project)
+				}).
+				URL(projectPageURL(projectList, "tasks")),
 		),
 		"brief": filament.NewEditRecord("/{record}/edit/brief").Form(filament.NewSchema(briefSection())),
 		"summary": filament.NewRecordPage("/{record}/summary").
@@ -135,4 +152,39 @@ func Panel() *filament.Panel {
 		Pages(projects(projectList, templates), filament.NewPage("inbox").Content([]filament.Component{
 			schemas.NewInbox().Sources(followUpCalls),
 		}), filament.NewPage("views").Title("Browser views").Content([]filament.Component{ProjectViews{}}))
+}
+
+// sharedTemplates opens a view dialog when a row is clicked, and Edit links admins to the full edit page.
+func sharedTemplates() *filament.Resource[models.ProjectTemplate] {
+	templates := filament.NewResource[models.ProjectTemplate]().
+		ScopeToTenant(false).
+		Attributes([]filament.ResourceAttribute{filament.NewAttribute("name"), filament.NewAttribute("created_at")}).
+		RecordTitleAttribute("name").
+		AuthorizeEditUsing(func(ctx context.Context, _ *models.ProjectTemplate) error {
+			return auth.Allow(models.CurrentUser(ctx).IsAdmin)
+		}).
+		Form(filament.NewSchema(forms.NewTextInput("name").Required(true).MaxLength(100))).
+		Infolist(filament.NewSchema(
+			infolists.NewTextEntry("name"),
+			infolists.NewTextEntry("created_at").Label("Created").DateTime(),
+		)).
+		Actions(actions.NewViewAction(), actions.NewEditAction())
+	view, err := actions.Lookup(templates, "view")
+	if err != nil {
+		panic(err)
+	}
+
+	edit, err := actions.Lookup(templates, "edit")
+	if err != nil {
+		panic(err)
+	}
+
+	return templates.
+		Table(tables.NewTable().
+			Columns(tables.NewTextColumn("name").Sortable(true)).
+			RecordActions(view, edit)).
+		Pages(map[string]*filament.Page{
+			"index": filament.NewListRecords("/").Subheading("Templates are shared across all workspaces."),
+			"edit":  filament.NewEditRecord("/{record}/edit"),
+		})
 }

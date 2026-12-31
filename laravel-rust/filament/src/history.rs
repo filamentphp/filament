@@ -23,9 +23,9 @@ use sha2::{Digest, Sha256};
 use ulid::Generator;
 
 use crate::collaboration::audience::record_identity;
-use crate::models;
 use crate::resources::{IntoAttributeNames, attribute_value};
 use crate::tree::lock;
+use crate::{models, realtime};
 pub(crate) use change::identify;
 pub use change::{Actor, Change};
 pub use record::RecordHistory;
@@ -335,10 +335,12 @@ async fn capture<M: Model>(
         Ok(())
     };
     if recovery {
-        append().await
+        append().await?;
     } else {
-        models::after_commit(&connection, append).await
+        models::after_commit(&connection, append).await?;
     }
+    // Signal live timelines only once the entry exists. The model's own signal may arrive first.
+    realtime::signal_record(record).await
 }
 
 fn entry_time() -> laravel::Result<(Ulid, String)> {

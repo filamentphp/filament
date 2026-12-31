@@ -5,7 +5,9 @@ use laravel::model::create;
 use laravel::numeric::Decimal;
 use laravel::str::Str;
 
-use crate::models::{Organization, Post, Product, Project, ProjectBrief, ProjectTemplate, User};
+use crate::models::{
+    Organization, Post, Product, Project, ProjectBrief, ProjectTemplate, Task, User,
+};
 
 #[seeder(default, without_events)]
 pub async fn database() -> laravel::Result<()> {
@@ -180,6 +182,28 @@ pub async fn projects() -> laravel::Result<()> {
                 }),
             )
             .await?;
+            if name == "Website redesign" {
+                for (position, task) in [
+                    (1, "Review wireframes"),
+                    (2, "Prepare launch copy"),
+                    (3, "Schedule accessibility review"),
+                ] {
+                    Task::first_or_create(
+                        Task::project_id.eq(project.id) & Task::name.eq(task),
+                        create!(Task {
+                            project_id: project.id,
+                            name: task,
+                            position
+                        }),
+                    )
+                    .await?;
+                }
+                let templates = ProjectTemplate::query()
+                    .filter(ProjectTemplate::name.is_in(["Design review", "Product launch"]))
+                    .pluck(ProjectTemplate::id)
+                    .await?;
+                project.templates().attach_missing(templates).await?;
+            }
             if let Some(summary) = summary {
                 ProjectBrief::first_or_create(
                     ProjectBrief::project_id.eq(project.id),

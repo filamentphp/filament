@@ -38,6 +38,7 @@ type componentSettings struct {
 	grow                   *Prop[bool]
 	disabled               Prop[bool]
 	realtime               Prop[bool]
+	realtimeList           string
 	lazyLoaded             Prop[bool]
 	lazyLoadingPlaceholder Prop[*HTMLString]
 	pollingInterval        Prop[*time.Duration]
@@ -123,6 +124,23 @@ func (c *ComponentBase[Self]) WithoutSubjectKey() Self {
 // changes. The subject resolver must authorize each read.
 func (c *ComponentBase[Self]) Realtime[V bool | func(ctx *Context) (bool, error)](condition V) Self {
 	c.realtime = NewProp[bool](condition)
+
+	return c.self
+}
+
+// RealtimeList refreshes this keyed, read-only page component after a
+// committed change to the records of the resource with this slug, for viewers
+// who may view that resource. Install realtime.Realtime and observe the
+// resource's model.
+func (c *ComponentBase[Self]) RealtimeList(resource string) Self {
+	c.realtimeList = resource
+
+	return c.self
+}
+
+// WithoutRealtimeList stops following a resource's list set with RealtimeList.
+func (c *ComponentBase[Self]) WithoutRealtimeList() Self {
+	c.realtimeList = ""
 
 	return c.self
 }

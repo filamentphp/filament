@@ -115,13 +115,29 @@ func (r *Resource[T]) inspectReads(run *inspectionRun, placements *inspectionPla
 			return reader.inspectedFields(ctx, intersectAllowed(api.only, api.recordOnly))
 		}, nil, ""), r.inspectData(run, true, "")),
 	}
+	// Agent tools use the panel's API settings whether or not its routes are enabled.
+	tools := placements.agentTools[slug]
+	if r.attributes == nil {
+		tools = nil
+	}
+	toolAPI := run.panel.toolAPIs[slug]
+	agent := func(facts any, operation, list string, attributes func(context.Context) (map[string]resourceField, error)) {
+		read, _ := facts.(map[string]any)
+		if read == nil || len(tools[operation]) == 0 {
+			return
+		}
+		read["agent"] = map[string]any{"tool": resourceToolName(slug, operation, list), "agents": tools[operation], "attributes": reader.inspectAttributes(run, attributes)}
+	}
+	agent(reads["record"], "read", "", func(ctx context.Context) (map[string]resourceField, error) {
+		return reader.inspectedFields(ctx, intersectAllowed(toolAPI.only, toolAPI.recordOnly))
+	})
 	if r.source != nil && !r.source.supportsLists() {
 		return reads
 	}
 	// The attributes a list read may return, without resolving the list, whose
 	// sizes, sort and filters may run callbacks. Only a fixed DefaultList list
 	// applies, since it runs no application code.
-	listAttributes := func(name string) func(context.Context) (map[string]resourceField, error) {
+	listAttributes := func(api API, name string) func(context.Context) (map[string]resourceField, error) {
 		return func(ctx context.Context) (map[string]resourceField, error) {
 			read := api.listRead(name)
 			definition := reader.listDefinition(name)
@@ -149,14 +165,19 @@ func (r *Resource[T]) inspectReads(run *inspectionRun, placements *inspectionPla
 		if api.defaultFixed {
 			modifier = nil
 		}
-		reads["list"] = withData(read(placements.uiFact(placements.reads[slug][""]), r.inspectEmbedded(run), run.routes.route(slug+".index"), listAttributes(""), modifier, "DefaultList() callback"), r.inspectData(run, false, ""))
+		reads["list"] = withData(read(placements.uiFact(placements.reads[slug][""]), r.inspectEmbedded(run), run.routes.route(slug+".index"), listAttributes(api, ""), modifier, "DefaultList() callback"), r.inspectData(run, false, ""))
 	}
 	lists := map[string]any{}
 	for _, name := range slices.Sorted(maps.Keys(r.lists)) {
-		lists[name] = withData(read(placements.uiFact(placements.reads[slug][name]), nil, run.routes.route(slug+".lists."+name), listAttributes(name), api.listModifiers[name], "ModifyListUsing() callback"), r.inspectData(run, false, name))
+		lists[name] = withData(read(placements.uiFact(placements.reads[slug][name]), nil, run.routes.route(slug+".lists."+name), listAttributes(api, name), api.listModifiers[name], "ModifyListUsing() callback"), r.inspectData(run, false, name))
 	}
 	if len(lists) > 0 {
 		reads["lists"] = lists
+	}
+
+	agent(reads["list"], "list", "", listAttributes(toolAPI, ""))
+	for _, name := range toolAPI.lists {
+		agent(lists[name], "list", name, listAttributes(toolAPI, name))
 	}
 
 	return reads

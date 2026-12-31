@@ -2,9 +2,125 @@
 title: Relationship actions
 ---
 
+## Creating related records
+
+Pass an Eloquent relationship to `relationship()` on the [create action](create). For example, to create a task for a project:
+
+```php
+use App\Models\Project;
+use Filament\Actions\CreateAction;
+use Filament\Forms\Components\TextInput;
+
+function createTask(Project $project): CreateAction
+{
+    return CreateAction::make()
+        ->relationship($project->tasks())
+        ->schema([
+            TextInput::make('title')->required(),
+        ]);
+}
+```
+
+<DynamicSetting language="php" methods="relationship()" expressions="none" />
+
+The caller must be able to view the project and create tasks. Permission to edit the project doesn't grant permission to change tasks.
+
+For `HasMany`, Filament sets the foreign key from the parent. For `BelongsToMany`, Filament attaches the new record in the same transaction.
+
+You may still [customize how the record is created](create). A `using()` callback must insert a new record with model events enabled and return it. For `HasMany`, save the foreign key supplied in `$data` or create the record through the injected `$relationship`.
+
+In `using()` and `after()` callbacks on create and edit actions, you may inject the project as `$ownerRecord` and the relationship as `$relationship`.
+
+## Editing and deleting related records
+
+Give the [edit](edit) or [delete](delete) action the related record and the relationship. Filament checks the task's own edit or delete permission and rejects a task that no longer belongs to the project:
+
+```php
+use App\Models\Project;
+use App\Models\Task;
+use Filament\Actions\DeleteAction;
+
+function deleteTask(Project $project, Task $task): DeleteAction
+{
+    return DeleteAction::make()
+        ->relationship($project->tasks())
+        ->record($task);
+}
+```
+
+Deleting a record removes the record itself, even if other parents share it. To remove only the link, [detach it](#attaching-and-detaching-records).
+
+## Sharing related actions across interfaces
+
+To share the same actions between a project page and the API, register the parent once on the task resource. Filament uses the `tasks()` relationship on the current project:
+
+```php
+use App\Models\Project;
+use App\Models\Task;
+use Filament\Actions\CreateAction;
+use Filament\Actions\DeleteAction;
+use Filament\Actions\EditAction;
+use Filament\Forms\Components\TextInput;
+use Filament\Resources\Pages\Page;
+use Filament\Resources\Resource;
+use Filament\Schema;
+
+$projects = Resource::make(Project::class);
+$tasks = Resource::make(Task::class)
+    ->parentResource($projects)
+    ->form(Schema::start([
+        TextInput::make('title')
+            ->required(),
+    ]))
+    ->actions([
+        CreateAction::make(),
+        EditAction::make(),
+        DeleteAction::make(),
+    ]);
+
+$projects->pages([
+    'view' => Page::route('/{record}')
+        ->headerActions([$tasks->getAction('create')]),
+]);
+```
+
+Register both resources on the same panel and use the same database connection. Declare `HasMany` or `BelongsToMany` as the relationship method's return type.
+
+To use a different relationship, pass `$projects->asParent()->relationship('openTasks')` to `parentResource()`.
+
+You may name the inverse relationship and the parent page with `$projects->asParent()->inverseRelationship('project')->page('work')`. Pass `null` to either method to clear an override. Neither name changes which tasks the action may write. Filament checks membership through the project's `tasks()` relationship.
+
+## Running related actions outside a page
+
+Call `forParent()` with the parent's primary key on the [registered action](overview#sharing-an-action-across-interfaces), such as `$tasks->getAction('edit')`. Pass the related record's key to `run()` when editing or deleting:
+
+```php
+use Filament\Actions\EditAction;
+
+function renameTask(EditAction $edit, int $projectId, int $taskId, string $title): void
+{
+    $edit->forParent($projectId)
+        ->run($taskId, ['title' => $title]);
+}
+```
+
+## Exposing related actions through the API
+
+Enable `create()`, `update()` or `delete()` on the task's [resource API](../resources/api). Filament registers each enabled write only under the project:
+
+```http
+POST /api/staff/projects/42/tasks
+PATCH /api/staff/projects/42/tasks/7
+DELETE /api/staff/projects/42/tasks/7
+```
+
+For create and update, declare and send the task's writable attributes. The URL supplies the project, so you don't need to expose `project_id`. Include the task's string `data.id` for `PATCH`. Leave the `DELETE` body empty unless you need `meta`.
+
+For a retryable action, check the result under the same parent, for example `GET /api/staff/projects/42/tasks/actions/create/results/{requestId}`.
+
 ## Attaching and detaching records
 
-Use `AttachAction` and `DetachAction` to add and remove existing records on a `BelongsToMany` relationship. Register the actions on the parent resource and add them to a record page:
+Use `AttachAction` and `DetachAction` to add and remove existing records on a `BelongsToMany` relationship. A record page supplies the parent. Outside a resource, pass the parent to `record()`:
 
 ```php
 use App\Models\Project;
@@ -16,22 +132,17 @@ use Filament\Resources\Resource;
 use Illuminate\Support\Facades\Gate;
 
 $projects = Resource::make(Project::class)
-    ->actions([
-        AttachAction::make()
-            ->relationship('members', 'name')
-            ->authorizeOptionUsing(static fn (Project $subject, User $record) => Gate::inspect('attachMember', [$subject, $record])),
-        DetachAction::make()
-            ->relationship('members', 'name')
-            ->authorizeOptionUsing(static fn (Project $subject, User $record) => Gate::inspect('detachMember', [$subject, $record])),
+    ->pages([
+        'view' => Page::route('/{record}')
+            ->headerActions([
+                AttachAction::make()
+                    ->relationship('members', 'name')
+                    ->authorizeOptionUsing(static fn (Project $subject, User $record) => Gate::inspect('attachMember', [$subject, $record])),
+                DetachAction::make()
+                    ->relationship('members', 'name')
+                    ->authorizeOptionUsing(static fn (Project $subject, User $record) => Gate::inspect('detachMember', [$subject, $record])),
+            ]),
     ]);
-
-$projects->pages([
-    'view' => Page::route('/{record}')
-        ->headerActions([
-            $projects->getAction('attach'),
-            $projects->getAction('detach'),
-        ]),
-]);
 ```
 
 `relationship()` takes the relationship name and the attribute to show in the searchable select. Declare the return type on the model's relationship method.
@@ -169,4 +280,6 @@ Use `using()` to replace the write for each authorized record. Both `using()` an
 
 ## Running a relationship action outside the panel
 
-Call `$projects->getAction('attach')->run($projectId, ['recordId' => '42'])` on the registered resource. For `multiple()`, pass a list of keys instead. If you [expose the action over HTTP](../resources/api#exposing-a-record-action), send the selection in `meta.input.recordId`.
+For a standalone attach action, call `$attach->record($project)->run(data: ['recordId' => '42'])`. For a [shared action](overview#sharing-an-action-across-interfaces) registered on the project resource, call `$projects->getAction('attach')->run($projectId, ['recordId' => '42'])`.
+
+For `multiple()`, pass a list of keys instead. If you [expose the action over HTTP](../resources/api#exposing-a-record-action), send the selection in `meta.input.recordId`.

@@ -15,7 +15,7 @@ class RecordCursorPaginator extends CursorPaginator
 {
     /**
      * @param  list<Record>  $items
-     * @param  array<int | string, array{key: mixed, value: mixed, keyIsBlob: bool, sortIsBlob: bool}>  $positions
+     * @param  array<int | string, array{key: mixed, link?: string, value: mixed, keyIsBlob: bool, sortIsBlob: bool}>  $positions
      */
     public function __construct(
         array $items,

@@ -11,6 +11,9 @@ import (
 	"github.com/filamentphp/filament-laravel-go/internal/fields"
 )
 
+// errSourceSummaries rejects summaries, which a data source's records have no channel for.
+var errSourceSummaries = errors.New("filament: a data source does not support summaries")
+
 // Resolve each declaration once for this caller. Check each consumer against
 // its immediate parent, so a named list or API cannot restore a removed choice.
 func (s *DataSource) narrowList(ctx context.Context, lists []*RecordList, providerLists int, selected map[string]bool, attributes map[string]resourceField) (*RecordList, error) {
@@ -73,6 +76,9 @@ func (s *DataSource) narrowList(ctx context.Context, lists []*RecordList, provid
 		}
 		if len(list.modifiers)+len(list.conditions) > 0 || list.searchUsing != nil {
 			return nil, errors.New("filament: data sources apply their own filtering, search and sorting")
+		}
+		if len(list.summarizers) > 0 {
+			return nil, errSourceSummaries
 		}
 		for _, sort := range list.sortQueries {
 			if sort.query != nil || !slices.Contains(named, sort.name) {

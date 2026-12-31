@@ -57,6 +57,7 @@ func Panel(documents *filament.Upload, projectsPage *filament.Page, projectResou
 			pages.Discussions().NavigationIcon(filament.HeroiconOutlinedChatBubbleLeftRight),
 			pages.CollaborationCenter().NavigationIcon(filament.HeroiconOutlinedInbox),
 			pages.Products(productResource).NavigationIcon(filament.HeroiconOutlinedShoppingBag),
+			pages.Inbox(productResource).NavigationIcon(filament.HeroiconOutlinedInboxStack),
 			pages.Sections().NavigationGroup("Components"),
 			pages.Callouts().NavigationGroup("Components"),
 			pages.EmptyStates().NavigationGroup("Components"),

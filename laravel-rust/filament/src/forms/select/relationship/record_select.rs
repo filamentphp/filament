@@ -7,7 +7,7 @@ use laravel::db::{self, Builder, Condition, FromRow, Row, col, expr};
 use laravel::model::{AnyRelation, Inverse, ManyToMany, Model, Relation};
 use laravel::stream::TryStreamExt;
 use laravel::validation::InvalidInput;
-use laravel_database::db::{BuilderInternals, ConditionInternals, Operator, Test};
+use laravel_database::db::BuilderInternals;
 use laravel_database::model;
 use serde_json::Value;
 
@@ -16,6 +16,7 @@ use super::{
     SelectOptionLabel, Settings, column, selected_keys,
 };
 use crate::actions::ActionFailed;
+use crate::models::foreign_key;
 use crate::props::Prop;
 use crate::resources::{AttributeName, attribute_value};
 use crate::{Context, HtmlString, localization};
@@ -283,29 +284,6 @@ impl<M: Model, N: Model> RecordSelect<M, N> {
         }
         Ok(())
     }
-}
-
-fn foreign_key<N: Model>(membership: &Builder<N>) -> laravel::Result<(&str, &db::Value<'static>)> {
-    membership
-        .filters()
-        .last()
-        .and_then(ConditionInternals::column_test)
-        .and_then(|test| {
-            if let Test::Compare(Operator::Eq, value) = test.test
-                && test.qualifiers.join(".") == N::META.table
-                && test.column != N::META.key.name()
-                && N::META
-                    .columns
-                    .iter()
-                    .any(|field| field.name == test.column)
-            {
-                return Some((test.column, value));
-            }
-            None
-        })
-        .ok_or_else(|| {
-            laravel::Error::msg("expected a has_many relationship with a non-null owner key")
-        })
 }
 
 struct Record<N> {

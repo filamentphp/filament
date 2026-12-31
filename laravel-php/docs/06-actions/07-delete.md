@@ -4,9 +4,7 @@ title: Delete action
 
 ## Deleting a record
 
-For records without a model, configure [`deleteUsing()` on a data source](../resources/data-sources#writing-through-a-source). You may also bind it directly with `DeleteAction::make()->source($source)`.
-
-Register `DeleteAction` on a resource and add it to a record page. Filament asks for confirmation, then loads the record through the resource query and checks [delete access](../resources/overview#checking-delete-access) again before calling the model's `delete()` method.
+Add `DeleteAction` to a record page or table. Filament asks for confirmation, then reloads the record and checks [delete access](../resources/overview#checking-delete-access) again before calling the model's `delete()` method.
 
 ```php
 use App\Models\Project;
@@ -18,17 +16,18 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 
 $projects = Resource::make(Project::class)
-    ->table(Table::make()->columns([TextColumn::make('name')]))
-    ->actions([DeleteAction::make()]);
+    ->table(Table::make()->columns([TextColumn::make('name')]));
 
 $projects->pages([
     'index' => ListRecords::route('/'),
     'view' => Page::route('/{record}')
-        ->headerActions([$projects->getAction('delete')]),
+        ->headerActions([DeleteAction::make()]),
 ]);
 ```
 
-You may also place the action in a schema with a saved [subject](../forms/subjects). The subject takes precedence over the page's `{record}`.
+For records without a model, configure [`deleteUsing()` on a data source](../resources/data-sources#writing-through-a-source). You may also bind it directly with `DeleteAction::make()->source($source)`.
+
+Outside a resource, pass the model to `record()` or place the action in a schema with a saved [subject](../forms/subjects). A table row supplies its own record.
 
 If the model uses `SoftDeletes`, the action soft deletes it. If the record is no longer available or a foreign key prevents deletion, the action reports a failure and leaves the user on the page.
 
@@ -134,7 +133,9 @@ Restoring a record doesn't restart background work. Pass the generation to [queu
 
 ## Redirecting after deletion
 
-When you delete the current page's record, Filament redirects to the resource's list page or, if it has none, the panel home. Use `successRedirectUrl()` to choose a different destination:
+When a page header action deletes the current page's record, Filament redirects to the resource's list page if it's accessible, or to the panel home otherwise. A table action or an action deleting a related record stays on the page.
+
+Use `successRedirectUrl()` to choose a different destination:
 
 ```php
 use Filament\Actions\DeleteAction;
@@ -195,6 +196,6 @@ DeleteAction::make()
 
 ## Running the action without a page
 
-Call `$projects->getAction('delete')->run($id)` as the authenticated user to run the registered action without confirmation. Filament applies the resource query, resource and delete policies, and registered hooks. The button's `authorize()` applies only to the interface.
+Call `DeleteAction::make()->record($project)->run()` as the authenticated user to delete a record without confirmation. To run a [shared action](overview#sharing-an-action-across-interfaces) with the resource query, permissions and registered hooks, call `$projects->getAction('delete')->run($id)`.
 
 To reject a stale read, configure `readIdentifierUsing()` on the resource and pass `readIdentifier: $identifier` to `run()`. Set `requiresReadIdentifier()` on the definition to require a [read identifier](../resources/api#rejecting-stale-records) on every call.

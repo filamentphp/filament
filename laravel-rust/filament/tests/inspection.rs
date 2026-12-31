@@ -170,10 +170,27 @@ fn staff(rate_limit: u32, rename_api: bool) -> Panel {
         projects.get_table(),
     ));
 
-    Panel::new("staff")
+    let panel = Panel::new("staff")
         .resources([Arc::clone(&projects)])
         .pages([overview])
-        .open_api(true)
+        .open_api(true);
+    #[cfg(feature = "agents")]
+    let panel = panel.agent(filament::agents::Agent::new(Assistant).resource_tools(
+        filament::agents::ResourceTools::new().resource("projects", ["read", "list"]),
+    ));
+    panel
+}
+
+#[cfg(feature = "agents")]
+#[derive(Clone)]
+struct Assistant;
+
+#[cfg(feature = "agents")]
+#[laravel::ai::agent]
+impl laravel::ai::Agent for Assistant {
+    fn instructions(&self) -> String {
+        "Answer questions about projects.".to_owned()
+    }
 }
 
 fn app(panel: Panel) -> Application {

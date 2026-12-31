@@ -9,11 +9,12 @@ use Filament\History\Change;
 use Filament\Persistence\ModelPersistence;
 use Filament\Persistence\SaveRejectedException;
 use Filament\Resources\Record;
-use Filament\Resources\Resource;
 use Filament\Schema;
 use Filament\Schemas\Tree;
 use Filament\Subject\SubjectScope;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use LogicException;
 
 /** @internal */
@@ -30,22 +31,31 @@ class SaveRecord
         private readonly array $submitted,
     ) {}
 
-    /** @param array<string, mixed> $data */
-    public function __invoke(Resource $resource, Context $context, ?Schema $schema, array $data, ?Model $record, ?Closure $using): Model
+    /**
+     * @param  array<string, mixed>  $data
+     * @param  HasMany<Model, Model> | BelongsToMany<Model, Model> | null  $relationship
+     */
+    public function __invoke(ActionRecords $records, Model $prototype, Context $context, ?Schema $schema, array $data, ?Model $record, ?Closure $using, HasMany | BelongsToMany | null $relationship = null): Model
     {
-        $model = $resource->getModel();
-        $mapping = ModelPersistence::make()->withModel($model)->withSchema($schema ?? Schema::make());
+        if ($relationship !== null && ($relationship->getRelated()->getConnection() !== $prototype->getConnection() || $relationship->getRelated()->getTable() !== $prototype->getTable())) {
+            throw new LogicException('The relationship must use the action model table and connection.');
+        }
+
+        $model = $records->getModel();
+        $mapping = ModelPersistence::make()->withModel($prototype)->withSchema($schema ?? Schema::make());
 
         if ($record === null) {
-            $mapping->authorizeUsing($resource->getCreateAuthorizationResponse(...));
+            $mapping->authorizeUsing(static fn () => $records->authorization('create'));
         } else {
             // Compare the action's mutation with the reconciled draft before writing relationships.
-            $mapping->forResourceEdit($resource)->mutateDataBeforeSaveUsing(static fn (): array => $data);
+            $mapping->forActionEdit($records)->mutateDataBeforeSaveUsing(static fn (): array => $data);
         }
 
         if ($using !== null) {
-            $mapping->saveUsing(static function () use ($using, $record): mixed {
-                $saved = $using();
+            $mapping->saveUsing(static function () use ($using, $record, $relationship, $model): mixed {
+                $saved = $relationship !== null && $record === null
+                    ? app(RelatedRecordCreation::class)->run($model, $using)
+                    : $using();
 
                 if ($record !== null && ($saved === null || is_bool($saved))) {
                     if ($saved === false || $record->isDirty()) {
@@ -60,6 +70,10 @@ class SaveRecord
         } else {
             foreach ($schema === null ? $data : array_diff_key($data, $context->state->all()) as $column => $value) {
                 $mapping->value($column, $value);
+            }
+
+            if ($relationship instanceof HasMany && $record === null) {
+                $mapping->createUsing(static fn (Model $subject) => $relationship->save($subject) ?: throw new SaveRejectedException('The model rejected the insert.'));
             }
         }
 

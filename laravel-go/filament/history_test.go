@@ -14,8 +14,11 @@ import (
 	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/history"
+	"github.com/filamentphp/filament-laravel-go/realtime"
 	"github.com/filamentphp/filament-laravel-go/schemas"
+	gocmp "github.com/google/go-cmp/cmp"
 	"go.laravel.com/auth"
+	"go.laravel.com/broadcast"
 	"go.laravel.com/db"
 	"go.laravel.com/event"
 	"go.laravel.com/model"
@@ -294,4 +297,68 @@ func TestHistoryAttributesAPanelFormSaveToTheSignedInUser(t *testing.T) {
 			t.Fatalf("a write after the panel save was attributed: %v", other)
 		}
 	}
+}
+
+// storedHistoryBroadcast records each signal's first channel with the history entries stored when it was sent.
+type storedHistoryBroadcast struct{ signals *[][2]string }
+
+func (s storedHistoryBroadcast) Publish(ctx context.Context, message broadcast.Message) error {
+	count, err := db.Table("filament_history").Count(ctx)
+	if err != nil {
+		return err
+	}
+	*s.signals = append(*s.signals, [2]string{message.Channels[0].String(), strconv.Itoa(count)})
+
+	return nil
+}
+
+func TestLiveHistorySignalsOnlyAfterItsEntryIsStoredAndRechecksTheViewerOnEveryJoin(t *testing.T) {
+	configureReverb(t)
+	allowed := true
+	posts := filament.NewResource[persistedArticle]().Attributes([]filament.ResourceAttribute{filament.NewAttribute("title")})
+	article := &persistedArticle{Title: "Original"}
+	timeline := schemas.NewTimeline().Subject(filament.NewSubject[persistedArticle]().ResolveUsing(func(*filament.Context) (*persistedArticle, error) {
+		return article, nil
+	})).Sources([]filament.TimelineSource{history.Record(posts).Realtime(true).AuthorizeUsing(func(*filament.Context, *persistedArticle) error {
+		return auth.Allow(allowed)
+	})})
+	// The model's own signal is queued first, so only the history signal can follow the stored entry.
+	client := newClient(t, realtime.New().Observe[persistedArticle](), history.New().Observe(history.NewTracking[persistedArticle]().Fields("title")),
+		filament.NewPanel("admin").Resources(posts).Pages(filament.NewPage("edit").Content([]filament.Component{timeline})))
+	ctx := client.Context()
+	if err := model.Create(event.Muted(ctx), article); err != nil {
+		t.Fatal(err)
+	}
+	reader := client.ActingAs(&subjectUser{ID: "one"})
+	subscription := reader.Get(editPage).AssertOK().Prop[map[string]string]("page.schema.0.props.sources.0.props.realtime")
+	grant, err := broadcast.From(ctx).Authorize("12.34", broadcast.Private(strings.TrimPrefix(subscription["channel"], "private-")), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	join := call("timeline", "history:authorizeRealtime", map[string]any{"scope": subscription["scope"], "socketId": "12.34"}, nil)
+	reader.PostJSON(editPage, join).AssertOK().AssertJSONPath("result.auth", grant.Auth)
+
+	var signals [][2]string
+	broadcast.From(ctx).Fake(storedHistoryBroadcast{&signals})
+	if err := db.Transaction(ctx, func(ctx context.Context) error {
+		return model.Update(ctx, article, db.Values{"title": "Final"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(signals) == 0 || signals[len(signals)-1] != [2]string{subscription["channel"], "1"} {
+		t.Fatalf("got signals %v, want the last on the record's channel after its entry", signals)
+	}
+	// A manual report has no model event to signal it.
+	signals = nil
+	if err := history.ReportChange(ctx, article, db.Values{"title": "Final"}, db.Values{"title": "Imported"}); err != nil {
+		t.Fatal(err)
+	}
+	if diff := gocmp.Diff([][2]string{{subscription["channel"], "2"}}, signals); diff != "" {
+		t.Fatalf("manual report signals (-want +got):\n%s", diff)
+	}
+
+	client.ActingAs(&subjectUser{ID: "two"}).PostJSON(editPage, join).AssertNotFound()
+	allowed = false
+	reader.Get(editPage).AssertOK().AssertPropMissing("page.schema.0.props.sources.0")
+	reader.PostJSON(editPage, call("timeline", "history:authorizeRealtime", map[string]any{"scope": "any", "socketId": "12.34"}, nil)).AssertNotFound()
 }

@@ -10,6 +10,7 @@ use Filament\Html;
 use Filament\Localization;
 use Filament\Schema;
 use Filament\Schemas\Components\Wizard\Step;
+use Filament\Schemas\Concerns\EntanglesStateWithSingularRelationship;
 use Filament\Schemas\Method;
 use Filament\Schemas\Slot;
 use Filament\Support\Exceptions\Halt;
@@ -19,6 +20,8 @@ use LogicException;
 
 class Wizard extends Component
 {
+    use EntanglesStateWithSingularRelationship;
+
     /** @var string | Htmlable | Expression<string | null> | Closure(mixed ...): (string | Htmlable | null) | null */
     protected string | Htmlable | Expression | Closure | null $label = null;
 

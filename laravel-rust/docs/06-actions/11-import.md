@@ -64,7 +64,7 @@ fn projects(importer: impl Importer<Project, User = User>) -> Page {
 }
 ```
 
-Register `projects(ProjectImporter)` on your panel. To apply a [resource](../resources/overview)'s query and access rules, register the action on the resource and use `action()` to place it on the page:
+Register `projects(ProjectImporter)` on your panel. On a [resource](../resources/overview) page or table for the importer's model, Filament automatically applies the resource's query and access rules. To use the same rules on a separate page, register the action on the resource and place it using `action()`:
 
 ```rust
 use filament::actions::ImportAction;

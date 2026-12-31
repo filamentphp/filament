@@ -18,11 +18,18 @@ import (
 
 // Agent answers questions on panel pages with a Laravel AI SDK text agent.
 type Agent struct {
-	advisor   ai.Definition[string]
-	tools     func(*Context) ([]ai.Tool, error)
-	views     func(*Context) ([]*AgentView, error)
-	authorize func(*Context, any) error
-	audience  func(*Context) ([]string, error)
+	advisor      ai.Definition[string]
+	tools        func(*Context) ([]ai.Tool, error)
+	dynamicTools bool
+	views        func(*Context) ([]*AgentView, error)
+	resources    func(*Context) (*ResourceTools, error)
+	// fixedResources is the fixed ResourceTools value, which inspection lists without running callbacks.
+	fixedResources *ResourceTools
+	authorize      func(*Context, any) error
+	audience       func(*Context) ([]string, error)
+	tasks          func(*Context) (bool, error)
+	taskActions    func(*Context) ([]string, error)
+	taskAudience   func(*Context) ([]string, error)
 }
 
 // NewAgent uses the advisor's model and instructions for each turn, without the advisor's own tools.
@@ -37,7 +44,9 @@ func NewAgent(advisor ai.Definition[string]) *Agent {
 // Tools offers read-only application tools that users may add to a turn on the original page.
 // A callback receives the original page's context, including its record. The advisor's own tools are never offered.
 func (a *Agent) Tools[V []ai.Tool | func(ctx *Context) ([]ai.Tool, error)](tools V) *Agent {
-	if fixed, ok := any(tools).([]ai.Tool); ok {
+	fixed, ok := any(tools).([]ai.Tool)
+	a.dynamicTools = !ok
+	if ok {
 		tools = any(slices.Clone(fixed)).(V)
 	}
 	a.tools = agentSetting[[]ai.Tool](tools, "Tools")
@@ -51,6 +60,23 @@ func (a *Agent) Views[V []*AgentView | func(ctx *Context) ([]*AgentView, error)]
 		views = any(slices.Clone(fixed)).(V)
 	}
 	a.views = agentSetting[[]*AgentView](views, "Views")
+
+	return a
+}
+
+// ResourceTools offers tools under Access that read, list, create or update
+// resource records. A callback receives the original page's context.
+// NewResourceTools() without resources removes them.
+func (a *Agent) ResourceTools[V *ResourceTools | func(ctx *Context) (*ResourceTools, error)](tools V) *Agent {
+	a.fixedResources = nil
+	if fixed, ok := any(tools).(*ResourceTools); ok {
+		if fixed == nil {
+			panic("filament: use NewResourceTools() to remove the agent's resource tools")
+		}
+		a.fixedResources = fixed.clone()
+		tools = any(a.fixedResources).(V)
+	}
+	a.resources = agentSetting[*ResourceTools](tools, "ResourceTools")
 
 	return a
 }
@@ -71,28 +97,57 @@ func (a *Agent) agentViews(ctx *Context) (map[string]*AgentView, error) {
 	return views, nil
 }
 
-// agentTools returns the offered tools by SDK name.
-func (a *Agent) agentTools(ctx *Context) ([]ai.Tool, error) {
-	if a.tools == nil {
-		return nil, nil
+// agentTool is a tool offered under Access, with its label when it isn't the tool's name.
+type agentTool struct {
+	ai.Tool
+	label   string
+	changes bool
+}
+
+// agentTools returns the application tools, then the resource tools the caller may use.
+func (a *Agent) agentTools(ctx *Context) ([]agentTool, error) {
+	var offered []agentTool
+	names := map[string]bool{}
+	if a.tools != nil {
+		tools, err := a.tools(ctx.Clone())
+		if err != nil {
+			return nil, err
+		}
+		for _, tool := range tools {
+			if tool == nil {
+				return nil, errors.New("filament: agent tools can't be nil")
+			}
+			name := tool.Spec().Name
+			// Tasks offer their own tools under the names `askUser` and `requestAction`.
+			if strings.TrimSpace(name) == "" || isBuiltInAgentTool(name) || name == "askUser" || name == "requestAction" || names[name] {
+				return nil, fmt.Errorf("filament: the agent tool name %q is empty, reserved or already in use", name)
+			}
+			names[name] = true
+			offered = append(offered, agentTool{Tool: tool})
+		}
 	}
-	tools, err := a.tools(ctx.Clone())
+	resources, err := resolveAgentSetting(ctx, a.resources)
+	if err != nil || resources == nil || len(resources.resources) == 0 {
+		return offered, err
+	}
+	memo := memoOf(ctx)
+	if memo == nil || memo.request == nil || memo.panel == nil {
+		return nil, errors.New("filament: agent resource tools need a panel request")
+	}
+	tools, err := resources.resolve(memo.request.WithContext(ctx), memo.panel, nil)
 	if err != nil {
 		return nil, err
 	}
-	names := map[string]bool{}
 	for _, tool := range tools {
-		if tool == nil {
-			return nil, errors.New("filament: agent tools can't be nil")
-		}
-		name := tool.Spec().Name
-		if strings.TrimSpace(name) == "" || isBuiltInAgentTool(name) || names[name] {
-			return nil, fmt.Errorf("filament: the agent tool name %q is empty, reserved or already in use", name)
+		name := tool.tool.Spec().Name
+		if names[name] {
+			return nil, fmt.Errorf("filament: the agent tool name %q is already in use by a resource tool", name)
 		}
 		names[name] = true
+		offered = append(offered, agentTool{Tool: tool.tool, label: tool.label, changes: tool.makesChanges()})
 	}
 
-	return tools, nil
+	return offered, nil
 }
 
 // AuthorizeUsing checks the current account and every proposed reader against a freshly loaded user.
@@ -124,7 +179,13 @@ func (a *Agent) AudienceUsing[U auth.Authenticatable](members func(ctx *Context)
 	if members == nil {
 		panic("filament: use WithoutAudienceUsing to offer only private conversations")
 	}
-	a.audience = func(ctx *Context) ([]string, error) {
+	a.audience = agentAudience(members)
+
+	return a
+}
+
+func agentAudience[U auth.Authenticatable](members func(*Context) ([]U, error)) func(*Context) ([]string, error) {
+	return func(ctx *Context) ([]string, error) {
 		users, err := members(ctx)
 		if err != nil {
 			return nil, err
@@ -136,13 +197,42 @@ func (a *Agent) AudienceUsing[U auth.Authenticatable](members func(ctx *Context)
 
 		return identities, nil
 	}
-
-	return a
 }
 
 // WithoutAudienceUsing offers only private conversations.
 func (a *Agent) WithoutAudienceUsing() *Agent {
 	a.audience = nil
+
+	return a
+}
+
+// Tasks lets users delegate a separate request to the queue.
+func (a *Agent) Tasks[V bool | func(*Context) (bool, error)](enabled V) *Agent {
+	a.tasks = agentSetting[bool](enabled, "Tasks")
+
+	return a
+}
+
+// TaskActions offers registered record actions for explicit selection and confirmation.
+func (a *Agent) TaskActions[V []string | func(*Context) ([]string, error)](names V) *Agent {
+	a.taskActions = agentSetting[[]string](cloneStrings(names), "TaskActions")
+
+	return a
+}
+
+// TaskAudienceUsing offers separate shared tasks with these participants, including the requester.
+func (a *Agent) TaskAudienceUsing[U auth.Authenticatable](members func(*Context) ([]U, error)) *Agent {
+	if members == nil {
+		panic("filament: use WithoutTaskAudienceUsing to offer only private tasks")
+	}
+	a.taskAudience = agentAudience(members)
+
+	return a
+}
+
+// WithoutTaskAudienceUsing offers only private tasks.
+func (a *Agent) WithoutTaskAudienceUsing() *Agent {
+	a.taskAudience = nil
 
 	return a
 }
@@ -441,6 +531,7 @@ type agentResource interface {
 	agentRegistration() agentRegistration
 	agentModel() reflect.Type
 	agentRecord(ctx *Context, page *Page) (*agentRecord, error)
+	actionIdentifier(ctx *Context) (string, error)
 	agentSelection(ctx *Context, keys []any, attributes []string) ([]Record, error)
 	agentAllows(ctx context.Context, record any) (bool, error)
 }

@@ -2,10 +2,10 @@ package actions
 
 import "github.com/filamentphp/filament-laravel-go"
 
-// BulkAction runs a registered handler for a table selection.
+// BulkAction runs an inline callback or registered handler for a table selection.
 type BulkAction = filament.BulkAction
 
-// NewBulkAction places a registered record handler on a resource table.
-func NewBulkAction(handler filament.BulkActionHandler) *BulkAction {
+// NewBulkAction takes a key for an inline callback or a registered record handler.
+func NewBulkAction(handler any) *BulkAction {
 	return filament.NewBulkAction(handler)
 }

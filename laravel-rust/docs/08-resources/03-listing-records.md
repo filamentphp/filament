@@ -22,7 +22,72 @@ When you [register this resource](overview#registering-a-resource-on-a-panel) on
 
 Filament checks [resource access](overview#authorizing-resource-access) before showing the navigation item, opening a page or handling a component request. The table uses the resource's query and tenant restrictions. If middleware supplies a verified request extension instead of the authenticated user, use `pages_from_extension()`.
 
+Pages and tables that read through a request extension don't support inline actions for the resource's model, such as `CreateAction::<Project>::new()` or `EditAction::<Project>::new()`. These actions require the authenticated user to check the resource's policies. Use `pages()` with an authenticated user, or write a [custom action](../tables/actions) that checks the verified membership before it changes a record.
+
 If you omit `index`, Filament leaves the resource out of navigation. Resources have no pages by default. You can still read their records and [enable the API](api).
+
+## Managing records in dialogs
+
+For a simple resource, register `ManageRecords` as `index` instead and manage every record on that page. The [create](../actions/create), [view](../actions/view), [edit](../actions/edit) and [delete](../actions/delete) actions open dialogs:
+
+```rust
+use filament::actions::{CreateAction, DeleteAction, EditAction, ViewAction};
+use filament::forms::TextInput;
+use filament::resources::Resource;
+use filament::resources::pages::ManageRecords;
+use filament::tables::TextColumn;
+
+use crate::models::{Project, User};
+
+fn projects() -> laravel::Result<Resource<Project, User>> {
+    let delete = DeleteAction::new();
+    let projects = Resource::new(Project::query)
+        .form([TextInput::new(Project::name).required(true)])
+        .actions([&CreateAction::new(), &ViewAction::new(), &EditAction::new(), &delete]);
+
+    let row_actions = [
+        projects.action("view")?,
+        projects.action("edit")?,
+        delete.for_subject(&projects)?,
+    ];
+    let index = ManageRecords::route("/")
+        .header_actions([projects.action("create")?]);
+
+    Ok(projects
+        .table(move |table| table
+            .columns([TextColumn::new(Project::name)])
+            .record_actions(row_actions.clone()))
+        .pages([("index", index)]))
+}
+```
+
+`ManageRecords` is a list page without breadcrumbs. Dialogs use the same authorization, hooks, notifications and [conflict protection](overview#protecting-editors-against-conflicts) as the resource's [create](creating-records) and [edit](editing-records) pages. After a save, Filament refreshes the table and keeps its tab, filters, sort order and page.
+
+You may register any of those pages alongside `ManageRecords`, for example a full `edit` page with a view dialog. On any resource list page, clicking a row opens its `view` action, or its `edit` action when it has no `view` action, unless the table has a record URL or `record_action()`, or a `view` page links the row. Use [`record_action()`](../tables/actions#opening-an-action-when-a-row-is-clicked) to choose another action, or `without_record_action()` to turn this off.
+
+### Linking to a record's dialog
+
+Link to a row action's dialog with `tableAction` and `tableActionRecord`, or to a header action's dialog with `action`:
+
+```rust
+use filament::resources::Resource;
+
+use crate::models::{Project, User};
+
+fn project_dialog_links(projects: &Resource<Project, User>, project: &Project) -> laravel::Result<[String; 2]> {
+    Ok([
+        projects.url()
+            .query("tableAction", "edit")
+            .query("tableActionRecord", project.id)
+            .build()?,
+        projects.url()
+            .query("action", "create")
+            .build()?,
+    ])
+}
+```
+
+The dialog opens even when the record is on another page of the table, as long as its default tab and filters include the record. The link only opens it, and Filament checks access to the record and action first. To stop an action opening from a URL, call [`open_from_url(false)`](../actions/modals#opening-an-action-from-a-url) where you place it, such as `projects.action("edit")?.open_from_url(false)`.
 
 ## Using tabs to filter the records
 
@@ -89,6 +154,8 @@ ListTab::new()
 Each badge runs a count query, even with simple or cursor pagination. Use `badge_when()` to count records conditionally, or omit `badge()` to skip the count.
 
 <DynamicSetting language="rust" methods="badge_when()" expressions="server" />
+
+When the table uses [`realtime(true)`](../tables/overview#refreshing-live-lists) or [`poll()`](../schemas/polling), the counts refresh for each viewer.
 
 ### Setting the default active tab
 

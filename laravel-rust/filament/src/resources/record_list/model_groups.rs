@@ -13,7 +13,7 @@ use super::{
 };
 use crate::resources::Record;
 use crate::resources::attribute::Scalar;
-use crate::resources::display::{Load, RelatedRows};
+use crate::resources::display::{Load, RelatedRows, Relationships};
 use crate::tables::{Column, Group, PaginationMode};
 use crate::{Attribute, Context};
 
@@ -235,6 +235,7 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
                 .iter()
                 .find(|column| column.cell.name.name == name);
             let mut case = None;
+            let column_case = column.and_then(|column| column.cell.attribute_case.as_ref());
             if let Some(readable) = &readable {
                 if let Some((_, attribute)) = readable
                     .iter()
@@ -248,14 +249,23 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
                     continue;
                 }
             }
+            if case
+                .iter()
+                .chain(column_case)
+                .any(|case| case.restricts_view())
+            {
+                grouping.restricted.insert(group.identifier());
+            }
             if !Self::can_group_by(column, &mut case).await? {
                 continue;
             }
             if name.contains('.') {
-                let Some(resource) = resource else { continue };
+                if relationships.is_none() {
+                    relationships = Some(self.group_relationships()?);
+                }
                 if !relationships
-                    .get_or_insert_with(|| resource.allowed_relationships(self.access))
-                    .allows_group(name)
+                    .as_ref()
+                    .is_some_and(|links| links.allows_group(name))
                     || self.data.is_some() && only.is_none()
                 {
                     continue;
@@ -287,6 +297,17 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
         } else {
             GroupInput::Field(SelectedField::new(field)?)
         }))
+    }
+
+    fn group_relationships(&self) -> laravel::Result<Relationships<M>> {
+        match self.source {
+            ListSource::Resource(resource)
+            | ListSource::Query {
+                resource: Some(resource),
+                ..
+            } => Ok(resource.allowed_relationships(self.access)),
+            ListSource::Query { table, .. } => table.query_relationships(self.access),
+        }
     }
 
     async fn can_group_by(

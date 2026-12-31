@@ -10,13 +10,14 @@ use Filament\Actions\ActionReceipt;
 use Filament\Actions\ApprovalConflict;
 use Filament\Actions\ApprovalRequest;
 use Filament\Actions\BulkAction;
-use Filament\Actions\ResourceAction;
+use Filament\Actions\RecordAction;
 use Filament\Actions\StaleRecord;
 use Filament\Context;
 use Filament\Localization;
 use Filament\Resources\InvalidSelection;
 use Filament\Resources\RecordSelection;
 use Filament\Resources\Resource;
+use Filament\Schemas\Method;
 use Filament\Subject\SubjectScope;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\ConnectionInterface;
@@ -41,7 +42,7 @@ trait RunsBulkActions
     /** @param class-string | null $handler */
     public function bulkHandler(?string $handler): static
     {
-        if ($this->ensureRegistered !== null || $this instanceof BulkAction || $this instanceof ResourceAction) {
+        if ($this->ensureRegistered !== null || $this instanceof BulkAction || $this instanceof RecordAction) {
             throw new LogicException('Configure `bulkHandler()` on a custom action before registering it on the resource.');
         }
 
@@ -62,6 +63,34 @@ trait RunsBulkActions
         if (count($selection->targets($resource)) > self::MAX_BULK_RECORDS) {
             throw ValidationException::withMessages(['arguments.selection' => Localization::get('filament-tables::validation.max_selectable_records', ['max' => self::MAX_BULK_RECORDS])]);
         }
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $data
+     * @return list<array{key: string, status: string}>
+     */
+    protected function runBulkCallback(Context $context, Method $handler, ?Resource $resource, RecordSelection $selection, array $data): array
+    {
+        try {
+            $targets = $selection->targets($resource);
+            $records = $selection->selectedModels($resource);
+        } catch (InvalidSelection) {
+            abort(409);
+        }
+
+        if ($records) {
+            $handler->call($context, $context->getArguments(), $this, [
+                'action' => $this,
+                'data' => $data,
+                'parentData' => $context->getParentData(),
+                'records' => reset($records)->newCollection(array_values($records)),
+            ]);
+        }
+
+        return array_map(static fn (int | string $key): array => [
+            'key' => (string) $key,
+            'status' => isset($records[$key]) ? 'completed' : 'rejected',
+        ], array_keys($targets));
     }
 
     /**

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strconv"
@@ -44,6 +45,15 @@ type agentCase struct {
 }
 
 type agentCases struct {
+	Task struct {
+		Request, Question, Answer, Result, Waiting, Completed string
+		Replay                                                int
+		Sync                                                  map[string]string
+		Proposal                                              struct {
+			Action, Input, Name, RequestedBy, Outcome string
+		}
+		Inbox struct{ Question, Confirmation, Review []string }
+	}
 	First, Resume, Compare, Detach agentCase
 	Replay                         struct{ Revision, Status int }
 	Revoked                        struct {
@@ -129,7 +139,7 @@ func newAgentApp(t *testing.T, configure func(*filament.Resource[project])) *age
 	if configure != nil {
 		configure(app.projects)
 	}
-	panel := filament.NewPanel("admin").CanAccessPanel[panelUser](true).Agent(agents.NewAgent(generalAssistant)).
+	panel := filament.NewPanel("admin").CanAccessPanel[panelUser](true).Middleware(web.MiddlewareFunc(requestLocale)).Agent(agents.NewAgent(generalAssistant)).
 		Pages(filament.NewPage("home"), filament.NewPage("billing").WithoutAgent()).Resources(app.projects)
 	app.client = newAgentClient(t, panel)
 	ctx := app.client.Context()
@@ -152,6 +162,7 @@ func newAgentClient(t *testing.T, panel *filament.Panel) *laraveltest.Client {
 		Packages: []laravel.Package{panel},
 		Migrations: []db.Migration{
 			userMigration, resourceMigration, tenancyMigration, discussionMigration, discussionOriginsMigration,
+			filament.ActionReceiptsMigration(), filament.ApprovalRoundsMigration(),
 			{Name: "2026_12_26_000000_create_ai_tables", Run: ai.CreateTables},
 			{Name: "2026_12_26_000001_create_filament_agent_conversations", Run: agents.CreateTables},
 		},
@@ -177,8 +188,18 @@ type agentPanel struct {
 			Field     string `json:"field"`
 			Label     string `json:"label"`
 			Component string `json:"component"`
+			Changes   bool   `json:"changes"`
 		} `json:"choices"`
 		Defaults []string `json:"defaults"`
+		Tasks    *struct {
+			Actions []struct {
+				Key   string `json:"key"`
+				Label string `json:"label"`
+			} `json:"actions"`
+			Audience *struct {
+				Key string `json:"key"`
+			} `json:"audience"`
+		} `json:"tasks"`
 		Audience *struct {
 			Key   string   `json:"key"`
 			Names []string `json:"names"`
@@ -216,8 +237,33 @@ func (v agentVisit) ask(method string, arguments map[string]any) *webtest.Respon
 
 type agentResult struct {
 	Result struct {
-		ID       string      `json:"id"`
-		Revision int         `json:"revision"`
+		ID       string `json:"id"`
+		Revision int    `json:"revision"`
+		Task     struct {
+			Status    string `json:"status"`
+			Result    string `json:"result"`
+			Requester string `json:"requester"`
+			CanAnswer bool   `json:"canAnswer"`
+			Assignees []struct {
+				Key  string `json:"key"`
+				Name string `json:"name"`
+			} `json:"assignees"`
+			Questions []struct {
+				Question   string `json:"question"`
+				AnsweredBy string `json:"answeredBy"`
+			} `json:"questions"`
+			Confirmation struct {
+				Action    string           `json:"action"`
+				Target    string           `json:"target"`
+				Input     []agentTaskInput `json:"input"`
+				Available bool             `json:"available"`
+				Proposal  *bool            `json:"proposal"`
+			} `json:"confirmation"`
+			Operations []struct {
+				Action  string `json:"action"`
+				Outcome string `json:"outcome"`
+			} `json:"operations"`
+		} `json:"task"`
 		Title    string      `json:"title"`
 		ReadOnly bool        `json:"readOnly"`
 		Attached []any       `json:"attached"`
@@ -232,12 +278,18 @@ type agentResult struct {
 	} `json:"result"`
 }
 
+type agentTaskInput struct {
+	Label string `json:"label"`
+	Value string `json:"value"`
+}
+
 type agentItem struct {
-	ID        string `json:"id"`
-	Title     string `json:"title"`
-	Preview   string `json:"preview"`
-	Shared    bool   `json:"shared"`
-	UpdatedAt string `json:"updatedAt"`
+	ID         string `json:"id"`
+	Title      string `json:"title"`
+	Preview    string `json:"preview"`
+	Shared     bool   `json:"shared"`
+	UpdatedAt  string `json:"updatedAt"`
+	TaskStatus string `json:"taskStatus"`
 }
 
 type agentCoverage struct {
@@ -1722,4 +1774,66 @@ func (a *agentApp) assertToolUnavailable() {
 	if results := messages[len(messages)-1].ToolResults(); len(results) != 1 || !results[0].IsError || !strings.Contains(string(results[0].Output), "tool unavailable") {
 		a.t.Fatalf("got tool results %v, want an unavailable error", results)
 	}
+}
+
+func TestAgentOffersResourceToolsUnderAccessAndRunsOnlyTheSelectedOnes(t *testing.T) {
+	app := newAgentApp(t, func(projects *filament.Resource[project]) {
+		projects.Actions(actions.NewEditAction()).
+			Agent(agents.NewAgent(projectAssistant).ResourceTools(agents.NewResourceTools().Resource("projects", "read", "list", "update")))
+	})
+	labels := func(visit agentVisit) map[string]string {
+		choices := map[string]string{}
+		for _, choice := range visit.agent.Source.Choices {
+			if choice.Kind == "tool" {
+				choices[choice.Label] = choice.Key
+				if choice.Changes != (choice.Field == "projects_update") {
+					t.Errorf("tool %s: got changes %v, want it only for the update tool", choice.Field, choice.Changes)
+				}
+			}
+		}
+
+		return choices
+	}
+	if got := slices.Sorted(maps.Keys(labels(app.visit(app.as(1).WithHeader("X-Locale", "ar"), "projects/1")))); !slices.Equal(got, []string{"تحديث project", "عرض قائمة projects", "قراءة project"}) {
+		t.Fatalf("got Arabic tool labels %q", got)
+	}
+	page := app.visit(app.as(1), "projects/1")
+	choices := labels(page)
+	if got := slices.Sorted(maps.Keys(choices)); !slices.Equal(got, []string{"List projects", "Read project", "Update project"}) {
+		t.Fatalf("got tool labels %q", got)
+	}
+	lastResult := func() map[string]any {
+		requests := app.fake.Requests()
+		messages := requests[len(requests)-1].Request.Messages
+		results := messages[len(messages)-1].ToolResults()
+		if len(results) != 1 || results[0].IsError {
+			t.Fatalf("got tool results %v, want one result", results)
+		}
+		var document map[string]any
+		if err := json.Unmarshal(results[0].Output, &document); err != nil {
+			t.Fatal(err)
+		}
+
+		return document
+	}
+
+	app.fake.For("project-assistant", aitest.Call("projects_list", map[string]any{}), aitest.Text("Atlas and Orion"))
+	result(page.ask("send", map[string]any{"source": page.agent.Source.Key, "question": "List the projects.", "choices": []any{choices["List projects"]}}))
+	if names := toolNames(app.fake.Requests()[0]); !slices.Contains(names, "projects_list") || slices.Contains(names, "projects_read") || slices.Contains(names, "projects_update") {
+		t.Fatalf("the model was offered %q, want only the selected resource tool", names)
+	}
+	assertJSONEqual(t, lastResult()["data"], []map[string]any{
+		{"type": "projects", "id": "1", "attributes": map[string]any{"name": "Atlas"}},
+		{"type": "projects", "id": "2", "attributes": map[string]any{"name": "Orion"}},
+	})
+
+	app.fake.For("project-assistant", aitest.Call("projects_update", map[string]any{"key": "1", "attributes": map[string]any{"name": "Atlas UK"}}), aitest.Text("Renamed"))
+	renamed := result(page.ask("send", map[string]any{"source": page.agent.Source.Key, "question": "Rename Atlas.", "choices": []any{choices["Update project"]}}))
+	if coverage := renamed.Result.Messages[0].Coverage; len(coverage) != 1 || coverage[0].Label != "Update project" || coverage[0].Ran == nil || !*coverage[0].Ran {
+		t.Fatalf("got coverage %+v, want the update tool marked as run", coverage)
+	}
+	if outcome := factAt(lastResult(), "meta.outcome"); outcome != "success" {
+		t.Fatalf("got outcome %v, want success", outcome)
+	}
+	app.client.AssertDatabaseHas("projects", db.Values{"id": 1, "name": "Atlas UK"})
 }

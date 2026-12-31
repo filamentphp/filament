@@ -19,6 +19,7 @@ type relatedValue struct {
 type relatedReads map[string]*relatedRead
 
 type relatedProjection struct {
+	table       *Table
 	reads       relatedReads
 	declared    map[string]bool
 	definitions attributeDefinitions
@@ -37,7 +38,7 @@ func (r relatedReads) field(name string, attribute *Attribute) resourceField {
 
 func (p *relatedProjection) target[T any](ctx *Context, resource *Resource[T], name string, aggregate *columnAggregate, attribute *Attribute) (*relatedValue, error) {
 	if p.reads == nil {
-		reads, err := resource.relatedReads(ctx)
+		reads, err := resource.tableRelatedReads(ctx, p.table)
 		if err != nil {
 			return nil, err
 		}

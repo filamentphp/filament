@@ -42,6 +42,7 @@ type Panel struct {
 	id                       string
 	path                     string
 	brandName                string
+	readOnlyViewRelations    Prop[bool]
 	notifications            notificationSettings
 	errorNotifications       errorNotifications
 	databaseNotifications    Prop[bool]
@@ -89,10 +90,12 @@ type Panel struct {
 	orderedResources         []ResourceReader
 	resources                map[string]ResourceReader
 	apis                     []resourceAPI
+	toolAPIs                 map[string]API
 	dataSources              []resourceDataSource
 
 	groups                           []*NavigationGroup
 	navigationItems                  []*NavigationItem
+	realtimeNavigationBadges         []string
 	topNavigation                    Prop[bool]
 	sidebarCollapsibleOnDesktop      Prop[bool]
 	sidebarFullyCollapsibleOnDesktop Prop[bool]
@@ -107,6 +110,7 @@ func NewPanel(id string) *Panel {
 		id:                          id,
 		path:                        normalizePath(id),
 		panelPages:                  []*Page{NewPage("dashboard")},
+		readOnlyViewRelations:       fixed(true),
 		broadcasting:                fixed(true),
 		simpleProfilePage:           true,
 		emailChangeVerification:     new(fixed(false)),
@@ -303,9 +307,15 @@ func (p *Panel) Resources(resources ...ResourceReader) *Panel {
 		resource.registerPanel(p)
 		p.resources[slug] = resource
 		p.orderedResources = append(p.orderedResources, resource)
-		if api := resource.resourceAPI(); api.enabled {
+		api := resource.resourceAPI()
+		if api.enabled {
 			p.apis = append(p.apis, resourceAPI{resource: resource, API: api, panel: p, actions: resource.apiActions(), writes: api.writeRoutes(resource)})
 		}
+		// Agent resource tools use the API settings without needing its routes.
+		if p.toolAPIs == nil {
+			p.toolAPIs = map[string]API{}
+		}
+		p.toolAPIs[slug] = api
 		if source := resource.resourceDataSource(); source.enabled {
 			p.dataSources = append(p.dataSources, resourceDataSource{resource, source})
 		}
@@ -356,6 +366,14 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 			return err
 		}
 		p.pages = append(p.pages, pages...)
+	}
+	for _, slug := range p.realtimeNavigationBadges {
+		if p.resources[slug] == nil {
+			return location{"panel", p.id}.problem(fmt.Sprintf("RealtimeNavigationBadges names no resource with slug %q", slug))
+		}
+		if p.resources[slug].sourceBacked() {
+			return location{"panel", p.id}.problem(fmt.Sprintf("RealtimeNavigationBadges needs a model-backed resource, not data source %q; poll the page instead", slug))
+		}
 	}
 	if err := p.registerParticipantChecks(); err != nil {
 		return err
@@ -426,7 +444,8 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		inspected.panels = map[string]*Panel{}
 		inspected.routes = map[*Panel]*inspectedRoutes{}
 		app.Commands(&inspectCommand{})
-		app.Jobs(processFile{})
+		app.Jobs(processFile{}, runAgentTask{})
+		app.Listeners(laravel.ListenAtDispatch(observeRelatedInsert))
 	}
 	routes := &inspectedRoutes{byName: map[string]*routing.Route{}}
 	inspected.panels[p.id], inspected.routes[p] = p, routes
@@ -559,12 +578,17 @@ func (p *Panel) authorizePage(r *web.Request, page *Page, record any) (*web.Requ
 	case page.viewRecord != nil:
 		err = page.viewRecord.bind(here)
 	case page.editRecord:
-		err = page.resource.action("edit").template.authorizer()(here)
+		err = page.editAction.authorizer()(here)
 	default:
 		err = page.resource.authorizeRecordPage(here)
 	}
 	if err != nil {
 		return nil, err
+	}
+	if page.manageRelated != nil {
+		if err := page.manageRelated.authorize(here); err != nil {
+			return nil, err
+		}
 	}
 	if err := page.AccessAuthorization(here); err != nil {
 		return nil, err
@@ -694,6 +718,7 @@ type panelProps struct {
 	Notifications          notificationSettings       `json:"notifications,omitzero"`
 	DatabaseNotifications  *databaseNotificationProps `json:"databaseNotifications,omitempty"`
 	BroadcastNotifications *realtimeSubscription      `json:"broadcastNotifications,omitempty"`
+	RealtimeNavigation     []*realtimeSubscription    `json:"realtimeNavigationBadges,omitempty"`
 	GlobalSearch           *globalSearchProps         `json:"globalSearch,omitempty"`
 	Agent                  *agentProps                `json:"agent,omitempty"`
 	Actions                []wireNode                 `json:"actions,omitempty"`
@@ -740,6 +765,10 @@ func (p *Panel) renderPage(r *web.Request, page *Page, view pageView) *web.Respo
 		}
 		if !view.current.simple {
 			if slices.Contains(p.pages, page) {
+				panel.RealtimeNavigation, err = p.realtimeNavigationSubscriptions(ctx)
+				if err != nil {
+					return web.Fail(err)
+				}
 				panel.GlobalSearch, err = p.globalSearchProps(ctx)
 				if err != nil {
 					return web.Fail(err)
@@ -1144,6 +1173,14 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 
 		if body.Component == "filament:broadcastNotifications" {
 			return p.callBroadcastNotifications(p.withMemo(r, page), &body)
+		}
+
+		if body.Component == "filament:navigation" {
+			if page.simple || !slices.Contains(p.pages, page) {
+				return localization.Abort(r.Context(), http.StatusNotFound)
+			}
+
+			return p.callRealtimeNavigation(p.withMemo(r, page), page, &body)
 		}
 
 		if body.Component == "filament:databaseNotifications" {

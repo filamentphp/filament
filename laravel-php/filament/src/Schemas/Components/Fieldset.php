@@ -6,11 +6,14 @@ use Closure;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Html;
+use Filament\Schemas\Concerns\EntanglesStateWithSingularRelationship;
 use Illuminate\Contracts\Support\Htmlable;
 use LogicException;
 
 class Fieldset extends Component
 {
+    use EntanglesStateWithSingularRelationship;
+
     /** @var bool | Expression<bool> | Closure(mixed ...): bool */
     protected bool | Expression | Closure $isContained = true;
 

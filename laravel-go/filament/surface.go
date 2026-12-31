@@ -150,6 +150,11 @@ func (r *footerActionReference) Node() Node {
 }
 
 func (m *modalSettings) resolve(schema *Schema, owner *Context, mode resolveMode) (*tree, error) {
+	if owner != nil && owner.where.tree != nil {
+		if index := owner.where.tree.indexOf(owner.where.key); index >= 0 {
+			mode.readOnlyRelation = owner.where.tree.entries[index].readOnlyRelation
+		}
+	}
 	body := schema.snapshot()
 	if m.viewDetails != nil {
 		var err error

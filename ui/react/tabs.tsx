@@ -1,5 +1,5 @@
 import { Toggle, ToggleGroup } from '@ui-sdk/react/toggle'
-import { type ReactNode, useEffect, useState } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 
 import type { TableProps } from '../core/contract'
 import { ownValue } from '../core/object'
@@ -7,6 +7,7 @@ import { Badge } from './badge'
 import { useComponentMethod } from './component-methods'
 import { Icon } from './icon'
 import { withAttributes } from './input-attributes'
+import { refreshQueue } from './realtime'
 import { useTranslations } from './translations'
 
 type Tabs = NonNullable<TableProps['tabs']>
@@ -49,20 +50,22 @@ export function ListTabs({
     componentKey,
     tabs,
     activeTab,
-    badgeVersion,
+    changedAt,
     loading,
     select,
 }: {
     componentKey: string
     tabs: Tabs
     activeTab: string
-    badgeVersion: number
+    /** When the records last changed, from a write or an automatic refresh. */
+    changedAt?: number
     loading: boolean
     select: (key: string) => void
 }) {
     const t = useTranslations()
     const { call } = useComponentMethod(componentKey)
     const [badges, setBadges] = useState<Record<string, string>>()
+    const changed = useRef<(changedAt: number) => void>(null)
     const requested = JSON.stringify(
         tabs.filter((tab) => tab.hasBadge).map((tab) => tab.key),
     )
@@ -72,15 +75,31 @@ export function ListTabs({
         const controller = new AbortController()
         const { signal } = controller
         setBadges(undefined)
-        void call<Record<string, string>>('getTabBadges', {}, signal)
-            .then((result) => {
-                if (!signal.aborted) setBadges(result ?? {})
-            })
-            .catch(() => {
-                if (!signal.aborted) setBadges({})
-            })
-        return () => controller.abort()
-    }, [componentKey, requested, badgeVersion])
+        const queue = refreshQueue(
+            () =>
+                call<Record<string, string>>('getTabBadges', {}, signal).then(
+                    (result) => {
+                        if (!signal.aborted) setBadges(result ?? {})
+                    },
+                    () => {
+                        // Keep the last counts after a failed refresh.
+                        if (!signal.aborted)
+                            setBadges((previous) => previous ?? {})
+                    },
+                ),
+            signal,
+        )
+        changed.current = queue.schedule
+        queue.start()
+        return () => {
+            controller.abort()
+            changed.current = null
+        }
+    }, [componentKey, requested])
+
+    useEffect(() => {
+        if (changedAt !== undefined) changed.current?.(changedAt)
+    }, [changedAt])
 
     return (
         <div className="fi-tabs">

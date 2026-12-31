@@ -107,7 +107,7 @@ func (p *Panel) check(filesystems config.Filesystems, screens []authScreen) (map
 		if page.resourcePage && page.resource == nil {
 			list(pageAt.problem("register resource pages on their resource"))
 		}
-		resolved, err := resolveTree(page.pageSchema(), nil, resolveMode{page: true, protectsEditors: page.protectsEditors})
+		resolved, err := resolveTree(page.pageSchema(), nil, resolveMode{page: true, actionPage: page, protectsEditors: page.protectsEditors})
 		if err != nil {
 			return nil, err
 		}
@@ -124,6 +124,11 @@ func (p *Panel) check(filesystems config.Filesystems, screens []authScreen) (map
 		list(pageProblems...)
 		for index := range resolved.entries {
 			entry := &resolved.entries[index]
+			if settings := settingsOf(entry.component); settings != nil && settings.realtimeList != "" {
+				if problem := settings.realtimeListProblem(entry.component, p); problem != "" {
+					list(pageAt.problem(problem))
+				}
+			}
 			if entry.dynamic {
 				// A callback's policies aren't known before Laravel reads the body.
 				// Allow its default multipart size, still checking the selected policy.

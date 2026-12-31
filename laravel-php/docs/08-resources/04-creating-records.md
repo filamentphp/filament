@@ -4,29 +4,24 @@ title: Creating records
 
 ## Registering a create page
 
-Define your fields in `configureForm()`, register `CreateRecord` as `create` and place the resource's [create action](../actions/create) in the [list page](listing-records) header. **New project** now opens the resource form at `/admin/projects/create` instead of in a modal:
+Define your fields in `configureForm()`, register `CreateRecord` as `create` and add a [create action](../actions/create) to the [list page](listing-records) header. **New project** now opens the resource form at `/admin/projects/create` instead of in a modal:
 
 ```php
 use Filament\Actions\CreateAction;
 use Filament\Resources\Pages\CreateRecord;
 use Filament\Resources\Pages\ListRecords;
 
-public function getActions(): array
-{
-    return [CreateAction::make()];
-}
-
 public function getPages(): array
 {
     return [
         'index' => ListRecords::route('/')
-            ->headerActions([$this->getAction('create')]),
+            ->headerActions([CreateAction::make()]),
         'create' => CreateRecord::route('/create'),
     ];
 }
 ```
 
-Publish and run the [action receipt migration](../actions/overview#retrying-an-action-safely) so receiving the same submission twice creates only one record.
+For model-backed resources, publish and run the [action receipt migration](../actions/overview#retrying-an-action-safely) so receiving the same submission twice creates only one record. Create pages that [write through a data source](data-sources#writing-through-a-source) don't use receipts.
 
 The receipt must commit before the save, so don't wrap the request in a database transaction. In tests, use `DatabaseMigrations` or `DatabaseTruncation` instead of `RefreshDatabase`.
 
@@ -36,9 +31,21 @@ Filament checks the signed-in user's [resource access](overview#authorizing-reso
 
 ## Customizing the creation process
 
-Configure the action in `getActions()` to [change validated data](../actions/create#customizing-data-before-saving), [replace the write](../actions/create#customizing-the-creation-process) or [run code after saving](../actions/create#lifecycle-hooks). To keep the draft open, [halt the action with a message](../actions/create#halting-the-creation-process).
+The page supplies its own `CreateAction` unless you register one as `create` in `getActions()`. Configure the registered action, not the header button, to [change validated data](../actions/create#customizing-data-before-saving), [replace the write](../actions/create#customizing-the-creation-process) or [run code after saving](../actions/create#lifecycle-hooks):
 
-Create pages don't support actions that require [approval](../actions/approvals).
+```php
+use Filament\Actions\CreateAction;
+
+public function getActions(): array
+{
+    return [
+        CreateAction::make()
+            ->mutateDataUsing(static fn (array $data): array => [...$data, 'status' => 'draft']),
+    ];
+}
+```
+
+To keep the draft open, [halt the action with a message](../actions/create#halting-the-creation-process). Create pages don't support actions that require [approval](../actions/approvals).
 
 ## Redirecting after creation
 
