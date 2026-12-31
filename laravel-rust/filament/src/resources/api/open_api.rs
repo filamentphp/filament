@@ -617,6 +617,7 @@ pub(super) async fn parameters<A>(
     let attributes = properties
         .keys()
         .map(String::as_str)
+        .chain(list.sortable.iter().copied().filter(|name| matches!(*name, "id" | "type")))
         .filter(|name| !list.custom_sorts.iter().any(|(key, _)| key == name));
     let sorts = list
         .custom_sorts

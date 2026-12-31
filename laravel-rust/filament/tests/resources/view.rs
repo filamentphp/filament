@@ -561,6 +561,7 @@ async fn view_pages_reload_after_a_registered_edit_and_bind_dynamic_content_to_t
         .action("edit")?
         .key("rename")
         .label("Rename")
+        .modal(Modal::new())
         .success_redirect_url(|context: Context| async move { Ok(context.request().full_url()) });
     let page = page.header_actions([
         ActionGroup::new("tools").actions([ActionGroup::new("more").actions([edit])])
