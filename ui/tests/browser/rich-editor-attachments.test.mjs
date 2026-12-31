@@ -235,8 +235,9 @@ test('`attachFiles` tracks edits while uploading, retries at the original caret,
         page.getByRole('status').filter({ hasText: 'garden.png' }),
     ).toContainText('Sending picture…')
     await expect(button('Save')).toBeDisabled()
-    await body.press('Home')
+    await selectText(body, 0)
     await page.keyboard.type('Far ')
+    await expect(body).toHaveText('Far LeftRight')
     await first.fulfill({ status: 503, json: {} })
     await button('Retry').click()
     await accept(await next(), 'tmp:picture')

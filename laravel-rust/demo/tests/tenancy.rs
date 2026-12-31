@@ -390,7 +390,7 @@ async fn membership_roles_stay_separate_from_workspace_access(
         .assert_ok()
         .assert_inertia();
     let page = page.prop("page").unwrap();
-    let table = find_table(&page).expect("the members table");
+    let table = find_table(page).expect("the members table");
     let columns: Vec<_> = table["props"]["columns"]
         .as_array()
         .unwrap()

@@ -19,12 +19,12 @@ pub fn page() -> Page {
             .columns([(Breakpoint::Md, 2), (Breakpoint::Xl, 4)])
             .schema([
                 Stat::new("Projects", |context: Context| async move {
-                    Ok(context.new_query::<Project>()?.count().await?)
+                    context.new_query::<Project>()?.count().await
                 })
                 .icon(Heroicon::OutlinedFolder)
                 .numeric(),
                 Stat::new("Tasks", |context: Context| async move {
-                    Ok(context.new_query::<Task>()?.count().await?)
+                    context.new_query::<Task>()?.count().await
                 })
                 .numeric()
                 .suffix(" total")
