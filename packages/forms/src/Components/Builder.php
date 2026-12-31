@@ -429,7 +429,7 @@ class Builder extends Field implements HasEmbeddedView, HasExtraItemActions
                 $blockName = $component->getRawState()[$arguments['item'] ?? '']['type'] ?? null;
                 $block = filled($blockName) ? $component->getBlock($blockName) : null;
 
-                return (! $block) || $component->canAddBlock($block);
+                return (! $block) || (! $component->hasBlockReachedMaxItems($block));
             });
 
         if ($this->modifyCloneActionUsing instanceof Closure) {
@@ -1210,26 +1210,23 @@ class Builder extends Field implements HasEmbeddedView, HasExtraItemActions
      */
     public function getBlockPickerBlocks(): array
     {
-        /** @var array<Block> $blocks */
-        $blocks = array_filter($this->getBlocks(), fn (Block $block): bool => $this->canAddBlock($block));
-
-        return $blocks;
+        return array_filter($this->getBlocks(), fn (Block $block): bool => ! $this->hasBlockReachedMaxItems($block));
     }
 
-    public function canAddBlock(Block $block): bool
+    protected function hasBlockReachedMaxItems(Block $block): bool
     {
         $maxItems = $block->getMaxItems();
 
         if ($maxItems === null) {
-            return true;
+            return false;
         }
 
         $count = count(array_filter(
             $this->getRawState() ?? [],
-            static fn (array $item): bool => $item['type'] === $block->getName(),
+            static fn (mixed $item): bool => is_array($item) && (($item['type'] ?? null) === $block->getName()),
         ));
 
-        return $count < $maxItems;
+        return $count >= $maxItems;
     }
 
     /**
