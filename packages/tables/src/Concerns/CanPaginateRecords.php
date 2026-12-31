@@ -70,11 +70,9 @@ trait CanPaginateRecords
         return $records->onEachSide(0);
     }
 
-    /**
-     * The current page may no longer exist, for example after all of its records have been deleted.
-     */
     protected function isTablePageOutOfRange(Paginator | CursorPaginator $records): bool
     {
+        // The current page may no longer exist, for example after all of its records have been deleted.
         if ($records->isNotEmpty()) {
             return false;
         }
@@ -84,9 +82,9 @@ trait CanPaginateRecords
             : ($records->currentPage() > 1);
     }
 
-    protected function getLastTablePage(Paginator | CursorPaginator $records, Builder $query): int
+    protected function getFallbackTablePage(Paginator | CursorPaginator $records, Builder $query): int
     {
-        // The last cursor page can not be found from the cursor of an empty page.
+        // The last cursor page can not be found from the cursor of an empty page, so return to the first page.
         if ($records instanceof CursorPaginator) {
             return 1;
         }

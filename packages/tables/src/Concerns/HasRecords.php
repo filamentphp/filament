@@ -257,7 +257,7 @@ trait HasRecords
         $records = $this->paginateTableQuery($query->clone());
 
         if ($this->isTablePageOutOfRange($records)) {
-            $this->setPage($this->getLastTablePage($records, $query), $this->getTablePaginationPageName());
+            $this->setLivewirePage($this->getFallbackTablePage($records, $query), $this->getTablePaginationPageName());
 
             $records = $this->paginateTableQuery($query);
         }
