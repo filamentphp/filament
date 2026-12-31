@@ -77,6 +77,8 @@ test('`ColorEntry` paints literal colors and names swatches without exposing uns
                 { state: 'hsl(120 100% 50%)', tooltip: 'Grass' },
                 { state: 'rgb(1, 2, 3)' },
                 { state: 'rgba(4, 5, 6, 0.5)' },
+                { state: null, copyable: true },
+                { state: ' ', copyable: true },
             ],
         }),
         color('Unsafe', null, {

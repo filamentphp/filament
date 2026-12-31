@@ -1773,10 +1773,6 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> ReadDisplay for RecordSubje
         })
     }
 
-    fn has_related_list(&self, name: &str) -> bool {
-        lock(&self.related).get(name).is_some_and(Value::is_array)
-    }
-
     fn related_projection<'a>(
         &'a self,
         context: &'a Context,

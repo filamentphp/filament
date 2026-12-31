@@ -7,7 +7,8 @@ import (
 	"github.com/filamentphp/filament-laravel-go/internal/fields"
 )
 
-// Text and color entries can split a string into independently copyable items.
+// copyableListEntry holds the separator and copy settings that text and color
+// entries apply to each item of a list.
 type copyableListEntry[Self any] struct {
 	owner            Self
 	separator        filament.Prop[string]

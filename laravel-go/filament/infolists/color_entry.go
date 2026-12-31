@@ -12,8 +12,6 @@ import (
 type ColorEntry struct {
 	listEntry[*ColorEntry]
 	copyableListEntry[*ColorEntry]
-
-	distinctList filament.Prop[bool]
 }
 
 var _ filament.EntryStateNormalizer = (*ColorEntry)(nil)
@@ -32,13 +30,6 @@ func NewColorEntryFromAttribute(attributeCase filament.HasAttribute) *ColorEntry
 	return filament.FromAttribute(attributeCase, NewColorEntry)
 }
 
-// DistinctList keeps the first occurrence of each color in a resource relationship.
-func (e *ColorEntry) DistinctList[V bool | func(ctx *filament.Context) (bool, error)](distinct V) *ColorEntry {
-	e.distinctList = filament.NewProp[bool](distinct)
-
-	return e
-}
-
 // WithoutCopyableState restores copying the original color.
 func (e *ColorEntry) WithoutCopyableState() *ColorEntry {
 	e.copyableState = filament.Prop[string]{}
@@ -52,40 +43,21 @@ func (e *ColorEntry) Node() filament.Node { return filament.Node{Type: "color-en
 
 // LocalItemSupport lets a repeater preview colors without running server callbacks.
 func (e *ColorEntry) LocalItemSupport() filament.LocalItemSupport {
-	if e.HasEntryCallbacks() || !e.DisplaysStateInBrowser() || filament.HasCallbacks(e.wrap, e.copyable, e.copyMessage) {
+	if e.HasEntryCallbacks() || !e.DisplaysStateInBrowser() || filament.HasCallbacks(e.wrap) {
 		return filament.LocalItemSupport{}
 	}
 
 	return filament.LocalItemSupport{Component: e}
 }
 
-// DisplaysStateInBrowser excludes palettes and custom copy values that need the server.
+// DisplaysStateInBrowser keeps the swatch in sync with its tooltip and copy settings.
 func (e *ColorEntry) DisplaysStateInBrowser() bool {
-	return e.listEntry.DisplaysStateInBrowser() && !isSet(e.separator) && !e.hasCopyableState
+	return e.listEntry.DisplaysStateInBrowser() && !isSet(e.separator) && !e.hasCopyableState &&
+		!e.HasTooltipCallback() && !filament.HasCallbacks(e.copyable, e.copyMessage)
 }
 
-// NormalizeEntryState splits a stored string or filters a related list.
+// NormalizeEntryState splits a stored string into a palette.
 func (e *ColorEntry) NormalizeEntryState(ctx *filament.Context, state any) (any, error) {
-	if _, list := state.([]any); list && e.ReadsRelatedAttribute(ctx) {
-		distinct, err := e.distinctList.Resolve(ctx)
-		if err != nil {
-			return nil, err
-		}
-		seen := map[any]bool{}
-
-		return normalizeList(state, false, func(item any) (any, error) {
-			color, err := e.normalizeScalar(item)
-			if err != nil || !distinct {
-				return color, err
-			}
-			if seen[color] {
-				return nil, nil
-			}
-			seen[color] = true
-
-			return color, nil
-		})
-	}
 	state = colorValue(state)
 	if text, ok := state.(string); ok && strings.TrimSpace(text) == "" {
 		return nil, nil
@@ -131,8 +103,11 @@ func (e *ColorEntry) Render(ctx *filament.Context) (filament.Node, error) {
 			}
 			here := e.EntryValueContext(ctx, item)
 			swatch := map[string]any{"state": value, "tooltip": props["tooltip"]}
-			if err := e.swatchProps(here, swatch); err != nil {
-				return filament.Node{}, err
+			// An empty swatch has nothing to copy.
+			if text, isText := value.(string); value != nil && (!isText || strings.TrimSpace(text) != "") {
+				if err := e.swatchProps(here, swatch); err != nil {
+					return filament.Node{}, err
+				}
 			}
 			if items[index], err = prepareListItem(here, swatch); err != nil {
 				return filament.Node{}, err

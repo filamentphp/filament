@@ -30,7 +30,9 @@ infolists.NewColorEntry("brand_color").
 	CopyMessage("Brand color copied")
 ```
 
-Copying requires a secure (HTTPS) connection. If the browser can't copy the value, Filament shows and announces an error. If you also set a URL or action, clicking the swatch copies the value and follows the link or runs the action.
+Copying requires a secure connection (HTTPS). If copying fails, Filament shows and announces an error.
+
+Screen readers announce each copyable swatch as a button unless you set a URL or action on the entry. In that case, clicking a swatch also copies its value, while activating the link or action with the keyboard does not.
 
 <DynamicSetting language="go" methods="Copyable() CopyMessage()" expressions="browser" />
 
@@ -45,11 +47,13 @@ import (
 infolists.NewColorEntry("brand_color").
 	Copyable(true).
 	CopyableState(func(ctx *filament.Context) (string, error) {
-		return "Brand: " + ctx.EntryState().(string), nil
+		color, _ := ctx.EntryState().(string)
+
+		return "Brand: " + color, nil
 	})
 ```
 
-With a custom copy value, the swatch and the copied text update together on the server. Use a [live field](overview#updating-an-entry-from-a-live-field) to refresh them as the user types.
+When you set a custom copy value or use a callback for the tooltip or copy settings, the swatch updates on the server. Use a [live field](overview#updating-an-entry-from-a-live-field) to refresh it as the user types.
 
 <DynamicSetting language="go" methods="CopyableState()" expressions="none" />
 
@@ -66,7 +70,9 @@ import (
 infolists.NewColorEntry("palette").
 	State([]string{"#6366f1", "#10b981", "#f59e0b"}).
 	Tooltip(func(ctx *filament.Context) (string, error) {
-		return ctx.EntryState().(string), nil
+		color, _ := ctx.EntryState().(string)
+
+		return color, nil
 	}).
 	Copyable(true).
 	Wrap(false)
@@ -74,12 +80,8 @@ infolists.NewColorEntry("palette").
 
 <DynamicSetting language="go" methods="Wrap()" expressions="browser" />
 
-If the colors are stored in one string, use `Separator("|")` to split a value like `#6366f1|rgb(16, 185, 129)`.
+If the colors are stored in one string, use `Separator("|")` to split a value like `#6366f1|rgb(16, 185, 129)`. The separator only splits the original value, not the default. Empty items keep their places in the palette but can't be copied.
 
-Empty items keep their places in the palette. The separator only splits the original value, not the default.
+<DynamicSetting language="go" methods="Separator()" expressions="none" />
 
 Filament evaluates the tooltip and copy settings for each swatch on the server with the color as `ctx.EntryState()`. A URL or action applies to the whole palette.
-
-When reading a list from a [resource relationship](overview#reading-a-resource-record) such as `variants.color`, use `DistinctList(true)` to show each color once, in order of first appearance. This doesn't affect other lists, strings split with `Separator()`, or values supplied by `State()` or `Default()`.
-
-<DynamicSetting language="go" methods="Separator() DistinctList()" expressions="none" />

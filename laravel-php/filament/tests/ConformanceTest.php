@@ -1849,7 +1849,7 @@ class ConformanceFixture
             ColorEntry::make('brand_color')->copyable()->copyMessage(' '),
             ColorEntry::make('background')->placeholder('Not set')->emptyTooltip('No theme')->tooltip($unused)->copyable($unused),
             ColorEntry::make('overlay')->state([])->separator(',')->default('rgba(10, 20, 30, 0.5)')->alignEnd(),
-            ColorEntry::make('gaps')->state([null, ' ']),
+            ColorEntry::make('gaps')->state([null, ' '])->copyable()->copyableState($copyColor),
             ColorEntry::make('palette')->state('#fff||hsl(210 50% 40%)')->separator('|')->wrap(false)->url('/theme')
                 ->tooltip(static fn (string $state): string => match ($state) {
                     '#fff' => 'Light',
@@ -1865,6 +1865,8 @@ class ConformanceFixture
                     ->copyableState($unused)->copyableState(null),
                 ColorEntry::make('accent')->default('#abc')->copyable()->copyableState($copyColor),
                 ColorEntry::make('accent')->placeholder('Not set')->copyable()->copyableState($copyColor),
+                ColorEntry::make('accent')->default('#123')->tooltip($copyColor),
+                ColorEntry::make('accent')->default('#456')->copyable(static fn (string $state): bool => $state === '#456'),
             ])),
         ]));
     }

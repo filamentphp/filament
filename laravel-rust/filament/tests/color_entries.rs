@@ -109,7 +109,6 @@ async fn a_palette_default_stays_on_the_server_but_an_empty_scalar_preview_keeps
 async fn a_separator_keeps_the_palette_on_the_server_until_cleared() {
     let palette = ColorEntry::new("palette")
         .state(when(state("active").is_true(), "#111", "#fff|#fff"))
-        .distinct_list(true)
         .separator(|_| async { Ok("|".to_owned()) });
     let schema = render([
         palette.clone(),
@@ -128,23 +127,6 @@ async fn a_separator_keeps_the_palette_on_the_server_until_cleared() {
 }
 
 #[laravel::test]
-async fn plain_lists_and_defaults_do_not_resolve_a_relationship_condition() {
-    let palette =
-        ColorEntry::new("variants.color").distinct_list(|_| async { panic!("not a relationship") });
-    let colors = json!(["#fff", "#fff"]);
-    let schema = render([
-        palette
-            .clone()
-            .subject(json!({"variants": {"color": colors}})),
-        palette.default(colors),
-    ])
-    .await;
-
-    assert_eq!(schema[0]["props"]["items"][1]["state"], "#fff");
-    assert_eq!(schema[1]["props"]["items"][1]["state"], "#fff");
-}
-
-#[laravel::test]
 async fn server_only_settings_reject_expressions_at_startup_before_running_callbacks() {
     let entry = ColorEntry::new("accent").copyable(|_| async { panic!("unused condition") });
     let expression = when(state("active").is_true(), "Light", "Dark");
@@ -152,10 +134,6 @@ async fn server_only_settings_reject_expressions_at_startup_before_running_callb
         (
             entry.clone().copyable_state(expression.clone()),
             "copyable_state",
-        ),
-        (
-            entry.clone().distinct_list(state("active").is_true()),
-            "distinct_list",
         ),
         (entry.separator(expression), "separator"),
     ] {

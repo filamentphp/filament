@@ -35,9 +35,10 @@ type EntryBase[Self any] struct {
 // list or a time, or format its state on the server. [EntryBase] checks for it
 // on the entry.
 type EntryStateNormalizer interface {
-	// NormalizeEntryState converts the resolved state and the default before
-	// rendering, returning nil for a missing value. A non-scalar result reaches
-	// the browser as a nil state.
+	// NormalizeEntryState converts the resolved state before rendering,
+	// returning nil for a missing value. It also converts the default unless
+	// the entry has a NormalizeEntryDefault(*Context, any) (any, error) method.
+	// A non-scalar result reaches the browser as a nil state.
 	NormalizeEntryState(ctx *Context, state any) (any, error)
 	// DisplaysStateInBrowser reports whether the browser shows the state
 	// itself, so it can follow a state expression.
@@ -111,16 +112,6 @@ func (e *EntryLabelBase[Self]) EntryDisplayItems(ctx *Context) (DisplayItems, er
 	}
 
 	return NewDisplayItems(ctx.entryValue(e.name))
-}
-
-// ReadsRelatedAttribute reports whether the entry reads its state directly
-// from a resource relationship rather than a map, form or explicit state.
-func (e *EntryBase[Self]) ReadsRelatedAttribute(ctx *Context) bool {
-	scope := ctx.where.entryScope
-
-	return e.state == nil && !scope.fromState && !e.loaded(ctx) && ctx.subject != nil &&
-		(ctx.subject.modelType != nil || ctx.where.displayValues != nil) &&
-		(scope.subjectPath != "" || strings.Contains(e.name, "."))
 }
 
 // State overrides the schema's source with text, a number, a bool, nil, a
@@ -501,7 +492,12 @@ func (e *EntryBase[Self]) HasEntryCallbacks() bool {
 	}
 
 	return e.EntryLabelBase.HasEntryCallbacks() || e.lazyState.configured() || e.state != nil && e.state.using != nil ||
-		e.fallback.using != nil || HasCallbacks(e.alignment, e.tooltip, e.emptyTooltip, e.url, e.openURLInNewTab)
+		e.fallback.using != nil || e.HasTooltipCallback() || HasCallbacks(e.alignment, e.emptyTooltip, e.url, e.openURLInNewTab)
+}
+
+// HasTooltipCallback reports whether the server supplies the value's tooltip.
+func (e *EntryBase[Self]) HasTooltipCallback() bool {
+	return HasCallbacks(e.tooltip)
 }
 
 // ResolveState evaluates the state and default in the caller's scope, without

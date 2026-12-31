@@ -1,6 +1,6 @@
 use serde_json::Value;
 
-use super::entry::{ListSettings, Settings};
+use super::entry::{ListSettings, Settings, blank};
 use super::{CopySettings, Entry};
 use crate::props::{Prop, Props, non_empty};
 use crate::resources::AttributeName;
@@ -58,13 +58,6 @@ impl ColorEntry {
         Self { component }
     }
 
-    /// Shows only the first occurrence of each color from a resource's collection relationship.
-    #[must_use]
-    pub fn distinct_list(mut self, condition: impl Into<Prop<bool>>) -> Self {
-        self.component.color_mut().distinct_list = condition.into();
-        self
-    }
-
     /// Copies this text instead of the original color. Takes text or a server callback.
     #[must_use]
     pub fn copyable_state(mut self, state: impl Into<Prop<String>>) -> Self {
@@ -92,20 +85,14 @@ pub(super) struct ColorSettings {
     copy: CopySettings,
     copyable_state: Option<Prop<String>>,
     pub(super) separator: Option<Prop<String>>,
-    pub(super) distinct_list: Prop<bool>,
 }
 
 impl ColorSettings {
     pub(super) fn can_display_state_in_browser(&self) -> bool {
-        self.separator.is_none() && self.copyable_state.is_none()
+        self.separator.is_none() && self.copyable_state.is_none() && self.copy.is_local()
     }
 
     pub(super) fn expression_problem(&self) -> Option<&'static str> {
-        if self.distinct_list.is_expression() {
-            return Some(
-                "a color entry's distinct_list() takes a bool or a closure, not an expression",
-            );
-        }
         if self.separator.as_ref().is_some_and(Prop::is_expression) {
             return Some("a color entry's separator() takes text or a closure, not an expression");
         }
@@ -118,7 +105,7 @@ impl ColorSettings {
     }
 
     pub(super) fn supports_local_items(&self) -> bool {
-        self.wrap.is_local() && self.copy.is_local()
+        self.wrap.is_local()
     }
 
     pub(super) async fn props(
@@ -152,6 +139,11 @@ impl ListSettings for ColorSettings {
         let props = props
             .prop_map("tooltip", &entry.tooltip, context, non_empty)
             .await?;
+        // An empty palette swatch has nothing to copy. An empty single swatch can still
+        // follow a state expression in the browser.
+        if blank(context.entry_state()) && !props.expressions.contains_key("state") {
+            return Ok(props);
+        }
         let mut props = self.copy.props(props, context).await?;
         if props.values.contains_key("copyable")
             && let Some(state) = &self.copyable_state
@@ -169,7 +161,6 @@ impl Default for ColorSettings {
             copy: CopySettings::default(),
             copyable_state: None,
             separator: None,
-            distinct_list: false.into(),
         }
     }
 }

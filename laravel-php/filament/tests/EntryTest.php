@@ -7,7 +7,6 @@ use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\FormState;
-use Filament\Infolists\Components\ColorEntry;
 use Filament\Infolists\Components\Entry;
 use Filament\Infolists\Components\IconEntry;
 use Filament\Infolists\Components\RepeatableEntry;
@@ -38,42 +37,6 @@ it('only accepts custom slot positions on custom entries', function (): void {
     };
 
     expect($entry->slot('header', $fields)->getSlots()[0]->getSchema()->getComponents())->toBe($fields);
-});
-
-it('keeps each color paired with its related record when skipping blank and duplicate colors', function (): void {
-    $brand = new class extends Model
-    {
-        protected $casts = ['theme' => 'array'];
-    };
-    $brand->setRelation('variants', collect([
-        (clone $brand)->forceFill(['name' => 'Light', 'theme' => ['swatch' => '#fff']]),
-        (clone $brand)->forceFill(['name' => 'Unset', 'theme' => null]),
-        (clone $brand)->forceFill(['name' => 'Duplicate', 'theme' => ['swatch' => '#fff']]),
-        (clone $brand)->forceFill(['name' => 'Dark', 'theme' => ['swatch' => '#111']]),
-    ]));
-    $brand->setRelation('primary', $brand->variants->last());
-    $entry = ColorEntry::make('variants.theme.swatch')->subject($brand)->distinctList()
-        ->tooltip(static fn (Model $relatedRecord): string => $relatedRecord->name)
-        ->copyable(static fn (Model $relatedRecord): bool => $relatedRecord->name === 'Dark')
-        ->copyableState(static fn (string $state, Model $relatedRecord): string => "{$relatedRecord->name}: {$state}")
-        ->copyMessage(static fn (Model $relatedRecord): string => "Copied {$relatedRecord->name}");
-    $primary = ColorEntry::make('primary.theme.swatch')->subject($brand)
-        ->tooltip(static fn (Model $relatedRecord): string => $relatedRecord->name);
-
-    $nodes = Schema::render([$entry, $primary], new Context(Request::create('/')));
-    expect($nodes[0]['props']->items)->toBe([
-        ['state' => '#fff', 'tooltip' => 'Light'],
-        ['state' => '#111', 'tooltip' => 'Dark', 'copyable' => true, 'copyMessage' => 'Copied Dark', 'copyableState' => 'Dark: #111'],
-    ])->and($nodes[1]['props']->state)->toBe('#111')
-        ->and($nodes[1]['props']->tooltip)->toBe('Dark');
-});
-
-it('uses the default color wrapping when `wrap()` returns `null`', function (): void {
-    $context = new Context(Request::create('/'));
-    $entry = ColorEntry::make('palette')->state(['#fff', '#111']);
-
-    expect($entry->wrap(static fn (): ?bool => null)->getProps($context)['wrap'])->toBeTrue()
-        ->and($entry->wrap(static fn (): bool => false)->getProps($context)['wrap'])->toBeFalse();
 });
 
 it('uses each repeated model’s boolean cast and leaves untyped values alone', function (): void {

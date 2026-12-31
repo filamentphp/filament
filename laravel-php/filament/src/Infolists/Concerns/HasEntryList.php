@@ -18,10 +18,10 @@ trait HasEntryList
             && ($this->attributeCase === null || ($this->hasState && ! $this->state instanceof Expression));
     }
 
-    /** @param bool | Expression<bool> | Closure | null $condition */
-    public function wrap(bool | Expression | Closure | null $condition = true): static
+    /** @param bool | Expression<bool> | Closure $condition */
+    public function wrap(bool | Expression | Closure $condition = true): static
     {
-        $this->canWrap = $condition ?? true;
+        $this->canWrap = $condition;
 
         return $this;
     }

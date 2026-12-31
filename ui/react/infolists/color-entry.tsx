@@ -1,3 +1,5 @@
+import { useSyncExternalStore } from 'react'
+
 import type { ColorEntryItem, ColorEntryProps } from '../../core/contract'
 import { navigationUrl } from '../action-effects'
 import { useClipboard, useFeedbackTooltip } from '../clipboard'
@@ -14,27 +16,35 @@ import {
 const colorPattern =
     /^(?:#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})|[a-z]+|(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\([^();:"']*\))$/i
 
+const subscribe = () => () => {}
+
 function ColorSwatch({
     state,
     tooltip,
-    copyable,
+    copyable: canCopy,
     copyableState,
     copyMessage,
     label,
     linked,
 }: ColorEntryItem & { label: string; linked: boolean }) {
     const t = useTranslations()
+    const text = String(state ?? '')
+    const value = text.trim()
+    const copyable = canCopy && value !== ''
     const { copy, feedback } = useClipboard({
         disabled: !copyable,
         copyMessage,
     })
     const [open, setOpen] = useFeedbackTooltip(feedback)
-    const text = String(state)
-    const value = text.trim()
-    const color =
-        colorPattern.test(value) && CSS.supports('color', value)
-            ? value
-            : undefined
+    // Keep the server and first browser render identical until CSS can validate the color.
+    const color = useSyncExternalStore(
+        subscribe,
+        () =>
+            colorPattern.test(value) && CSS.supports('color', value)
+                ? value
+                : undefined,
+        () => undefined,
+    )
     const name = tooltip?.trim() || color || (linked ? label : undefined)
     const message = feedback || tooltip
     const attributes = {

@@ -1,7 +1,5 @@
 #[cfg(feature = "database")]
 use std::any::TypeId;
-#[cfg(feature = "database")]
-use std::collections::HashSet;
 use std::sync::Arc;
 
 use serde_json::{Value, json};
@@ -30,8 +28,6 @@ use crate::{Alignment, Attribute, Attributes, Context};
 #[cfg(feature = "database")]
 pub(crate) trait ReadDisplay: Send + Sync {
     fn view_record(&self) -> Option<(TypeId, Instance)>;
-
-    fn has_related_list(&self, name: &str) -> bool;
 
     fn related_projection<'a>(
         &'a self,
@@ -849,7 +845,7 @@ impl Settings {
         &self,
         source: &State,
         context: &Context,
-    ) -> laravel::Result<Option<(Context, bool)>> {
+    ) -> laravel::Result<Option<Context>> {
         let Some(subject) = context.view_display().or_else(|| display_subject(context)) else {
             return Ok(None);
         };
@@ -858,7 +854,6 @@ impl Settings {
             None if matches!(source, State::Setting(state) if !state.is_local()) => None,
             None => Some(Vec::new()),
         };
-        let mut relationship = None;
         let path;
         if matches!(source, State::Inherited) && !context.entry_scope.from_state {
             let field = &self.presentation.path;
@@ -868,19 +863,12 @@ impl Settings {
                 .as_ref()
                 .map_or_else(|| field.clone(), |prefix| format!("{prefix}.{field}"));
             names.get_or_insert_default().push(path.as_str().into());
-            if self.color.is_some() {
-                relationship = path.split_once('.').map(|(name, _)| name);
-            }
         }
         let value = match names.as_deref() {
             Some([]) => json!({}),
             selection => subject.0.read(context, selection).await?,
         };
-        let related_list = relationship.is_some_and(|name| subject.0.has_related_list(name));
-        Ok(Some((
-            context.clone().with_fresh_record(value),
-            related_list,
-        )))
+        Ok(Some(context.clone().with_fresh_record(value)))
     }
 
     async fn resolve_state(&self, context: &mut Context) -> laravel::Result<ResolvedState> {
@@ -898,12 +886,9 @@ impl Settings {
         // A view uses projected values only for inherited state. Application callbacks
         // continue to receive the native subject, including labels and formatters.
         #[cfg(feature = "database")]
-        let (mut projected, mut related_list) = (None, false);
+        let mut projected = None;
         #[cfg(feature = "database")]
-        if reads_display
-            && let Some((display, is_list)) = self.display_context(source, context).await?
-        {
-            related_list = is_list;
+        if reads_display && let Some(display) = self.display_context(source, context).await? {
             if context.view_display().is_some() {
                 projected = Some(display);
             } else {
@@ -938,16 +923,6 @@ impl Settings {
             )
         };
 
-        #[cfg(feature = "database")]
-        if related_list
-            && let Some(color) = &self.color
-            && let Value::Array(items) = &mut state
-            && color.distinct_list.resolve(context).await?
-        {
-            let mut seen = HashSet::new();
-            items.retain(|value| seen.insert(value.clone()));
-        }
-
         state = self.normalize(state, context, false).await?;
         let used_default = blank(&state);
         if used_default {
@@ -971,6 +946,7 @@ impl Settings {
             text.can_display_state_in_browser() && self.enum_options().is_empty()
         } else if let Some(color) = &self.color {
             color.can_display_state_in_browser()
+                && self.tooltip.is_local()
                 && !self.default.value().is_some_and(Value::is_array)
         } else if self.icon.is_some() {
             self.enum_options().is_empty() && !self.default.value().is_some_and(Value::is_array)
@@ -1334,7 +1310,7 @@ pub(super) fn item_context(context: &Context, value: &Value) -> Context {
     context
 }
 
-fn blank(value: &Value) -> bool {
+pub(super) fn blank(value: &Value) -> bool {
     value.is_null() || value.as_str().is_some_and(|text| text.trim().is_empty())
 }
 

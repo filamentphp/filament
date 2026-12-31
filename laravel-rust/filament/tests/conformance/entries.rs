@@ -371,6 +371,10 @@ pub(super) fn color() -> Page {
             .placeholder("Not set")
             .copyable(true)
             .copyable_state(copy_color),
+        ColorEntry::new("accent").default("#123").tooltip(copy_color),
+        ColorEntry::new("accent")
+            .default("#456")
+            .copyable(|context: Context| async move { Ok(context.entry_state() == "#456") }),
     ))
     .from_state(true);
 
@@ -388,7 +392,10 @@ pub(super) fn color() -> Page {
             .separator(",")
             .default("rgba(10, 20, 30, 0.5)")
             .align_end(),
-        ColorEntry::new("gaps").state(json!([null, " "])),
+        ColorEntry::new("gaps")
+            .state(json!([null, " "]))
+            .copyable(true)
+            .copyable_state(copy_color),
         ColorEntry::new("palette")
             .state("#fff||hsl(210 50% 40%)")
             .separator("|")

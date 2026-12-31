@@ -1,5 +1,5 @@
 {
-    "description": "Color entries preserve the original value and resolve palette settings per swatch. Previews follow a field in the browser unless a custom copy value needs the server.",
+    "description": "Color entries resolve settings per swatch, skip copying blank items and keep previews in sync with server callbacks.",
     "steps": [
         {
             "request": {
@@ -112,6 +112,22 @@
                                                 "$etc": true,
                                                 "state": null,
                                                 "placeholder": "Not set"
+                                            }
+                                        },
+                                        {
+                                            "type": "color-entry",
+                                            "props": {
+                                                "$etc": true,
+                                                "state": "#123",
+                                                "tooltip": "Color: #123"
+                                            }
+                                        },
+                                        {
+                                            "type": "color-entry",
+                                            "props": {
+                                                "$etc": true,
+                                                "state": "#456",
+                                                "copyable": true
                                             }
                                         }
                                     ]

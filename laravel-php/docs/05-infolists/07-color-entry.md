@@ -30,7 +30,9 @@ ColorEntry::make('brand_color')
     ->copyMessage('Brand color copied');
 ```
 
-Copying requires a secure (HTTPS) connection. If the browser can't copy the value, Filament shows and announces an error. If you also set a URL or action, clicking the swatch copies the value and follows the link or runs the action.
+Copying requires a secure connection (HTTPS). If copying fails, Filament shows and announces an error.
+
+Screen readers announce each copyable swatch as a button unless you set a URL or action on the entry. In that case, clicking a swatch also copies its value, while activating the link or action with the keyboard does not.
 
 <DynamicSetting language="php" methods="copyable() copyMessage()" expressions="browser" />
 
@@ -44,7 +46,7 @@ ColorEntry::make('brand_color')
     ->copyableState(static fn (string $state): string => "Brand: {$state}");
 ```
 
-With a custom copy value, the swatch and the copied text update together on the server. Use a [live field](overview#updating-an-entry-from-a-live-field) to refresh them as the user types.
+When you set a custom copy value or use a callback for the tooltip or copy settings, the swatch updates on the server. Use a [live field](overview#updating-an-entry-from-a-live-field) to refresh it as the user types.
 
 <DynamicSetting language="php" methods="copyableState()" expressions="none" />
 
@@ -57,17 +59,15 @@ use Filament\Infolists\Components\ColorEntry;
 
 ColorEntry::make('palette')
     ->state(['#6366f1', '#10b981', '#f59e0b'])
-    ->tooltip(static fn (string $state): string => $state)
+    ->tooltip(static fn (?string $state): ?string => $state)
     ->copyable()
     ->wrap(false);
 ```
 
 <DynamicSetting language="php" methods="wrap()" expressions="browser" />
 
-If the colors are stored in one string, use `separator('|')` to split a value like `#6366f1|rgb(16, 185, 129)`. Empty items keep their places in the palette. The separator only splits the original value, not the default.
+If the colors are stored in one string, use `separator('|')` to split a value like `#6366f1|rgb(16, 185, 129)`. The separator only splits the original value, not the default. Empty items keep their places in the palette but can't be copied.
+
+<DynamicSetting language="php" methods="separator()" expressions="none" />
 
 Filament evaluates the tooltip and copy settings for each swatch on the server. A URL or action applies to the whole palette.
-
-For a relationship such as `variants.color`, use `distinctList()` to show each color once. If the subject is an Eloquent model, the callbacks can also receive the corresponding `$relatedRecord`, keeping the first match for a repeated color. A [resource record](overview#reading-a-resource-record) supplies only the authorized values.
-
-<DynamicSetting language="php" methods="separator() distinctList()" expressions="none" />

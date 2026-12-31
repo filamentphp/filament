@@ -909,7 +909,7 @@ abstract class Component
         $value = $this->evaluate($setting, $context->inside(''), $parameters);
 
         if (($value !== null) && (! is_string($value))) {
-            throw new LogicException('A formatting setting expected a string.');
+            throw new LogicException('A text setting expected a string.');
         }
 
         return $value;

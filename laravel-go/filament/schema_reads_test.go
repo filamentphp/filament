@@ -653,45 +653,6 @@ func TestResourceSubjectBatchesRelatedAttributesAcrossVisibleSections(t *testing
 	}
 }
 
-func TestColorEntriesOnlyDeduplicateListsProjectedFromResourceRelationships(t *testing.T) {
-	cases := schemaReadCases(t)
-	cases.Tasks = []db.Values{
-		{"id": 1, "project_id": 1, "title": "#fff"},
-		{"id": 2, "project_id": 1, "title": "#111"},
-		{"id": 3, "project_id": 1, "title": "#fff"},
-		{"id": 4, "project_id": 1, "title": " "},
-	}
-	projects := displayProjects().Attributes([]filament.ResourceAttribute{
-		filament.NewAttribute("tasks.title"), filament.NewAttribute("tasks.amount"),
-	})
-	unused := func(*filament.Context) (bool, error) { panic("not a relationship list") }
-	colors := []any{"#fff", "#fff"}
-	var queries []string
-	client := cases.client(t, &queries, projects, schemas.NewSection("Colors").Schema(filament.NewSchema(
-		infolists.NewColorEntry("tasks.title").DistinctList(func(*filament.Context) (bool, error) { return true, nil }),
-		infolists.NewColorEntry("tasks.title").DistinctList(true).DistinctList(false),
-		infolists.NewColorEntry("tasks.title").Requires("tasks.title").State(colors).DistinctList(unused),
-		infolists.NewColorEntry("tasks.amount").Default(colors).DistinctList(unused),
-		infolists.NewColorEntry("tasks.title").State("#fff|#fff").Separator("|").DistinctList(unused),
-		infolists.NewColorEntry("tasks.title").Subject(filament.NewMapSubject(map[string]any{
-			"tasks": map[string]any{"title": colors},
-		})).DistinctList(unused),
-	).Subject(projects.GetRecordSubject(1))))
-	const schema = "page.schema.0.schema."
-	response := client.Get(editPage).AssertOK().
-		AssertPropCount(schema+"0.props.items", 2).
-		AssertProp(schema+"0.props.items.0.state", "#fff").
-		AssertProp(schema+"0.props.items.1.state", "#111").
-		AssertPropMissing(schema+"0.props.distinctList").
-		AssertPropCount(schema+"1.props.items", 3)
-	for index := 2; index < 6; index++ {
-		response.AssertPropCount(fmt.Sprintf("%s%d.props.items", schema, index), 2)
-	}
-	if len(queries) != 2 || displayScans["tasks"] != 4 {
-		t.Fatalf("got scans %v and queries %v, want one project and one shared task read", displayScans, queries)
-	}
-}
-
 func TestResourceSummariesPreserveLargeIntegers(t *testing.T) {
 	projects := displayProjects().Table(tables.NewTable().Columns(
 		tables.NewTextColumn("total").Sum("tasks", "amount"),
