@@ -1020,11 +1020,11 @@ export function Form({
                             setSubscription(response.submitted.realtime)
                             setStale(undefined)
                         } else if (!response?.savedPaths && response?.state)
-                            // Only newly revealed paths get an original value.
-                            baseline.current = {
+                            // Newly revealed saved fields get an original value, but added rows stay unsaved.
+                            baseline.current = withoutAddedItems({
                                 ...response.state,
                                 ...baseline.current,
-                            }
+                            })
                         if (removedItem) {
                             setErrors((errors) =>
                                 Object.fromEntries(
