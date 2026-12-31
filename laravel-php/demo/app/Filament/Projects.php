@@ -4,6 +4,7 @@ namespace App\Filament;
 
 use App\Models\Project;
 use App\Models\ProjectBrief;
+use App\Models\User;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Expression;
@@ -38,13 +39,19 @@ class Projects extends Page
         return $schema->components([
             ...($shared ? [Section::make('Shared project')
                 ->key('summary')
-                ->subject(static fn (): Project | string => Project::onWriteConnection()->where('organization_id', null)->find($shared) ?? Project::class)
+                ->subject(static fn (): Project|string => Project::onWriteConnection()->where('organization_id', null)->find($shared) ?? Project::class)
                 ->hidden(static fn (?Project $subject): bool => $subject === null)
                 ->realtime()
                 ->schema([Text::make(static fn (Project $subject): string => $subject->name)])] : []),
             Section::make('Your project')
                 ->description('Create a project and its tasks. Changes are saved to the database for this browser session.')
                 ->schema(static function (Request $request) use ($shared): array {
+                    $user = $request->user();
+
+                    if (! $user instanceof User) {
+                        abort(403);
+                    }
+
                     $owner = $request->session()->get('project-owner');
 
                     if (! is_string($owner)) {
@@ -63,7 +70,7 @@ class Projects extends Page
                                 Action::make('view')
                                     ->url('/admin/projects'),
                             ])
-                            ->sendToDatabase($request->user()));
+                            ->sendToDatabase($user));
                     $selected = $request->session()->get('project-id');
                     $projects = Project::onWriteConnection()->where('organization_id', null)->where('owner', $owner);
 
@@ -103,10 +110,10 @@ class Projects extends Page
                                     TextInput::make('summary')->label('Brief summary')->maxLength(255),
                                     Text::make(static fn (?ProjectBrief $subject): string => $subject?->is_locked ? 'This brief is locked against deletion.' : 'Only your project can load or change this brief.'),
                                 ]),
-                            Text::make(static fn (?Project $subject): string => $subject === null ? 'No project saved yet.' : 'Editing project ' . $subject->id)
+                            Text::make(static fn (?Project $subject): string => $subject === null ? 'No project saved yet.' : 'Editing project '.$subject->id)
                                 ->key('savedProject')
                                 ->poll('10s'),
-                            Text::make(static fn (?Project $subject): string => 'Saved tasks: ' . ($subject?->tasks()->count() ?? 0))
+                            Text::make(static fn (?Project $subject): string => 'Saved tasks: '.($subject?->tasks()->count() ?? 0))
                                 ->key('savedTasks')
                                 ->poll('10s'),
                             ActionGroup::make('actions')->dropdown(false)->actions([

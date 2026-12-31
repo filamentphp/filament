@@ -15,6 +15,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
  * @property string $owner
  * @property string $follow_up
  * @property list<string> | null $labels
+ * @property-read ProjectBrief | null $brief
  */
 class Project extends Model
 {

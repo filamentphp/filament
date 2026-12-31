@@ -115,7 +115,7 @@ class FilamentServiceProvider extends ServiceProvider
             ->recordTitleAttribute('name')
             ->globallySearchableAttributes(['name'])
             ->globalSearchResultDetails(['In stock' => 'stock'])
-            ->globalSearchResultUrl(static fn (Record $record): string => '/admin/products?product=' . $record->key);
+            ->globalSearchResultUrl(static fn (Record $record): string => '/admin/products?product='.$record->key);
 
         Panel::make('admin')
             ->brandName('Admin')
@@ -389,7 +389,7 @@ class FilamentServiceProvider extends ServiceProvider
                                     ->url(static fn (Project $record): string => $projects->getUrl('brief', ['record' => $record])),
                             ])
                             ->content([
-                                Text::make(static fn (Project $record): string => $record->brief?->summary ?? 'This project has no brief yet.'),
+                                Text::make(static fn (Project $record): string => $record->brief->summary ?? 'This project has no brief yet.'),
                             ]),
                     ])
                     ->recordSubNavigation(['view', 'edit', 'brief', 'summary', 'tasks'])
