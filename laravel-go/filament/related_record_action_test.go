@@ -541,7 +541,7 @@ func pivotHeaderActions(t *testing.T, teams *filament.Resource[linkTeam], member
 	teams.Pages(map[string]*filament.Page{"view": filament.NewResourcePage("/{record}").HeaderActions(create, edit.Subject(subject))})
 }
 
-func teamRoles(t *testing.T, ctx context.Context) []db.Values {
+func teamRoles(ctx context.Context, t *testing.T) []db.Values {
 	t.Helper()
 	rows, err := db.Table("team_links").OrderBy("id").Select("team_id", "member_id", "role").Get[struct {
 		TeamID, MemberID int64
@@ -596,7 +596,7 @@ func TestRelatedRecordActionsKeepAMembersRoleSeparateOnEachTeamWhenCreatingAndEd
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertJSONEqual(t, teamRoles(t, ctx), []db.Values{
+	assertJSONEqual(t, teamRoles(ctx, t), []db.Values{
 		{"team_id": example.OtherParent, "member_id": member.ID, "role": example.Pivot.Edit["role"]},
 		{"team_id": example.Parent, "member_id": cy.ID, "role": example.Pivot.Create["role"]},
 		{"team_id": example.OtherParent, "member_id": created.ID, "role": example.Pivot.Edit["role"]},
@@ -706,7 +706,7 @@ func TestRelatedRecordActionsHideOrLockTheRoleForACallerWhoMayNotSeeOrChangeIt(t
 			client.PostJSON(url, saveEditAction("headerActions.edit", baseline, echo)).AssertOK().AssertJSONPath("result.completion.close", true)
 			submitCreate(map[string]any{"name": "Dee"}).AssertOK().AssertJSONPath("result.completion.close", true)
 			client.AssertDatabaseHas("link_members", db.Values{"id": member.ID, "name": "Cy"})
-			roles := teamRoles(t, ctx)
+			roles := teamRoles(ctx, t)
 			if len(roles) != 2 || *roles[0]["role"].(*string) != "manager" || roles[1]["role"].(*string) != nil {
 				t.Fatalf("got %v, want the kept role and a new link without one", roles)
 			}
@@ -1112,7 +1112,7 @@ func TestRelatedRecordActionsCreateAMemberWithTheDefaultRoleThatALockedFieldEcho
 		AssertOK().AssertJSONMissingPath("result.errors").AssertJSONPath("result.completion.close", true)
 	// As when attaching, a caller who can't assign the role adds the member without one.
 	client.AssertDatabaseHas("link_members", db.Values{"name": "Ada"})
-	if roles := teamRoles(t, client.Context()); len(roles) != 1 || roles[0]["role"].(*string) != nil {
+	if roles := teamRoles(client.Context(), t); len(roles) != 1 || roles[0]["role"].(*string) != nil {
 		t.Fatalf("got %v, want a link without a role", roles)
 	}
 }

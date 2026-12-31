@@ -144,6 +144,7 @@ func (e TipTapExtension) attributes(attributes map[string]any) map[string]any {
 			if color, ok := value.(string); ok && safeColor(color) {
 				clean[name] = color
 			}
+
 			continue
 		}
 		switch value := value.(type) {
@@ -175,6 +176,7 @@ func (p *richParser) parseExtension(element *html.Node) (string, map[string]any)
 			for _, attribute := range element.Attr {
 				attributes[attribute.Key] = attribute.Val
 			}
+
 			return name, extension.attributes(attributes)
 		}
 	}
@@ -279,6 +281,7 @@ func safeDisplayAttribute(tag, name, value string) bool {
 		if name == "data-col-span" {
 			limit = 12
 		}
+
 		return tag == "div" && validRichSpan(value, limit)
 	case "data-from-breakpoint":
 		return tag == "div" && slices.Contains(gridBreakpoints, value)
@@ -303,6 +306,7 @@ func safeDisplayAttribute(tag, name, value string) bool {
 			color, dark, ok := strings.Cut(strings.TrimPrefix(value, "--color: "), "; --dark-color: ")
 			return ok && strings.HasPrefix(value, "--color: ") && safeColor(color) && safeColor(dark)
 		}
+
 		return false
 	}
 

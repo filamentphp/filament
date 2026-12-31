@@ -164,7 +164,7 @@ func (r *RichContentRenderer) parser() *richParser {
 			case "", "doc", "text", "hardBreak", "heading", "link", "textColor", "customBlock", "renderedCustomBlock", "mention", "mergeTag", "rawHtmlMergeTag":
 				continue
 			}
-			if unsafeRichTag(name) || richTags[name] != "" && !(extension.Mark && slices.Contains(richMarks, name)) {
+			if unsafeRichTag(name) || richTags[name] != "" && (!extension.Mark || !slices.Contains(richMarks, name)) {
 				continue
 			}
 			if parser.extensions == nil {
@@ -448,6 +448,7 @@ func (p *richParser) parseHTML(parent *html.Node, marks []map[string]any, depth 
 				nodes = append(nodes, map[string]any{"type": "customBlock", "attrs": map[string]any{
 					"id": htmlAttribute(child, "data-id"), "config": decodeRichObject(htmlAttribute(child, "data-config"), 64),
 				}})
+
 				continue
 			}
 		}
@@ -608,6 +609,7 @@ func (p *richParser) children(parent string, content any, depth int) []any {
 			}
 			node["attrs"] = map[string]any{"id": id, "config": blockConfiguration(attributes["config"])}
 			nodes = append(nodes, node)
+
 			continue
 		}
 		extension, plugin := p.extensions[kind]
@@ -617,6 +619,7 @@ func (p *richParser) children(parent string, content any, depth int) []any {
 			if !unsafeRichTag(kind) {
 				nodes = append(nodes, p.children(parent, child["content"], depth+1)...)
 			}
+
 			continue
 		}
 
@@ -634,6 +637,7 @@ func (p *richParser) children(parent string, content any, depth int) []any {
 				if text := p.render(node, false); text != "" {
 					nodes = append(nodes, map[string]any{"type": "paragraph", "content": []any{map[string]any{"type": "text", "text": text}}})
 				}
+
 				continue
 			}
 			if kind == "details" {
@@ -738,7 +742,7 @@ func (p *richParser) marks(value any, isMention bool) []any {
 				p.colors = p.configuration.palette()
 			}
 			color, _ := attributes["data-color"].(string)
-			if _, exists := p.colors[color]; !safeColor(color) && !(exists && richColorName.MatchString(color)) {
+			if _, exists := p.colors[color]; !safeColor(color) && (!exists || !richColorName.MatchString(color)) {
 				continue
 			}
 			node["attrs"] = map[string]any{"data-color": color}
@@ -798,9 +802,10 @@ func (p *richParser) render(document map[string]any, markup bool) string {
 				}
 			}
 			if !markup {
-				if kind == "hardBreak" {
+				switch kind {
+				case "hardBreak":
 					text = "\n"
-				} else if kind == "image" {
+				case "image":
 					text = node["attrs"].(map[string]any)["alt"].(string)
 				}
 				output.WriteString(text)
@@ -864,6 +869,7 @@ func (p *richParser) render(document map[string]any, markup bool) string {
 					render(&content, child.(map[string]any))
 				}
 				output.WriteString(extension.render(node, content.String()))
+
 				return
 			}
 			attributes, _ := node["attrs"].(map[string]any)
@@ -889,9 +895,10 @@ func (p *richParser) render(document map[string]any, markup bool) string {
 				return
 			}
 			output.WriteString("<" + tag + richBlockHTML(kind, attributes) + ">")
-			if kind == "codeBlock" {
+			switch kind {
+			case "codeBlock":
 				output.WriteString("<code>")
-			} else if kind == "table" {
+			case "table":
 				output.WriteString("<tbody>")
 			}
 		}
@@ -899,16 +906,17 @@ func (p *richParser) render(document map[string]any, markup bool) string {
 		for index, value := range children {
 			child := value.(map[string]any)
 			inline := richInlineNode(child["type"].(string))
-			if !markup && index > 0 && !richInline(kind) && kind != "table" && kind != "tableRow" && !(previousInline && inline) {
+			if !markup && index > 0 && !richInline(kind) && kind != "table" && kind != "tableRow" && (!previousInline || !inline) {
 				output.WriteByte('\n')
 			}
 			render(output, child)
 			previousInline = inline
 		}
 		if markup && kind != "doc" {
-			if kind == "codeBlock" {
+			switch kind {
+			case "codeBlock":
 				output.WriteString("</code>")
-			} else if kind == "table" {
+			case "table":
 				output.WriteString("</tbody>")
 			}
 			output.WriteString("</" + tag + ">")
