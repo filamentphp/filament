@@ -11,7 +11,7 @@ use std::future::ready;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Mutex};
 
-use filament::actions::{Action, ActionReceipts, CreateAction, DeleteAction, EditAction};
+use filament::actions::{Action, CreateAction, DeleteAction, EditAction};
 use filament::forms::TextInput;
 use filament::resources::pages::{
     CreateRecord, EditRecord, ListRecords, ManageRecords, ManageRelatedRecords, ViewRecord,
@@ -28,6 +28,7 @@ use laravel::testing::prelude::*;
 use serde_json::{Value, json};
 
 db::migrations!(fn migrations = "tests/fixtures/nested_resources");
+db::migrations!(fn receipts = "tests/fixtures/action_receipts");
 
 const MEDIA_TYPE: &str = "application/vnd.api+json";
 
@@ -172,9 +173,6 @@ fn lessons(courses: &Resource<Course, Viewer>) -> Resource<Lesson, Viewer> {
 }
 
 async fn seed() -> laravel::Result<()> {
-    db::default_connection()?
-        .transaction(ActionReceipts::migrate)
-        .await?;
     for (id, handle) in [(1, "north"), (2, "south")] {
         db::table("organizations")
             .insert(values! {id: id, handle: handle})
@@ -205,6 +203,7 @@ async fn seed() -> laravel::Result<()> {
 async fn app(panel: Panel) -> laravel::Result<Application> {
     let app = common::configure([panel])
         .with_migrations(migrations())
+        .with_migrations(receipts())
         .create();
     app.scope(seed).await?;
     Ok(app)
@@ -531,6 +530,7 @@ async fn a_nested_resource_needs_its_parent_on_the_same_panel() {
     let courses = courses();
     let error = common::configure([Panel::new("studio").resources([lessons(&courses)])])
         .with_migrations(migrations())
+        .with_migrations(receipts())
         .create()
         .boot()
         .await
@@ -799,6 +799,7 @@ async fn a_tenant_panel_refuses_a_parent_of_another_tenant() -> laravel::Result<
             providers.add(panel);
         })
         .with_migrations(migrations())
+        .with_migrations(receipts())
         .create();
     app.scope(seed).await?;
 
@@ -1022,6 +1023,7 @@ async fn a_nested_list_cannot_overlap_a_parent_record_page_that_wins_another_seg
         .resources([courses])
         .resources([lessons])])
     .with_migrations(migrations())
+    .with_migrations(receipts())
     .create()
     .boot()
     .await
@@ -1115,6 +1117,7 @@ mod imports {
             .with_env("DATABASE_URL", "sqlite::memory:")
             .with_config(|config, _| config.queue.default = "database".into())
             .with_migrations(migrations())
+            .with_migrations(receipts())
             .with_providers(|providers| {
                 providers.add(panel);
             })
@@ -1254,6 +1257,7 @@ mod collaboration {
             .with_env("BCRYPT_ROUNDS", "4")
             .with_migrations(users())
             .with_migrations(migrations())
+            .with_migrations(receipts())
             .with_migrations(discussions())
             .with_providers(move |providers| {
                 providers.add(
@@ -1415,6 +1419,7 @@ mod collaboration {
                 .with_env("BCRYPT_ROUNDS", "4")
                 .with_migrations(users())
                 .with_migrations(migrations())
+                .with_migrations(receipts())
                 .with_migrations(discussions())
                 .with_migrations(conversations())
                 .with_config(|config, _| {

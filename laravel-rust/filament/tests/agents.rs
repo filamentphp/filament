@@ -35,6 +35,7 @@ use user::User;
 db::migrations!(fn users = "tests/fixtures/authentication");
 db::migrations!(fn tenancy = "tests/fixtures/tenancy");
 db::migrations!(fn agents = "tests/fixtures/agents");
+db::migrations!(fn receipts = "tests/fixtures/action_receipts");
 db::migrations!(fn discussions = "tests/fixtures/discussions");
 
 #[model]
@@ -384,6 +385,7 @@ async fn setup_with_pages<M: Model, A: 'static>(
         .with_migrations(users())
         .with_migrations(tenancy())
         .with_migrations(agents())
+        .with_migrations(receipts())
         .with_migrations(discussions())
         .with_config(|config, _| {
             config.set(Ai::default());
