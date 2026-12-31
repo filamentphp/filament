@@ -484,14 +484,20 @@ test('a failed progress check keeps the open task until the server refuses it', 
         schema,
         (request) => {
             calls.push(request.method)
-            return { result: { ...conversation, task } }
+            return {
+                result: {
+                    ...conversation,
+                    task: {
+                        ...task,
+                        status: calls.length === 1 ? 'queued' : 'running',
+                    },
+                },
+            }
         },
-        async (page) => {
-            await page.clock.install()
-            await page.addInitScript(() => {
+        (page) =>
+            page.addInitScript(() => {
                 location.hash = 'filament-agent-task=inspection'
-            })
-        },
+            }),
     )
     const dialog = page.getByRole('dialog')
     const refuse = (status) =>
@@ -503,16 +509,16 @@ test('a failed progress check keeps the open task until the server refuses it', 
                     : route.fallback(),
             { times: 1 },
         )
-    await expect(dialog.getByRole('status')).toHaveText('In progress')
+    await expect(dialog.getByRole('status')).toHaveText('Queued')
     await refuse(500)
-    await page.clock.fastForward(5000)
-    await expect(dialog.getByRole('status')).toHaveText('In progress')
-    await page.clock.fastForward(5000)
-    await expect.poll(() => calls.length).toBe(2)
+    await page.waitForResponse((response) => response.status() === 500)
+    await expect(dialog.getByRole('status')).toHaveText('Queued')
+    await expect(dialog.getByRole('status')).toHaveText('In progress', {
+        timeout: 10000,
+    })
     await refuse(404)
-    await page.clock.fastForward(5000)
     await expect(
         dialog.getByText('This conversation is no longer available.'),
-    ).toBeVisible()
+    ).toBeVisible({ timeout: 10000 })
     await expect(dialog.getByRole('status')).toHaveCount(0)
 })
