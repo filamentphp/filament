@@ -1552,7 +1552,8 @@ class Form extends Component
                     }
                 }
 
-                $initial = $fresh = $this->initialState($context, $key, $snapshot);
+                $initial = $this->initialState($context, $key, $snapshot);
+                $fresh = $initial;
                 $freshTree = $this->tree($context, $fresh, $key);
                 $snapshot->capture($context, $fresh, $freshTree);
                 $draft = $isDisabled ? clone $fresh : $this->browserState($context, $key, $input, $initial);
@@ -1907,7 +1908,8 @@ class Form extends Component
                 }
                 $context = $this->bindSubjectContext($context->at(new FormState)->withSubjectScope(null), $key);
                 $previous = $context->editSnapshot;
-                $snapshot = $context->editSnapshot = $previous === null ? null : new EditSnapshot($context, $key);
+                $snapshot = $previous === null ? null : new EditSnapshot($context, $key);
+                $context->editSnapshot = $snapshot;
                 $initial = $this->initialState($context, $key, $snapshot, $state);
                 $state = new FormState($state->all());
 

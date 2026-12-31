@@ -141,7 +141,8 @@ class SelectFilter extends TextFilter
         };
         $source = clone $this;
         $filter = clone $filter;
-        $source->options = $filter->options = $load;
+        $source->options = $load;
+        $filter->options = $load;
 
         return [$source, $filter];
     }

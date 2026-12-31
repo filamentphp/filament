@@ -350,7 +350,9 @@ class Conversations
             $sources[$this->current->key] = $this->current;
         }
 
-        $reads = $coverage = $toolNames = [];
+        $reads = [];
+        $coverage = [];
+        $toolNames = [];
         $draft = $input['draft'] ?? [];
         $thread['choices'] = $input['choices'] ?? [];
         abort_if($thread['readers'] && $thread['choices'], 422);
@@ -422,7 +424,9 @@ class Conversations
             abort_unless($this->query()->where('id', $row->id)->where('revision', $row->revision)->update(['revision' => 0]) === 1, 409);
         }
 
-        $suggest = $edit = $show = null;
+        $suggest = null;
+        $edit = null;
+        $show = null;
         $response = ComponentOrigin::resolvePage($this->context, $thread['locations'][$origin], function (Context $context, Page $page) use ($thread, $prompt, $origin, $draft, $read, &$suggest, &$edit, &$show): ?AgentResponse {
             $source = AgentSource::resolve($context, $page);
 
@@ -430,7 +434,8 @@ class Conversations
                 return null;
             }
 
-            $targets = $editable = [];
+            $targets = [];
+            $editable = [];
 
             foreach ($thread['choices'] as $key) {
                 foreach ($source->targets($key) as $name => $target) {

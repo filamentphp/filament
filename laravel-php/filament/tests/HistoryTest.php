@@ -58,7 +58,8 @@ beforeEach(function (): void {
     $this->tracking = Tracking::make()->fields(['summary', 'budget'])->withoutValues(['budget'])
         ->when(static fn (HistoryBrief $brief): bool => (bool) $brief->published);
     FilamentHistory::observe(HistoryBrief::class, $this->tracking);
-    $this->access = $access = (object) ['budget' => true, 'history' => true];
+    $this->access = (object) ['budget' => true, 'history' => true];
+    $access = $this->access;
     $brief = $this->brief;
     Panel::make('admin')->resources([
         HistoryBriefResource::make()->authorizeRecordUsing(static fn (HistoryBrief $record): bool => (bool) $record->published)->attributes([

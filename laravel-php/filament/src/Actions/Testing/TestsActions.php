@@ -483,8 +483,12 @@ trait TestsActions
 
     protected function resetActionResult(): void
     {
-        $this->lastAction = $this->notifications = [];
-        $this->actionOutcome = $this->actionRedirect = $this->actionErrors = $this->actionErrorForm = null;
+        $this->lastAction = [];
+        $this->notifications = [];
+        $this->actionOutcome = null;
+        $this->actionRedirect = null;
+        $this->actionErrors = null;
+        $this->actionErrorForm = null;
     }
 
     /** @return list<Button> */
@@ -544,7 +548,8 @@ trait TestsActions
         if (isset($result['conflict']) || ($result['savedWithoutReload'] ?? false)) {
             return;
         }
-        $outcome = $this->actionOutcome = $result['outcome'] ?? 'success';
+        $outcome = $result['outcome'] ?? 'success';
+        $this->actionOutcome = $outcome;
         /** @var array{submit?:bool|string,successRedirectUrl?:string,cancelParentActions?:bool|string} $props */
         $props = $button['props'];
 

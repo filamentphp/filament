@@ -210,7 +210,8 @@ class Builder extends RepeatingField
      */
     protected function normalizeBlocks(array $blocks): array
     {
-        $ungrouped = $grouped = [];
+        $ungrouped = [];
+        $grouped = [];
 
         foreach ($blocks as $group => $definition) {
             foreach (is_array($definition) ? $definition : [$definition] as $block) {

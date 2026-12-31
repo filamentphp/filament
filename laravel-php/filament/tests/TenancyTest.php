@@ -1532,7 +1532,8 @@ it('keeps approval requests in the tenant that made them, even for a shared reco
 it('scopes application queries by model and resource queries by their own relationship', function (): void {
     DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer)');
     DB::table('projects')->insert($this->tenancy['projects']);
-    $resourceMatches = $listMatches = [];
+    $resourceMatches = [];
+    $listMatches = [];
     $observe = static fn (Builder $query): array => $query->clone()->whereKey(11)->orWhere('id', 12)->orderBy('id')->pluck('id')->all();
     $projects = Resource::make(Project::class)
         ->list(RecordList::make()->modifyQueryUsing(static function (Builder $query) use (&$listMatches, $observe): void {
@@ -1559,7 +1560,8 @@ it('scopes application queries by model and resource queries by their own relati
     expect(static fn () => $projects->paginate())->toThrow(HttpException::class);
 
     foreach ($this->tenancy['visits'] as $visit) {
-        $resourceMatches = $listMatches = [];
+        $resourceMatches = [];
+        $listMatches = [];
         $response = $this->get($visit['path'], ['X-Inertia' => 'true'])->assertStatus($visit['status']);
 
         if ($visit['status'] === 200) {

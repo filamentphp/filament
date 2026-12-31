@@ -70,7 +70,9 @@ beforeEach(function (): void {
 
 function runWriteCases(Closure $write): void
 {
-    $saved = $original = $current = null;
+    $saved = null;
+    $original = null;
+    $current = null;
 
     foreach (json_decode(file_get_contents(__DIR__ . '/../../../conformance/api-writes.json'), true, flags: JSON_THROW_ON_ERROR) as $case) {
         test()->actingAs(new GenericUser(['id' => 1, 'canEdit' => ! ($case['denied'] ?? false)]));
