@@ -1,0 +1,40 @@
+.fi-page-sub-navigation-dropdown {
+    @apply md:hidden;
+
+    & > .fi-btn {
+        @apply w-full justify-between;
+
+        & > .fi-page-sub-navigation-dropdown-label {
+            @apply flex-1 truncate text-start;
+        }
+    }
+}
+
+.fi-page-main {
+    @apply gap-fi-schema flex min-w-0 flex-col;
+
+    & > .fi-page-content {
+        @apply min-w-0 flex-1;
+    }
+}
+
+.fi-page:is(.fi-page-has-sub-navigation-start, .fi-page-has-sub-navigation-end)
+    .fi-page-main {
+    @apply md:flex-row md:items-start;
+}
+
+.fi-page-sub-navigation-sidebar-ctn {
+    @apply hidden w-56 shrink-0 md:flex md:flex-col lg:w-64;
+}
+
+.fi-page-sub-navigation-tabs {
+    @apply hidden md:block;
+
+    & > ul {
+        @apply m-0 flex list-none gap-1 p-0;
+    }
+
+    & .fi-tabs-item {
+        @apply no-underline;
+    }
+}

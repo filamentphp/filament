@@ -3,6 +3,7 @@
 namespace Filament\Resources\Concerns;
 
 use BackedEnum;
+use Filament\Pages\Enums\SubNavigationPosition;
 use UnitEnum;
 
 trait HasNavigation
@@ -18,6 +19,8 @@ trait HasNavigation
     protected string | UnitEnum | null $navigationGroup = null;
 
     protected bool $shouldRegisterNavigation = true;
+
+    protected ?SubNavigationPosition $subNavigationPosition = null;
 
     public function navigationLabel(?string $label): static
     {
@@ -89,5 +92,17 @@ trait HasNavigation
     public function shouldRegisterNavigation(): bool
     {
         return $this->shouldRegisterNavigation;
+    }
+
+    public function subNavigationPosition(?SubNavigationPosition $position): static
+    {
+        $this->subNavigationPosition = $position;
+
+        return $this;
+    }
+
+    public function getSubNavigationPosition(): SubNavigationPosition
+    {
+        return $this->subNavigationPosition ?? $this->resolvePagePanel()->getSubNavigationPosition();
     }
 }

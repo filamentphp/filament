@@ -1,4 +1,8 @@
 import { TenantMenu, TranslationProvider } from '@filament-hq/ui/react'
+import type {
+    NavigationGroup,
+    SubNavigationPosition,
+} from '@filament-hq/ui/react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 
 import { MethodsUrlContext } from '../node_modules/@filament-hq/ui/react/call-method'
@@ -456,3 +460,86 @@ export const Grid: Story = {
         />
     ),
 }
+
+const customerPages: NavigationGroup[] = [
+    {
+        items: [
+            {
+                label: 'View',
+                icon: 'panels::resources.pages.view-record.navigation-item',
+                url: '#view',
+                active: false,
+            },
+            {
+                label: 'Edit',
+                icon: 'panels::resources.pages.edit-record.navigation-item',
+                url: '#edit',
+                active: true,
+            },
+            {
+                label: 'Contact',
+                icon: 'heroicon-o-phone',
+                url: '#contact',
+                active: false,
+            },
+            {
+                label: 'Addresses',
+                icon: 'panels::resources.pages.manage-related-records.navigation-item',
+                url: '#addresses',
+                active: false,
+                badge: '3',
+            },
+        ],
+    },
+    {
+        label: 'Billing',
+        items: [
+            { label: 'Payments', url: '#payments', active: false },
+            { label: 'Invoices', url: '#invoices', active: false, badge: '0' },
+        ],
+    },
+]
+
+function subNavigationStory(position: SubNavigationPosition): Story {
+    return {
+        render: (_, { globals }) => (
+            <TranslationProvider
+                locale="en"
+                direction={globals.direction}
+                translations={{}}
+            >
+                <MethodsUrlContext.Provider value={methodsUrl}>
+                    <div
+                        className={`fi-page fi-page-has-sub-navigation fi-page-has-sub-navigation-${position} story-wide`}
+                    >
+                        <PageContent
+                            page={{
+                                methodsUrl,
+                                title: 'Edit Acme Ltd',
+                                heading: 'Edit Acme Ltd',
+                                breadcrumbs: [
+                                    { label: 'Customers', url: '#customers' },
+                                    { label: 'Acme Ltd' },
+                                    { label: 'Edit' },
+                                ],
+                                subNavigation: customerPages,
+                                subNavigationPosition: position,
+                                schema: [
+                                    section({ heading: 'Details' }, [
+                                        text('Acme Ltd, customer since 2021.'),
+                                    ]),
+                                ],
+                            }}
+                        />
+                    </div>
+                </MethodsUrlContext.Provider>
+            </TranslationProvider>
+        ),
+    }
+}
+
+export const SubNavigationStart = subNavigationStory('start')
+
+export const SubNavigationEnd = subNavigationStory('end')
+
+export const SubNavigationTop = subNavigationStory('top')

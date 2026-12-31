@@ -72,6 +72,8 @@ type ResourceReader interface {
 	resourcePages() ([]*Page, error)
 	resolvePageRecord(*Context) (any, error)
 	authorizeRecordPage(*Context) error
+	recordSubNavigation(ctx *Context, current *Page) ([]*navigationItem, error)
+	navigationIcon() string
 	recordPageKey(*Context, string) (string, error)
 	registerPanel(*Panel)
 	verifiedTenant(context.Context) (*identifiedTenant, error)
@@ -105,6 +107,8 @@ type Resource[T any] struct {
 	breadcrumb          string
 	titleCaseModelLabel bool
 	navigation          pageNavigation
+	subNavigation       []any
+	subNavigationUsing  func(*Context, *T) ([]any, error)
 	errorNotifications  errorNotifications
 	protectsEditors     bool
 	agent               agentRegistration

@@ -31,6 +31,7 @@ use Filament\Panel\Concerns\HasProfile;
 use Filament\Panel\Concerns\HasRealtimeNavigationBadges;
 use Filament\Panel\Concerns\HasResourceApi;
 use Filament\Panel\Concerns\HasSidebar;
+use Filament\Panel\Concerns\HasSubNavigation;
 use Filament\Panel\Concerns\HasTenancy;
 use Filament\Panel\Concerns\HasTenantMenu;
 use Filament\Panel\Concerns\HasTopNavigation;
@@ -71,6 +72,7 @@ class Panel
     use HasRealtimeNavigationBadges;
     use HasResourceApi;
     use HasSidebar;
+    use HasSubNavigation;
     use HasTenancy;
     use HasTenantMenu;
     use HasTopNavigation;
@@ -339,6 +341,9 @@ class Panel
         $parameterPages = [];
 
         foreach ($this->resources as $resource) {
+            // Name a misspelled sub-navigation page at boot instead of failing its record pages.
+            $resource->validateRecordSubNavigation();
+
             if (($registration = $resource->resolveParentRegistration()) !== null) {
                 $parent = $registration->getParentResource($this);
 
@@ -932,17 +937,29 @@ class Panel
         }
 
         foreach ($this->pages as $page) {
-            if (! $page->shouldRegisterNavigation() || ($page instanceof ResourcePage && ! $page->getResource()->canViewAny()) || ! $page->canAccess()) {
+            // Other resource pages belong to their record's sub-navigation.
+            if (($page instanceof ResourcePage && $page->getName() !== 'index') || ! $page->shouldRegisterNavigation() || ($page instanceof ResourcePage && ! $page->getResource()->canViewAny()) || ! $page->canAccess()) {
                 continue;
             }
 
             $items[] = NavigationItem::fromPage($page, $this->url($page), $current);
         }
 
+        return $this->groupNavigation($items, $this->getNavigationGroups());
+    }
+
+    /**
+     * @internal
+     *
+     * @param  list<NavigationItem>  $items
+     * @param  array<string | int, NavigationGroup | string>  $registered
+     * @return list<array{key: ?string, label: ?string, icon: string | BackedEnum | null, group: ?NavigationGroup, items: list<NavigationItem>}>
+     */
+    public function groupNavigation(array $items, array $registered = []): array
+    {
         $bySort = static fn (NavigationItem $first, NavigationItem $second): int => $first->getSort() <=> $second->getSort();
         usort($items, $bySort);
 
-        $registered = $this->getNavigationGroups();
         $groups = [];
         $children = [];
 
@@ -1091,16 +1108,25 @@ class Panel
      */
     public function getNavigationProps(Page $current): array
     {
-        $showNavigation = ! $current->isSimple();
+        return static::serializeNavigation($this->getNavigation($current), withGroupState: ! $current->isSimple());
+    }
 
+    /**
+     * @internal
+     *
+     * @param  list<array{key: ?string, label: ?string, icon: string | BackedEnum | null, group: ?NavigationGroup, items: list<NavigationItem>}>  $navigation
+     * @return list<array<string, mixed>>
+     */
+    public static function serializeNavigation(array $navigation, bool $withGroupState = true): array
+    {
         return array_map(static fn (array $group): array => [
             ...($group['key'] === $group['label'] ? [] : ['key' => $group['key']]),
             ...($group['label'] === null ? [] : ['label' => $group['label']]),
             ...($group['icon'] === null ? [] : ['icon' => static::serializeIcon($group['icon'])]),
-            ...($showNavigation && $group['group']?->isCollapsible() === false ? ['collapsible' => false] : []),
-            ...($showNavigation && $group['group']?->isCollapsed() ? ['collapsed' => true] : []),
+            ...($withGroupState && $group['group']?->isCollapsible() === false ? ['collapsible' => false] : []),
+            ...($withGroupState && $group['group']?->isCollapsed() ? ['collapsed' => true] : []),
             'items' => array_map(static fn (NavigationItem $item): array => $item->getProps(), $group['items']),
-        ], $this->getNavigation($current));
+        ], $navigation);
     }
 
     protected static function serializeIcon(string | BackedEnum $icon): string

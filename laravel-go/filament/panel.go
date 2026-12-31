@@ -101,6 +101,7 @@ type Panel struct {
 	sidebarFullyCollapsibleOnDesktop Prop[bool]
 	collapsibleNavigationGroups      Prop[bool]
 	unsavedChangesAlerts             Prop[bool]
+	subNavigationPosition            Prop[SubNavigationPosition]
 }
 
 // NewPanel returns a panel served at /{id}, with the app's name as its brand
@@ -227,6 +228,15 @@ func (p *Panel) WithoutModifyOpenAPIUsing() *Panel {
 // TopNavigation displays navigation in the topbar instead of the sidebar on desktop.
 func (p *Panel) TopNavigation[V bool | func(*Context) (bool, error)](condition V) *Panel {
 	p.topNavigation = NewProp[bool](condition)
+
+	return p
+}
+
+// SubNavigationPosition sets where wide screens show the sub-navigation of
+// the panel's pages, unless a resource or page sets its own. It is
+// [SubNavigationPositionStart] by default.
+func (p *Panel) SubNavigationPosition[V SubNavigationPosition | func(*Context) (SubNavigationPosition, error)](position V) *Panel {
+	p.subNavigationPosition = NewProp[SubNavigationPosition](position)
 
 	return p
 }

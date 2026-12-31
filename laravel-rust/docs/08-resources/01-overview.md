@@ -513,3 +513,99 @@ async fn active_projects(
 On the default list, managers receive `budget` and `spent` alongside `name` and `status`. The `active` list returns only `name` and `status`, even for managers.
 
 `direction()` applies to a requested `sort()` only. Filament returns an error for unavailable lists, filters, sorts and page sizes.
+
+## Resource sub-navigation
+
+Sub-navigation lets users switch between a record's pages, such as a project's view page, two edit pages and a page managing its tasks. List the pages by name with `record_sub_navigation()`, and each record page links to them for the same record:
+
+```rust
+use filament::resources::Resource;
+use filament::resources::pages::{EditRecord, ListRecords, ManageRelatedRecords, ViewRecord};
+
+use crate::models::{Project, User};
+
+fn with_sub_navigation(projects: Resource<Project, User>) -> Resource<Project, User> {
+    projects
+        .pages([
+            ("index", ListRecords::route("/")),
+            ("view", ViewRecord::route("/{record}")),
+            ("edit", EditRecord::route("/{record}/edit")),
+            ("settings", EditRecord::route("/{record}/settings").navigation_label("Settings")),
+            ("tasks", ManageRelatedRecords::<User>::route("/{record}/tasks")
+                .relationship(Project::tasks)
+                .into()),
+        ])
+        .record_sub_navigation(["view", "edit", "settings", "tasks"])
+}
+```
+
+Edit and view pages are labelled "Edit" and "View" by default, and relation pages use their relationship's title. Give a second page of the same type its own `navigation_label()`, as `settings` does.
+
+The sub-navigation lists only pages the user can open for the record and the current tenant, and Filament checks them on every request. It's hidden when fewer than two entries remain. Hiding an entry doesn't prevent direct visits, so [authorize the page](custom-pages#authorizing-access) as well.
+
+Each entry uses the page's [navigation label, icon, badge, sort and group](../panels/navigation), set on the page:
+
+```rust
+use filament::{Context, Heroicon};
+use filament::resources::pages::EditRecord;
+use laravel::OrAbort;
+
+use crate::models::Project;
+
+EditRecord::route("/{record}/settings")
+    .navigation_label("Settings")
+    .navigation_icon(Heroicon::OutlinedCog6Tooth)
+    .navigation_badge(|context: Context| async move {
+        let project = context.subject::<Project>()?.or_abort(404)?;
+
+        Ok(if project.status == "blocked" { "!".to_owned() } else { String::new() })
+    })
+```
+
+To hide a page from the sub-navigation for some records, pass a callback to `register_navigation()`, which receives the record.
+
+You may also list `NavigationItem` links, or pass a callback that receives the record:
+
+```rust
+use filament::Context;
+use filament::navigation::NavigationItem;
+use filament::resources::Resource;
+use laravel::OrAbort;
+
+use crate::models::{Project, User};
+
+fn with_sub_navigation(projects: Resource<Project, User>) -> Resource<Project, User> {
+    projects.record_sub_navigation(|context: Context| async move {
+        let project = context.subject::<Project>()?.or_abort(404)?;
+        let mut entries = vec!["view".into(), "edit".into()];
+        if project.status == "active" {
+            entries.push("tasks".into());
+        }
+        entries.push(
+            NavigationItem::new("Repository")
+                .url(format!("https://github.com/acme/{}", project.name))
+                .open_url_in_new_tab(true)
+                .into(),
+        );
+
+        Ok(entries)
+    })
+}
+```
+
+### Setting the sub-navigation position for a resource
+
+The sub-navigation appears at the start of the page by default. On small screens, it's a menu above the page header. To change the position for every page of the resource, use `sub_navigation_position()`. Use `SubNavigationPosition::End`, or `SubNavigationPosition::Top` to show it as tabs above the content:
+
+```rust
+use filament::pages::SubNavigationPosition;
+use filament::resources::Resource;
+
+use crate::models::{Project, User};
+
+fn with_position(projects: Resource<Project, User>) -> Resource<Project, User> {
+    projects.sub_navigation_position(SubNavigationPosition::Top)
+}
+```
+
+To change it for one page, call `sub_navigation_position()` on the page. You may also set it [for the whole panel](../panels/navigation#setting-the-sub-navigation-position).

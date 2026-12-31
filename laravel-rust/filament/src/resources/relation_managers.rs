@@ -112,19 +112,19 @@ impl<A> fmt::Debug for Relationship<A> {
 }
 
 pub(super) struct RelationshipTable<A> {
-    pub(super) resource: Option<(Arc<()>, String)>,
+    pub(super) resource: Option<(Arc<()>, String, Option<String>)>,
     pub(super) configure: Option<ConfigureTable<A>>,
 }
 
 impl<A> RelationshipTable<A> {
     pub(super) fn identity(&self) -> Option<&Arc<()>> {
-        self.resource.as_ref().map(|(identity, _)| identity)
+        self.resource.as_ref().map(|(identity, ..)| identity)
     }
 
     pub(super) fn label(&self, relationship: &Relationship<A>) -> String {
         self.resource
             .as_ref()
-            .map_or_else(|| relationship.label.clone(), |(_, label)| label.clone())
+            .map_or_else(|| relationship.label.clone(), |(_, label, _)| label.clone())
     }
 }
 
@@ -154,6 +154,7 @@ macro_rules! relationship_table_builders {
             self.table.resource = Some((
                 Arc::clone(&resource.identity),
                 resource.title_case_plural_label(),
+                resource.default_navigation_icon(),
             ));
             self
         }

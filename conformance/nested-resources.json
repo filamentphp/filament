@@ -369,5 +369,13 @@
             ]
         },
         "otherCourse": "21"
+    },
+    "subNavigation": {
+        "path": "/admin/courses/1/lessons/12/outline",
+        "urls": [
+            "/admin/courses/1/lessons/12",
+            "/admin/courses/1/lessons/12/edit",
+            "/admin/courses/1/lessons/12/outline"
+        ]
     }
 }

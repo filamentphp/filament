@@ -127,8 +127,12 @@ func Panel() *filament.Panel {
 				}).
 				URL(projectPageURL(projectList, "tasks")),
 		),
-		"brief": filament.NewEditRecord("/{record}/edit/brief").Form(filament.NewSchema(briefSection())),
+		"brief": filament.NewEditRecord("/{record}/edit/brief").
+			NavigationLabel("Brief").
+			NavigationIcon(filament.HeroiconOutlinedDocumentText).
+			Form(filament.NewSchema(briefSection())),
 		"summary": filament.NewRecordPage("/{record}/summary").
+			NavigationIcon(filament.HeroiconOutlinedClipboardDocumentList).
 			HeaderActions(actions.NewAction("editBrief").Label("Edit brief").
 				Visible(func(ctx *filament.Context) (bool, error) {
 					project, err := ctx.Subject[models.Project]()
@@ -140,7 +144,9 @@ func Panel() *filament.Panel {
 				}).
 				URL(projectPageURL(projectList, "brief"))).
 			Content(filament.NewSchema(schemas.NewText(briefSummary))),
-	})
+	}).
+		RecordSubNavigation("view", "edit", "brief", "summary", "tasks").
+		SubNavigationPosition(filament.SubNavigationPositionTop)
 
 	return filament.NewPanel("workspace").
 		BrandName("Workspace").

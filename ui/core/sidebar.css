@@ -165,7 +165,8 @@
     @apply w-full justify-center;
 }
 
-.fi-sidebar-group-dropdown .fi-dropdown-header {
+:is(.fi-sidebar-group-dropdown, .fi-page-sub-navigation-dropdown-menu)
+    .fi-dropdown-header {
     @apply p-fi-item text-fi-caption text-fi-muted;
 
     font-weight: var(--font-weight-semibold, 600);

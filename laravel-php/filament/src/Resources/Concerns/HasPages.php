@@ -2,14 +2,17 @@
 
 namespace Filament\Resources\Concerns;
 
+use Closure;
 use Filament\Actions\CreateAction;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Actions\RecordAction;
 use Filament\Actions\ViewAction;
 use Filament\Context;
+use Filament\Navigation\NavigationItem;
 use Filament\Panel;
 use Filament\Resources\Pages\Page;
+use Filament\Resources\Pages\RecordPage;
 use Filament\Resources\Record;
 use Filament\Schemas\ComponentOrigin;
 use Filament\Subject;
@@ -22,6 +25,9 @@ trait HasPages
     protected array $pages = [];
 
     protected bool $shouldProtectAgainstConflicts = false;
+
+    /** @var array<string | NavigationItem> | Closure | null */
+    protected array | Closure | null $recordSubNavigation = null;
 
     public function protectAgainstConflicts(bool $condition = true): static
     {
@@ -56,6 +62,43 @@ trait HasPages
     public function hasPage(string $name): bool
     {
         return isset($this->getPages()[$name]);
+    }
+
+    /** @param array<string | NavigationItem> | Closure | null $navigation */
+    public function recordSubNavigation(array | Closure | null $navigation): static
+    {
+        $this->recordSubNavigation = $navigation;
+
+        return $this;
+    }
+
+    /** @internal */
+    public function validateRecordSubNavigation(): void
+    {
+        foreach (is_array($this->recordSubNavigation) ? $this->recordSubNavigation : [] as $entry) {
+            if (is_string($entry) && (! ($this->getPages()[$entry] ?? null) instanceof RecordPage)) {
+                throw new LogicException("Record sub-navigation page [{$entry}] on resource [{$this->getSlug()}] must be a record page.");
+            }
+        }
+    }
+
+    /** @return array<string | NavigationItem> */
+    public function getRecordSubNavigation(RecordPage $page): array
+    {
+        $navigation = ($this->recordSubNavigation instanceof Closure
+            ? $this->evaluate($this->recordSubNavigation, ['record' => $page->getRecord(), 'page' => $page])
+            : $this->recordSubNavigation) ?? [];
+        $entries = [];
+
+        foreach (is_array($navigation) ? $navigation : [$navigation] as $entry) {
+            if (! is_string($entry) && (! $entry instanceof NavigationItem)) {
+                throw new LogicException('Expected record sub-navigation page names and navigation items.');
+            }
+
+            $entries[] = $entry;
+        }
+
+        return $entries;
     }
 
     /** @internal */

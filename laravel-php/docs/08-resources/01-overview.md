@@ -488,3 +488,90 @@ By default, `paginate()` returns a Laravel length-aware paginator of records, st
 With simple pagination, use `$page->hasMorePages()` instead of `$page->total()`. With cursor pagination, pass `$page->nextCursor()?->encode()` or `$page->previousCursor()?->encode()` as `cursor:` instead of `page:`. A `null` cursor means there's no page in that direction.
 
 To apply the [searches configured on the list](api#choosing-which-attributes-to-search), pass `search` and `columnSearches`, for example `$orders->paginate(search: 'London', columnSearches: ['number' => '123'])`.
+
+## Resource sub-navigation
+
+Sub-navigation lets users switch between a record's pages, such as a project's view page, two edit pages and a page managing its members. List the pages by name with `recordSubNavigation()`, and each record page links to them for the same record:
+
+```php
+use App\Models\Project;
+use Filament\Resources\Pages\EditRecord;
+use Filament\Resources\Pages\ListRecords;
+use Filament\Resources\Pages\ManageRelatedRecords;
+use Filament\Resources\Pages\ViewRecord;
+use Filament\Resources\Resource;
+
+Resource::make(Project::class)
+    ->pages([
+        'index' => ListRecords::route('/'),
+        'view' => ViewRecord::route('/{record}'),
+        'edit' => EditRecord::route('/{record}/edit'),
+        'settings' => EditRecord::route('/{record}/settings')
+            ->navigationLabel('Settings'),
+        'members' => ManageRelatedRecords::route('/{record}/members')
+            ->relationship('members'),
+    ])
+    ->recordSubNavigation(['view', 'edit', 'settings', 'members']);
+```
+
+Edit and view pages are labelled "Edit" and "View" by default, and relation pages use their relationship's title. Give a second page of the same type its own `navigationLabel()`, as `settings` does.
+
+The sub-navigation lists only pages the user can open for the record and the current tenant, and Filament checks them on every request. It's hidden when fewer than two entries remain. Hiding an entry doesn't prevent direct visits, so [authorize the page](custom-pages#authorizing-access) as well.
+
+Each entry uses the page's [navigation label, icon, badge, sort and group](../panels/navigation), set on the page:
+
+```php
+use App\Models\Project;
+use Filament\Heroicon;
+use Filament\Resources\Pages\EditRecord;
+
+EditRecord::route('/{record}/settings')
+    ->navigationLabel('Settings')
+    ->navigationIcon(Heroicon::OutlinedCog6Tooth)
+    ->navigationBadge(static fn (Project $record): ?string => $record->status === 'blocked' ? '!' : null);
+```
+
+To hide a page from the sub-navigation for some records, pass a callback to `registerNavigation()`, which receives the record.
+
+You may also list `NavigationItem` links, or pass a callback that receives the record:
+
+```php
+use App\Models\Project;
+use Filament\Navigation\NavigationItem;
+use Filament\Resources\Resource;
+
+Resource::make(Project::class)
+    ->recordSubNavigation(static fn (Project $record): array => [
+        'view',
+        'edit',
+        ...($record->status === 'active' ? ['members'] : []),
+        NavigationItem::make('Repository')
+            ->url("https://github.com/acme/{$record->name}", shouldOpenInNewTab: true),
+    ]);
+```
+
+In a resource class, override `getRecordSubNavigation()` instead:
+
+```php
+use Filament\Resources\Pages\RecordPage;
+
+public function getRecordSubNavigation(RecordPage $page): array
+{
+    return ['view', 'edit', 'settings', 'members'];
+}
+```
+
+### Setting the sub-navigation position for a resource
+
+The sub-navigation appears at the start of the page by default. On small screens, it's a menu above the page header. To change the position for every page of the resource, use `subNavigationPosition()`. Use `SubNavigationPosition::End`, or `SubNavigationPosition::Top` to show it as tabs above the content:
+
+```php
+use App\Models\Project;
+use Filament\Pages\Enums\SubNavigationPosition;
+use Filament\Resources\Resource;
+
+Resource::make(Project::class)
+    ->subNavigationPosition(SubNavigationPosition::Top);
+```
+
+To change it for one page, call `subNavigationPosition()` on the page. You may also set it [for the whole panel](../panels/navigation#setting-the-sub-navigation-position).

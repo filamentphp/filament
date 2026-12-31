@@ -19,6 +19,8 @@ use filament::actions::{
 use filament::forms::{FileUpload, Form, ModalTableSelect, Repeater, Select, TextInput};
 use filament::history::Tracking;
 use filament::infolists::TextEntry;
+use filament::navigation::NavigationItem;
+use filament::pages::SubNavigationPosition;
 use filament::pages::tenancy::{EditTenantProfile, RegisterTenant};
 use filament::persistence::{ModelPersistence, Operation};
 use filament::query_builder::{Operator, TextConstraint};
@@ -33,7 +35,8 @@ use filament::schemas::{Component, Method, Modal, Section, Text, Timeline};
 use filament::tables::{CheckboxColumn, PaginationMode, Table, TextColumn};
 use filament::testing::{acting_as, page};
 use filament::{
-    Breadcrumb, Context, HasTenants, History, Page, Panel, Realtime, Schema, Subject, Upload,
+    Breadcrumb, Context, HasTenants, Heroicon, History, Page, Panel, Realtime, Schema, Subject,
+    Upload,
 };
 use laravel::auth::Access;
 use laravel::cache::{self, MemoryStore};
@@ -2081,6 +2084,217 @@ async fn record_pages_bind_the_scoped_record_and_another_edit_page_saves_only_it
         .await
         .assert_not_found();
     Ok(())
+}
+
+#[laravel::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "the shared case checks the sub-navigation of each record against the same pages"
+)]
+async fn a_record_sub_navigation_links_the_record_s_accessible_pages_on_each_request()
+-> laravel::Result<()> {
+    let case: Value = serde_json::from_str(include_str!(
+        "../../../conformance/record-sub-navigation.json"
+    ))?;
+    let locked = case["locked"].as_str().unwrap().to_owned();
+    let solo = case["solo"].as_str().unwrap().to_owned();
+    let hidden = {
+        let (locked, solo) = (locked.clone(), solo.clone());
+        move |context: Context| {
+            let (locked, solo) = (locked.clone(), solo.clone());
+            async move {
+                let project = context.subject::<Project>()?.or_abort(404)?;
+                Ok(Access::from(project.name != locked && project.name != solo))
+            }
+        }
+    };
+    let projects = Resource::<_, User>::new(Project::query)
+        .record_title_attribute(Project::name)
+        .form([
+            TextInput::new(Project::name),
+            TextInput::new(Project::owner),
+        ])
+        .pages([
+            (
+                "index",
+                ListRecords::route("/").content([Text::new("Projects")]),
+            ),
+            (
+                "view",
+                ViewRecord::route("/{record}").content([Text::new("Overview")]),
+            ),
+            (
+                "edit",
+                EditRecord::route("/{record}/edit").register_navigation({
+                    let solo = solo.clone();
+                    move |context: Context| {
+                        let solo = solo.clone();
+                        async move { Ok(context.subject::<Project>()?.or_abort(404)?.name != solo) }
+                    }
+                }),
+            ),
+            (
+                "contact",
+                EditRecord::route("/{record}/edit/contact")
+                    .form([TextInput::new(Project::owner)])
+                    .navigation_label("Contact")
+                    .navigation_icon(Heroicon::OutlinedPhone)
+                    .navigation_sort(1)
+                    .sub_navigation_position(SubNavigationPosition::Top)
+                    .authorize_access(hidden.clone()),
+            ),
+            (
+                "statement",
+                RecordPage::route("/{record}/statement")
+                    .navigation_badge(|context: Context| async move {
+                        let project = context.subject::<Project>()?.or_abort(404)?;
+                        Ok(project.owner.clone().unwrap_or_default())
+                    })
+                    .authorize_access(hidden),
+            ),
+        ])
+        .record_sub_navigation({
+            let solo = solo.clone();
+            move |context: Context| {
+                let solo = solo.clone();
+                async move {
+                    let project = context.subject::<Project>()?.or_abort(404)?;
+                    if project.name == solo {
+                        return Ok(vec![
+                            "view".into(),
+                            "edit".into(),
+                            "statement".into(),
+                            "contact".into(),
+                        ]);
+                    }
+                    Ok(vec![
+                        "view".into(),
+                        "edit".into(),
+                        "statement".into(),
+                        NavigationItem::new("Website")
+                            .url(format!(
+                                "https://example.com/{}",
+                                project.name.to_lowercase()
+                            ))
+                            .into(),
+                        "contact".into(),
+                    ])
+                }
+            }
+        })
+        .sub_navigation_position(SubNavigationPosition::End);
+    let app = app([panel().resources([projects]).pages([])]);
+    app.scope(seed_projects).await?;
+    let rename = async |name: &str| {
+        app.scope(async || Project::find_or_fail(11).await?.update().name(name).await)
+            .await
+    };
+    app.scope(async || {
+        Project::find_or_fail(11)
+            .await?
+            .update()
+            .name(case["original"]["name"].as_str().unwrap())
+            .owner(case["original"]["owner"].as_str().map(str::to_owned))
+            .await
+    })
+    .await?;
+    let items = |items: Option<&Value>| items.and_then(Value::as_array).cloned().unwrap();
+    let field = |items: &[Value], name: &str| {
+        items
+            .iter()
+            .map(|item| item[name].clone())
+            .collect::<Vec<_>>()
+    };
+
+    let view_path = case["view"].as_str().unwrap();
+    let view = app
+        .get(view_path)
+        .acting_as(&member())
+        .await
+        .assert_ok()
+        .assert_inertia();
+    view.equals("page.subNavigationPosition", &case["viewPosition"]);
+    assert_eq!(
+        view.prop("page.subNavigation")
+            .and_then(Value::as_array)
+            .map(Vec::len),
+        Some(1)
+    );
+    let entries = items(view.prop("page.subNavigation.0.items"));
+    let shown = entries
+        .iter()
+        .map(|item| {
+            let mut item = item.as_object().unwrap().clone();
+            item.retain(|key, _| ["label", "url", "icon", "badge"].contains(&key.as_str()));
+            Value::Object(item)
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(Value::Array(shown), case["entries"]);
+    assert_eq!(
+        field(&entries, "active"),
+        [true, false, false, false, false]
+    );
+
+    let contact = app
+        .get(case["contact"].as_str().unwrap())
+        .acting_as(&member())
+        .await
+        .assert_ok()
+        .assert_inertia();
+    contact.equals("page.subNavigationPosition", &case["contactPosition"]);
+    assert_eq!(
+        field(&items(contact.prop("page.subNavigation.0.items")), "active"),
+        [false, false, false, false, true]
+    );
+
+    rename(&locked).await?;
+    let view = app
+        .get(view_path)
+        .acting_as(&member())
+        .await
+        .assert_ok()
+        .assert_inertia();
+    assert_eq!(
+        Value::Array(field(
+            &items(view.prop("page.subNavigation.0.items")),
+            "label"
+        )),
+        case["lockedLabels"]
+    );
+
+    rename(&solo).await?;
+    app.get(view_path)
+        .acting_as(&member())
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .missing("page.subNavigation")
+        .missing("page.subNavigationPosition");
+    Ok(())
+}
+
+#[test]
+fn a_record_sub_navigation_rejects_a_page_that_is_not_a_record_page_at_registration() {
+    for name in ["index", "missing"] {
+        let projects = Resource::<_, User>::new(Project::query)
+            .pages([
+                (
+                    "index",
+                    ListRecords::route("/").content([Text::new("Projects")]),
+                ),
+                ("view", ViewRecord::route("/{record}")),
+            ])
+            .record_sub_navigation(["view", name]);
+        let error = catch_unwind(AssertUnwindSafe(|| drop(panel().resources([projects]))))
+            .expect_err("registration fails");
+        let message = error.downcast_ref::<String>().cloned().unwrap_or_default();
+        assert!(
+            message.starts_with(&format!(
+                "record sub-navigation page [{name}] on resource ["
+            )) && message.ends_with("] must be a record page"),
+            "{message}"
+        );
+    }
 }
 
 #[laravel::test]

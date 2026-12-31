@@ -10,8 +10,10 @@ use Filament\Collaboration\PresenceSession;
 use Filament\Forms\Components\Form;
 use Filament\Forms\FormState;
 use Filament\Http\UploadRequest;
+use Filament\Navigation\NavigationItem;
 use Filament\Pages\Concerns\HasErrorNotifications;
 use Filament\Pages\Concerns\HasUnsavedDataChangesAlert;
+use Filament\Pages\Enums\SubNavigationPosition;
 use Filament\Resources\Concerns\EvaluatesResourceCallbacks;
 use Filament\Resources\Pages\Page as ResourcePage;
 use Filament\Resources\Pages\RecordPage;
@@ -84,6 +86,8 @@ class Page
 
     /** @var bool | (Closure(mixed ...): bool) */
     protected bool | Closure $shouldRegisterNavigation = true;
+
+    protected ?SubNavigationPosition $subNavigationPosition = null;
 
     /** @var list<Component | string | Htmlable> | Schema */
     protected array | Schema $content = [];
@@ -431,6 +435,48 @@ class Page
         return $this->shouldRegisterNavigation instanceof Closure ? $this->evaluate($this->shouldRegisterNavigation) : $this->shouldRegisterNavigation;
     }
 
+    public function subNavigationPosition(?SubNavigationPosition $position): static
+    {
+        $this->subNavigationPosition = $position;
+
+        return $this;
+    }
+
+    public function getSubNavigationPosition(): SubNavigationPosition
+    {
+        return $this->subNavigationPosition ?? Panel::fromRequest(request())->getSubNavigationPosition();
+    }
+
+    /** @return array<NavigationItem> */
+    public function getSubNavigation(): array
+    {
+        return [];
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function getSubNavigationProps(): array
+    {
+        $items = [];
+
+        foreach ($this->getSubNavigation() as $item) {
+            if ($item->isVisible()) {
+                $items[] = $item->resolve();
+            }
+        }
+
+        $navigation = Panel::fromRequest(request())->groupNavigation($items);
+        $count = 0;
+
+        foreach ($navigation as $group) {
+            foreach ($group['items'] as $item) {
+                $count += (filled($item->getUrl()) ? 1 : 0) + count($item->getChildItems());
+            }
+        }
+
+        // One remaining entry has nowhere else to go.
+        return $count > 1 ? Panel::serializeNavigation($navigation) : [];
+    }
+
     /** @param list<Component | string | Htmlable> | Schema $components */
     public function content(array | Schema $components): static
     {
@@ -629,6 +675,17 @@ class Page
 
             if (isset($layout['schemaLayout'])) {
                 $props[$key . 'Layout'] = $layout['schemaLayout'];
+            }
+        }
+
+        $subNavigation = $this->isSimple() ? [] : $this->getSubNavigationProps();
+
+        if ($subNavigation !== []) {
+            $props['subNavigation'] = $subNavigation;
+            $position = $this->getSubNavigationPosition();
+
+            if ($position !== SubNavigationPosition::Start) {
+                $props['subNavigationPosition'] = $position->value;
             }
         }
 

@@ -172,6 +172,20 @@ it('does not bypass an incompatible registered form action', function (string $n
     expect(fn () => Panel::make('admin')->resources([$resource])->register())->toThrow(LogicException::class, "registered [{$name}] action");
 })->with([['create', CreateRecord::class], ['edit', EditRecord::class]]);
 
+it('rejects a record sub-navigation page that is not a record page at registration', function (string $name): void {
+    // A resource class declares its pages by overriding `getPages()`.
+    $resource = new class(ProjectCategory::class) extends Resource
+    {
+        public function getPages(): array
+        {
+            return ['index' => ListRecords::route('/')->content(['Categories']), 'view' => ViewRecord::route('/{record}'), 'edit' => EditRecord::route('/{record}/edit')];
+        }
+    };
+    Panel::make('valid')->resources([(clone $resource)->recordSubNavigation(['view', 'edit'])])->register();
+
+    expect(fn () => Panel::make('admin')->resources([$resource->recordSubNavigation(['view', $name])])->register())->toThrow(LogicException::class, "Record sub-navigation page [{$name}] on resource [project-categories] must be a record page.");
+})->with(['index', 'missing']);
+
 it('links resource actions to other pages without replacing explicit destinations or custom registered actions', function (): void {
     DB::statement('create table project_categories (id integer primary key, name text)');
     ProjectCategory::forceCreate(['name' => 'Planning']);
@@ -234,7 +248,9 @@ it('uses the declared route and navigation settings only on the resource index',
         ->and($index->getSlug())->toBe('project-categories')
         ->and($history->getRoutePath())->toBe('/{record}/history')
         ->and($history->getSlug())->toBe('project-categories/{record}/history')
-        ->and($history->registerNavigation()->shouldRegisterNavigation())->toBeFalse()
+        ->and($history->getNavigationIcon())->toBeNull()
+        ->and($history->getNavigationGroup())->toBeNull()
+        ->and($history->getNavigationSort())->toBeNull()
         ->and($index->shouldRegisterNavigation())->toBeTrue()
         ->and($index->getActiveNavigationIcon())->toBe('folder')
         ->and($index->getNavigationGroup())->toBe('Projects')

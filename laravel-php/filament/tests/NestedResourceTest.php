@@ -214,6 +214,15 @@ it('reads, links and titles only the parent course records', function (): void {
     expect(collect($parameters)->where('in', 'path')->pluck('name')->all())->toBe($this->cases['openApi']['parameters']);
 });
 
+it('links a lesson’s record sub-navigation under its course', function (): void {
+    registerPanel($this->courses, $this->lessons->recordSubNavigation(['view', 'edit', 'outline']));
+    $case = $this->cases['subNavigation'];
+
+    $items = $this->get($case['path'], ['X-Inertia' => 'true'])->assertOk()->json('props.page.subNavigation.0.items');
+    expect(array_column($items, 'url'))->toBe($case['urls'])
+        ->and(array_column($items, 'active'))->toBe([false, false, true]);
+});
+
 it('refuses a lesson under the wrong course, a missing course or a course the user can no longer view', function (): void {
     registerPanel($this->courses, $this->lessons, $this->exercises);
 

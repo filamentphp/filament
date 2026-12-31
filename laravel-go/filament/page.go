@@ -61,13 +61,14 @@ type Page struct {
 }
 
 type pageNavigation struct {
-	navigationLabel      string
-	navigationIcon       string
-	activeNavigationIcon string
-	navigationSort       int
-	navigationSortSet    bool
-	navigationGroup      string
-	hiddenFromNavigation bool
+	navigationLabel       string
+	navigationIcon        string
+	activeNavigationIcon  string
+	navigationSort        int
+	navigationSortSet     bool
+	navigationGroup       string
+	hiddenFromNavigation  bool
+	subNavigationPosition SubNavigationPosition
 }
 
 // NewPage returns a page with this slug. Its title is the slug as a headline,
@@ -305,10 +306,19 @@ func (p *Page) NavigationBadgeTooltip[V navigationText](tooltip V) *Page {
 // WithoutNavigationBadgeTooltip removes the badge's tooltip.
 func (p *Page) WithoutNavigationBadgeTooltip() *Page { return p.NavigationBadgeTooltip("") }
 
-// RegisterNavigation sets whether the page appears in the panel's navigation.
-// A page left out with false is still served at its URL.
+// RegisterNavigation sets whether the page appears in the panel's navigation,
+// or for a record page, in its resource's record sub-navigation. A page left
+// out with false is still served at its URL.
 func (p *Page) RegisterNavigation[V bool | func(*Context) (bool, error)](condition V) *Page {
 	p.registerNavigation = NewProp[bool](condition)
+
+	return p
+}
+
+// SubNavigationPosition sets where wide screens show this page's
+// sub-navigation, instead of its resource's or panel's position.
+func (p *Page) SubNavigationPosition(position SubNavigationPosition) *Page {
+	p.subNavigationPosition = position
 
 	return p
 }
@@ -383,26 +393,56 @@ func (p *Page) localizedTitle(ctx context.Context) string {
 	return p.displayTitle()
 }
 
+// localizedNavigationLabel defaults a record page's label to what the page does.
+func (p *Page) localizedNavigationLabel(ctx context.Context) string {
+	switch {
+	case p.navigationLabel != "":
+		return p.navigationLabel
+	case p.manageRelated != nil:
+		return p.manageRelated.relationshipTitle()
+	case p.editRecord:
+		return localization.Get(ctx, "filament-panels::resources/pages/edit-record.navigation_label")
+	case p.viewRecord != nil:
+		return localization.Get(ctx, "filament-panels::resources/pages/view-record.navigation_label")
+	}
+
+	return p.localizedTitle(ctx)
+}
+
+func (p *Page) navigationItem(ctx *Context, url string) (*navigationItem, error) {
+	parent, err := p.navigationParentItem.Resolve(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	return &navigationItem{
+		page: p, sort: p.navigationSort, group: p.navigationGroup, parent: parent,
+		Label: p.localizedNavigationLabel(ctx), URL: url,
+	}, nil
+}
+
 type pageProps struct {
-	Title                   string       `json:"title"`
-	Simple                  bool         `json:"simple,omitzero"`
-	UnsavedDataChangesAlert bool         `json:"unsavedDataChangesAlert,omitzero"`
-	Breadcrumbs             []Breadcrumb `json:"breadcrumbs,omitempty"`
-	Heading                 string       `json:"heading"`
-	HeadingSchema           []wireNode   `json:"headingSchema,omitempty"`
-	HeadingLayout           schemaLayout `json:"headingLayout,omitzero"`
-	Subheading              string       `json:"subheading,omitempty"`
-	SubheadingSchema        []wireNode   `json:"subheadingSchema,omitempty"`
-	SubheadingLayout        schemaLayout `json:"subheadingLayout,omitzero"`
-	Header                  []wireNode   `json:"header,omitempty"`
-	HeaderLayout            schemaLayout `json:"headerLayout,omitzero"`
-	HeaderActions           []wireNode   `json:"headerActions,omitempty"`
-	HeaderActionsLayout     schemaLayout `json:"headerActionsLayout,omitzero"`
-	MethodsURL              string       `json:"methodsUrl"`
-	Schema                  []wireNode   `json:"schema"`
-	SchemaLayout            schemaLayout `json:"schemaLayout,omitzero"`
-	Footer                  []wireNode   `json:"footer,omitempty"`
-	FooterLayout            schemaLayout `json:"footerLayout,omitzero"`
+	Title                   string                `json:"title"`
+	Simple                  bool                  `json:"simple,omitzero"`
+	UnsavedDataChangesAlert bool                  `json:"unsavedDataChangesAlert,omitzero"`
+	Breadcrumbs             []Breadcrumb          `json:"breadcrumbs,omitempty"`
+	Heading                 string                `json:"heading"`
+	HeadingSchema           []wireNode            `json:"headingSchema,omitempty"`
+	HeadingLayout           schemaLayout          `json:"headingLayout,omitzero"`
+	Subheading              string                `json:"subheading,omitempty"`
+	SubheadingSchema        []wireNode            `json:"subheadingSchema,omitempty"`
+	SubheadingLayout        schemaLayout          `json:"subheadingLayout,omitzero"`
+	Header                  []wireNode            `json:"header,omitempty"`
+	HeaderLayout            schemaLayout          `json:"headerLayout,omitzero"`
+	HeaderActions           []wireNode            `json:"headerActions,omitempty"`
+	HeaderActionsLayout     schemaLayout          `json:"headerActionsLayout,omitzero"`
+	MethodsURL              string                `json:"methodsUrl"`
+	Schema                  []wireNode            `json:"schema"`
+	SchemaLayout            schemaLayout          `json:"schemaLayout,omitzero"`
+	Footer                  []wireNode            `json:"footer,omitempty"`
+	FooterLayout            schemaLayout          `json:"footerLayout,omitzero"`
+	SubNavigation           []navigationGroup     `json:"subNavigation,omitempty"`
+	SubNavigationPosition   SubNavigationPosition `json:"subNavigationPosition,omitempty"`
 
 	ErrorNotifications map[string]errorNotification `json:"errorNotifications,omitempty"`
 }
@@ -546,6 +586,12 @@ func (p *Page) props(ctx context.Context, url string) (pageProps, error) {
 	}
 	if p.parentTitle {
 		props.Title, err = parentTitle(ctx, p.resource, title)
+		if err != nil {
+			return pageProps{}, err
+		}
+	}
+	if !p.simple && p.bindsRecord() && p.resource != nil {
+		props.SubNavigation, props.SubNavigationPosition, err = memoOf(ctx).panel.subNavigation(p.recordContext(ctx), p)
 		if err != nil {
 			return pageProps{}, err
 		}

@@ -26,6 +26,7 @@ import { PanelLayout } from '../panel-layout'
 import { PresenceScope } from '../presence'
 import { Schema } from '../schema'
 import { SimpleLayout } from '../simple-layout'
+import { SubNavigation, SubNavigationMenu } from '../sub-navigation'
 import { bindTabPage } from '../tab-history'
 import { TranslationProvider } from '../translations'
 import { rememberShownPage, UnsavedChangesAlerts } from '../unsaved-changes'
@@ -170,6 +171,17 @@ export function PageContent({ page }: { page: PageData }) {
             <PresenceScope>
                 {page.simple ? (
                     content
+                ) : page.subNavigation?.length ? (
+                    <>
+                        <SubNavigationMenu navigation={page.subNavigation} />
+                        <PageHeader page={page} />
+                        <SubNavigation
+                            navigation={page.subNavigation}
+                            position={page.subNavigationPosition}
+                        >
+                            <div className="fi-page-content">{content}</div>
+                        </SubNavigation>
+                    </>
                 ) : (
                     <>
                         <PageHeader page={page} />

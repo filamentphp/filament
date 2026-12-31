@@ -510,3 +510,91 @@ Use `errors.AsType[filament.InvalidSelection](err)` to identify an invalid `page
 ## Reading records outside a request
 
 In a job or command, use Laravel's `ctx = auth.WithUser(ctx, &user)` with a trusted user before calling a resource that reads `auth.User[models.User](ctx)`. For the organization example, verify the user's membership and set `ctx = WithMembership(ctx, verified)` once before reading records.
+
+## Resource sub-navigation
+
+Sub-navigation lets users switch between a record's pages, such as a project's view page, two edit pages and a page managing its members. List the pages by name with `RecordSubNavigation()`, and each record page links to them for the same record:
+
+```go
+import (
+	"app/models"
+	"github.com/filamentphp/filament-laravel-go"
+)
+
+func Projects() *filament.Resource[models.Project] {
+	return filament.NewResource[models.Project]().
+		Pages(map[string]*filament.Page{
+			"index":    filament.NewListRecords("/"),
+			"view":     filament.NewViewRecord("/{record}"),
+			"edit":     filament.NewEditRecord("/{record}/edit"),
+			"settings": filament.NewEditRecord("/{record}/settings").NavigationLabel("Settings"),
+			"members": filament.NewManageRelatedRecords("/{record}/members").
+				Relationship[models.Project, models.Membership]("members"),
+		}).
+		RecordSubNavigation("view", "edit", "settings", "members")
+}
+```
+
+Edit and view pages are labelled "Edit" and "View" by default, and relation pages use their relationship's title. Give a second page of the same type its own `NavigationLabel()`, as `settings` does.
+
+The sub-navigation lists only pages the user can open for the record and the current tenant, and Filament checks them on every request. It's hidden when fewer than two entries remain. Hiding an entry doesn't prevent direct visits, so [authorize the page](custom-pages#authorizing-access) as well.
+
+Each entry uses the page's [navigation label, icon, badge, sort and group](../panels/navigation), set on the page:
+
+```go
+import (
+	"app/models"
+	"github.com/filamentphp/filament-laravel-go"
+)
+
+filament.NewEditRecord("/{record}/settings").
+	NavigationLabel("Settings").
+	NavigationIcon(filament.HeroiconOutlinedCog6Tooth).
+	NavigationBadge(func(ctx *filament.Context) (string, error) {
+		project, err := ctx.Subject[models.Project]()
+		if err != nil || project.Status != "blocked" {
+			return "", err
+		}
+
+		return "!", nil
+	})
+```
+
+To hide a page from the sub-navigation for some records, pass a callback to `RegisterNavigation()`, which receives the record through `ctx.Subject[models.Project]()`.
+
+You may also list `*filament.NavigationItem` links, or pass a callback that receives the record:
+
+```go
+import (
+	"app/models"
+	"github.com/filamentphp/filament-laravel-go"
+)
+
+filament.NewResource[models.Project]().
+	RecordSubNavigation(func(ctx *filament.Context, project *models.Project) ([]any, error) {
+		entries := []any{"view", "edit"}
+		if project.Status == "active" {
+			entries = append(entries, "members")
+		}
+
+		return append(entries, filament.NewNavigationItem("Repository").
+			URL("https://github.com/acme/"+project.Name).
+			OpenURLInNewTab(true)), nil
+	})
+```
+
+### Setting the sub-navigation position for a resource
+
+The sub-navigation appears at the start of the page by default. On small screens, it's a menu above the page header. To change the position for every page of the resource, use `SubNavigationPosition()`. Use `filament.SubNavigationPositionEnd`, or `filament.SubNavigationPositionTop` to show it as tabs above the content:
+
+```go
+import (
+	"app/models"
+	"github.com/filamentphp/filament-laravel-go"
+)
+
+filament.NewResource[models.Project]().
+	SubNavigationPosition(filament.SubNavigationPositionTop)
+```
+
+To change it for one page, call `SubNavigationPosition()` on the page. You may also set it [for the whole panel](../panels/navigation#setting-the-sub-navigation-position).

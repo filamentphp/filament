@@ -175,6 +175,10 @@ type nestedCases struct {
 			URLs []string
 		}
 	}
+	SubNavigation struct {
+		Path string
+		URLs []string
+	}
 }
 
 type nestedSearchResponse struct {
@@ -222,7 +226,8 @@ func nestedResources() (*filament.Resource[course], *filament.Resource[lesson], 
 			"view":    filament.NewViewRecord("/{record}"),
 			"edit":    filament.NewEditRecord("/{record}/edit"),
 			"outline": filament.NewRecordPage("/{record}/outline").Title("Outline"),
-		})
+		}).
+		RecordSubNavigation("view", "edit", "outline")
 	exercises := filament.NewResource[exercise]().ParentResource(lessons).
 		Table(tables.NewTable().Columns(tables.NewTextColumn("prompt"))).
 		Form(filament.NewSchema(forms.NewTextInput("prompt"))).
@@ -354,6 +359,19 @@ func TestNestedResourcesConformToTheSharedCases(t *testing.T) {
 		if page.Title != "" {
 			response.AssertProp("page.title", page.Title).AssertProp("page.heading", page.Heading)
 		}
+	}
+
+	var urls []string
+	var active []bool
+	for _, item := range client.Get(cases.SubNavigation.Path).AssertOK().Prop[[]map[string]any]("page.subNavigation.0.items") {
+		urls = append(urls, item["url"].(string))
+		active = append(active, item["active"] == true)
+	}
+	if diff := gocmp.Diff(cases.SubNavigation.URLs, urls); diff != "" {
+		t.Errorf("sub-navigation URLs (-want +got):\n%s", diff)
+	}
+	if diff := gocmp.Diff([]bool{false, false, true}, active); diff != "" {
+		t.Errorf("sub-navigation active (-want +got):\n%s", diff)
 	}
 
 	document := client.Get("/api/admin/openapi.json").AssertOK().JSON[struct {

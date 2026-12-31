@@ -54,6 +54,7 @@ use Filament\History\Tracking;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Navigation\NavigationGroup;
 use Filament\Page;
+use Filament\Pages\Enums\SubNavigationPosition;
 use Filament\Pages\Tenancy\EditTenantProfile;
 use Filament\Panel;
 use Filament\Resources\Attribute;
@@ -356,12 +357,13 @@ class FilamentServiceProvider extends ServiceProvider
                             Action::make('createTask')->label('New task')
                                 ->url(static fn (Project $record): string => $taskResource->getUrl('create', ['project' => $record])),
                         ]),
-                        'brief' => EditRecord::route('/{record}/edit/brief')->form([
+                        'brief' => EditRecord::route('/{record}/edit/brief')->navigationLabel('Brief')->navigationIcon(Heroicon::OutlinedDocumentText)->form([
                             Section::make()->relationship('brief')->contained(false)->schema([
                                 TextInput::make('summary')->label('Brief summary')->required()->maxLength(255),
                             ]),
                         ]),
                         'summary' => RecordPage::route('/{record}/summary')
+                            ->navigationIcon(Heroicon::OutlinedClipboardDocumentList)
                             ->headerActions([
                                 Action::make('editBrief')->label('Edit brief')
                                     ->visible(static fn (Project $record): bool => $projects->canEdit($record))
@@ -370,7 +372,9 @@ class FilamentServiceProvider extends ServiceProvider
                             ->content([
                                 Text::make(static fn (Project $record): string => $record->brief?->summary ?? 'This project has no brief yet.'),
                             ]),
-                    ]),
+                    ])
+                    ->recordSubNavigation(['view', 'edit', 'brief', 'summary', 'tasks'])
+                    ->subNavigationPosition(SubNavigationPosition::Top),
                 $taskResource,
                 $templates,
             ])

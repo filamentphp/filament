@@ -257,6 +257,20 @@ Panel::new("app")
 
 <DynamicSetting language="rust" methods="top_navigation()" expressions="none" />
 
+## Setting the sub-navigation position
+
+[Resource record pages](../resources/overview#resource-sub-navigation) show their sub-navigation at the start of the page by default. To change the position for every page in the panel, use `sub_navigation_position()`. Use `SubNavigationPosition::End`, or `SubNavigationPosition::Top` to show it as tabs above the content:
+
+```rust
+use filament::Panel;
+use filament::pages::SubNavigationPosition;
+
+Panel::new("admin")
+    .sub_navigation_position(SubNavigationPosition::End)
+```
+
+<DynamicSetting language="rust" methods="sub_navigation_position()" expressions="none" />
+
 ## Registering custom navigation items
 
 Use `navigation_items()` to add relative, HTTP(S), `mailto:` or `tel:` links alongside your pages. Custom links open in the browser and come before pages with the same sort:

@@ -11,6 +11,8 @@ pub use self::item::{BadgeSetting, NavigationItem};
 use self::item::{Entry, ItemProps};
 use crate::page::filled;
 use crate::props::Prop;
+#[cfg(feature = "database")]
+use crate::resources::pages::SubNavigationEntry;
 use crate::{Context, Page};
 
 /// A group in a panel's navigation, which [`Panel::navigation_groups`] registers. Pages join
@@ -112,6 +114,74 @@ impl From<String> for NavigationGroup {
     }
 }
 
+/// Links from a resource record page to its resource's other pages for the same record, with
+/// at least two links.
+#[cfg(feature = "database")]
+pub(crate) async fn record_sub_navigation(
+    current: &Page,
+    context: &Context,
+) -> laravel::Result<Vec<GroupProps>> {
+    let Some(resource) = &current.resource else {
+        return Ok(Vec::new());
+    };
+    let Some((navigation, link)) = resource
+        .sub_navigation
+        .as_ref()
+        .filter(|_| current.binds_record())
+    else {
+        return Ok(Vec::new());
+    };
+
+    let entries = navigation.resolve(context).await?;
+    let mut items = Vec::new();
+    for entry in &entries {
+        let name = match &entry.0 {
+            SubNavigationEntry::Item(item) => {
+                items.extend(item.resolve(context).await?);
+                continue;
+            }
+            SubNavigationEntry::Page(name) => name,
+        };
+        let page = context
+            .panel
+            .resource_page(&resource.slug, name)
+            .filter(|page| page.binds_record())
+            .ok_or_else(|| {
+                laravel::Error::msg(format!(
+                    "record sub-navigation page [{name}] must be a record page of resource [{}]",
+                    resource.slug
+                ))
+            })?;
+        let Some((url, bound)) = link(context, page, name).await? else {
+            continue;
+        };
+        if page.registers_navigation.resolve(&bound).await? {
+            let active = *name == resource.name;
+            items.push(Entry::record_page(page, name, url, active, bound).await?);
+        }
+    }
+
+    let navigation = Navigation::group(context, items, &[]).await?;
+    let links: usize = navigation
+        .groups
+        .iter()
+        .flat_map(|group| &group.items)
+        .map(|item| usize::from(item.has_url()) + item.children.len())
+        .sum();
+    // One remaining entry has nowhere else to go.
+    if links < 2 {
+        return Ok(Vec::new());
+    }
+    navigation
+        .props(
+            current,
+            "",
+            context,
+            &context.panel.collapsible_navigation_groups,
+        )
+        .await
+}
+
 /// A request's visible items, before resolving presentation settings such as badge counts.
 pub(crate) struct Navigation<'a> {
     groups: Vec<Group<'a>>,
@@ -131,11 +201,25 @@ impl<'a> Navigation<'a> {
             }
         }
         for page in pages {
-            if page.registers_navigation.resolve(context).await? && page.can_access(context).await?
+            // Other resource pages belong to their record's sub-navigation.
+            if page
+                .resource
+                .as_ref()
+                .is_none_or(|resource| resource.name == "index")
+                && page.registers_navigation.resolve(context).await?
+                && page.can_access(context).await?
             {
                 items.push(Entry::page(page, context).await?);
             }
         }
+        Self::group(context, items, registered).await
+    }
+
+    async fn group(
+        context: &Context,
+        mut items: Vec<Entry<'a>>,
+        registered: &'a [NavigationGroup],
+    ) -> laravel::Result<Self> {
         // Equal sorts keep registration order, with custom items before pages.
         items.sort_by_key(|item| item.sort);
 

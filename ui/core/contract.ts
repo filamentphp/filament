@@ -375,6 +375,10 @@ export interface Page {
     schemaLayout?: SchemaLayout
     footer?: SchemaComponent[]
     footerLayout?: SchemaLayout
+    /** Links between related pages, such as a record's pages, with at least two entries. */
+    subNavigation?: NavigationGroup[]
+    /** Where wide screens show the sub-navigation. Absent means `start`. */
+    subNavigationPosition?: SubNavigationPosition
 
     /**
      * The URL that runs a component's method from a POST whose JSON body holds
@@ -398,6 +402,9 @@ export interface Page {
      */
     errorNotifications?: Record<string, ErrorNotification>
 }
+
+/** `top` shows tabs above the content; small screens always show a menu. */
+export type SubNavigationPosition = 'start' | 'end' | 'top'
 
 /**
  * A `hidden` failure shows nothing. A `disabled` one falls back to the

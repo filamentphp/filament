@@ -55,7 +55,7 @@ export function useSidebarPreference(panel: string, group?: string) {
     return [choice, remember] as const
 }
 
-function SidebarGroup({
+export function SidebarGroup({
     group,
     panelId,
     collapsed,

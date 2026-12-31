@@ -48,6 +48,8 @@ pub mod resources;
 pub mod schemas;
 mod size;
 mod slide_over_position;
+#[cfg(feature = "database")]
+mod sub_navigation_position;
 mod subject;
 pub mod support;
 pub mod tables;
@@ -81,10 +83,11 @@ pub use models::associate_with_tenant;
 pub use page::{Breadcrumb, Page, PageHeading};
 #[cfg(feature = "database")]
 pub use panel::tenancy::{HasTenants, TenantMenuItems};
-/// Built-in panel pages.
+/// Built-in panel pages and page settings.
 #[cfg(feature = "database")]
 pub mod pages {
     pub use crate::panel::tenancy::pages as tenancy;
+    pub use crate::sub_navigation_position::SubNavigationPosition;
 }
 pub use panel::{Panel, Plugin, auth};
 pub use realtime::Realtime;

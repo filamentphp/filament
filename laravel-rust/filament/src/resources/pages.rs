@@ -2,6 +2,7 @@
 
 mod list_tab;
 mod manage_related_records;
+mod record_sub_navigation;
 mod view_record;
 
 use std::any::Any;
@@ -27,8 +28,9 @@ pub use crate::Page;
 use crate::actions::{ActionHost, CreateAction, EditAction};
 #[cfg(feature = "agents")]
 use crate::agents::{Agent, Registration, ResolveSource};
-use crate::forms::Form;
+use crate::forms::{BoxFuture, Form};
 use crate::page::{AuthorizePage, BindRecord, PageTitle, ResourcePage};
+use crate::pages::SubNavigationPosition;
 use crate::panel::tenancy::{Verified, segment};
 use crate::panel::{Settings, origin};
 use crate::props::Prop;
@@ -37,6 +39,8 @@ use crate::{Context, Schema};
 pub use list_tab::ListTab;
 pub(crate) use manage_related_records::Managers;
 pub use manage_related_records::{ContentTabPosition, ManageRelatedRecords};
+pub(crate) use record_sub_navigation::Entry as SubNavigationEntry;
+pub use record_sub_navigation::RecordSubNavigationEntry;
 pub use view_record::ViewRecord;
 pub(crate) use view_record::{ViewFill, ViewPage, disabled_view_form, has_fields};
 
@@ -316,6 +320,10 @@ type EditPage<M, A> = fn(&Resource<M, A>, Page) -> (Page, PageTitle);
 type ConfigureView<M, A> = fn(&Resource<M, A>, &mut Page);
 type RecordTitle<M, A> = fn(&Resource<M, A>) -> Option<Prop<String>>;
 type BindActions<M, A> = fn(&Resource<M, A>, &mut Page, &str);
+/// The relative URL of a record page for the current page's record, with a context bound to that
+/// page and record, when the caller can open it.
+pub(crate) type SubNavigationLink =
+    for<'a> fn(&'a Context, &'a Page, &'a str) -> BoxFuture<'a, Option<(String, Context)>>;
 
 pub(super) struct Pages<M: ResourceRecord, A> {
     pub(super) panels: Panels,
@@ -338,6 +346,9 @@ pub(super) struct Pages<M: ResourceRecord, A> {
     title_case: bool,
     defaults: Page,
     protects_editors: bool,
+    sub_navigation: Option<Prop<Vec<RecordSubNavigationEntry>>>,
+    sub_navigation_link: Option<SubNavigationLink>,
+    sub_navigation_position: Option<SubNavigationPosition>,
 }
 
 impl<M: ResourceRecord, A> Pages<M, A> {
@@ -363,6 +374,9 @@ impl<M: ResourceRecord, A> Pages<M, A> {
             title_case: true,
             defaults: Page::new(""),
             protects_editors: false,
+            sub_navigation: None,
+            sub_navigation_link: None,
+            sub_navigation_position: None,
         }
     }
 }
@@ -753,6 +767,24 @@ impl<M: Model, A: 'static> Resource<M, A> {
     where
         M: Serialize,
     {
+        Ok(self
+            .authorized_record_page(context, page, access, model)
+            .await?
+            .map(|(key, _)| key))
+    }
+
+    /// The record's route key and a context bound to the page and record, when the caller can
+    /// open it.
+    async fn authorized_record_page(
+        &self,
+        context: &Context,
+        page: &Page,
+        access: &A,
+        model: &M,
+    ) -> laravel::Result<Option<(String, Context)>>
+    where
+        M: Serialize,
+    {
         if M::META.route_key != M::META.key.name()
             && !self
                 .form_columns(access, model)
@@ -772,7 +804,7 @@ impl<M: Model, A: 'static> Resource<M, A> {
         {
             return Ok(None);
         }
-        Ok(Some(key))
+        Ok(Some((key, bound)))
     }
 
     /// Like [`pages()`](Self::pages), using verified access added by middleware.
@@ -862,6 +894,27 @@ impl<M: Model, A: 'static> Resource<M, A> {
             })
         });
         self.pages.route_key = Some(RouteParam::to_route_param);
+        self.pages.sub_navigation_link = Some(|context, page, name| {
+            Box::pin(async move {
+                let resource = context.resource::<M, A>(context.resource_slug().or_abort(404)?)?;
+                let access = resource.table_access.expect("resource page caller")(context).await?;
+                let record = context.subject::<M>()?.or_abort(404)?;
+                let Some((key, bound)) = resource
+                    .authorized_record_page(context, page, &access, &record)
+                    .await?
+                else {
+                    return Ok(None);
+                };
+                let url = resource
+                    .url()
+                    .context(context)
+                    .page(name)
+                    .record(key)
+                    .absolute(false)
+                    .build()?;
+                Ok(Some((url, bound)))
+            })
+        });
         #[cfg(feature = "agents")]
         {
             self.agent_tools = Some(super::api::tools::Handlers::new());
@@ -1255,11 +1308,42 @@ impl<M: ResourceRecord, A: 'static> Resource<M, A> {
         self
     }
 
+    /// Links each record page to these pages for the same record, by name, using each page's
+    /// navigation settings. A [`NavigationItem`](crate::navigation::NavigationItem) adds a custom
+    /// link. A callback receives the record as the context's subject.
+    ///
+    /// Each named page must be a record page of this resource, and registering the panel panics
+    /// when a fixed list names another page. Entries the caller can't open for the record are left
+    /// out, and the sub-navigation is hidden when fewer than two remain.
+    #[must_use]
+    pub fn record_sub_navigation(
+        mut self,
+        navigation: impl Into<Prop<Vec<RecordSubNavigationEntry>>>,
+    ) -> Self {
+        self.pages.sub_navigation = Some(navigation.into());
+        self
+    }
+
+    /// Sets where this resource's pages show their sub-navigation, instead of the panel's
+    /// [`sub_navigation_position`](crate::Panel::sub_navigation_position).
+    #[must_use]
+    pub fn sub_navigation_position(mut self, position: SubNavigationPosition) -> Self {
+        self.pages.sub_navigation_position = Some(position);
+        self
+    }
+
     pub(crate) fn plural_label(&self) -> String {
         self.pages
             .plural
             .clone()
             .unwrap_or_else(|| self.pages.label.plural())
+    }
+
+    pub(crate) fn default_navigation_icon(&self) -> Option<String> {
+        self.pages
+            .defaults
+            .navigation_icon_name(false)
+            .map(str::to_owned)
     }
 
     pub(crate) fn title_case_plural_label(&self) -> String {
@@ -1282,6 +1366,10 @@ impl<M: ResourceRecord, A: 'static> Resource<M, A> {
             .unwrap_or_else(|| self.title_case_plural_label())
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "each page kind configures its route in one match"
+    )]
     pub(super) fn register_pages(&self) -> Vec<Arc<Page>> {
         if self.pages.routes.is_empty() {
             return Vec::new();
@@ -1291,6 +1379,27 @@ impl<M: ResourceRecord, A: 'static> Resource<M, A> {
             "invalid resource page slug [{}]",
             self.slug
         );
+        // Name a misspelled sub-navigation page at boot instead of failing its record pages.
+        for entry in self
+            .pages
+            .sub_navigation
+            .as_ref()
+            .and_then(Prop::value)
+            .into_iter()
+            .flatten()
+        {
+            if let SubNavigationEntry::Page(name) = &entry.0 {
+                assert!(
+                    self.pages.routes.iter().any(|(route, page)| route == name
+                        && matches!(
+                            page.route_kind,
+                            Some(Kind::Edit(_) | Kind::View(_) | Kind::Record(_))
+                        )),
+                    "record sub-navigation page [{name}] on resource [{}] must be a record page",
+                    self.slug
+                );
+            }
+        }
         let label = self.title_case_plural_label();
         let defaults = self.pages.defaults.clone().title(&label);
         let index_url = if self.parent.is_some() {
@@ -1373,6 +1482,12 @@ impl<M: ResourceRecord, A: 'static> Resource<M, A> {
                     creating: matches!(kind, Kind::Create),
                     protects_editors: self.pages.protects_editors,
                     authorize: self.pages.authorize.expect("page access"),
+                    sub_navigation: self
+                        .pages
+                        .sub_navigation
+                        .clone()
+                        .zip(self.pages.sub_navigation_link),
+                    sub_navigation_position: self.pages.sub_navigation_position,
                     #[cfg(feature = "agents")]
                     agent_source: self.pages.agent_source.expect("page agent source"),
                 };

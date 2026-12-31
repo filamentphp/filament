@@ -68,6 +68,8 @@ use crate::error_notifications::ErrorNotifications;
 use crate::navigation::{GroupProps, Navigation, NavigationGroup, NavigationItem, setting};
 use crate::notifications::broadcast;
 use crate::page::{Page, PageProps, ResourcePage, filled};
+#[cfg(feature = "database")]
+use crate::pages::SubNavigationPosition;
 use crate::props::Prop;
 #[cfg(feature = "database")]
 use crate::realtime::Realtime;
@@ -185,6 +187,8 @@ impl Panel {
                 sidebar_collapsible_on_desktop: false.into(),
                 sidebar_fully_collapsible_on_desktop: false.into(),
                 collapsible_navigation_groups: true.into(),
+                #[cfg(feature = "database")]
+                sub_navigation_position: SubNavigationPosition::Start.into(),
                 navigation_groups: Vec::new(),
                 navigation_items: Vec::new(),
                 profile_action: OnceLock::new(),
@@ -610,6 +614,21 @@ impl<User, Tenant> Panel<User, Tenant> {
         self
     }
 
+    /// Sets where resource record pages show their sub-navigation, unless their resource or the
+    /// page sets a position. Defaults to [`SubNavigationPosition::Start`].
+    ///
+    /// # Panics
+    /// Panics for a form expression. Use a fixed position or a context callback.
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn sub_navigation_position(
+        mut self,
+        position: impl Into<Prop<SubNavigationPosition>>,
+    ) -> Self {
+        self.settings.sub_navigation_position = setting(position);
+        self
+    }
+
     /// Registers groups for the panel's navigation, after any that earlier calls registered.
     /// They come after ungrouped pages, in this order, and before groups that aren't
     /// registered. A page joins one with [`Page::navigation_group`] and its label, and the
@@ -674,7 +693,9 @@ pub(crate) struct Settings {
     pub(crate) unsaved_changes_alerts: Prop<bool>,
     sidebar_collapsible_on_desktop: Prop<bool>,
     sidebar_fully_collapsible_on_desktop: Prop<bool>,
-    collapsible_navigation_groups: Prop<bool>,
+    pub(crate) collapsible_navigation_groups: Prop<bool>,
+    #[cfg(feature = "database")]
+    pub(crate) sub_navigation_position: Prop<SubNavigationPosition>,
     navigation_groups: Vec<NavigationGroup>,
     navigation_items: Vec<NavigationItem>,
     profile_action: OnceLock<(Arc<Page>, Schema)>,

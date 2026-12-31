@@ -596,6 +596,7 @@
     "filament-panels::layout.actions.sidebar.open.label",
     "filament-panels::layout.navigation.label",
     "filament-panels::layout.skip_to_content.label",
+    "filament-panels::layout.sub_navigation.label",
     "filament-panels::layout.tenant_menu.empty",
     "filament-panels::layout.tenant_menu.search_field.label",
     "filament-panels::layout.tenant_menu.search_field.placeholder",

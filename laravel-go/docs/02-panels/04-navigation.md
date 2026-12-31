@@ -306,6 +306,19 @@ filament.NewPanel("app").
 
 <DynamicSetting language="go" methods="TopNavigation()" expressions="none" />
 
+## Setting the sub-navigation position
+
+[Resource record pages](../resources/overview#resource-sub-navigation) show their sub-navigation at the start of the page by default. To change the position for every page in the panel, use `SubNavigationPosition()`. Use `filament.SubNavigationPositionEnd`, or `filament.SubNavigationPositionTop` to show it as tabs above the content:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewPanel("admin").
+	SubNavigationPosition(filament.SubNavigationPositionEnd)
+```
+
+<DynamicSetting language="go" methods="SubNavigationPosition()" expressions="none" />
+
 ## Disabling page navigation items
 
 Use `RegisterNavigation(false)` to leave a page out of the navigation. **Hiding a link doesn't restrict access to the page.**

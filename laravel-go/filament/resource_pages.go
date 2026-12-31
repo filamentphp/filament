@@ -238,6 +238,39 @@ func (r *Resource[T]) RegisterNavigation(condition bool) *Resource[T] {
 	return r
 }
 
+// RecordSubNavigation links each of the resource's record pages to these
+// entries for the same record: names of record pages in [Resource.Pages] and
+// *[NavigationItem] links, such as RecordSubNavigation("view", "edit"). Pass a
+// single func(ctx *Context, record *T) ([]any, error) to choose the entries
+// for each record. Call it with none to remove the sub-navigation.
+func (r *Resource[T]) RecordSubNavigation(entries ...any) *Resource[T] {
+	// Go's type constraints can't describe a list that mixes names with items.
+	if len(entries) == 1 {
+		if using, ok := entries[0].(func(*Context, *T) ([]any, error)); ok {
+			if using == nil {
+				panic("filament: expected a record sub-navigation callback, not nil")
+			}
+			r.subNavigation, r.subNavigationUsing = nil, using
+
+			return r
+		}
+	}
+	if err := checkRecordSubNavigation(entries); err != nil {
+		panic(err)
+	}
+	r.subNavigation, r.subNavigationUsing = slices.Clone(entries), nil
+
+	return r
+}
+
+// SubNavigationPosition sets where wide screens show the sub-navigation of
+// the resource's pages, instead of the panel's position.
+func (r *Resource[T]) SubNavigationPosition(position SubNavigationPosition) *Resource[T] {
+	r.navigation.subNavigationPosition = position
+
+	return r
+}
+
 func (p *Page) requireListRecords() {
 	if !p.listRecords {
 		panic("filament: list tabs and the resource table require a NewListRecords page")
@@ -429,23 +462,127 @@ func (r *Resource[T]) resourcePages() ([]*Page, error) {
 		}
 
 		defaults := r.navigation
-		page.hiddenFromNavigation = name != "index" || r.parent != nil || page.hiddenFromNavigation || defaults.hiddenFromNavigation
-		page.navigationLabel = cmp.Or(page.navigationLabel, defaults.navigationLabel, plural)
-		page.navigationGroup = cmp.Or(page.navigationGroup, defaults.navigationGroup)
-		if page.navigationIcon == "" {
-			page.navigationIcon = defaults.navigationIcon
-			page.activeNavigationIcon = cmp.Or(page.activeNavigationIcon, defaults.activeNavigationIcon)
-		}
-		if !page.navigationSortSet {
-			page.navigationSort = defaults.navigationSort
+		page.subNavigationPosition = cmp.Or(page.subNavigationPosition, defaults.subNavigationPosition)
+		// Other pages appear only in their record's sub-navigation, with icons for what they do.
+		if name == "index" {
+			page.hiddenFromNavigation = r.parent != nil || page.hiddenFromNavigation || defaults.hiddenFromNavigation
+			page.navigationLabel = cmp.Or(page.navigationLabel, defaults.navigationLabel, plural)
+			page.navigationGroup = cmp.Or(page.navigationGroup, defaults.navigationGroup)
+			if page.navigationIcon == "" {
+				page.navigationIcon = defaults.navigationIcon
+				page.activeNavigationIcon = cmp.Or(page.activeNavigationIcon, defaults.activeNavigationIcon)
+			}
+			if !page.navigationSortSet {
+				page.navigationSort = defaults.navigationSort
+			}
+		} else if page.navigationIcon == "" {
+			switch {
+			case page.editRecord:
+				page.navigationIcon = "panels::resources.pages.edit-record.navigation-item"
+			case page.viewRecord != nil:
+				page.navigationIcon = "panels::resources.pages.view-record.navigation-item"
+			case page.manageRelated != nil:
+				page.navigationIcon = "panels::resources.pages.manage-related-records.navigation-item"
+				if related := page.manageRelated.related; related != nil {
+					page.navigationIcon = cmp.Or(related.navigationIcon(), page.navigationIcon)
+				}
+			}
 		}
 		pages = append(pages, &page)
 	}
 	for _, page := range pages {
 		page.resourceIndex = index
 	}
+	for _, entry := range r.subNavigation {
+		if name, ok := entry.(string); ok && (r.pages[name] == nil || !r.pages[name].recordPage) {
+			return nil, fmt.Errorf("filament: record sub-navigation page %q on resource %q must be a record page", name, r.slug)
+		}
+	}
 
 	return pages, nil
+}
+
+func (r *Resource[T]) navigationIcon() string { return r.navigation.navigationIcon }
+
+func (r *Resource[T]) recordSubNavigation(ctx *Context, current *Page) ([]*navigationItem, error) {
+	record := ctx.subjectInstance().(*T)
+	entries := r.subNavigation
+	if r.subNavigationUsing != nil {
+		var err error
+		entries, err = r.subNavigationUsing(ctx, record)
+		if err != nil {
+			return nil, err
+		}
+		if err := checkRecordSubNavigation(entries); err != nil {
+			return nil, err
+		}
+	}
+
+	panel := memoOf(ctx).panel
+	items := make([]*navigationItem, 0, len(entries))
+	for _, entry := range entries {
+		name, ok := entry.(string)
+		if !ok {
+			item, err := entry.(*NavigationItem).resolvePlaced(ctx)
+			if err != nil {
+				return nil, err
+			}
+			if item != nil {
+				items = append(items, item)
+			}
+
+			continue
+		}
+
+		index := slices.IndexFunc(panel.pages, func(page *Page) bool { return page.resource == ResourceReader(r) && page.name == name })
+		if index < 0 || !panel.pages[index].bindsRecord() {
+			return nil, fmt.Errorf("filament: record sub-navigation page %q on resource %q must be a record page", name, r.slug)
+		}
+		page := panel.pages[index]
+		listed, err := page.registerNavigation.Resolve(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if !listed {
+			continue
+		}
+		allowed, err := r.CanAccessRecordPage(ctx, name, record)
+		if err != nil {
+			return nil, err
+		}
+		if !allowed {
+			continue
+		}
+		url, err := r.URL().Page(name).Record(record).Absolute(false).Build(ctx)
+		if err != nil {
+			return nil, err
+		}
+		item, err := page.navigationItem(ctx, url)
+		if err != nil {
+			return nil, err
+		}
+		item.pageKey, item.Active = name, name == current.name
+		items = append(items, item)
+	}
+
+	return items, nil
+}
+
+func checkRecordSubNavigation(entries []any) error {
+	for _, entry := range entries {
+		switch entry := entry.(type) {
+		case string:
+			continue
+		case *NavigationItem:
+			if entry != nil {
+				continue
+			}
+		}
+
+		return errors.New("filament: record sub-navigation entries must be page names or *filament.NavigationItem links")
+	}
+
+	return nil
 }
 
 func (r *Resource[T]) listPageTable(settings listTabs) (*Table, error) {

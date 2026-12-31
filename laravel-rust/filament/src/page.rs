@@ -16,13 +16,17 @@ use crate::forms::BoxFuture;
 #[cfg(feature = "database")]
 use crate::forms::CallbackFuture;
 use crate::navigation::{Badge, BadgeSetting, setting};
+#[cfg(feature = "database")]
+use crate::navigation::{GroupProps, record_sub_navigation};
 use crate::notifications::Text;
+#[cfg(feature = "database")]
+use crate::pages::SubNavigationPosition;
 use crate::panel::MethodRequest;
 use crate::props::Prop;
 #[cfg(feature = "database")]
 use crate::resources::Ancestor;
 #[cfg(feature = "database")]
-use crate::resources::pages::{Kind, Managers};
+use crate::resources::pages::{Kind, Managers, RecordSubNavigationEntry, SubNavigationLink};
 #[cfg(feature = "database")]
 use crate::schemas::presence;
 use crate::schemas::{
@@ -55,6 +59,10 @@ pub(crate) struct ResourcePage {
     pub(crate) creating: bool,
     pub(crate) protects_editors: bool,
     pub(crate) authorize: AuthorizePage,
+    #[cfg(feature = "database")]
+    pub(crate) sub_navigation: Option<(Prop<Vec<RecordSubNavigationEntry>>, SubNavigationLink)>,
+    #[cfg(feature = "database")]
+    pub(crate) sub_navigation_position: Option<SubNavigationPosition>,
     #[cfg(feature = "agents")]
     pub(crate) agent_source: ResolveSource,
 }
@@ -184,6 +192,8 @@ pub struct Page {
     pub(crate) navigation_parent_item: Prop<String>,
     pub(crate) navigation_badge: Badge,
     pub(crate) registers_navigation: Prop<bool>,
+    #[cfg(feature = "database")]
+    sub_navigation_position: Option<SubNavigationPosition>,
     pub(crate) schema: Schema,
     pub(crate) error_notifications: ErrorNotifications,
 }
@@ -233,6 +243,8 @@ impl Page {
             navigation_parent_item: "".into(),
             navigation_badge: Badge::default(),
             registers_navigation: true.into(),
+            #[cfg(feature = "database")]
+            sub_navigation_position: None,
             schema: Schema::default(),
             error_notifications: ErrorNotifications::default(),
         }
@@ -616,6 +628,15 @@ impl Page {
         self
     }
 
+    /// Sets where the page shows its sub-navigation, instead of its resource's or the panel's
+    /// [`sub_navigation_position`](crate::Panel::sub_navigation_position).
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn sub_navigation_position(mut self, position: SubNavigationPosition) -> Self {
+        self.sub_navigation_position = Some(position);
+        self
+    }
+
     /// Whether the page's forms ask before navigation discards their unsaved edits. Resource
     /// create and edit pages follow
     /// [`Panel::unsaved_changes_alerts`](crate::Panel::unsaved_changes_alerts) by default, and
@@ -685,24 +706,38 @@ impl Page {
         let nested = !resource.ancestors.is_empty();
         resource.titles_parent = nested && self.title.is_none();
         self.title.get_or_insert(title);
-        if resource.name != "index"
-            || nested
-            || defaults.registers_navigation.value() == Some(&false)
-        {
-            self.registers_navigation = false.into();
+        // Other pages appear in their record's sub-navigation with their own settings.
+        if resource.name == "index" {
+            if nested || defaults.registers_navigation.value() == Some(&false) {
+                self.registers_navigation = false.into();
+            }
+            self.navigation_label
+                .get_or_insert_with(|| defaults.navigation_label_text());
+            if self.navigation_icon.is_none() {
+                self.navigation_icon.clone_from(&defaults.navigation_icon);
+                self.active_navigation_icon = self
+                    .active_navigation_icon
+                    .or_else(|| defaults.active_navigation_icon.clone());
+            }
+            self.navigation_group = self
+                .navigation_group
+                .or_else(|| defaults.navigation_group.clone());
+            self.navigation_sort = self.navigation_sort.or(defaults.navigation_sort);
+        } else if self.navigation_icon.is_none() {
+            self.navigation_icon = match &self.route_kind {
+                Some(Kind::Edit(_)) => {
+                    Some("panels::resources.pages.edit-record.navigation-item".to_owned())
+                }
+                Some(Kind::View(_)) => {
+                    Some("panels::resources.pages.view-record.navigation-item".to_owned())
+                }
+                _ => self.managers.related.as_ref().map(|related| {
+                    related.icon.clone().unwrap_or_else(|| {
+                        "panels::resources.pages.manage-related-records.navigation-item".to_owned()
+                    })
+                }),
+            };
         }
-        self.navigation_label
-            .get_or_insert_with(|| defaults.navigation_label_text());
-        if self.navigation_icon.is_none() {
-            self.navigation_icon.clone_from(&defaults.navigation_icon);
-            self.active_navigation_icon = self
-                .active_navigation_icon
-                .or_else(|| defaults.active_navigation_icon.clone());
-        }
-        self.navigation_group = self
-            .navigation_group
-            .or_else(|| defaults.navigation_group.clone());
-        self.navigation_sort = self.navigation_sort.or(defaults.navigation_sort);
         self.error_notifications
             .inherit(&defaults.error_notifications);
         #[cfg(feature = "agents")]
@@ -751,9 +786,25 @@ impl Page {
     }
 
     pub(crate) fn navigation_label_text(&self) -> String {
-        self.navigation_label
-            .clone()
-            .unwrap_or_else(|| self.title_text())
+        if let Some(label) = &self.navigation_label {
+            return label.clone();
+        }
+        #[cfg(feature = "database")]
+        match &self.route_kind {
+            Some(Kind::Edit(_)) => {
+                return crate::localization::get(
+                    "filament-panels::resources/pages/edit-record.navigation_label",
+                );
+            }
+            Some(Kind::View(_)) => {
+                return crate::localization::get(
+                    "filament-panels::resources/pages/view-record.navigation_label",
+                );
+            }
+            _ if let Some(related) = &self.managers.related => return related.label.clone(),
+            _ => {}
+        }
+        self.title_text()
     }
 
     pub(crate) fn navigation_icon_name(&self, active: bool) -> Option<&str> {
@@ -975,6 +1026,8 @@ impl Page {
             }
             None => false,
         };
+        #[cfg(feature = "database")]
+        let (sub_navigation, sub_navigation_position) = self.sub_navigation(context).await?;
         Ok(PageProps {
             simple: self.is_simple,
             unsaved_data_changes_alert,
@@ -987,8 +1040,46 @@ impl Page {
             areas,
             layouts,
             schema_layout: layout.resolve(context).await?,
+            #[cfg(feature = "database")]
+            sub_navigation,
+            #[cfg(feature = "database")]
+            sub_navigation_position,
             error_notifications: None,
         })
+    }
+
+    /// The record's sub-navigation and its position other than the start, when it has at least
+    /// two links.
+    #[cfg(feature = "database")]
+    async fn sub_navigation(
+        &self,
+        context: &Context,
+    ) -> laravel::Result<(Vec<GroupProps>, Option<SubNavigationPosition>)> {
+        if self.is_simple {
+            return Ok((Vec::new(), None));
+        }
+        let navigation = record_sub_navigation(self, context).await?;
+        if navigation.is_empty() {
+            return Ok((navigation, None));
+        }
+        let position = match self.sub_navigation_position.or_else(|| {
+            self.resource
+                .as_ref()
+                .and_then(|resource| resource.sub_navigation_position)
+        }) {
+            Some(position) => position,
+            None => {
+                context
+                    .panel
+                    .sub_navigation_position
+                    .resolve(context)
+                    .await?
+            }
+        };
+        Ok((
+            navigation,
+            (position != SubNavigationPosition::Start).then_some(position),
+        ))
     }
 
     /// What's wrong with the setup of the page's components, each after the page's location,
@@ -1454,6 +1545,12 @@ pub(crate) struct PageProps {
     schema: Vec<Node>,
     #[serde(skip_serializing_if = "SchemaLayout::is_default")]
     schema_layout: SchemaLayout,
+    #[cfg(feature = "database")]
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    sub_navigation: Vec<GroupProps>,
+    #[cfg(feature = "database")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sub_navigation_position: Option<SubNavigationPosition>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) error_notifications: Option<BTreeMap<String, ErrorNotification>>,
 }

@@ -31,6 +31,9 @@ return [
     'skip_to_content' => [
         'label' => 'تخطّ إلى المحتوى',
     ],
+    'sub_navigation' => [
+        'label' => 'التنقل بين الصفحات',
+    ],
     'tenant_menu' => [
         'empty' => 'لم يتم العثور على مستأجرين.',
         'search_field' => [

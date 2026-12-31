@@ -6,6 +6,7 @@ use filament::actions::{Action, CreateAction, EditAction, ViewAction};
 use filament::auth::AppAuthentication;
 use filament::forms::TextInput;
 use filament::infolists::TextEntry;
+use filament::pages::SubNavigationPosition;
 use filament::pages::tenancy::{EditTenantProfile, RegisterTenant};
 use filament::resources::filters::TextFilter;
 use filament::resources::pages::{
@@ -186,11 +187,15 @@ pub fn panel() -> Panel<User, Organization> {
                 ),
                 (
                     "brief",
-                    EditRecord::route("/{record}/edit/brief").form([projects::brief()]),
+                    EditRecord::route("/{record}/edit/brief")
+                        .navigation_label("Brief")
+                        .navigation_icon(Heroicon::OutlinedDocumentText)
+                        .form([projects::brief()]),
                 ),
                 (
                     "summary",
                     RecordPage::route("/{record}/summary")
+                        .navigation_icon(Heroicon::OutlinedClipboardDocumentList)
                         .header_actions([Action::new("editBrief")
                             .label("Edit brief")
                             .visible(|context: Context| async move {
@@ -234,7 +239,9 @@ pub fn panel() -> Panel<User, Organization> {
                                 .build()
                         })]),
                 ),
-            ])])
+            ])
+            .record_sub_navigation(["view", "edit", "brief", "summary", "tasks"])
+            .sub_navigation_position(SubNavigationPosition::Top)])
         .resources([project_tasks.pages([
             ("create", CreateRecord::route("/create")),
             ("edit", EditRecord::route("/{record}/edit")),

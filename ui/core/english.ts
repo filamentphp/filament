@@ -640,6 +640,7 @@ export const english: Record<string, string> = {
     "filament-panels::layout.actions.sidebar.open.label": "Open navigation",
     "filament-panels::layout.navigation.label": "Sidebar navigation",
     "filament-panels::layout.skip_to_content.label": "Skip to content",
+    "filament-panels::layout.sub_navigation.label": "Page navigation",
     "filament-panels::layout.tenant_menu.empty": "No tenants found.",
     "filament-panels::layout.tenant_menu.search_field.label": "Tenant search",
     "filament-panels::layout.tenant_menu.search_field.placeholder": "Search",

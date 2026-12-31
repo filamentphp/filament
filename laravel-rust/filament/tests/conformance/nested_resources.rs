@@ -114,7 +114,8 @@ fn panel(searchable: bool) -> Panel {
                 "outline",
                 RecordPage::route("/{record}/outline").title("Outline"),
             ),
-        ]);
+        ])
+        .record_sub_navigation(["view", "edit", "outline"]);
     let exercises = Resource::<_, Viewer>::new(Exercise::query)
         .parent_resource(lessons.as_parent().relationship(Lesson::exercises))
         .table(|table| table.columns([TextColumn::new(Exercise::prompt)]))
@@ -231,6 +232,24 @@ async fn nested_visits_refuse_a_wrong_missing_or_locked_parent() -> laravel::Res
             assert_eq!(&Value::Array(keys), lessons, "{}", request["name"]);
         }
     }
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_nested_record_s_sub_navigation_links_under_its_parent() -> laravel::Result<()> {
+    let (app, cases) = app(false).await?;
+    let expected = &cases["subNavigation"];
+    let response = app
+        .get(expected["path"].as_str().unwrap())
+        .acting_as(&viewer())
+        .header("X-Inertia", "true")
+        .await;
+    let items = &response.assert_ok().json()["props"]["page"]["subNavigation"][0]["items"];
+    let items = items.as_array().unwrap();
+    let urls: Vec<Value> = items.iter().map(|item| item["url"].clone()).collect();
+    let active: Vec<bool> = items.iter().map(|item| item["active"] == true).collect();
+    assert_eq!(Value::from(urls), expected["urls"]);
+    assert_eq!(active, [false, false, true]);
     Ok(())
 }
 

@@ -13,6 +13,7 @@ import (
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/infolists"
 	"github.com/filamentphp/filament-laravel-go/schemas"
+	gocmp "github.com/google/go-cmp/cmp"
 	"go.laravel.com/auth"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
@@ -267,6 +268,167 @@ func TestRecordPagesScopeTheRecordAndASecondEditPageSavesOnlyItsOwnFields(t *tes
 	update(db.Values{"organization_id": 2})
 	member.PostJSON(statementMethods, inspect).AssertNotFound()
 	member.PostJSON(contactMethods, save).AssertNotFound()
+}
+
+func TestRecordSubNavigationLinksTheRecordsAccessiblePagesOnEachRequest(t *testing.T) {
+	data, err := os.ReadFile("../../conformance/record-sub-navigation.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var example struct {
+		View, Contact, ViewPosition, ContactPosition, Locked, Solo string
+		Original                                                   struct{ Name, Owner string }
+		Entries                                                    []map[string]any
+		LockedLabels                                               []string
+	}
+	if err := json.Unmarshal(data, &example); err != nil {
+		t.Fatal(err)
+	}
+	type subNavigationProject struct {
+		ID             int64
+		OrganizationID int64
+		Name, Owner    string
+		Organization   *organization `model:"belongs_to"`
+	}
+	current := func(ctx *filament.Context) (*subNavigationProject, error) {
+		record, err := ctx.Subject[subNavigationProject]()
+		if err != nil || record == nil {
+			t.Fatalf("got subject %+v, %v, want the current project", record, err)
+		}
+
+		return record, nil
+	}
+	hidden := func(ctx *filament.Context) error {
+		record, err := current(ctx)
+
+		return cmp.Or(err, auth.Allow(record.Name != example.Locked && record.Name != example.Solo))
+	}
+	projects := filament.NewResource[subNavigationProject]().Slug("projects").RecordTitleAttribute("name").
+		Form(filament.NewSchema(forms.NewTextInput("name"), forms.NewTextInput("owner"))).
+		Pages(map[string]*filament.Page{
+			"index": filament.NewListRecords("/").Content([]string{"Projects"}),
+			"view":  filament.NewViewRecord("/{record}").Content([]string{"Overview"}),
+			"edit": filament.NewEditRecord("/{record}/edit").RegisterNavigation(func(ctx *filament.Context) (bool, error) {
+				record, err := current(ctx)
+
+				return record.Name != example.Solo, err
+			}),
+			"contact": filament.NewEditRecord("/{record}/edit/contact").
+				Form(filament.NewSchema(forms.NewTextInput("owner"))).
+				NavigationLabel("Contact").
+				NavigationIcon(filament.HeroiconOutlinedPhone).
+				NavigationSort(1).
+				SubNavigationPosition(filament.SubNavigationPositionTop).
+				AuthorizeAccess(hidden),
+			"statement": filament.NewRecordPage("/{record}/statement").
+				NavigationBadge(func(ctx *filament.Context) (string, error) {
+					record, err := current(ctx)
+
+					return record.Owner, err
+				}).
+				AuthorizeAccess(hidden),
+		}).
+		RecordSubNavigation(func(_ *filament.Context, record *subNavigationProject) ([]any, error) {
+			if record.Name == example.Solo {
+				return []any{"view", "edit", "statement", "contact"}, nil
+			}
+
+			return []any{
+				"view",
+				"edit",
+				"statement",
+				filament.NewNavigationItem("Website").URL("https://example.com/" + strings.ToLower(record.Name)),
+				"contact",
+			}, nil
+		}).
+		SubNavigationPosition(filament.SubNavigationPositionEnd)
+	panel := filament.NewPanel("app").CanAccessPanel[tenantMember](true).Tenant[organization]().TenantSlugAttribute("slug").Resources(projects)
+	client := newClient(t, panel)
+	ctx := client.Context()
+	if err := schema.Create(ctx, "sub_navigation_projects", func(table *schema.Blueprint) {
+		table.Temporary()
+		table.ID()
+		table.Integer("organization_id")
+		table.String("name")
+		table.String("owner")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, values := range seedTenants(t, client).Projects {
+		if err := db.Table("sub_navigation_projects").Insert(ctx, db.Values{"id": values["id"], "organization_id": values["organization_id"], "name": "", "owner": ""}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	update := func(values db.Values) {
+		t.Helper()
+		if _, err := db.Table("sub_navigation_projects").WhereEq("id", 11).Update(ctx, values); err != nil {
+			t.Fatal(err)
+		}
+	}
+	update(db.Values{"name": example.Original.Name, "owner": example.Original.Owner})
+	member := client.ActingAs(&tenantMember{ID: 7, Memberships: []int64{1, 2}})
+	active := func(items []map[string]any) []bool {
+		flags := make([]bool, len(items))
+		for index, item := range items {
+			flags[index], _ = item["active"].(bool)
+		}
+
+		return flags
+	}
+
+	view := member.Get(example.View).AssertOK().AssertProp("page.subNavigationPosition", example.ViewPosition).
+		AssertPropCount("page.subNavigation", 1).Prop[[]map[string]any]("page.subNavigation.0.items")
+	entries := make([]map[string]any, len(view))
+	for index, item := range view {
+		entries[index] = map[string]any{}
+		for _, key := range []string{"label", "url", "icon", "badge"} {
+			if value, ok := item[key]; ok {
+				entries[index][key] = value
+			}
+		}
+	}
+	if diff := gocmp.Diff(example.Entries, entries); diff != "" {
+		t.Fatalf("sub-navigation entries (-want +got):\n%s", diff)
+	}
+	if diff := gocmp.Diff([]bool{true, false, false, false, false}, active(view)); diff != "" {
+		t.Fatalf("active view entries (-want +got):\n%s", diff)
+	}
+
+	contact := member.Get(example.Contact).AssertOK().AssertProp("page.subNavigationPosition", example.ContactPosition).
+		Prop[[]map[string]any]("page.subNavigation.0.items")
+	if diff := gocmp.Diff([]bool{false, false, false, false, true}, active(contact)); diff != "" {
+		t.Fatalf("active contact entries (-want +got):\n%s", diff)
+	}
+
+	update(db.Values{"name": example.Locked})
+	var labels []string
+	for _, item := range member.Get(example.View).AssertOK().Prop[[]map[string]any]("page.subNavigation.0.items") {
+		labels = append(labels, item["label"].(string))
+	}
+	if diff := gocmp.Diff(example.LockedLabels, labels); diff != "" {
+		t.Fatalf("locked entries (-want +got):\n%s", diff)
+	}
+
+	update(db.Values{"name": example.Solo})
+	member.Get(example.View).AssertOK().AssertPropMissing("page.subNavigation").AssertPropMissing("page.subNavigationPosition")
+}
+
+func TestRecordSubNavigationGroupsFollowThePanelsCollapsibleGroups(t *testing.T) {
+	projects := filament.NewResource[project]().
+		Pages(map[string]*filament.Page{
+			"index": filament.NewListRecords("/").Content([]string{"Projects"}),
+			"view":  filament.NewViewRecord("/{record}").Content([]string{"Overview"}),
+			"edit":  filament.NewEditRecord("/{record}/edit").NavigationGroup("Settings"),
+		}).
+		RecordSubNavigation("view", "edit")
+	client := newClient(t, filament.NewPanel("app").CollapsibleNavigationGroups(false).Resources(projects))
+	if err := model.Create(client.Context(), &project{ID: 1, Name: "Atlas"}); err != nil {
+		t.Fatal(err)
+	}
+	client.ActingAs(&projectUser{ID: 7}).Get("/app/projects/1/edit").AssertOK().
+		AssertPropMissing("page.subNavigation.0.collapsible").
+		AssertProp("page.subNavigation.1.label", "Settings").
+		AssertProp("page.subNavigation.1.collapsible", false)
 }
 
 func TestEditPageUsesTheRegisteredFormInCustomContentWithoutExposingRestrictedTitles(t *testing.T) {

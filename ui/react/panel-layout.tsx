@@ -261,7 +261,15 @@ export function PanelLayout({ panel, page, children }: PanelLayoutProps) {
             )}
             <div className="fi-main-ctn">
                 <main id="fi-main-content" className="fi-main" tabIndex={-1}>
-                    <div className="fi-page">{children}</div>
+                    <div
+                        className={
+                            page.subNavigation?.length
+                                ? `fi-page fi-page-has-sub-navigation fi-page-has-sub-navigation-${page.subNavigationPosition ?? 'start'}`
+                                : 'fi-page'
+                        }
+                    >
+                        {children}
+                    </div>
                 </main>
             </div>
         </div>

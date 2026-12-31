@@ -1,4 +1,8 @@
-:is(.fi-topbar-group-menu, .fi-sidebar-group-dropdown) {
+:is(
+    .fi-topbar-group-menu,
+    .fi-sidebar-group-dropdown,
+    .fi-page-sub-navigation-dropdown-menu
+) {
     & .fi-dropdown-list > .fi-dropdown-list-item:not(:first-child) {
         @apply ps-6;
     }

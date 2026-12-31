@@ -2,6 +2,7 @@
 
 namespace Filament\Resources\Pages;
 
+use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;
 use Filament\Context;
@@ -58,6 +59,16 @@ class EditRecord extends RecordPage
     public function hasUnsavedDataChangesAlert(): bool
     {
         return $this->hasUnsavedDataChangesAlert ?? Panel::fromRequest(request())->hasUnsavedChangesAlerts();
+    }
+
+    public function getNavigationLabel(): string
+    {
+        return filled($this->navigationLabel) ? $this->navigationLabel : Localization::get('filament-panels::resources/pages/edit-record.navigation_label');
+    }
+
+    public function getNavigationIcon(): string | BackedEnum | null
+    {
+        return parent::getNavigationIcon() ?? 'panels::resources.pages.edit-record.navigation-item';
     }
 
     public function getBreadcrumb(): string

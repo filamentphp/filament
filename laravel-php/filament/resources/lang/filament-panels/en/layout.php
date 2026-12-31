@@ -31,6 +31,9 @@ return [
     'skip_to_content' => [
         'label' => 'Skip to content',
     ],
+    'sub_navigation' => [
+        'label' => 'Page navigation',
+    ],
     'tenant_menu' => [
         'empty' => 'No tenants found.',
         'search_field' => [

@@ -188,6 +188,10 @@ Use `page.footer` and `page.footerLayout` below the main schema. All areas share
 
 For example, a button with the key `headerActions.save` and `submit: 'address'` submits the form keyed `address` in `page.schema`. A custom component can use [`openAction('footer.orders')`](actions-and-modals#opening-an-action-by-its-key) to open the `orders` action's dialog in the page footer.
 
+### Rendering sub-navigation
+
+`page.subNavigation` holds navigation groups in the same shape as `panel.navigation`, such as links between a record's pages. Filament sends it only when it has at least two links. Wide screens show it beside the content at the start, or where `page.subNavigationPosition` says: `end`, or `top` for tabs above the content. Small screens show a menu above the page header.
+
 ### Rendering list page tabs
 
 On a list page, the table's `tabs` contain the available keys, labels and optional icons. `activeTab` identifies the selected tab. Pass its key as `tab` to `getRecords` and `openRecord`. Unknown keys return a 404 response.

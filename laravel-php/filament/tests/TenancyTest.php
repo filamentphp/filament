@@ -25,12 +25,15 @@ use Filament\Forms\Components\ModalTableSelect;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Heroicon;
 use Filament\History;
 use Filament\History\Tracking;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Models\Contracts\HasDefaultTenant;
 use Filament\Models\Contracts\HasTenants;
+use Filament\Navigation\NavigationItem;
 use Filament\Page;
+use Filament\Pages\Enums\SubNavigationPosition;
 use Filament\Panel;
 use Filament\Persistence\ModelPersistence;
 use Filament\Persistence\Operation;
@@ -1028,6 +1031,62 @@ it('scopes custom record pages and saves only a second edit page’s own fields'
     DB::table('projects')->where('id', 11)->update(['organization_id' => 2]);
     $this->postJson($statement['methodsUrl'], $inspect)->assertNotFound();
     $this->postJson($contact['methodsUrl'], $save)->assertNotFound();
+});
+
+it('links a record’s accessible pages in its sub-navigation on each request', function (): void {
+    $case = json_decode(file_get_contents(__DIR__ . '/../../../conformance/record-sub-navigation.json'), true, flags: JSON_THROW_ON_ERROR);
+    DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer, name text, owner text)');
+    DB::table('projects')->insert($this->tenancy['projects']);
+    DB::table('projects')->where('id', 11)->update($case['original']);
+    $hidden = static fn (Project $record): Response => in_array($record->name, [$case['locked'], $case['solo']], true) ? Response::deny() : Response::allow();
+    $projects = Resource::make(Project::class)
+        ->recordTitleAttribute('name')
+        ->form(Schema::make()->components([TextInput::make('name'), TextInput::make('owner')]))
+        ->pages([
+            'index' => ListRecords::route('/')->content([Text::make('Projects')]),
+            'view' => ViewRecord::route('/{record}')->content([Text::make('Overview')]),
+            'edit' => EditRecord::route('/{record}/edit')
+                ->registerNavigation(static fn (Project $record): bool => $record->name !== $case['solo']),
+            'contact' => EditRecord::route('/{record}/edit/contact')
+                ->form([TextInput::make('owner')])
+                ->navigationLabel('Contact')
+                ->navigationIcon(Heroicon::OutlinedPhone)
+                ->navigationSort(1)
+                ->subNavigationPosition(SubNavigationPosition::Top)
+                ->authorizeAccess($hidden),
+            'statement' => RecordPage::route('/{record}/statement')
+                ->navigationBadge(static fn (Project $record): string => $record->owner)
+                ->authorizeAccess($hidden),
+        ])
+        ->recordSubNavigation(static fn (Project $record): array => $record->name === $case['solo'] ? ['view', 'edit', 'statement', 'contact'] : [
+            'view',
+            'edit',
+            'statement',
+            NavigationItem::make('Website')->url(static fn (Project $record): string => 'https://example.com/' . strtolower($record->name)),
+            'contact',
+        ])
+        ->subNavigationPosition(SubNavigationPosition::End);
+    Panel::make('app')->tenant(Organization::class, 'slug')->resources([$projects])->register();
+
+    $view = $this->get($case['view'], ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.subNavigationPosition', $case['viewPosition'])
+        ->assertJsonCount(1, 'props.page.subNavigation')
+        ->json('props.page.subNavigation.0.items');
+    expect(array_map(static fn (array $item): array => array_intersect_key($item, array_flip(['label', 'url', 'icon', 'badge'])), $view))->toBe($case['entries'])
+        ->and(array_column($view, 'active'))->toBe([true, false, false, false, false]);
+
+    $contact = $this->get($case['contact'], ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.subNavigationPosition', $case['contactPosition'])
+        ->json('props.page.subNavigation.0.items');
+    expect(array_column($contact, 'active'))->toBe([false, false, false, false, true]);
+
+    DB::table('projects')->where('id', 11)->update(['name' => $case['locked']]);
+    expect(array_column($this->get($case['view'], ['X-Inertia' => 'true'])->assertOk()->json('props.page.subNavigation.0.items'), 'label'))->toBe($case['lockedLabels']);
+
+    DB::table('projects')->where('id', 11)->update(['name' => $case['solo']]);
+    $this->get($case['view'], ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonMissingPath('props.page.subNavigation')
+        ->assertJsonMissingPath('props.page.subNavigationPosition');
 });
 
 it('creates once per submission on the current tenant’s create page and rechecks access', function (): void {

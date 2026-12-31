@@ -13,6 +13,7 @@ use Filament\Actions\ViewAction;
 use Filament\Context;
 use Filament\Localization;
 use Filament\Page as BasePage;
+use Filament\Pages\Enums\SubNavigationPosition;
 use Filament\Panel;
 use Filament\Resources\Record;
 use Filament\Resources\Resource;
@@ -247,22 +248,26 @@ class Page extends BasePage
 
     public function shouldRegisterNavigation(): bool
     {
-        return ($this->getName() === 'index') && (! $this->getResource()->isNested()) && parent::shouldRegisterNavigation() && $this->getResource()->shouldRegisterNavigation();
+        return parent::shouldRegisterNavigation() && (($this->getName() !== 'index') || ((! $this->getResource()->isNested()) && $this->getResource()->shouldRegisterNavigation()));
     }
 
     public function getNavigationLabel(): string
     {
-        return filled($this->navigationLabel) ? $this->navigationLabel : $this->getResource()->getNavigationLabel();
+        if (filled($this->navigationLabel) || ($this->getName() !== 'index')) {
+            return parent::getNavigationLabel();
+        }
+
+        return $this->getResource()->getNavigationLabel();
     }
 
     public function getNavigationIcon(): string | BackedEnum | null
     {
-        return parent::getNavigationIcon() ?? $this->getResource()->getNavigationIcon();
+        return parent::getNavigationIcon() ?? ($this->getName() === 'index' ? $this->getResource()->getNavigationIcon() : null);
     }
 
     public function getActiveNavigationIcon(): string | BackedEnum | null
     {
-        if (filled($this->activeNavigationIcon) || filled($this->navigationIcon)) {
+        if (filled($this->activeNavigationIcon) || filled($this->navigationIcon) || ($this->getName() !== 'index')) {
             return parent::getActiveNavigationIcon();
         }
 
@@ -271,11 +276,16 @@ class Page extends BasePage
 
     public function getNavigationGroup(): string | UnitEnum | null
     {
-        return parent::getNavigationGroup() ?? $this->getResource()->getNavigationGroup();
+        return parent::getNavigationGroup() ?? ($this->getName() === 'index' ? $this->getResource()->getNavigationGroup() : null);
     }
 
     public function getNavigationSort(): ?int
     {
-        return parent::getNavigationSort() ?? $this->getResource()->getNavigationSort();
+        return parent::getNavigationSort() ?? ($this->getName() === 'index' ? $this->getResource()->getNavigationSort() : null);
+    }
+
+    public function getSubNavigationPosition(): SubNavigationPosition
+    {
+        return $this->subNavigationPosition ?? $this->getResource()->getSubNavigationPosition();
     }
 }
