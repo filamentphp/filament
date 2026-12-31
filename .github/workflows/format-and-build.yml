@@ -122,6 +122,10 @@ jobs:
           cargo fmt --all --manifest-path demo/Cargo.toml
       - name: Format Neo Laravel Go
         working-directory: laravel-go
+        env:
+          # Compiling the linter and loading the test package must fit the hosted runner.
+          GOFLAGS: -p=1
+          GOMAXPROCS: 2
         run: |
           tools="$PWD/tools/go.mod"
           for module in filament demo demo/packages/billing; do
