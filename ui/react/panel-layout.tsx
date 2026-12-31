@@ -2,7 +2,6 @@ import { Head, Link } from '@inertiajs/react'
 import { type ReactNode, useLayoutEffect, useState } from 'react'
 
 import type { Page, Panel } from '../core/contract'
-import { ButtonScopeContext } from './action'
 import { DatabaseNotifications } from './database-notifications'
 import { Dropdown } from './dropdown'
 import { GlobalSearch } from './global-search'
@@ -21,31 +20,12 @@ import {
 } from './sidebar'
 import { TenantMenu, tenantMenus } from './tenant-menu'
 import { useTranslations } from './translations'
+import { UserMenu } from './user-menu'
 
 export interface PanelLayoutProps {
     panel: Panel
     page: Page
     children: ReactNode
-}
-
-export function PanelActions({
-    panel,
-    className,
-}: {
-    panel: Panel
-    className: string
-}) {
-    if (!panel.actions?.length) return null
-
-    return (
-        <ButtonScopeContext.Provider value={{ inertia: true }}>
-            <Schema
-                className={className}
-                schema={panel.actions}
-                layout={{ alignment: 'center', gap: 'compact' }}
-            />
-        </ButtonScopeContext.Provider>
-    )
 }
 
 export function PanelLayout({ panel, page, children }: PanelLayoutProps) {
@@ -62,6 +42,11 @@ export function PanelLayout({ panel, page, children }: PanelLayoutProps) {
         panel.sidebarCollapsibleOnDesktop ||
         panel.sidebarFullyCollapsibleOnDesktop
     const collapsed = !!(collapsible && choice)
+    // A sidebar user menu needs a sidebar, on desktop or in the mobile drawer.
+    const userMenuInSidebar =
+        panel.userMenu?.position === 'sidebar' &&
+        panel.navigation.length > 0 &&
+        (desktop ? sidebar : true)
 
     useLayoutEffect(() => {
         const breakpoint = getComputedStyle(document.documentElement)
@@ -87,7 +72,16 @@ export function PanelLayout({ panel, page, children }: PanelLayoutProps) {
                 >
                     <div className="fi-topbar-start">
                         {!desktop && panel.navigation.length > 0 && (
-                            <MobileSidebar panel={panel} container={layout} />
+                            <MobileSidebar
+                                panel={panel}
+                                container={layout}
+                                footer={
+                                    userMenuInSidebar &&
+                                    panel.userMenu && (
+                                        <UserMenu {...panel.userMenu} sidebar />
+                                    )
+                                }
+                            />
                         )}
                         {sidebar && collapsible && (
                             <button
@@ -206,7 +200,7 @@ export function PanelLayout({ panel, page, children }: PanelLayoutProps) {
                     {(panel.globalSearch ||
                         panel.agent ||
                         panel.databaseNotifications ||
-                        !!panel.actions?.length) && (
+                        (panel.userMenu && !userMenuInSidebar)) && (
                         <div className="fi-topbar-end">
                             {panel.globalSearch && (
                                 <GlobalSearch
@@ -234,10 +228,12 @@ export function PanelLayout({ panel, page, children }: PanelLayoutProps) {
                                     methodsUrl={page.methodsUrl}
                                 />
                             )}
-                            <PanelActions
-                                panel={panel}
-                                className="fi-topbar-actions"
-                            />
+                            {panel.userMenu && !userMenuInSidebar && (
+                                <UserMenu
+                                    {...panel.userMenu}
+                                    container={layout}
+                                />
+                            )}
                         </div>
                     )}
                 </nav>
@@ -257,6 +253,16 @@ export function PanelLayout({ panel, page, children }: PanelLayoutProps) {
                         panel={panel}
                         collapsed={collapsed}
                     />
+                    {userMenuInSidebar && panel.userMenu && (
+                        <div className="fi-sidebar-footer">
+                            <UserMenu
+                                {...panel.userMenu}
+                                sidebar
+                                collapsed={collapsed}
+                                container={layout}
+                            />
+                        </div>
+                    )}
                 </aside>
             )}
             <div className="fi-main-ctn">

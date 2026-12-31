@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use filament::actions::Action;
 use filament::forms::{Checkbox, FileUpload, Form, Repeater, TextInput};
 use filament::persistence::ModelPersistence;
-use filament::schemas::{Method, Section, Text};
+use filament::schemas::{Section, Text};
 use filament::{Context, Heroicon, Page, Panel, Subject};
 use laravel::auth::{Auth, ResetPasswordEmail, TwoFactorCredentials, VerificationEmail};
 use laravel::foundation::ApplicationBuilder;
@@ -53,7 +53,7 @@ fn app() -> Application {
             providers.add(
                 Panel::new("projects")
                     .login::<User>()
-                    .logout_action(|action| action.label("Leave workspace"))
+                    .user_menu_items([Action::logout().label("Leave workspace")])
                     .login_page(|page| {
                         page.form(|fields| fields.password(|password| password.revealable(false)))
                             .form_content_component(|form| {
@@ -716,12 +716,12 @@ async fn optional_verification_still_sends_links_and_each_panel_checks_its_own_r
             "A new verification link has been sent.",
         )
         .equals("panel.navigation", json!([]))
-        .equals("panel.actions.0.type", "button")
-        .equals("panel.actions.0.key", "logout")
-        .equals("panel.actions.0.props.label", "Sign out")
-        .equals("panel.actions.0.props.color", "gray")
-        .equals("panel.actions.0.props.url", "/team/logout")
-        .equals("panel.actions.0.props.postToUrl", true);
+        .equals("panel.userMenu.before", json!([]))
+        .equals("panel.userMenu.groups.0.0.type", "button")
+        .equals("panel.userMenu.groups.0.0.key", "logout")
+        .equals("panel.userMenu.groups.0.0.props.label", "Sign out")
+        .equals("panel.userMenu.groups.0.0.props.url", "/team/logout")
+        .equals("panel.userMenu.groups.0.0.props.postToUrl", true);
     post(prompt)
         .json(json!({"component": "resend", "method": "action"}))
         .await
@@ -781,7 +781,7 @@ async fn a_panel_can_check_the_application_session_without_registering_account_r
         .await
         .assert_ok()
         .assert_inertia()
-        .missing("panel.actions");
+        .equals("panel.userMenu.groups", json!([]));
     app.get("/closed/dashboard")
         .with_cookies_from(&signed_in)
         .await
@@ -836,7 +836,7 @@ async fn email_verification_uses_the_application_session_and_throttles_resends_w
             .assert_inertia()
             .equals("page.title", "Verify your address")
             .equals("page.methodsUrl", prompt)
-            .missing("panel.actions");
+            .equals("panel.userMenu.groups", json!([]));
         let resend = || {
             app.post(prompt)
                 .acting_as(&user)
@@ -956,18 +956,14 @@ async fn login_requires_an_explicit_access_policy_and_its_own_routes() {
     clippy::large_stack_arrays,
     reason = "the test builds each panel once"
 )]
-async fn access_only_panels_still_require_login_for_registration_password_resets_and_logout() {
+async fn access_only_panels_still_require_login_for_registration_and_password_resets() {
     let panel = || Panel::new("staff").can_access_panel::<User>(true);
     for configured in [
         panel().login_page(|page| page.title("Sign in")),
-        panel().logout_action(|action| action.label("Leave")),
         panel()
             .email_verification()
             .registration((User::name, User::email, User::password)),
         panel().email_verification().password_reset(),
-        panel()
-            .email_verification()
-            .logout_action(|action| action.label("Leave")),
     ] {
         let error = common::configure([])
             .with_providers(move |providers| {
@@ -979,41 +975,6 @@ async fn access_only_panels_still_require_login_for_registration_password_resets
             .expect_err("customizations require login")
             .to_string();
         assert!(error.contains("require login()"), "{error}");
-    }
-}
-
-#[laravel::test]
-async fn logout_requires_a_valid_url_action_at_boot() {
-    type Configure = fn(Action) -> Action;
-    let cases: [(Configure, &str); 5] = [
-        (Action::submit, "URL action"),
-        (
-            |action| action.action(Method::write(|_, _: Value| async { Ok(()) })),
-            "URL action",
-        ),
-        (|action| action.requires_confirmation(true), "URL action"),
-        (|action| action.url(" "), "URL action"),
-        (
-            |_| Action::new("").url("/sign-out"),
-            "an action needs a key",
-        ),
-    ];
-    for (configure, message) in cases {
-        let error = common::configure([])
-            .with_providers(move |providers| {
-                providers.add(
-                    Panel::new("staff")
-                        .login::<User>()
-                        .can_access_panel(true)
-                        .logout_action(configure),
-                );
-            })
-            .create()
-            .boot()
-            .await
-            .expect_err("unsupported logout action")
-            .to_string();
-        assert!(error.contains(message), "{error}");
     }
 }
 
@@ -1290,9 +1251,9 @@ async fn access_is_checked_before_login_and_on_each_request_including_uploads() 
         .assert_ok()
         .assert_json_path("encryptHistory", true)
         .assert_inertia()
-        .equals("panel.actions.0.props.label", "Leave workspace")
-        .equals("panel.actions.0.props.url", "/work/logout")
-        .equals("panel.actions.0.props.postToUrl", true);
+        .equals("panel.userMenu.groups.0.0.props.label", "Leave workspace")
+        .equals("panel.userMenu.groups.0.0.props.url", "/work/logout")
+        .equals("panel.userMenu.groups.0.0.props.postToUrl", true);
     app.scope(async || {
         let mut user = User::query().first().await.expect("query").expect("user");
         update!(user { name: "Ben" }).await.expect("change role");

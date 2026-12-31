@@ -4,6 +4,7 @@ namespace Filament;
 
 use BackedEnum;
 use Closure;
+use Filament\Actions\Action;
 use Filament\Actions\Concerns\HasActions;
 use Filament\Agents\Agent;
 use Filament\Agents\Concerns\HasAgent;
@@ -36,6 +37,7 @@ use Filament\Panel\Concerns\HasTenancy;
 use Filament\Panel\Concerns\HasTenantMenu;
 use Filament\Panel\Concerns\HasTopNavigation;
 use Filament\Panel\Concerns\HasUnsavedChangesAlerts;
+use Filament\Panel\Concerns\HasUserMenu;
 use Filament\Resources\Pages\CreateRecord;
 use Filament\Resources\Pages\EditRecord;
 use Filament\Resources\Pages\ManageRelatedRecords;
@@ -77,6 +79,7 @@ class Panel
     use HasTenantMenu;
     use HasTopNavigation;
     use HasUnsavedChangesAlerts;
+    use HasUserMenu;
 
     protected string $path;
 
@@ -327,6 +330,7 @@ class Panel
         $this->validateProfile($slugs);
         $this->validateTenantPages($slugs);
         $this->validateTenantMenu();
+        $this->validateUserMenu();
 
         // Name a misconfigured live badge at boot instead of failing every page.
         foreach ($this->getRealtimeNavigationBadges() as $resource) {
@@ -1077,28 +1081,52 @@ class Panel
     }
 
     /** @return array<string, mixed> */
-    public function getProps(?Page $current, bool $showActions = true): array
+    public function getProps(?Page $current, bool $showUserMenu = true): array
     {
         $showNavigation = $current !== null && ! $current->isSimple();
         $navigation = $current === null ? [] : $this->getNavigationProps($current);
-
-        $actions = $showActions ? array_values(array_filter([
-            $current === null || $current instanceof Auth\Pages\EditProfile || ! $this->getProfilePage()?->canAccess() ? null : $this->profileAction,
-            $this->logoutAction,
-        ])) : [];
 
         return [
             'id' => $this->id,
             'path' => $this->currentPath(),
             'brandName' => $this->getBrandName(),
             ...$this->tenantMenuProps($current),
-            ...($actions === [] ? [] : ['actions' => Schema::render($actions, app(Context::class))]),
+            ...($showUserMenu ? $this->userMenuProps($current) : []),
             ...($showNavigation && $this->hasTopNavigation() ? ['topNavigation' => true] : []),
             ...($showNavigation && $this->isSidebarCollapsibleOnDesktop() ? ['sidebarCollapsibleOnDesktop' => true] : []),
             ...($showNavigation && $this->isSidebarFullyCollapsibleOnDesktop() ? ['sidebarFullyCollapsibleOnDesktop' => true] : []),
             ...($current !== null && $this->hasUnsavedChangesAlerts() ? ['unsavedChangesAlerts' => true] : []),
             'navigation' => $navigation,
         ];
+    }
+
+    /** Panel menus only link, including with POST, since their actions can't call the server. */
+    private function validateMenuItem(mixed $item, string $menu): Action
+    {
+        if (! $item instanceof Action || ! $item->isUrlAction()) {
+            throw new LogicException("{$menu} items must be URL actions without a modal.");
+        }
+
+        Schema::validate([(clone $item)->inMenu()]);
+
+        return $item;
+    }
+
+    /**
+     * @param  array<int, list<Action>>  $items
+     * @return list<array<string, mixed>>
+     */
+    private function renderMenuItems(array $items): array
+    {
+        if ($items === []) {
+            return [];
+        }
+
+        ksort($items);
+        $actions = array_map(static fn (Action $action): Action => (clone $action)->inMenu(), array_merge(...$items));
+        $rendered = Schema::render($actions, app(Context::class));
+
+        return array_values(array_filter($rendered, static fn (array $item): bool => ! ($item['hidden'] ?? false)));
     }
 
     /**

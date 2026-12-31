@@ -211,8 +211,8 @@ export interface Panel {
     realtimeNavigationBadges?: RealtimeSubscription[]
     globalSearch?: GlobalSearchProps
     agent?: AgentProps
-    /** Actions in the top bar or below a simple page. */
-    actions?: SchemaComponent[]
+    /** Absent for guests or when the panel hides the menu. */
+    userMenu?: UserMenuProps
     /** Absent without tenancy or when the panel hides the menu. */
     tenantMenu?: TenantMenuProps
     topNavigation?: boolean
@@ -235,6 +235,19 @@ export interface TenantMenuProps {
     /** Actions sorted before the tenant list. */
     before: SchemaComponent[]
     /** Action groups after the tenant list, divided from each other. */
+    groups: SchemaComponent[][]
+}
+
+/** The signed-in user's name, avatar and URL actions. */
+export interface UserMenuProps {
+    /** Plain-text name, shown with the avatar or its initials. */
+    name: string
+    avatarUrl?: string
+    /** At the foot of the sidebar when it's shown, instead of the topbar. */
+    position?: 'sidebar'
+    /** Actions with a negative sort, such as the profile link. */
+    before: SchemaComponent[]
+    /** The other action groups, divided from each other. */
     groups: SchemaComponent[][]
 }
 

@@ -35,6 +35,9 @@ func Panel(documents *filament.Upload, projectsPage *filament.Page, projectResou
 		MultiFactorAuthentication(filament.NewAppAuthentication[models.User]().Recoverable(true)).
 		Profile().
 		EmailChangeVerification(true).
+		UserMenuItems(
+			actions.NewAction("documentation").Icon(filament.HeroiconBookOpen).URL("https://filamentphp.com/docs").OpenURLInNewTab(true),
+		).
 		LoginPage(func(page *filament.LoginPage) {
 			page.Email.HelperText("Demo: admin@example.com / password")
 		}).

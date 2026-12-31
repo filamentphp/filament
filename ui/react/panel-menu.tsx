@@ -12,7 +12,7 @@ import {
     useState,
 } from 'react'
 
-import type { SchemaComponent } from '../core/contract'
+import type { ActionGroupProps, SchemaComponent } from '../core/contract'
 import { ButtonScopeContext } from './action'
 import type { ButtonProps } from './button'
 import { ActionMenuContext, Dropdown } from './dropdown'
@@ -38,7 +38,7 @@ export function Avatar({
     return (
         <AvatarRoot className={`fi-avatar ${className}`} aria-hidden="true">
             {avatarUrl && <AvatarImage src={avatarUrl} alt="" />}
-            <AvatarFallback>{initials}</AvatarFallback>
+            <AvatarFallback data-initials={initials} />
         </AvatarRoot>
     )
 }
@@ -57,18 +57,26 @@ function wrapPopoverItem(trigger: ReactElement) {
 export function PanelMenu({
     trigger,
     indicator,
+    label,
     className,
     container,
+    placement = 'bottom-start',
     searchLabel,
+    header,
     before = [],
     groups,
     children,
 }: {
     trigger: ReactNode
     indicator?: ReactNode
+    /** The trigger's accessible name, when its content doesn't give one. */
+    label?: string
     className: string
     container?: HTMLElement | null
+    placement?: ActionGroupProps['dropdownPlacement']
     searchLabel?: string
+    /** Shown first, above the actions. */
+    header?: ReactNode
     before?: SchemaComponent[]
     groups: SchemaComponent[][]
     children?: ReactNode
@@ -86,18 +94,20 @@ export function PanelMenu({
     const hasBefore = hasItem(before)
     const triggerClass = `${className}-trigger`
 
+    // The header only repeats the trigger, so a menu without anything to choose stays closed.
     if (!children && !hasBefore && !sections.length) {
         return <span className={triggerClass}>{trigger}</span>
     }
 
     const control = (
-        <button type="button" className={triggerClass}>
+        <button type="button" className={triggerClass} aria-label={label}>
             {trigger}
             {indicator}
         </button>
     )
     const content = (
         <ButtonScopeContext.Provider value={{ inertia: true, color: 'gray' }}>
+            {header}
             {hasBefore && (
                 <div className="fi-dropdown-list">
                     <Schema schema={before} unwrapped />
@@ -118,7 +128,7 @@ export function PanelMenu({
                 trigger={control}
                 container={container}
                 className="fi-panel-menu"
-                placement="bottom-start"
+                placement={placement}
             >
                 {content}
             </Dropdown>

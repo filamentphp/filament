@@ -48,6 +48,8 @@ The remaining nested cases each change the setup. For `relationPage`, give cours
 
 The [tenant menu cases](tenant-menu.json) use the same memberships. The current tenant stays out of the switcher. The other tenant's link opens its home from the dashboard or its project index from a list. Search is explicitly enabled. The menu sorts settings before the switcher, hides an item, sorts help before terms and puts the POST action in its own group.
 
+The [user menu cases](user-menu.json) sign in Asha on a panel with sign-in and a profile page. The panel registers two groups: help, a hidden item and terms sorted after help, then settings sorted before zero. It then adds a POST action to the last group and relabels the sign-out item to `Leave` through its `logout` key. The profile link and settings come first, then help and terms, then the POST action and sign-out in the last group. The profile link leaves the menu on the profile page itself.
+
 `eagerLoads` groups projects by their owning organization in ID order, but scopes projects by sponsor. The same parent organizations appear on every request. Only the shared panel loads all three projects.
 
 `modifierMatches` lists the keys that match `id = 11 OR id = 12` on the builder passed to the resource's query modifier. Check that builder independently of the final results: Filament also restricts the outer query after the callback. For new model-backed features, exercise the same operation in both tenants and include a deliberately shared control.

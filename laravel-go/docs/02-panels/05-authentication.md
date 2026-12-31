@@ -295,26 +295,9 @@ Run a queue worker if you use an asynchronous queue. Use `EmailChangeVerificatio
 
 Listen for `filament.EmailChangeVerified[models.User]` after the change commits. Use `event.User` for the updated user and `event.PreviousEmail` for the old address.
 
-### Customizing the profile action
+### Customizing the profile link
 
-Protected panel pages display the profile link alongside the sign-out action when `Login()` is enabled. Use `ProfileAction()` to customize the link, keeping it a URL action without a modal:
-
-```go
-import (
-	"github.com/filamentphp/filament-laravel-go"
-
-	"app/models"
-)
-
-filament.NewPanel("app").
-	CanAccessPanel[models.User](true).
-	Profile().
-	ProfileAction(func(action *filament.Action) {
-		action.Label("My account")
-	})
-```
-
-Use `WithoutProfileAction()` to restore the default link without changing the profile page.
+Protected panel pages show a link to the profile in the [user menu](user-menu). See [customizing the profile link](user-menu#customizing-the-profile-link) to change it.
 
 ## Keeping application email routes
 
@@ -339,26 +322,9 @@ filament.NewPanel("projects").
 
 <DynamicSetting language="go" methods="RevealablePasswords()" expressions="none" />
 
-## Customizing the logout action
+## Customizing the logout link
 
-Use `LogoutAction()` to customize the sign-out button on protected pages and the email verification prompt:
-
-```go
-import (
-	"github.com/filamentphp/filament-laravel-go"
-
-	"app/models"
-)
-
-filament.NewPanel("projects").
-	Login[models.User]().
-	CanAccessPanel(true).
-	LogoutAction(func(action *filament.Action) {
-		action.Label("Leave projects")
-	})
-```
-
-Keep the logout action as a URL action. It can't call a server method, submit a form or open a modal or another surface.
+The [user menu](user-menu) holds the sign-out action on protected pages and the email verification prompt. See [customizing the logout link](user-menu#customizing-the-logout-link) to change it.
 
 ## Customizing the authentication pages
 

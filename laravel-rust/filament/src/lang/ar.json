@@ -1042,6 +1042,7 @@
     "filament-panels::layout.actions.logout.label": "تسجيل الخروج",
     "filament-panels::layout.actions.open_database_notifications.label": "عرض التنبيهات",
     "filament-panels::layout.actions.open_database_notifications.label_with_unread_count": "{1} الإشعارات، إشعار واحد غير مقروء|{2} الإشعارات، إشعاران غير مقروءين|[3,10] الإشعارات، :count إشعارات غير مقروءة|[11,*] الإشعارات، :count إشعاراً غير مقروء",
+    "filament-panels::layout.actions.open_user_menu.label": "قائمة المستخدم",
     "filament-panels::layout.actions.sidebar.close.label": "إغلاق قائمة التنقل",
     "filament-panels::layout.actions.sidebar.collapse.label": "طيّ القائمة الجانبية",
     "filament-panels::layout.actions.sidebar.expand.label": "توسيع القائمة الجانبية",

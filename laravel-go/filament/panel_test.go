@@ -158,7 +158,7 @@ func TestADirectFormKeepsThePageQueryAndLeavesSiblingMethodsAlone(t *testing.T) 
 	client.Get("/admin/welcome").AssertProp("page.methodsUrl", "/admin/welcome").AssertPropMissing("page.submitUrl")
 	client.Get(path).AssertInertia("filament/Page").AssertProp("page.methodsUrl", path).
 		AssertProp("page.schema.0.props.submitDirectly", true).AssertPropMissing("page.schema.1.props.submitDirectly").
-		AssertPropMissing("page.submitUrl").AssertPropMissing("page.simple").AssertPropMissing("panel.actions")
+		AssertPropMissing("page.submitUrl").AssertPropMissing("page.simple").AssertPropMissing("panel.userMenu")
 	direct := client.WithHeader("X-Filament-Form", "invitation%20%2B%20caf%C3%A9")
 	large := strings.Repeat("x", 260<<10)
 	direct.Upload(path, url.Values{"code": {large}, "other": {large}}).AssertStatus(http.StatusRequestEntityTooLarge)

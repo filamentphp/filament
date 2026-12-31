@@ -202,6 +202,7 @@ export const iconAliases = {
     'panels::topbar.close-sidebar-button': 'heroicon-o-x-mark',
     'panels::topbar.group.toggle-button': 'heroicon-m-chevron-down',
     'panels::topbar.open-sidebar-button': 'heroicon-o-bars-3',
+    'panels::user-menu.toggle-button': 'heroicon-o-chevron-up',
     'query-builder::add-rule-action': 'heroicon-m-plus',
     'query-builder::constraints.date': 'heroicon-m-calendar',
     'query-builder::constraints.text': 'heroicon-m-language',

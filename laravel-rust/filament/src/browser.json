@@ -591,6 +591,7 @@
     "filament-panels::global-search.results_label",
     "filament-panels::layout.actions.open_database_notifications.label",
     "filament-panels::layout.actions.open_database_notifications.label_with_unread_count",
+    "filament-panels::layout.actions.open_user_menu.label",
     "filament-panels::layout.actions.sidebar.close.label",
     "filament-panels::layout.actions.sidebar.collapse.label",
     "filament-panels::layout.actions.sidebar.expand.label",

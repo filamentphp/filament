@@ -12,7 +12,6 @@ use Filament\Models\Contracts\HasName;
 use Filament\Models\Contracts\HasTenants;
 use Filament\Page;
 use Filament\Resources\Pages\Page as ResourcePage;
-use Filament\Schema;
 use Illuminate\Database\Eloquent\Model;
 use LogicException;
 
@@ -107,21 +106,10 @@ trait HasTenantMenu
         foreach ($this->tenantMenuItemGroups as $group) {
             foreach ($group as $item) {
                 if ($item instanceof Action) {
-                    $this->validateTenantMenuItem($item);
+                    $this->validateMenuItem($item, 'Tenant menu');
                 }
             }
         }
-    }
-
-    private function validateTenantMenuItem(mixed $item): Action
-    {
-        if (! $item instanceof Action || ! $item->isUrlAction()) {
-            throw new LogicException('Tenant menu items must be URL actions without a modal.');
-        }
-
-        Schema::validate([(clone $item)->inMenu()]);
-
-        return $item;
     }
 
     public function getTenantName(Model $tenant): string
@@ -264,7 +252,7 @@ trait HasTenantMenu
                         $item = $context->evaluate($item);
                     }
 
-                    $item = $this->validateTenantMenuItem($item);
+                    $item = $this->validateMenuItem($item, 'Tenant menu');
                 }
 
                 $items[$item->getKey()] = $item;
@@ -282,22 +270,5 @@ trait HasTenantMenu
         }
 
         return $groups;
-    }
-
-    /**
-     * @param  array<int, list<Action>>  $items
-     * @return list<array<string, mixed>>
-     */
-    private function renderMenuItems(array $items): array
-    {
-        if ($items === []) {
-            return [];
-        }
-
-        ksort($items);
-        $actions = array_map(static fn (Action $action): Action => (clone $action)->inMenu(), array_merge(...$items));
-        $rendered = Schema::render($actions, app(Context::class));
-
-        return array_values(array_filter($rendered, static fn (array $item): bool => ! ($item['hidden'] ?? false)));
     }
 }

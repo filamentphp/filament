@@ -228,18 +228,18 @@ it('keeps the registration field rules when replacing the operation', function (
     $this->assertGuest();
 })->with([ReviewRegistration::class, ReplacementRegistration::class]);
 
-it('renders the configured `logoutAction()` on verification and protected pages only', function (): void {
+it('renders the configured sign-out item on verification and protected pages only', function (): void {
     Panel::make('projects')->login()->canAccessPanel(true)->registration()->emailVerification()
-        ->logoutAction(static fn (Action $action): Action => $action->label('Leave projects'))
+        ->userMenuItems(['logout' => static fn (Action $action): Action => $action->label('Leave projects')])
         ->register();
     Route::getRoutes()->refreshNameLookups();
 
     $login = $this->get('/projects/login')->assertOk()->viewData('page');
-    expect($login['props']['panel'])->not->toHaveKey('actions');
+    expect($login['props']['panel'])->not->toHaveKey('userMenu');
     $this->postJson('/projects/register', $this->registration)->assertRedirect('/projects/email-verification/prompt');
     $prompt = $this->get('/projects/email-verification/prompt')->assertOk()->viewData('page');
     expect($prompt['props']['panel']['navigation'])->toBe([])
-        ->and($prompt['props']['panel']['actions'][0]['props'])->toMatchArray([
+        ->and($prompt['props']['panel']['userMenu']['groups'][0][0]['props'])->toMatchArray([
             'label' => 'Leave projects',
             'postToUrl' => true,
             'url' => '/projects/logout',
@@ -248,7 +248,7 @@ it('renders the configured `logoutAction()` on verification and protected pages 
     $user = User::sole();
     $this->get(Notification::sent($user, VerifyEmail::class)->sole()->toMail($user)->actionUrl)->assertRedirect('/projects');
     $dashboard = $this->get('/projects/dashboard')->assertOk()->viewData('page');
-    expect($dashboard['props']['panel']['actions'])->toEqual($prompt['props']['panel']['actions']);
+    expect($dashboard['props']['panel']['userMenu'])->toEqual($prompt['props']['panel']['userMenu']);
 });
 
 it('lets the login page extend `authenticate()` and keep Laravel sign-in', function (): void {
@@ -340,7 +340,7 @@ it('verifies the application session without installing panel login or logout ro
     $this->get('/projects/dashboard?project=harbour')->assertRedirect('/projects/email-verification/prompt');
     $this->postJson('/projects/dashboard')->assertForbidden();
     $prompt = $this->get('/projects/email-verification/prompt')->assertOk()->viewData('page');
-    expect($prompt['props']['panel'])->not->toHaveKey('actions');
+    expect($prompt['props']['panel']['userMenu']['groups'])->toBe([]);
     $this->postJson($prompt['props']['page']['methodsUrl'], ['component' => 'resend', 'method' => 'action'])->assertOk();
 
     $link = Notification::sent($user, VerifyEmail::class)->sole()->toMail($user)->actionUrl;

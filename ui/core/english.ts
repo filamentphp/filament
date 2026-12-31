@@ -635,6 +635,7 @@ export const english: Record<string, string> = {
     "filament-panels::global-search.results_label": "Global search results",
     "filament-panels::layout.actions.open_database_notifications.label": "Notifications",
     "filament-panels::layout.actions.open_database_notifications.label_with_unread_count": "Notifications, :count unread",
+    "filament-panels::layout.actions.open_user_menu.label": "User menu",
     "filament-panels::layout.actions.sidebar.close.label": "Close navigation",
     "filament-panels::layout.actions.sidebar.collapse.label": "Collapse sidebar",
     "filament-panels::layout.actions.sidebar.expand.label": "Expand sidebar",

@@ -134,7 +134,6 @@ func TestAccountPagesRequireLoginAnExplicitDecisionAndTheirOwnSlugs(t *testing.T
 		{filament.NewPanel("staff").CanAccessPanel[panelUser](true).EmailVerification[profileMember](), "must name the panel's user type"},
 		{filament.NewPanel("staff").CanAccessPanel[panelUser](true).EmailVerification[panelUser]().Registration(), "require Login"},
 		{filament.NewPanel("staff").CanAccessPanel[panelUser](true).EmailVerification[panelUser]().PasswordReset(), "require Login"},
-		{filament.NewPanel("staff").CanAccessPanel[panelUser](true).EmailVerification[panelUser]().LogoutAction(func(*filament.Action) {}), "require Login"},
 		{filament.NewPanel("staff").Login[tenantMember]().CanAccessPanel(true).PasswordReset(), "mail.Recipient"},
 		{loginPanel("staff").CanAccessPanel(true).EmailVerification[profileMember](), "must name the panel's user type"},
 		{loginPanel("staff").EmailVerification[panelUser]().RequiresEmailVerification((func(*panelUser) bool)(nil)).CanAccessPanel(true), "non-nil condition"},
@@ -163,10 +162,10 @@ func TestPanelAccessCanUseTheApplicationSessionWithoutAccountRoutes(t *testing.T
 	client.Get("/staff/login").AssertNotFound()
 	client.Post("/staff/logout", nil).AssertNotFound()
 	member := client.ActingAs(&panelUser{Membership: "member"})
-	member.Get("/members/dashboard").AssertOK().AssertPropMissing("panel.actions")
+	member.Get("/members/dashboard").AssertOK().AssertProp("panel.userMenu.groups", []any{})
 	member.Get("/staff/dashboard").AssertForbidden()
 	member.PostJSON("/staff/dashboard", nil).AssertForbidden()
-	client.ActingAs(&panelUser{Membership: "staff"}).Get("/staff/dashboard").AssertOK().AssertPropMissing("panel.actions")
+	client.ActingAs(&panelUser{Membership: "staff"}).Get("/staff/dashboard").AssertOK().AssertProp("panel.userMenu.groups", []any{})
 }
 
 func TestEmailVerificationUsesTheApplicationSessionWithoutPanelLoginOrLogout(t *testing.T) {
@@ -193,7 +192,7 @@ func TestEmailVerificationUsesTheApplicationSessionWithoutPanelLoginOrLogout(t *
 	const prompt = "/projects/email-verification/prompt"
 	client.Get("/projects/dashboard?project=harbour").AssertRedirect(prompt)
 	client.PostJSON("/projects/dashboard", nil).AssertForbidden()
-	client.Get(prompt).AssertOK().AssertProp("page.title", "Verify your address").AssertProp("page.methodsUrl", prompt).AssertPropMissing("panel.actions")
+	client.Get(prompt).AssertOK().AssertProp("page.title", "Verify your address").AssertProp("page.methodsUrl", prompt).AssertProp("panel.userMenu.groups", []any{})
 	client.PostJSON(prompt, call("resend", "action", nil, nil)).AssertOK()
 	emails.AssertQueuedTimes[auth.VerificationEmail](1)
 	link, err := url.Parse(emails.Queued[auth.VerificationEmail]()[0].Mailable.URL)
@@ -203,7 +202,7 @@ func TestEmailVerificationUsesTheApplicationSessionWithoutPanelLoginOrLogout(t *
 	client.Get(link.RequestURI() + "&extra=1").AssertForbidden()
 	client.AssertDatabaseHas("panel_users", db.Values{"id": user.ID, "email_verified_at": nil})
 	client.Get(link.RequestURI()).AssertRedirect("/projects/dashboard?project=harbour")
-	client.Get("/projects/dashboard").AssertOK().AssertPropMissing("panel.actions")
+	client.Get("/projects/dashboard").AssertOK().AssertProp("panel.userMenu.groups", []any{})
 }
 
 func TestEmailVerificationRequiresTheSameAdmittedApplicationUserWithoutPanelLogin(t *testing.T) {
@@ -254,26 +253,6 @@ func TestEmailVerificationThrottlesResendsWithoutPanelLogin(t *testing.T) {
 	emails.AssertQueuedTimes[auth.VerificationEmail](6)
 }
 
-func TestLogoutActionsRequireAURLWithoutSurfaces(t *testing.T) {
-	for name, configure := range map[string]func(*filament.Action){
-		"blank": func(action *filament.Action) { action.URL(" ") },
-		"method": func(action *filament.Action) {
-			action.Action(filament.NewMethod(func(*filament.Context, struct{}) (string, error) { return "", nil }))
-		},
-		"submit":       func(action *filament.Action) { action.Submit() },
-		"modal":        func(action *filament.Action) { action.Modal(schemas.NewModal()) },
-		"confirmation": func(action *filament.Action) { action.RequiresConfirmation(true) },
-		"surface":      func(action *filament.Action) { action.Surface("details", schemas.NewModal()) },
-	} {
-		t.Run(name, func(t *testing.T) {
-			panel := loginPanel("staff").CanAccessPanel(true).LogoutAction(configure)
-			if err := startupError(panel); err == nil || !strings.Contains(err.Error(), "LogoutAction must be a URL action") {
-				t.Fatalf("got %v, want an invalid logout action error", err)
-			}
-		})
-	}
-}
-
 const (
 	authHeader = "page.schema.0.schema.0.schema.0"
 	authForm   = "page.schema.0.schema.0.schema.1"
@@ -281,9 +260,7 @@ const (
 
 func TestAccountPagesInheritTitlesAndKeepExplicitLabelsInEitherOrder(t *testing.T) {
 	panel := loginPanel("workspace").CanAccessPanel(true).Registration().PasswordReset().EmailVerification[panelUser]()
-	panel.LogoutAction(func(action *filament.Action) {
-		action.Label("Leave workspace").Color(filament.ColorDanger)
-	})
+	panel.UserMenuItems(filament.LogoutAction().Label("Leave workspace").Color(filament.ColorDanger))
 	panel.LoginPage(func(page *filament.LoginPage) {
 		page.Title("Enter")
 		page.Remember.Label("Keep me signed in")
@@ -307,7 +284,7 @@ func TestAccountPagesInheritTitlesAndKeepExplicitLabelsInEitherOrder(t *testing.
 	client.Get("/work/login").AssertInertia("filament/Page").AssertProp("page.simple", true).
 		AssertProp("page.title", "Enter").AssertProp("page.heading", "Enter").
 		AssertProp("page.methodsUrl", "/work/login").AssertPropMissing("page.submitUrl").
-		AssertPropMissing("page.submitData").AssertPropMissing("panel.actions").
+		AssertPropMissing("page.submitData").AssertPropMissing("panel.userMenu").
 		AssertProp("page.schema.0.schema.0.props.extraAttributes.class", "fi-simple-page-card").
 		AssertProp(authForm+".props.submitDirectly", true).
 		AssertProp(authHeader+".props.heading", "Enter").
@@ -328,8 +305,8 @@ func TestAccountPagesInheritTitlesAndKeepExplicitLabelsInEitherOrder(t *testing.
 		AssertProp("page.schema.0.props.heading", "Confirm your address").
 		AssertProp("page.schema.1.props.label", "Send again").
 		AssertPropMissing("page.schema.2").
-		AssertProp("panel.actions.0.props.url", "/work/logout").AssertProp("panel.actions.0.props.postToUrl", true).
-		AssertProp("panel.actions.0.props.label", "Leave workspace").AssertProp("panel.actions.0.props.color", "danger")
+		AssertProp("panel.userMenu.groups.0.0.props.url", "/work/logout").AssertProp("panel.userMenu.groups.0.0.props.postToUrl", true).
+		AssertProp("panel.userMenu.groups.0.0.props.label", "Leave workspace").AssertProp("panel.userMenu.groups.0.0.props.color", "danger")
 }
 
 func TestLoginTitleDoesNotOverrideAnExplicitHeadingOrSubmitLabel(t *testing.T) {
@@ -751,9 +728,9 @@ func TestPanelAccessIsCheckedBeforeLoginAndOnEveryRequest(t *testing.T) {
 	client.PostJSON("/staff/login", login).AssertInvalid("email").AssertGuest().AssertCookieMissing("remember_web")
 	client.PostJSON("/work/login", login).AssertRedirect("/work/dashboard?project=harbour").AssertAuthenticated().AssertCookiePresent("remember_web")
 	client.Get("/staff/dashboard").AssertForbidden()
-	client.Get("/work/dashboard").AssertOK().AssertProp("panel.actions.0.type", "button").AssertProp("panel.actions.0.key", "logout").
-		AssertProp("panel.actions.0.props.label", "Sign out").AssertProp("panel.actions.0.props.color", "gray").
-		AssertProp("panel.actions.0.props.url", "/work/logout").AssertProp("panel.actions.0.props.postToUrl", true)
+	client.Get("/work/dashboard").AssertOK().AssertProp("panel.userMenu.groups.0.0.key", "logout").
+		AssertProp("panel.userMenu.groups.0.0.props.label", "Sign out").AssertProp("panel.userMenu.groups.0.0.props.icon", "heroicon-arrow-left-end-on-rectangle").
+		AssertProp("panel.userMenu.groups.0.0.props.url", "/work/logout").AssertProp("panel.userMenu.groups.0.0.props.postToUrl", true)
 	client.Get("/work/welcome").AssertOK().AssertProp("page.simple", true)
 	client.PostJSON("/work/login", login).AssertForbidden()
 
@@ -876,7 +853,7 @@ func TestOnlyTheRequestingPanelCanApproveItsRegistrationVerificationAndReset(t *
 	client.Get(link.RequestURI()).AssertOK().AssertProp(authForm+".props.state.token", token).
 		AssertProp(authForm+".schema.3.type", "hidden").AssertProp(authForm+".schema.3.props.name", "token").
 		AssertProp(authForm+".schema.3.props.required", true).AssertPropMissing("page.submitData").
-		AssertProp("page.methodsUrl", "/account/password-reset/reset").AssertPropMissing("panel.actions").
+		AssertProp("page.methodsUrl", "/account/password-reset/reset").AssertPropMissing("panel.userMenu").
 		AssertProp(authForm+".props.state.email", form.Get("email")).
 		AssertProp(authForm+".schema.0.props.readOnly", true).
 		AssertProp(authForm+".schema.1.props.autofocus", true)

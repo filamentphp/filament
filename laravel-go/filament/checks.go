@@ -63,19 +63,8 @@ func (p *Panel) check(filesystems config.Filesystems, screens []authScreen) (map
 			list(at.problem("the data source record title attribute must be on the resource's own model"))
 		}
 	}
-	if !p.profile && (p.profileAction != nil || p.profilePage != nil || p.hasEmailChangeRoutes()) {
+	if !p.profile && (p.profilePage != nil || p.hasEmailChangeRoutes()) {
 		list(location{"panel", p.id}.problem("profile settings require Profile"))
-	}
-	if p.login || p.profile {
-		actions, err := resolveTree(p.actions, nil, resolveMode{})
-		if err != nil {
-			return nil, err
-		}
-		actionProblems, err := actions.check(location{"panel", p.id}, false)
-		if err != nil {
-			return nil, err
-		}
-		list(actionProblems...)
 	}
 	for _, screen := range screens {
 		pages = append(pages, screen.page)
@@ -90,9 +79,9 @@ func (p *Panel) check(filesystems config.Filesystems, screens []authScreen) (map
 	}
 	if p.login {
 		slugs["logout"] = 1
-	} else if p.registration || p.passwordReset || p.loginPage != nil || p.logoutAction != nil || p.registrationPage != nil ||
+	} else if p.registration || p.passwordReset || p.loginPage != nil || p.registrationPage != nil ||
 		p.requestPasswordResetPage != nil || p.resetPasswordPage != nil {
-		list(location{"panel", p.id}.problem("login page settings, Registration, PasswordReset and LogoutAction require Login"))
+		list(location{"panel", p.id}.problem("login page settings, Registration and PasswordReset require Login"))
 	} else if p.emailVerificationPage != nil && !p.verification {
 		list(location{"panel", p.id}.problem("EmailVerificationPage requires EmailVerification"))
 	}

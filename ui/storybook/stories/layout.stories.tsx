@@ -9,6 +9,7 @@ import { MethodsUrlContext } from '../node_modules/@filament-hq/ui/react/call-me
 import { PageHeader } from '../node_modules/@filament-hq/ui/react/page-header'
 import { PageContent } from '../node_modules/@filament-hq/ui/react/pages/page'
 import { SidebarNavigation } from '../node_modules/@filament-hq/ui/react/sidebar'
+import { UserMenu } from '../node_modules/@filament-hq/ui/react/user-menu'
 import {
     button,
     component,
@@ -148,6 +149,72 @@ export const TenantSwitcher: Story = {
                         ],
                     ]}
                 />
+            </div>
+        </div>
+    ),
+}
+
+const userMenu = {
+    name: 'Amira Haddad',
+    before: [
+        button(
+            'Profile',
+            { icon: 'heroicon-user-circle', url: '#profile' },
+            { key: 'profile' },
+        ),
+    ],
+    groups: [
+        [
+            button(
+                'Billing',
+                { icon: 'heroicon-banknotes', url: '#billing' },
+                { key: 'billing' },
+            ),
+        ],
+        [
+            button(
+                'Sign out',
+                {
+                    icon: 'heroicon-arrow-left-end-on-rectangle',
+                    url: '#logout',
+                    postToUrl: true,
+                },
+                { key: 'logout' },
+            ),
+        ],
+    ],
+}
+
+export const UserMenuPositions: Story = {
+    render: () => (
+        <div className="story-stack story-wide">
+            <div className="fi-topbar">
+                <div className="fi-topbar-start">
+                    <span className="fi-logo">Admin</span>
+                </div>
+                <div className="fi-topbar-end">
+                    <UserMenu {...userMenu} />
+                </div>
+            </div>
+            <div className="story-row">
+                {[false, true].map((collapsed) => (
+                    <aside
+                        key={String(collapsed)}
+                        className={
+                            collapsed
+                                ? 'fi-sidebar fi-main-sidebar'
+                                : 'fi-sidebar fi-main-sidebar fi-sidebar-open'
+                        }
+                    >
+                        <div className="fi-sidebar-footer">
+                            <UserMenu
+                                {...userMenu}
+                                sidebar
+                                collapsed={collapsed}
+                            />
+                        </div>
+                    </aside>
+                ))}
             </div>
         </div>
     ),

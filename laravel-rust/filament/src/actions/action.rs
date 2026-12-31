@@ -636,6 +636,7 @@ pub struct Action {
     #[cfg(feature = "database")]
     pub(super) bulk_handler: Option<crate::subject::Instance>,
     pub(crate) tenant_menu_page: Option<&'static str>,
+    pub(crate) user_menu_item: Option<&'static str>,
     component: CustomComponent,
     #[cfg(feature = "database")]
     pub(crate) retryable: bool,
@@ -806,6 +807,7 @@ impl Action {
             #[cfg(feature = "agents")]
             task: None,
             tenant_menu_page: None,
+            user_menu_item: None,
             label: default_label(&name).into(),
             #[cfg(feature = "database")]
             retryable: false,

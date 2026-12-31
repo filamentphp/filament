@@ -132,8 +132,9 @@ where
                 accounts.authorize(&user)
             })
             .after_save(complete_registration::<User>);
-        self.account_pages_mut().registration =
-            Some(Arc::new(move |form| form.persistence(mapping.clone())));
+        let accounts = self.account_pages_mut();
+        accounts.registration = Some(Arc::new(move |form| form.persistence(mapping.clone())));
+        accounts.user_identity.model();
         self
     }
 }

@@ -149,7 +149,7 @@ func TestWorkspaceRegistrationOpensTheProjectListAndRenamingKeepsTheURL(t *testi
 	member.Get("/workspace").AssertRedirect("/workspace/new")
 	page := member.Get("/workspace/new").AssertOK().
 		AssertProp("page.title", "Create workspace").
-		AssertProp("panel.actions.0.key", "logout")
+		AssertProp("panel.userMenu.groups.0.0.key", "logout")
 	response := member.PostJSON(page.Prop[string]("page.methodsUrl"), map[string]any{"name": "Harbour", "slug": "forged", "user_id": 0})
 	organization, err := model.Query[models.Organization]().WhereBelongsTo(&user, "user").Sole(client.Context())
 	if err != nil {

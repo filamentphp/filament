@@ -53,11 +53,10 @@ func (p *Panel) Profile() *Panel {
 	return p.SimpleProfilePage(true)
 }
 
-// WithoutProfile removes the profile page, its action and email change routes.
+// WithoutProfile removes the profile page, its link and email change routes.
 func (p *Panel) WithoutProfile() *Panel {
 	p.profile = false
 	p.profilePage = nil
-	p.profileAction = nil
 
 	return p.EmailChangeVerification(false)
 }
@@ -81,20 +80,6 @@ func (p *Panel) ProfilePage(configure func(*ProfilePage)) *Panel {
 // SimpleProfilePage switches between the centered page and the panel layout.
 func (p *Panel) SimpleProfilePage(condition bool) *Panel {
 	p.simpleProfilePage = condition
-
-	return p
-}
-
-// ProfileAction customizes the link on protected panel pages.
-func (p *Panel) ProfileAction(configure func(*Action)) *Panel {
-	p.profileAction = configure
-
-	return p
-}
-
-// WithoutProfileAction restores the default profile link.
-func (p *Panel) WithoutProfileAction() *Panel {
-	p.profileAction = nil
 
 	return p
 }
@@ -215,7 +200,7 @@ func (a *PanelLogin[U]) registerProfileRoutes(route *routing.Router, screen auth
 		if err != nil {
 			return web.Fail(err)
 		}
-		view := pageView{url: methodsURL(r, scope), actions: a.logoutOnly}
+		view := pageView{url: methodsURL(r, scope)}
 		if !page.simple && !a.HasTenancy() {
 			view.current = page
 		}

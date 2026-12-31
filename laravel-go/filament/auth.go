@@ -23,6 +23,7 @@ import (
 type panelAuthentication interface {
 	checkAuth() []error
 	currentUser(context.Context) any
+	userMenuIdentity(context.Context) *userMenuProps
 	queuedRequester(context.Context, ActionReceiptIdentity) (context.Context, auth.Authenticatable, error)
 	resourceToolUser(context.Context) (func(context.Context) (context.Context, error), error)
 	// userName returns the display name of a stored user, or nil when they no longer exist.
@@ -111,14 +112,6 @@ func (a *PanelLogin[U]) RequiresEmailVerification[V bool | func(*U) bool](condit
 // LoginPage customizes the page enabled by [Panel.Login].
 func (p *Panel) LoginPage(configure func(*LoginPage)) *Panel {
 	p.loginPage = configure
-
-	return p
-}
-
-// LogoutAction customizes the sign-out URL action on protected pages and
-// the email verification prompt. It cannot open a modal or another surface.
-func (p *Panel) LogoutAction(configure func(*Action)) *Panel {
-	p.logoutAction = configure
 
 	return p
 }
@@ -535,12 +528,7 @@ func (a *PanelLogin[U]) loginDestination(r *web.Request, user *U) (string, error
 
 func (a *PanelLogin[U]) show(screen authScreen) web.Handler {
 	return func(r *web.Request) *web.Response {
-		view := pageView{url: a.url(screen.page)}
-		if screen.name == "verifyEmail" || screen.name == "setup" || screen.name == "challenge" && auth.Check(r) {
-			view.actions = a.logoutOnly
-		}
-
-		return a.renderPage(r, screen.page, view)
+		return a.renderPage(r, screen.page, pageView{url: a.url(screen.page)})
 	}
 }
 

@@ -39,14 +39,14 @@ beforeEach(function (): void {
     $this->withHeader('X-Filament-Form', 'form');
 });
 
-it('rechecks profile page access before saving and hides the profile action', function (): void {
+it('rechecks profile page access before saving and hides the profile link', function (): void {
     Panel::make('account')->canAccessPanel(true)->profile(EditProfile::make()->authorizeAccess(
         static fn (ProfileMember $user): Response => $user->is_admin ? Response::denyAsNotFound() : Response::allow(),
     ))->register();
     $url = $this->get('/account/profile', ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
     $this->member->is_admin = true;
 
-    $this->get('/account/dashboard', ['X-Inertia' => 'true'])->assertJsonMissingPath('props.panel.actions');
+    $this->get('/account/dashboard', ['X-Inertia' => 'true'])->assertJsonPath('props.panel.userMenu.before', []);
     $this->get('/account/profile')->assertNotFound();
     $this->postJson($url, ['name' => 'Jo'])->assertNotFound();
 });
@@ -168,10 +168,10 @@ it('keeps the profile independent of tenant selection and respects the full layo
     expect($this->member->refresh()->name)->toBe('Jo');
 });
 
-it('offers the profile action only on protected pages and rejects a different account on save', function (): void {
-    Panel::make('app')->canAccessPanel(true)->profile()->profileAction(static fn (Action $action): Action => $action->label('My details'))->pages([Page::make('dashboard')])->register();
-    $this->get('/app/dashboard', ['X-Inertia' => 'true'])->assertOk()->assertJsonPath('props.panel.actions.0.props.label', 'My details')->assertJsonPath('props.panel.actions.0.props.url', '/app/profile');
-    $this->get('/app/profile', ['X-Inertia' => 'true'])->assertOk()->assertJsonMissingPath('props.panel.actions');
+it('offers the profile link only on protected pages and rejects a different account on save', function (): void {
+    Panel::make('app')->canAccessPanel(true)->profile()->userMenuItems(['profile' => static fn (Action $action): Action => $action->label('My details')])->pages([Page::make('dashboard')])->register();
+    $this->get('/app/dashboard', ['X-Inertia' => 'true'])->assertOk()->assertJsonPath('props.panel.userMenu.before.0.props.label', 'My details')->assertJsonPath('props.panel.userMenu.before.0.props.url', '/app/profile');
+    $this->get('/app/profile', ['X-Inertia' => 'true'])->assertOk()->assertJsonPath('props.panel.userMenu.before', []);
 
     $other = $this->member->replicate();
     $other->email = 'other@example.com';
@@ -210,11 +210,11 @@ it('does not reapply email mutators to an untouched verified address', function 
         ->and($this->member->email_verified_at)->not->toBeNull();
 });
 
-it('removes an inherited profile, its action and verification routes', function (): void {
-    $panel = Panel::make('private')->canAccessPanel(true)->profile()->profileAction(static fn (Action $action): Action => $action->label('Me'))->emailChangeVerification()->profile(false);
+it('removes an inherited profile, its link and verification routes', function (): void {
+    $panel = Panel::make('private')->canAccessPanel(true)->profile()->userMenuItems(['profile' => static fn (Action $action): Action => $action->label('Me')])->emailChangeVerification()->profile(false);
     $panel->pages([Page::make('dashboard')])->register();
     $this->get('/private/profile')->assertNotFound();
-    $this->get('/private/dashboard', ['X-Inertia' => 'true'])->assertOk()->assertJsonMissingPath('props.panel.actions');
+    $this->get('/private/dashboard', ['X-Inertia' => 'true'])->assertOk()->assertJsonPath('props.panel.userMenu.before', []);
     expect($panel->getProfileUrl())->toBeNull()->and($panel->hasEmailChangeVerification())->toBeFalse();
 });
 

@@ -7,6 +7,11 @@
     & > img {
         @apply size-full object-cover;
     }
+
+    /* Drawn like an image, so the initials don't compete with the trigger's accessible name. */
+    & > [data-initials]::before {
+        content: attr(data-initials);
+    }
 }
 
 .fi-dropdown-panel.fi-panel-menu {
@@ -101,4 +106,85 @@
 
 .fi-tenant-menu-empty {
     @apply text-fi-muted p-fi-item text-center;
+}
+
+.fi-user-menu {
+    @apply min-w-0;
+}
+
+.fi-user-menu-trigger {
+    @apply gap-fi-control-gap text-fi-text flex shrink-0 items-center rounded-full text-start;
+
+    border: 0;
+    padding: 0;
+    background: transparent;
+    font-family: inherit;
+    font-weight: var(--font-weight-medium, 500);
+    cursor: pointer;
+
+    &:focus-visible {
+        outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+        outline-offset: var(--fi-focus-offset);
+    }
+}
+
+/* At the foot of the sidebar, the trigger reads like a navigation item with the user's name. */
+.fi-sidebar-footer .fi-user-menu-trigger {
+    @apply rounded-fi w-full px-2 py-1;
+
+    min-height: var(--fi-control-min-height);
+    transition: background-color var(--fi-motion-duration)
+        var(--fi-motion-easing);
+
+    &:hover,
+    &[data-open] {
+        background-color: var(--fi-hover-fill);
+    }
+
+    & > .fi-user-menu-toggle-icon {
+        @apply text-fi-muted ms-auto shrink-0;
+    }
+}
+
+.fi-main-sidebar:not(.fi-sidebar-open) .fi-user-menu-trigger {
+    @apply justify-center;
+}
+
+.fi-user-menu-trigger-text {
+    @apply min-w-0 truncate;
+}
+
+/* The avatar overhangs like the tenant images so the name lines up with the item labels. */
+.fi-user-menu-header {
+    @apply p-fi-item gap-fi-control-gap flex min-w-0 items-center;
+
+    font-weight: var(--font-weight-semibold, 600);
+
+    & .fi-user-avatar {
+        @apply size-6;
+
+        margin-inline: -0.125rem;
+    }
+}
+
+.fi-user-menu-header-name {
+    @apply min-w-0 wrap-anywhere;
+}
+
+.fi-sidebar-footer {
+    @apply sticky bottom-0 mt-auto;
+
+    padding: calc(var(--fi-page-padding) / 2) var(--fi-page-padding);
+    border-top: var(--fi-border-width) solid var(--fi-divider-color);
+    background-color: inherit;
+}
+
+.fi-main-sidebar:not(.fi-sidebar-open) > .fi-sidebar-footer {
+    @apply px-3;
+}
+
+.fi-simple-user-menu-ctn {
+    @apply flex justify-end;
+
+    padding: var(--fi-page-padding) var(--fi-page-padding) 0;
 }

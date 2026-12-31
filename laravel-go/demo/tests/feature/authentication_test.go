@@ -32,7 +32,7 @@ func TestTheDemoAdminReturnsToTheRequestedPageAndSharesTheLoginAcrossPanels(t *t
 	client.Get("/admin/profile").AssertOK().AssertProp("page.simple", true).
 		AssertProp("page.schema.0.schema.0.schema.1.props.state.email", "admin@example.com")
 	client.Get("/app/dashboard").AssertOK()
-	client.Get("/account/dashboard").AssertOK().AssertProp("panel.actions.0.props.url", "/account/profile")
+	client.Get("/account/dashboard").AssertOK().AssertProp("panel.userMenu.before.0.props.url", "/account/profile")
 	client.Get("/account/profile").AssertOK().AssertPropMissing("page.simple").
 		AssertProp("page.schema.0.schema.0.props.state.email", "admin@example.com")
 	client.Post("/admin/logout", nil).AssertRedirect("/admin/login").AssertGuest()
@@ -143,7 +143,7 @@ func TestRegistrationAndSignedVerificationReturnToTheWorkspace(t *testing.T) {
 	client.Get("/account/register").AssertProp(section+".schema.1.schema.0.props.label", "Full name")
 	form := url.Values{"name": {"Asha"}, "email": {"asha@example.com"}, "password": {"example password"}, "password_confirmation": {"example password"}}
 	client.Post("/account/register", form).AssertAuthenticated().AssertRedirect("/account/email-verification/prompt").
-		AssertProp("page.methodsUrl", "/account/email-verification/prompt").AssertProp("panel.actions.0.props.url", "/account/logout").
+		AssertProp("page.methodsUrl", "/account/email-verification/prompt").AssertProp("panel.userMenu.groups.0.0.props.url", "/account/logout").
 		AssertProp("page.schema.0.type", "center").
 		AssertProp("page.schema.0.schema.0.type", "simple-header").
 		AssertProp("page.schema.0.schema.1.schema.0.key", "resend").

@@ -31,7 +31,7 @@ func TestProfileRequiresAnAccessDecisionAndItsOwnSlugAndURLAction(t *testing.T) 
 	}{
 		{filament.NewPanel("staff").Profile(), "explicit CanAccessPanel"},
 		{filament.NewPanel("staff").CanAccessPanel[panelUser](true).Profile().Pages(filament.NewPage("profile")), "same slug"},
-		{loginPanel("staff").CanAccessPanel(true).Profile().ProfileAction(func(action *filament.Action) { action.Submit() }), "ProfileAction must be a URL action"},
+		{loginPanel("staff").CanAccessPanel(true).Profile().UserMenuItems(filament.ProfileAction().Submit()), "user menu items must be URL actions"},
 		{loginPanel("staff").CanAccessPanel(true).EmailChangeVerification(true), "require Profile"},
 		{loginPanel("staff").EmailChangeVerification((func(*panelUser) bool)(nil)).CanAccessPanel(true).Profile(), "non-nil condition"},
 	} {
@@ -121,7 +121,7 @@ func TestRegistrationAndProfileAcceptPointerEmailAndPasswordFields(t *testing.T)
 
 func TestProfileUsesTheApplicationAccountAndSavesAdditionalFieldsWithoutUpdatingCredentials(t *testing.T) {
 	panel := filament.NewPanel("staff").Middleware(auth.Session[panelUser]{}).CanAccessPanel[panelUser](true).Profile().
-		WithoutProfileAction().ProfileAction(func(action *filament.Action) { action.Label("My details") }).ProfilePage(func(page *filament.ProfilePage) {
+		UserMenuItems(filament.ProfileAction().Label("My details")).ProfilePage(func(page *filament.ProfilePage) {
 		page.Title("My account")
 		page.RedirectURL(func(*filament.Context) (string, error) { panic("removed redirect") }).WithoutRedirectURL()
 		page.Form.Schema(filament.NewSchema(page.Email, page.Name, page.Password, page.PasswordConfirmation, page.CurrentPassword, forms.NewTextInput("timezone").Required(true)).Columns(2))
@@ -135,8 +135,9 @@ func TestProfileUsesTheApplicationAccountAndSavesAdditionalFieldsWithoutUpdating
 	client.Get("/other/profile").AssertNotFound()
 	user := profileUser(t, client, "asha@example.com")
 	member := client.ActingAs(&user)
-	member.Get("/staff/dashboard").AssertProp("panel.actions.0.props.label", "My details").AssertProp("panel.actions.0.props.url", "/staff/profile").AssertPropMissing("panel.actions.1")
-	page := member.Get("/staff/profile").AssertOK().AssertPropMissing("panel.actions").AssertProp("page.simple", true).
+	member.Get("/staff/dashboard").AssertProp("panel.userMenu.before.0.props.label", "My details").AssertProp("panel.userMenu.before.0.props.url", "/staff/profile").
+		AssertPropMissing("panel.userMenu.before.1").AssertProp("panel.userMenu.groups", []any{})
+	page := member.Get("/staff/profile").AssertOK().AssertProp("panel.userMenu.before", []any{}).AssertProp("page.simple", true).
 		AssertProp("page.title", "My account").AssertProp(authForm+".props.state.name", "Asha").AssertProp(authForm+".props.state.password", nil).
 		AssertProp(authForm+".props.state.original_email", user.Email).AssertProp(authForm+".props.state.timezone", user.Timezone).
 		AssertProp(authForm+".schemaLayout.columns.lg", 2).AssertProp(authForm+".schema.0.props.name", "email").
@@ -159,15 +160,15 @@ func TestProfileUsesTheApplicationAccountAndSavesAdditionalFieldsWithoutUpdating
 	client.AssertDatabaseHas("panel_users", db.Values{"id": user.ID, "name": "Sam", "timezone": "Europe/Paris", "membership": "staff", "password": user.Password})
 }
 
-func TestRestoringTheDefaultProfileLinkKeepsTheCustomPageAndRedirect(t *testing.T) {
+func TestTheDefaultProfileLinkKeepsTheCustomPageTitleAndRedirect(t *testing.T) {
 	panel := loginPanel("staff").CanAccessPanel(true).Profile().ProfilePage(func(page *filament.ProfilePage) {
 		page.Title("My account")
 		page.WithoutRedirectURL().RedirectURL("/staff/dashboard")
-	}).ProfileAction(func(*filament.Action) { panic("removed action") }).WithoutProfileAction()
+	})
 	client := newClient(t, panel).WithoutRedirects()
 	user := profileUser(t, client, "asha@example.com")
 	member := client.ActingAs(&user)
-	member.Get("/staff/dashboard").AssertOK().AssertProp("panel.actions.0.props.label", "My account").AssertProp("panel.actions.0.props.url", "/staff/profile")
+	member.Get("/staff/dashboard").AssertOK().AssertProp("panel.userMenu.before.0.props.label", "My account").AssertProp("panel.userMenu.before.0.props.url", "/staff/profile")
 	endpoint := member.Get("/staff/profile").AssertOK().Prop[string]("page.methodsUrl")
 	member.PostJSON(endpoint, map[string]any{"name": "Jo", "email": user.Email}).AssertRedirect("/staff/dashboard")
 }
@@ -211,7 +212,7 @@ func TestProfileMethodsKeepTheOriginalQueryForOrdinaryFormsAndRealtimeUpdates(t 
 	member.PostJSON(methods, map[string]any{"name": "Jo", "email": user.Email}).AssertRedirect(path)
 }
 
-func TestProfileRechecksPageAccessBeforeSavingAndOmitsTheDeniedAction(t *testing.T) {
+func TestProfileRechecksPageAccessBeforeSavingAndOmitsTheDeniedLink(t *testing.T) {
 	allowed := true
 	panel := filament.NewPanel("account").CanAccessPanel[panelUser](true).Profile().ProfilePage(func(page *filament.ProfilePage) {
 		page.AuthorizeAccess(func(*filament.Context) error {
@@ -225,10 +226,10 @@ func TestProfileRechecksPageAccessBeforeSavingAndOmitsTheDeniedAction(t *testing
 	client := newClient(t, panel).WithoutRedirects()
 	user := profileUser(t, client, "asha@example.com")
 	member := client.ActingAs(&user)
-	member.Get("/account/dashboard").AssertOK().AssertProp("panel.actions.0.key", "profile")
+	member.Get("/account/dashboard").AssertOK().AssertProp("panel.userMenu.before.0.key", "profile")
 	endpoint := member.Get("/account/profile").AssertOK().Prop[string]("page.methodsUrl")
 	allowed = false
-	member.Get("/account/dashboard").AssertOK().AssertPropMissing("panel.actions")
+	member.Get("/account/dashboard").AssertOK().AssertProp("panel.userMenu.before", []any{})
 	member.Get("/account/profile").AssertNotFound()
 	member.WithHeader("X-Filament-Form", "form").PostJSON(endpoint, map[string]any{"name": "Jo", "email": user.Email}).AssertNotFound()
 	client.AssertDatabaseHas("panel_users", db.Values{"id": user.ID, "name": user.Name})
@@ -242,7 +243,7 @@ func TestProfileKeepsTheFullLayoutWithoutRequiringATenant(t *testing.T) {
 	member := client.ActingAs(&user)
 	member.Get("/account/profile").AssertOK().AssertProp(authForm+".props.state.name", user.Name)
 	page := member.Get("/team/profile").AssertOK().AssertPropMissing("page.simple").AssertPropMissing("panel.navigation.0").
-		AssertProp("panel.actions.0.key", "logout").AssertProp("page.schema.0.schema.0.props.state.email", user.Email)
+		AssertProp("panel.userMenu.before", []any{}).AssertProp("panel.userMenu.groups.0.0.key", "logout").AssertProp("page.schema.0.schema.0.props.state.email", user.Email)
 	member.PostJSON(page.Prop[string]("page.methodsUrl"), map[string]any{"name": "Jo", "email": user.Email}).AssertRedirect("/team/profile")
 	client.AssertDatabaseHas("panel_users", db.Values{"id": user.ID, "name": "Jo"})
 }
@@ -252,9 +253,9 @@ func TestProfileChecksTheCurrentPasswordAndConfirmationAndKeepsTheSession(t *tes
 	user := profileUser(t, client, "asha@example.com")
 	client.Get("/staff/profile").AssertRedirect("/staff/login")
 	client.PostJSON("/staff/login", map[string]any{"email": user.Email, "password": "old password"}).AssertRedirect("/staff/profile")
-	client.Get("/staff/dashboard").AssertProp("panel.actions.0.key", "profile").AssertProp("panel.actions.1.key", "logout")
+	client.Get("/staff/dashboard").AssertProp("panel.userMenu.before.0.key", "profile").AssertProp("panel.userMenu.groups.0.0.key", "logout")
 	page := client.Get("/staff/profile").AssertOK().AssertPropMissing("page.simple").AssertProp("panel.navigation.0.items.0.url", "/staff/dashboard").
-		AssertProp("panel.actions.0.key", "logout").AssertProp("page.schema.0.schema.0.props.state.email", user.Email)
+		AssertProp("panel.userMenu.before", []any{}).AssertProp("panel.userMenu.groups.0.0.key", "logout").AssertProp("page.schema.0.schema.0.props.state.email", user.Email)
 	endpoint := page.Prop[string]("page.methodsUrl")
 	form := map[string]any{"name": "Sam", "email": user.Email, "password": "new password"}
 	client.PostJSON(endpoint, form).AssertInvalid("password_confirmation", "current_password")

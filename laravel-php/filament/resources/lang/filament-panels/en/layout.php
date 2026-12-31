@@ -9,6 +9,9 @@ return [
             'label' => 'Notifications',
             'label_with_unread_count' => 'Notifications, :count unread',
         ],
+        'open_user_menu' => [
+            'label' => 'User menu',
+        ],
         'sidebar' => [
             'close' => [
                 'label' => 'Close navigation',

@@ -12,7 +12,13 @@ import {
     DialogTrigger,
 } from '@ui-sdk/react/dialog'
 import { MenuGroup, MenuGroupLabel } from '@ui-sdk/react/menu'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import {
+    type ReactNode,
+    useEffect,
+    useLayoutEffect,
+    useRef,
+    useState,
+} from 'react'
 
 import type { NavigationGroup, Panel } from '../core/contract'
 import { Dropdown } from './dropdown'
@@ -177,15 +183,23 @@ export function SidebarNavigation({
             .closest('.fi-layout')
             ?.querySelector<HTMLElement>('.fi-topbar-ctn')
         if (!topbar) return
+        const footer = sidebar.parentElement?.querySelector<HTMLElement>(
+            ':scope > .fi-sidebar-footer',
+        )
         const measure = () => {
             sidebar.style.setProperty(
                 '--topbar-height',
                 `${topbar.offsetHeight}px`,
             )
+            sidebar.style.setProperty(
+                '--sidebar-footer-height',
+                `${footer?.offsetHeight ?? 0}px`,
+            )
         }
         measure()
         const observer = new ResizeObserver(measure)
         observer.observe(topbar)
+        if (footer) observer.observe(footer)
 
         // Wait for the stored group preferences before locating the current page.
         const frame = requestAnimationFrame(() => {
@@ -224,9 +238,11 @@ export function SidebarNavigation({
 export function MobileSidebar({
     panel,
     container,
+    footer,
 }: {
     panel: Panel
     container: HTMLElement | null
+    footer?: ReactNode
 }) {
     const t = useTranslations()
     const [state, setState] = useState<'open' | 'closed' | 'navigated'>(
@@ -289,6 +305,7 @@ export function MobileSidebar({
                     </DialogClose>
                 </header>
                 <SidebarNavigation panel={panel} />
+                {footer && <div className="fi-sidebar-footer">{footer}</div>}
             </DialogContent>
         </Dialog>
     )

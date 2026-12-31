@@ -63,8 +63,7 @@ type Panel struct {
 	profile                  bool
 	simpleProfilePage        bool
 	profilePage              func(*ProfilePage)
-	profileAction            func(*Action)
-	profileActionPage        *Page
+	editProfilePage          *Page
 	emailChangeVerification  *Prop[bool]
 	emailChangePrefix        string
 	emailChangeSlug          string
@@ -75,9 +74,7 @@ type Panel struct {
 	requiresVerification     *bool
 	revealablePasswords      Prop[bool]
 	loginPage                func(*LoginPage)
-	logoutAction             func(*Action)
-	actions                  *Schema
-	logoutOnly               *Schema
+	userMenu                 userMenuSettings
 	registrationPage         func(*RegistrationPage)
 	requestPasswordResetPage func(*RequestPasswordResetPage)
 	resetPasswordPage        func(*ResetPasswordPage)
@@ -426,34 +423,14 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		screens, registerAuthRoutes = p.auth.authScreens(cmp.Or(p.brandName, app.Config().App.Name))
 	}
 	var profileScreen authScreen
-	var actions []Component
 	for _, screen := range screens {
 		if screen.name == "profile" {
 			profileScreen = screen
-			p.profileActionPage = screen.page
-			profile := NewAction("profile").Label(func(ctx *Context) (string, error) { return screen.page.localizedTitle(ctx), nil }).Color(ColorGray).URL(p.ProfileURL())
-			if p.profileAction != nil {
-				p.profileAction(profile)
-			}
-			if !isPanelURLAction(profile) {
-				return location{"panel", p.id}.problem("ProfileAction must be a URL action without a modal or other surfaces")
-			}
-			actions = append(actions, profile)
+			p.editProfilePage = screen.page
 		}
 	}
-	if p.login {
-		logout := NewAction("logout").Label(translated("filament-panels::layout.actions.logout.label")).Color(ColorGray).URL(p.authURL("logout")).PostToURL(true)
-		if p.logoutAction != nil {
-			p.logoutAction(logout)
-		}
-		if !isPanelURLAction(logout) {
-			return location{"panel", p.id}.problem("LogoutAction must be a URL action without a modal or other surfaces")
-		}
-		p.logoutOnly = NewSchema(logout)
-		actions = append(actions, logout)
-	}
-	if len(actions) > 0 {
-		p.actions = NewSchema(actions...)
+	if err := p.bootUserMenu(); err != nil {
+		return err
 	}
 	uploadLimits, err := p.check(app.Config().Filesystems, screens)
 	if err != nil {
@@ -519,7 +496,7 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 			// Inertia renders the root view with the request this middleware
 			// passes on, so filamentVite reads the panel's assets from it.
 			pageRoute.Middleware(assets).Get(url, func(r *web.Request) *web.Response {
-				return p.renderPage(r, page, pageView{url: methodsURL(r, tenantSignature(r)), current: page, actions: p.actions})
+				return p.renderPage(r, page, pageView{url: methodsURL(r, tenantSignature(r)), current: page})
 			}).Name(pageName)
 
 			// A method request holds a form's state, which needs far less
@@ -745,7 +722,7 @@ type panelProps struct {
 	RealtimeNavigation     []*realtimeSubscription    `json:"realtimeNavigationBadges,omitempty"`
 	GlobalSearch           *globalSearchProps         `json:"globalSearch,omitempty"`
 	Agent                  *agentProps                `json:"agent,omitempty"`
-	Actions                []wireNode                 `json:"actions,omitempty"`
+	UserMenu               *userMenuProps             `json:"userMenu,omitempty"`
 
 	TopNavigation                    bool              `json:"topNavigation,omitzero"`
 	SidebarCollapsibleOnDesktop      bool              `json:"sidebarCollapsibleOnDesktop,omitzero"`
@@ -757,7 +734,6 @@ type panelProps struct {
 type pageView struct {
 	url     string
 	current *Page
-	actions *Schema
 }
 
 func (p *Panel) renderPage(r *web.Request, page *Page, view pageView) *web.Response {
@@ -822,25 +798,9 @@ func (p *Panel) renderPage(r *web.Request, page *Page, view pageView) *web.Respo
 			}
 		}
 	}
-	if view.actions == p.actions && p.profileActionPage != nil {
-		allowed, err := p.profileActionPage.CanAccess(ctx)
-		if err != nil {
-			return web.Fail(err)
-		}
-		if !allowed {
-			view.actions = p.logoutOnly
-		}
-	}
-	if view.actions != nil {
-		state := NewFormState(nil)
-		resolved, err := resolveTree(view.actions, nil, resolveMode{live: true, ctx: ctx, state: state})
-		if err != nil {
-			return web.Fail(err)
-		}
-		panel.Actions, err = resolved.renderRoots(ctx, state)
-		if err != nil {
-			return web.Fail(err)
-		}
+	panel.UserMenu, err = p.userMenuProps(newContext(ctx, nil), view.current)
+	if err != nil {
+		return web.Fail(err)
 	}
 
 	var pending []popup

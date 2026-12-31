@@ -3,7 +3,6 @@
 namespace Filament\Panel\Concerns;
 
 use Closure;
-use Filament\Actions\Action;
 use Filament\Auth\MultiFactor\Authentication;
 use Filament\Auth\Pages\AuthPage;
 use Filament\Auth\Pages\EmailVerification\EmailVerificationPrompt;
@@ -15,9 +14,7 @@ use Filament\Context;
 use Filament\Forms\Components\TextInput;
 use Filament\Http\AuthenticatePanel;
 use Filament\Http\MethodController;
-use Filament\Localization;
 use Filament\Panel;
-use Filament\Schema;
 use Filament\Subject\SubjectScope;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
@@ -41,38 +38,6 @@ trait HasAuth
     protected bool | Closure $isEmailVerificationRequired = false;
 
     protected bool | Closure $arePasswordsRevealable = true;
-
-    protected ?Action $logoutAction = null;
-
-    /** @var (Closure(Action): (Action | null | void)) | null */
-    protected ?Closure $modifyLogoutActionUsing = null;
-
-    /** @param (Closure(Action): (Action | null | void)) | null $callback */
-    public function logoutAction(?Closure $callback): static
-    {
-        $this->modifyLogoutActionUsing = $callback;
-
-        return $this;
-    }
-
-    protected function makeLogoutAction(): Action
-    {
-        $action = Action::make('logout')
-            ->label(static fn (): string => Localization::get('filament-panels::layout.actions.logout.label'))
-            ->color('gray')
-            ->url($this->authUrl('logout'))
-            ->postToUrl();
-
-        if ($this->modifyLogoutActionUsing !== null) {
-            $result = ($this->modifyLogoutActionUsing)($action);
-
-            if ($result instanceof Action) {
-                return $result;
-            }
-        }
-
-        return $action;
-    }
 
     /** @param Login | class-string<Login> | bool | null $action */
     public function login(Login | string | bool | null $action = Login::class): static
@@ -225,8 +190,8 @@ trait HasAuth
         $this->validateMultiFactorAuthentication();
 
         if (! isset($this->authPages['login'])) {
-            if (array_diff(array_keys($this->authPages), ['verifyEmail', 'setup', 'challenge']) !== [] || $this->modifyLogoutActionUsing !== null) {
-                throw new LogicException("Panel [{$this->id}] needs `login()` to use `registration()`, `passwordReset()` or `logoutAction()`.");
+            if (array_diff(array_keys($this->authPages), ['verifyEmail', 'setup', 'challenge']) !== []) {
+                throw new LogicException("Panel [{$this->id}] needs `login()` to use `registration()` or `passwordReset()`.");
             }
 
             if ($this->authPages === [] && $this->isMultiFactorAuthenticationRequired === false) {
@@ -256,13 +221,6 @@ trait HasAuth
         $slugs = [];
 
         if (isset($this->authPages['login'])) {
-            $this->logoutAction = $this->makeLogoutAction();
-            Schema::validate([$this->logoutAction]);
-
-            if (! $this->logoutAction->isUrlAction()) {
-                throw new LogicException("Panel [{$this->id}] needs a URL action without a modal for `logoutAction()`.");
-            }
-
             $slugs['logout'] = true;
         }
 
@@ -347,7 +305,7 @@ trait HasAuth
         $page = $this->resolveAuthPage($screen);
         $page->getAccessAuthorizationResponse()->authorize();
 
-        return $this->renderPage($request, $page, $this->authUrl($screen), $this->getProps(null, showActions: $user !== null));
+        return $this->renderPage($request, $page, $this->authUrl($screen), $this->getProps(null, showUserMenu: $user !== null));
     }
 
     /** @internal */

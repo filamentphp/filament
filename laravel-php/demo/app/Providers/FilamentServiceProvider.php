@@ -81,6 +81,7 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
+use Filament\UserMenuPosition;
 use Illuminate\Container\Attributes\CurrentUser;
 use Illuminate\Container\Attributes\RouteParameter;
 use Illuminate\Database\Eloquent\Builder;
@@ -124,6 +125,9 @@ class FilamentServiceProvider extends ServiceProvider
             ->multiFactorAuthentication(AppAuthentication::make()->recoverable())
             ->profile()
             ->emailChangeVerification()
+            ->userMenuItems([
+                Action::make('documentation')->icon(Heroicon::BookOpen)->url('https://filamentphp.com/docs')->openUrlInNewTab(),
+            ])
             ->canAccessPanel(static fn (User $user): bool => $user->is_admin)
             ->viteTheme('resources/css/filament/admin/theme.css')
             ->navigationGroups([
@@ -204,6 +208,7 @@ class FilamentServiceProvider extends ServiceProvider
         Panel::make('app')
             ->brandName('App')
             ->sidebarFullyCollapsibleOnDesktop()
+            ->userMenu(position: UserMenuPosition::Sidebar)
             ->middleware(['auth'])
             ->resources([
                 $sharedTemplates

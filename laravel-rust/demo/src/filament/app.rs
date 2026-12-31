@@ -10,7 +10,7 @@ use filament::resources::relation_managers::RelationManager;
 use filament::resources::{Record, Resource};
 use filament::schemas::Modal;
 use filament::tables::TextColumn;
-use filament::{Attribute, Attributes, Context, Page, Panel};
+use filament::{Attribute, Attributes, Context, Page, Panel, UserMenuPosition};
 use laravel::auth::{Access, Authenticate};
 use laravel::validation::Rule;
 use laravel::{OrAbort, lang};
@@ -44,7 +44,7 @@ impl Attributes for MembershipAttribute {
     }
 }
 
-pub fn panel(workspace: Panel<User, Organization>) -> Panel {
+pub fn panel(workspace: Panel<User, Organization>) -> Panel<User> {
     let countries = Resource::from_source(super::workspace::project_views::countries())
         .table(|table| {
             table
@@ -175,6 +175,9 @@ pub fn panel(workspace: Panel<User, Organization>) -> Panel {
         .brand_name("App")
         .sidebar_fully_collapsible_on_desktop(true)
         .middleware(Authenticate)
+        .can_access_panel::<User>(true)
+        .user_name_using(|user: &User| user.name.clone())
+        .user_menu_position(UserMenuPosition::Sidebar)
         .resources([templates])
         .resources([organizations])
         .resources([countries])

@@ -1197,12 +1197,9 @@
                 "agent": {
                     "$ref": "#/definitions/AgentProps"
                 },
-                "actions": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/SchemaComponent"
-                    },
-                    "description": "Actions in the top bar or below a simple page."
+                "userMenu": {
+                    "$ref": "#/definitions/UserMenuProps",
+                    "description": "Absent for guests or when the panel hides the menu."
                 },
                 "tenantMenu": {
                     "$ref": "#/definitions/TenantMenuProps",
@@ -1253,6 +1250,47 @@
                 "scope"
             ],
             "additionalProperties": false
+        },
+        "UserMenuProps": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string",
+                    "description": "Plain-text name, shown with the avatar or its initials."
+                },
+                "avatarUrl": {
+                    "type": "string"
+                },
+                "position": {
+                    "type": "string",
+                    "const": "sidebar",
+                    "description": "At the foot of the sidebar when it's shown, instead of the topbar."
+                },
+                "before": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/SchemaComponent"
+                    },
+                    "description": "Actions with a negative sort, such as the profile link."
+                },
+                "groups": {
+                    "type": "array",
+                    "items": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/definitions/SchemaComponent"
+                        }
+                    },
+                    "description": "The other action groups, divided from each other."
+                }
+            },
+            "required": [
+                "name",
+                "before",
+                "groups"
+            ],
+            "additionalProperties": false,
+            "description": "The signed-in user's name, avatar and URL actions."
         },
         "SchemaComponent": {
             "anyOf": [

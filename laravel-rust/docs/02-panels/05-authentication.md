@@ -325,19 +325,9 @@ Only the latest email change request for that account across all panels remains 
 
 Listen for `filament::auth::EmailChangeVerified<User>` after the change commits. Use `event.user` for the updated user and `event.previous_email` for the old address.
 
-### Customizing the profile action
+### Customizing the profile link
 
-Use `profile_action()` to change the link to the profile page or `without_profile_action()` to restore the default link. Keep it a URL action without a modal, component method or form submission:
-
-```rust
-use filament::Panel;
-
-use crate::models::User;
-
-fn customize_profile(panel: Panel<User>) -> Panel<User> {
-    panel.profile_action(|action| action.label("My account"))
-}
-```
+Protected panel pages show a link to the profile in the [user menu](user-menu). See [customizing the profile link](user-menu#customizing-the-profile-link) to change it.
 
 ## Disabling password reveal buttons
 
@@ -356,22 +346,9 @@ Panel::new("projects")
 
 <DynamicSetting language="rust" methods="revealable_passwords()" expressions="none" />
 
-## Customizing the logout action
+## Customizing the logout link
 
-Use `logout_action()` to customize the sign-out button on protected pages and the email verification prompt:
-
-```rust
-use filament::Panel;
-
-use crate::models::User;
-
-Panel::new("projects")
-    .login::<User>()
-    .can_access_panel(true)
-    .logout_action(|action| action.label("Leave projects"))
-```
-
-Only URL actions are supported. You can't use a server method, submit a form or open a modal from the logout action.
+The [user menu](user-menu) holds the sign-out action on protected pages and the email verification prompt. See [customizing the logout link](user-menu#customizing-the-logout-link) to change it.
 
 ## Customizing the authentication pages
 

@@ -8,6 +8,7 @@ mod global_search;
 pub(crate) mod inspection;
 #[cfg(feature = "database")]
 pub(crate) mod json_api;
+mod menu;
 #[cfg(feature = "database")]
 pub(crate) mod origin;
 mod plugin;
@@ -15,6 +16,7 @@ mod plugin;
 mod realtime_navigation;
 #[cfg(feature = "database")]
 pub(crate) mod tenancy;
+mod user_menu;
 
 #[cfg(feature = "database")]
 use std::any::Any;
@@ -24,7 +26,9 @@ use std::collections::{BTreeMap, BTreeSet};
 #[cfg(feature = "database")]
 use std::fmt;
 use std::marker::PhantomData;
-use std::sync::{Arc, Mutex, OnceLock};
+#[cfg(feature = "database")]
+use std::sync::OnceLock;
+use std::sync::{Arc, Mutex};
 
 use laravel::OrAbort;
 use laravel::auth::Authenticatable;
@@ -53,6 +57,7 @@ use serde_json::{Map, Value};
 use url::form_urlencoded;
 
 use self::auth::{Accounts, PanelAccess};
+pub use self::menu::MenuItems;
 pub use self::plugin::Plugin;
 use self::plugin::RegisteredPlugin;
 #[cfg(feature = "database")]
@@ -80,8 +85,7 @@ use crate::resources::pages::Kind;
 use crate::resources::{
     RegisteredResource, Registration, Resource, ResourceRecord, open_api, valid_segment,
 };
-use crate::schemas::{Dispatch, Node};
-use crate::tree::{self, Mode};
+use crate::schemas::Dispatch;
 use crate::upload::{FORM_OVERHEAD, PendingUpload, UploadThrottle};
 use crate::{Context, Schema};
 
@@ -191,8 +195,7 @@ impl Panel {
                 sub_navigation_position: SubNavigationPosition::Start.into(),
                 navigation_groups: Vec::new(),
                 navigation_items: Vec::new(),
-                profile_action: OnceLock::new(),
-                actions: OnceLock::new(),
+                user_menu: user_menu::Menu::default(),
                 shared_actions: Actions::default(),
                 plugins: Vec::new(),
                 registering_plugin: None,
@@ -698,8 +701,7 @@ pub(crate) struct Settings {
     pub(crate) sub_navigation_position: Prop<SubNavigationPosition>,
     navigation_groups: Vec<NavigationGroup>,
     navigation_items: Vec<NavigationItem>,
-    profile_action: OnceLock<(Arc<Page>, Schema)>,
-    actions: OnceLock<Schema>,
+    user_menu: user_menu::Menu,
     pub(crate) shared_actions: Actions,
     plugins: Vec<RegisteredPlugin>,
     /// The index in `plugins` of the plugin whose registration is running.
@@ -851,13 +853,6 @@ impl Settings {
             .unwrap_or_else(|| laravel::config().app.name.clone())
     }
 
-    #[cfg_attr(
-        feature = "database",
-        expect(
-            clippy::too_many_lines,
-            reason = "the page resolves panel props and drains eligible notifications in one request"
-        )
-    )]
     async fn render_page(
         &self,
         context: &Context,
@@ -871,27 +866,6 @@ impl Settings {
             context,
         )
         .await?;
-        let profile = if protected
-            && current.is_some_and(|page| page.slug() != auth::PROFILE || self.has_tenancy())
-            && let Some((page, action)) = self.profile_action.get()
-            && page.can_access(context).await?
-        {
-            Some(action)
-        } else {
-            None
-        };
-        let mut actions = Vec::new();
-        for schema in [profile, self.actions.get()]
-            .into_iter()
-            .flatten()
-            .filter(|_| protected)
-        {
-            let tree = tree::root(schema, context).await?;
-            actions.extend(
-                tree.render_all(&tree.roots, context, context.state())
-                    .await?,
-            );
-        }
         let path = self.current_path(context.request());
         #[cfg(feature = "database")]
         let mailbox = Mailbox::current(context).await?;
@@ -944,7 +918,11 @@ impl Settings {
                     .await?,
             unsaved_changes_alerts: current.is_some()
                 && self.unsaved_changes_alerts.resolve(context).await?,
-            actions: (!actions.is_empty()).then_some(actions),
+            user_menu: if protected {
+                self.user_menu.render(context, current).await?
+            } else {
+                None
+            },
             #[cfg(feature = "database")]
             tenant_menu: match &self.tenancy {
                 Some(tenancy) if context.tenant_viewer().is_some() => {
@@ -1022,19 +1000,7 @@ impl Settings {
         if accounts.is_some_and(|accounts| accounts.login) {
             slugs.insert("logout");
         }
-        for (name, actions) in [
-            (
-                "profile_action",
-                self.profile_action.get().map(|(_, schema)| schema),
-            ),
-            ("logout_action", self.actions.get()),
-        ] {
-            let Some(actions) = actions else { continue };
-            let tree = tree::resolve(actions, &[], &[], Mode::Static(false)).await?;
-            for problem in Page::tree_problems(&tree, None).await? {
-                problems.push(format!("{panel}, {name}(){problem}"));
-            }
-        }
+        self.user_menu.problems(self, &mut problems).await?;
         if accounts.is_some_and(|accounts| accounts.access.is_none()) {
             problems.push(format!(
                 "{panel}: login() requires an explicit can_access_panel() decision"
@@ -1437,14 +1403,10 @@ impl<User: Clone + Send + Sync + 'static, Tenant: Clone + Send + Sync + 'static>
         let accounts = self.accounts.as_ref().map(|accounts| {
             // Build once so boot validates the same schemas the routes serve.
             accounts.pages(&self.settings);
-            if let Some(action) = accounts.profile_action(&self.settings) {
-                self.settings.profile_action.get_or_init(|| action);
-            }
-            if accounts.login {
-                self.settings
-                    .actions
-                    .get_or_init(|| accounts.actions(&self.settings));
-            }
+            self.settings
+                .user_menu
+                .account
+                .get_or_init(|| (accounts.build_user_menu)(accounts, &self.settings));
             Arc::new(accounts.clone())
         });
         let panel = Arc::new(self.settings.with_plugin_pages());
@@ -1938,7 +1900,7 @@ struct PanelProps {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     unsaved_changes_alerts: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
-    actions: Option<Vec<Node>>,
+    user_menu: Option<user_menu::UserMenuProps>,
     #[cfg(feature = "database")]
     #[serde(skip_serializing_if = "Option::is_none")]
     tenant_menu: Option<tenancy::MenuProps>,

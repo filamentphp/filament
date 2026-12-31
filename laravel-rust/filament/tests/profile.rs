@@ -84,7 +84,7 @@ fn app() -> Application {
                     .can_access_panel::<User>(|user: &User| user.membership == "member")
                     .profile(columns)
                     .simple_profile_page(false)
-                    .profile_action(|action| action.label("My account"))
+                    .user_menu_items([Action::profile().label("My account")])
                     .profile_page(|page| page.title("My details"))
                     .email_change_verification(|user: &User| user.newsletter)
                     .middleware(rollback),
@@ -231,7 +231,7 @@ async fn profile_page_access_is_rechecked_before_saving_and_showing_the_action()
         .await
         .assert_ok()
         .assert_inertia()
-        .equals("panel.actions.0.key", "profile");
+        .equals("panel.userMenu.before.0.key", "profile");
     let url = app
         .get("/account/profile")
         .acting_as(&user)
@@ -250,7 +250,7 @@ async fn profile_page_access_is_rechecked_before_saving_and_showing_the_action()
         .await
         .assert_ok()
         .assert_inertia()
-        .missing("panel.actions");
+        .equals("panel.userMenu.before", json!([]));
     app.get("/account/profile")
         .acting_as(&user)
         .await
@@ -304,7 +304,7 @@ async fn profiles_keep_the_full_layout_without_requiring_a_tenant() {
     let page = response.assert_ok().assert_inertia();
     page.missing("page.simple")
         .equals("panel.navigation", json!([]))
-        .equals("panel.actions.0.props.url", "/workspace/logout")
+        .equals("panel.userMenu.groups.0.0.props.url", "/workspace/logout")
         .equals(
             "page.schema.0.schema.0.props.state.email",
             "asha@example.com",
@@ -418,13 +418,14 @@ async fn profiles_load_and_save_mapped_fields_and_keep_blank_passwords_unchanged
         .with_cookies_from(&login)
         .await
         .assert_inertia()
-        .equals("panel.actions.0.props.url", "/staff/profile")
-        .equals("panel.actions.1.props.url", "/staff/logout");
+        .equals("panel.userMenu.before.0.props.url", "/staff/profile")
+        .equals("panel.userMenu.groups.0.0.props.url", "/staff/logout");
     let response = app.get("/staff/profile").with_cookies_from(&login).await;
     let page = response.assert_ok().assert_inertia();
     page.equals("page.simple", true)
         .equals("panel.navigation", json!([]))
-        .equals("panel.actions.0.props.url", "/staff/logout");
+        .equals("panel.userMenu.before", json!([]))
+        .equals("panel.userMenu.groups.0.0.props.url", "/staff/logout");
     let state = page
         .prop("page.schema.0.schema.0.schema.1.props.state")
         .unwrap();
@@ -484,13 +485,13 @@ async fn application_sign_in_and_full_profiles_check_the_account_and_panel_on_ev
         .with_cookies_from(&login)
         .await
         .assert_inertia()
-        .equals("panel.actions.0.props.label", "My account");
+        .equals("panel.userMenu.before.0.props.label", "My account");
     app.get("/team/profile")
         .with_cookies_from(&login)
         .await
         .assert_inertia()
         .missing("page.simple")
-        .missing("panel.actions")
+        .equals("panel.userMenu.before", json!([]))
         .equals("page.title", "My details")
         .equals("panel.navigation.0.items.0.url", "/team/dashboard")
         .equals(
@@ -1004,14 +1005,14 @@ async fn profiles_accept_two_columns_when_the_model_does_not_track_verification(
 }
 
 #[laravel::test]
-async fn profile_actions_and_redirects_reject_unsupported_configuration_at_boot() {
+async fn profile_links_and_redirects_reject_unsupported_configuration_at_boot() {
     let error = user::configure([])
         .with_providers(|providers| {
             providers.add(
                 Panel::new("account")
                     .can_access_panel::<User>(true)
                     .profile((User::name, User::email, User::email_verified_at))
-                    .profile_action(Action::submit)
+                    .user_menu_items([Action::profile().submit()])
                     .profile_page(|page| {
                         page.redirect_url(when(state("name").is_filled(), "/a", "/b"))
                     }),
@@ -1035,7 +1036,6 @@ async fn disabling_a_profile_clears_its_customization_and_fixed_false_registers_
             let panel = Panel::new("team")
                 .can_access_panel::<User>(true)
                 .profile(columns)
-                .profile_action(|action| action.label("Old link"))
                 .profile_page(|page| page.title("Old title").redirect_url("/old"))
                 .email_change_verification(true)
                 .without_profile();
@@ -1061,8 +1061,6 @@ async fn disabling_a_profile_clears_its_customization_and_fixed_false_registers_
                             .redirect_url("/old")
                             .without_redirect_url()
                     })
-                    .profile_action(|action| action.label("Old link"))
-                    .without_profile_action()
                     .email_change_verification(|_: &User| panic!("must not run during boot")),
             );
         })
@@ -1076,7 +1074,7 @@ async fn disabling_a_profile_clears_its_customization_and_fixed_false_registers_
         .with_cookies_from(&login)
         .await
         .assert_inertia()
-        .equals("panel.actions.0.props.label", "Profile");
+        .equals("panel.userMenu.before.0.props.label", "Profile");
     app.get("/team/profile")
         .with_cookies_from(&login)
         .await
@@ -1091,7 +1089,7 @@ async fn disabling_a_profile_clears_its_customization_and_fixed_false_registers_
         .with_cookies_from(&login)
         .await
         .assert_inertia()
-        .equals("panel.actions.0.props.label", "Account");
+        .equals("panel.userMenu.before.0.props.label", "Account");
     app.get("/callback/profile")
         .with_cookies_from(&login)
         .await

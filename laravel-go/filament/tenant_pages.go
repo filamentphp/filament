@@ -306,10 +306,9 @@ func (p *Panel) registerTenantScreen(route *routing.Router, path, name string, s
 		if r.Method == http.MethodPost {
 			return submit(r.WithContext(context.WithValue(r.Context(), tenantSaveKey{}, &tenantSave{})))
 		}
-		view := pageView{url: methodsURL(r, signature), actions: p.logoutOnly}
+		view := pageView{url: methodsURL(r, signature)}
 		if !page.simple {
 			view.current = page
-			view.actions = p.actions
 		}
 
 		return p.renderPage(r, page, view)

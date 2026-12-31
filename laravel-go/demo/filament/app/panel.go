@@ -107,7 +107,9 @@ func Panel(workspaces *filament.Panel, countries *filament.DataSource) *filament
 	return filament.NewPanel("app").
 		BrandName("App").
 		SidebarFullyCollapsibleOnDesktop(true).
+		UserMenuPosition(filament.UserMenuPositionSidebar).
 		Middleware(auth.Authenticate{}).
+		CanAccessPanel[models.User](true).
 		Resources(templates, organizations, filament.NewResourceFromSource(countries).
 			Table(tables.NewTable().
 				Columns(tables.NewTextColumn("name"), tables.NewTextColumn("region")).

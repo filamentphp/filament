@@ -20,6 +20,7 @@ type Action struct {
 	bulkHandler           string
 	sort                  Prop[int]
 	tenantPage            func(*Panel) *tenantScreen
+	userMenuDefault       string
 	lookup                *actionLookup
 	parentRun             *parentRun
 	mutateRecordDataUsing func(*Context, map[string]any) (map[string]any, error)
@@ -52,7 +53,8 @@ func (a *Action) checkReceiptSettings() {
 	}
 }
 
-// Sort orders menu actions, with negative values before the tenant switcher.
+// Sort orders menu actions. Negative values come before the tenant switcher,
+// or with the profile link in the user menu.
 func (a *Action) Sort[V int | func(*Context) (int, error)](sort V) *Action {
 	a.sort = NewProp[int](sort)
 
