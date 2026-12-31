@@ -169,7 +169,7 @@ trait HasUserMenu
 
         $identifier = $user->getAuthIdentifier();
 
-        return is_scalar($identifier) ? (string) $identifier : '';
+        return is_scalar($identifier) && mb_check_encoding((string) $identifier, 'UTF-8') ? (string) $identifier : '';
     }
 
     public function getUserAvatarUrl(Authenticatable $user): ?string
