@@ -413,6 +413,11 @@ class Group extends Component
             return false;
         }
 
+        // Some databases only order distinct queries by selected columns.
+        if ($query->getQuery()->distinct) {
+            return false;
+        }
+
         $table = $this->getTable();
 
         // Cursor pagination cannot read the value of an expression from the last record.
@@ -420,9 +425,27 @@ class Group extends Component
             return false;
         }
 
+        // The table does not sort the records of groups-only tables.
+        if ($table->isGroupsOnly()) {
+            return false;
+        }
+
         // Ordering by the time as well would prevent the table from sorting the records of the same date.
         // Without a sort, the column is used as it is, so that the database can use its index.
-        return filled($table->getSortColumn()) || $table->hasDefaultSort();
+        if ($table->hasDefaultSort()) {
+            return true;
+        }
+
+        $sortColumnName = $table->getSortColumn();
+
+        if (blank($sortColumnName)) {
+            return false;
+        }
+
+        // The table ignores a sort by a column that is not a visible sortable column.
+        $sortColumn = $table->getSortableVisibleColumn($sortColumnName);
+
+        return $sortColumn && (! $sortColumn->isToggledHidden());
     }
 
     protected function getDateExpression(Grammar $grammar, string $column): string

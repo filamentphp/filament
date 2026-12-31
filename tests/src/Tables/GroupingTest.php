@@ -155,14 +155,18 @@ describe('sorting inside date groups', function (): void {
             ->assertCanSeeTableRecords([$evening, $morning, $nextDate], inOrder: true);
     });
 
-    it('orders the records of the same date by time without a sort', function (): void {
+    it('orders the records of the same date by time without a sort', function (?string $sort): void {
         $evening = Post::factory()->create(['published_at' => '2026-01-01 20:00:00']);
         $morning = Post::factory()->create(['published_at' => '2026-01-01 08:00:00']);
 
         livewire(PostsTable::class)
+            ->set('tableSort', $sort)
             ->set('tableGrouping', 'published_at')
             ->assertCanSeeTableRecords([$morning, $evening], inOrder: true);
-    });
+    })->with([
+        'no sort' => [null],
+        'a sort by a column that does not exist' => ['unknown:asc'],
+    ]);
 });
 
 it('can group records by relationship', function (): void {
