@@ -1509,6 +1509,10 @@ impl<M: Model> ModelPersistence<M> {
             .with_entry_scope(&self.schema.defaults)
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "attributes, associations, related records and snapshots share one ordered load"
+    )]
     fn load(
         self: &Arc<Self>,
         parent: Context,

@@ -161,6 +161,7 @@ impl<A> TextColumn<A> {
 }
 
 crate::column_builders!(@base TextColumn);
+crate::column_builders!(@click TextColumn);
 text_builders!(TextColumn<A>, A);
 
 impl<A> From<TextColumn<A>> for Column<A> {
@@ -343,7 +344,7 @@ impl TextSettings {
             insert(
                 &mut props,
                 name,
-                description_text(description, context).await?,
+                description_text(description.as_ref(), context).await?,
             )?;
         }
         Ok(props)
@@ -416,7 +417,7 @@ fn insert<T: Serialize>(
 
 /// The description's text, or `None` when it's blank.
 async fn description_text(
-    description: &Option<Content>,
+    description: Option<&Content>,
     context: &Context,
 ) -> laravel::Result<Option<Value>> {
     Ok(match description {

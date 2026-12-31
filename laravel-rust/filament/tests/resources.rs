@@ -4082,7 +4082,7 @@ async fn only_direct_bindings_infer_attributes_and_explicit_lists_override_table
                     .columns((
                         TextColumn::new(Project::name)
                             .sortable(true)
-                            .format_state_using(|_, _| async {
+                            .format_state_using::<_, _, Value>(|_, _| async {
                                 panic!("direct reads must not render cells")
                             }),
                         Column::custom("status", "status-column"),

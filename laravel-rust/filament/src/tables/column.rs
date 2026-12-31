@@ -731,8 +731,16 @@ pub(super) fn column_context(context: &Context, state: &Value) -> Context {
 macro_rules! column_builders {
     ($type:ident) => {
         $crate::column_builders!(@methods $type);
+        $crate::column_builders!(@click $type);
 
-        // Editable columns use only `@methods`: their control keeps its own click.
+        impl<A> From<$type<A>> for $crate::tables::Column<A> {
+            fn from(column: $type<A>) -> Self {
+                column.column
+            }
+        }
+    };
+    (@click $type:ident) => {
+        // Editable columns omit `@click`: their control keeps its own click.
         impl<A> $type<A> {
             /// Opens the URL when the cell is clicked, instead of the row's URL or action. A
             /// callback that returns `None` or an empty string leaves that record's cell without
@@ -785,12 +793,6 @@ macro_rules! column_builders {
             ) -> Self {
                 self.column = self.column.disabled_click(condition);
                 self
-            }
-        }
-
-        impl<A> From<$type<A>> for $crate::tables::Column<A> {
-            fn from(column: $type<A>) -> Self {
-                column.column
             }
         }
     };
