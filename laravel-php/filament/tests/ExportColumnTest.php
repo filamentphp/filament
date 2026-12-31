@@ -120,6 +120,20 @@ it('formats blank values and zero without adding affixes to blank results', func
         ->and($column->getFormattedState($context, $record, 'ignored'))->toBe('');
 });
 
+it('exports `false` as `0`, except in a JSON list', function (): void {
+    $context = new Context(Request::create('/'));
+    $record = new class extends Model {};
+    $format = static fn (ExportColumn $column, mixed $state): ?string => $column->getFormattedState($context, $record, $state);
+
+    expect($format(ExportColumn::make('is_active'), false))->toBe('0')
+        ->and($format(ExportColumn::make('is_active')->prefix('is:'), false))->toBe('is:0')
+        ->and($format(ExportColumn::make('is_active')->suffix('/1'), false))->toBe('0/1')
+        ->and($format(ExportColumn::make('is_active')->limit(5)->words(1), false))->toBe('0')
+        ->and($format(ExportColumn::make('status')->formatStateUsing(static fn (): bool => false), 'draft'))->toBe('0')
+        ->and($format(ExportColumn::make('is_active'), [true, false, null]))->toBe('1, 0, ')
+        ->and($format(ExportColumn::make('is_active')->listAsJson(), [true, false, null]))->toBe('[true,false,null]');
+});
+
 it('describes the same relationship reads as table columns and replaces a calculated state in either order', function (): void {
     $context = new Context(Request::create('/'));
     $column = ExportColumn::make('items_total')->state(1);

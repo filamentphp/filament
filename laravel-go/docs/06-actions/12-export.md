@@ -219,6 +219,8 @@ exports.NewExportColumn("destination").
 
 <DynamicSetting language="go" methods="State() Default()" expressions="server" />
 
+Filament writes booleans as `1` or `0`, except in [JSON lists](#exporting-lists).
+
 ### Limiting text and adding a prefix or suffix
 
 Use `Limit()` to shorten text by character count or `Words()` to limit the number of words. Filament applies limits after formatting, then adds `Prefix()` and `Suffix()` to nonblank values:

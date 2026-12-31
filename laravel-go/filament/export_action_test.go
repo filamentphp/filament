@@ -598,6 +598,27 @@ func TestExportActionReappliesRelatedSearchAndExportsListsAndConditionalAggregat
 	assertJSONEqual(t, rows, [][]string{{"Items", "Matching", "Found", "Total", "Mean", "Low", "High"}, {"1, 2", "1", "1", "2", "2", "2", "2"}})
 }
 
+func TestExportActionWritesFalseAsZeroExceptInJSONLists(t *testing.T) {
+	flags := []any{true, false, nil}
+	columns := exportColumns{
+		exports.NewExportColumn("found").Exists("items"),
+		exports.NewExportColumn("prefixed").State(false).Prefix("is:"),
+		exports.NewExportColumn("suffixed").State(false).Suffix("/1"),
+		exports.NewExportColumn("limited").State(false).Limit(5).Words(1),
+		exports.NewExportColumn("formatted").FormatStateUsing(func(*filament.Context, any) (bool, error) { return false, nil }).State("draft"),
+		exports.NewExportColumn("list").State(flags),
+		exports.NewExportColumn("json").State(flags).ListAsJSON(true),
+	}
+	orders := filament.NewResource[exportOrder]().Table(tables.NewTable().Columns(tables.NewTextColumn("number")))
+	fixture := newOrderExportFixture(t, orders, actions.NewExportAction().Exporter(columns).ColumnMapping(false))
+	fixture.assertExport(t, [][]string{
+		{"Found", "Prefixed", "Suffixed", "Limited", "Formatted", "List", "Json"},
+		{"0", "is:0", "0/1", "0", "0", "1, 0, ", "[true,false,null]"},
+		{"0", "is:0", "0/1", "0", "0", "1, 0, ", "[true,false,null]"},
+		{"1", "is:0", "0/1", "0", "0", "1, 0, ", "[true,false,null]"},
+	})
+}
+
 func TestExportActionRequiresAnExplicitAggregateInsteadOfReadingTheStoredColumn(t *testing.T) {
 	for _, test := range []struct {
 		name   string

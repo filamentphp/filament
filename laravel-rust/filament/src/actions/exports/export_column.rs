@@ -468,7 +468,8 @@ fn option_label(options: &[SelectOption], value: &Value) -> Option<String> {
 
 fn stringify(value: Value) -> laravel::Result<String> {
     match value {
-        Value::Null | Value::Bool(false) => Ok(String::new()),
+        Value::Null => Ok(String::new()),
+        Value::Bool(false) => Ok("0".to_owned()),
         Value::Bool(true) => Ok("1".to_owned()),
         Value::String(text) => Ok(text),
         Value::Number(number) => Ok(number.to_string()),
