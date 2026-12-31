@@ -76,7 +76,7 @@ class RecordSelect extends Select
         $duplicates = $relation instanceof BelongsToMany && $this->evaluateBoolean($this->allowsDuplicates, $context);
 
         if ($duplicates && ! $relation->hasPivotColumn('id')) {
-            throw new LogicException('Duplicate links require `withPivot(\'id\')` on the relationship.');
+            throw new LogicException("Duplicate links require `withPivot('id')` on the relationship.");
         }
 
         $linked = $context->scopeToTenant(clone $relation->getQuery());

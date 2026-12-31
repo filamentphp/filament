@@ -192,7 +192,7 @@ it('keeps the form action and the attribute endpoint independent on the same edi
         ->assertOk()->assertJsonPath('data.attributes.name', 'Spring')->assertJsonPath('data.attributes.status', 'open');
 });
 
-it('applies the edit action\'s own `authorize()` to API updates', function (): void {
+it("applies the edit action's own `authorize()` to API updates", function (): void {
     $this->actingAs(new GenericUser(['id' => 1, 'canEdit' => true]));
     Project::forceCreate(['name' => 'Atlas']);
     $this->projects->actions([EditAction::make()->authorize(false)])->api(static fn (Api $api) => $api->update());

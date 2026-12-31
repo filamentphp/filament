@@ -22,7 +22,7 @@ return [
         'distinct_item_keys' => 'The relationship must be a list of distinct item keys.',
         'item_limit_exceeded' => 'The change exceeds the form item limit.',
         'max_items' => 'The form may not have more than :max items.',
-        'protected_values' => 'The form\'s protected values could not be resolved.',
+        'protected_values' => "The form's protected values could not be resolved.",
         'too_many_changes' => 'Too many fields changed at once.',
         'unauthorized' => 'This action is unauthorized.',
     ],

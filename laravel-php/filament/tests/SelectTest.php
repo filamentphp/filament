@@ -932,7 +932,7 @@ it('removes an option chosen in one repeater item from the same select in the ot
     expect($update('members.a.team', ['members.a.team' => 'a', 'members.b.team' => 'a']))->not->toHaveKey('members.b.team');
 });
 
-it('disables options chosen in the repeater\'s other items alongside `disableOptionWhen()`', function (): void {
+it("disables options chosen in the repeater's other items alongside `disableOptionWhen()`", function (): void {
     Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('form')->fillUsing(static fn (): array => ['members' => [
             'a' => ['roles' => ['1', '2']],

@@ -3290,7 +3290,7 @@ it('reconstructs omitted rows from transformed attributes and defaults before au
         ->and($reply->fresh() === null)->toBe($allowed);
 })->with([[true, false], [false, false], [true, true], [false, true], [true, false, true], [true, true, true]]);
 
-it('gives a removed row\'s subject-bound section its own subject before authorizing descendant deletion', function (bool $foreignKeys): void {
+it("gives a removed row's subject-bound section its own subject before authorizing descendant deletion", function (bool $foreignKeys): void {
     DB::statement('PRAGMA foreign_keys = ' . ($foreignKeys ? 'ON' : 'OFF'));
     $post = PersistedPost::create(['title' => 'Post']);
     $comment = $post->comments()->create(['body' => 'First']);

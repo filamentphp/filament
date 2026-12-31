@@ -20,7 +20,7 @@ class InspectCommand extends Command
         {--json : Print the inspection as JSON}
         {--compare= : List the changes since a saved JSON inspection}';
 
-    protected $description = 'Show which interfaces expose a panel\'s reads and actions, and their restrictions';
+    protected $description = "Show which interfaces expose a panel's reads and actions, and their restrictions";
 
     public function handle(): int
     {

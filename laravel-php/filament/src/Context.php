@@ -719,7 +719,7 @@ class Context
         $item = $this->getParentRepeaterItemKey();
 
         if ($path === null || $item === null || $this->itemStateResolver === null) {
-            throw new LogicException('A repeater item\'s state is only available while an action inside the item runs.');
+            throw new LogicException("A repeater item's state is only available while an action inside the item runs.");
         }
 
         $dataPath = $this->getParentRepeater()?->getItemDataPath() ?? '';
