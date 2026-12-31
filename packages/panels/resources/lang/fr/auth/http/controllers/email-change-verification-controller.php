@@ -17,8 +17,8 @@ return [
         ],
 
         'verified' => [
-            'title' => 'Email address changed',
-            'body' => 'Your email address has been successfully changed to :email.',
+            'title' => 'Adresse email modifiée',
+            'body' => 'Votre adresse email a bien été remplacée par :email.',
         ],
 
     ],
