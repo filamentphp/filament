@@ -421,7 +421,16 @@ class Builder extends Field implements HasEmbeddedView, HasExtraItemActions
             })
             ->iconButton()
             ->size(Size::Small)
-            ->visible(static fn (Builder $component): bool => $component->isCloneable());
+            ->visible(static function (array $arguments, Builder $component): bool {
+                if (! $component->isCloneable()) {
+                    return false;
+                }
+
+                $blockName = $component->getRawState()[$arguments['item'] ?? '']['type'] ?? null;
+                $block = filled($blockName) ? $component->getBlock($blockName) : null;
+
+                return (! $block) || (! $component->hasBlockReachedMaxItems($block));
+            });
 
         if ($this->modifyCloneActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyCloneActionUsing, [
@@ -1201,25 +1210,23 @@ class Builder extends Field implements HasEmbeddedView, HasExtraItemActions
      */
     public function getBlockPickerBlocks(): array
     {
-        $state = $this->getRawState();
+        return array_filter($this->getBlocks(), fn (Block $block): bool => ! $this->hasBlockReachedMaxItems($block));
+    }
 
-        /** @var array<Block> $blocks */
-        $blocks = array_filter($this->getBlocks(), function (Block $block) use ($state): bool {
-            /** @var Block $block */
-            $maxItems = $block->getMaxItems();
+    protected function hasBlockReachedMaxItems(Block $block): bool
+    {
+        $maxItems = $block->getMaxItems();
 
-            if ($maxItems === null) {
-                return true;
-            }
+        if ($maxItems === null) {
+            return false;
+        }
 
-            $count = count(array_filter($state, function (array $item) use ($block): bool {
-                return $item['type'] === $block->getName();
-            }));
+        $count = count(array_filter(
+            $this->getRawState() ?? [],
+            static fn (mixed $item): bool => is_array($item) && (($item['type'] ?? null) === $block->getName()),
+        ));
 
-            return $count < $maxItems;
-        });
-
-        return $blocks;
+        return $count >= $maxItems;
     }
 
     /**
