@@ -429,7 +429,7 @@ class Builder extends Field implements HasEmbeddedView, HasExtraItemActions
                 $blockName = $component->getRawState()[$arguments['item'] ?? '']['type'] ?? null;
                 $block = filled($blockName) ? $component->getBlock($blockName) : null;
 
-                return (! $block) || (! $component->hasBlockReachedMaxItems($block));
+                return (! $block instanceof Block) || (! $component->hasBlockReachedMaxItems($block));
             });
 
         if ($this->modifyCloneActionUsing instanceof Closure) {

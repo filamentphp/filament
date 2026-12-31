@@ -9,6 +9,7 @@ use Closure;
 use Filament\Support\Components\Component;
 use Filament\Support\Contracts\HasLabel as LabelInterface;
 use Filament\Support\Services\RelationshipOrderer;
+use Filament\Tables\Columns\Column;
 use Filament\Tables\Enums\PaginationMode;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
@@ -445,7 +446,7 @@ class Group extends Component
         // The table ignores a sort by a column that is not a visible sortable column.
         $sortColumn = $table->getSortableVisibleColumn($sortColumnName);
 
-        return $sortColumn && (! $sortColumn->isToggledHidden());
+        return $sortColumn instanceof Column && (! $sortColumn->isToggledHidden());
     }
 
     protected function getDateExpression(Grammar $grammar, string $column): string
