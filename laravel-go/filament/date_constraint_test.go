@@ -14,6 +14,7 @@ import (
 	"go.laravel.com/db"
 	"go.laravel.com/lang"
 	"go.laravel.com/laraveltest"
+	"go.laravel.com/schema"
 )
 
 type dateConstraintOrder struct {
@@ -22,6 +23,15 @@ type dateConstraintOrder struct {
 	PlacedOn  *date.Date
 	PlacedAt  *time.Time
 }
+
+var dateConstraintMigration = db.Migration{Name: "2026_12_31_000002_create_date_constraint_orders", Run: func(ctx context.Context) error {
+	return schema.Create(ctx, "date_constraint_orders", func(table *schema.Blueprint) {
+		table.Integer("id").Primary()
+		table.Text("reference").Nullable()
+		table.Date("placed_on").Nullable()
+		table.Timestamp("placed_at").Nullable()
+	})
+}}
 
 // newDateConstraintOrders lists orders whose dates fall around 1 March 2026 in
 // Chisinau, where DST starts on 29 March, so February is UTC+2 and the end of
@@ -33,9 +43,6 @@ func newDateConstraintOrders(t *testing.T, builder *filters.QueryBuilder) (*lara
 	}).List(filament.NewRecordList().Filters([]filament.ListFilter{builder}))
 	client := newClient(t, filament.NewPanel("admin").Resources(orders))
 	client.TravelTo(time.Date(2026, 3, 31, 10, 30, 45, 0, time.UTC))
-	if _, err := db.Exec(client.Context(), "create table date_constraint_orders (id integer primary key, reference text, placed_on date, placed_at timestamp)"); err != nil {
-		t.Fatal(err)
-	}
 	if err := db.Table("date_constraint_orders").Insert(client.Context(),
 		db.Values{"id": 1, "placed_on": "2026-02-27", "placed_at": time.Date(2026, 2, 28, 21, 59, 59, 0, time.UTC)},
 		db.Values{"id": 2, "placed_on": "2026-02-28", "placed_at": time.Date(2026, 2, 28, 22, 0, 0, 0, time.UTC)},
