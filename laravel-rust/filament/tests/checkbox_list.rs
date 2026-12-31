@@ -106,10 +106,10 @@ async fn add_roles(count: u64, allowed: bool) -> laravel::Result<()> {
     Ok(())
 }
 
-async fn link(role_ids: &[u64], source: &str) -> laravel::Result<()> {
+async fn link(member_id: u64, role_ids: &[u64], source: &str) -> laravel::Result<()> {
     for id in role_ids {
         Link::create()
-            .member_id(1)
+            .member_id(member_id)
             .role_id(*id)
             .source(source)
             .await?;
@@ -542,8 +542,8 @@ async fn an_unchanged_save_writes_pivot_data_to_visible_links_and_leaves_the_oth
     let app = member_app(|| (TextInput::new(Member::name), roles()));
     app.scope(async || {
         seed().await.unwrap();
-        Member::create().name("Ada").await.unwrap();
-        link(&[1, 2, 4, 5], "import").await.unwrap();
+        let member = Member::create().name("Ada").await.unwrap();
+        link(member.id, &[1, 2, 4, 5], "import").await.unwrap();
         let response = app.get(PAGE).await;
         let draft = response
             .assert_inertia()
@@ -557,7 +557,7 @@ async fn an_unchanged_save_writes_pivot_data_to_visible_links_and_leaves_the_oth
             ))
             .await
             .assert_submitted();
-        assert_eq!(Member::find_or_fail(1).await.unwrap().name, "Changed");
+        assert_eq!(Member::find_or_fail(member.id).await.unwrap().name, "Changed");
         assert_eq!(
             links().await,
             json!([[1, "form"], [2, "form"], [4, "import"], [5, "import"]])
@@ -575,8 +575,8 @@ async fn a_role_that_disable_option_when_disables_is_rejected_without_saving_the
     });
     app.scope(async || {
         seed().await.unwrap();
-        Member::create().name("Original").await.unwrap();
-        link(&[1], "import").await.unwrap();
+        let member = Member::create().name("Original").await.unwrap();
+        link(member.id, &[1], "import").await.unwrap();
         app.get(PAGE).await.assert_inertia().equals(
             "page.schema.0.schema.1.props.options.2",
             json!({"value": "3", "label": "Viewer", "disabled": true}),
@@ -585,7 +585,7 @@ async fn a_role_that_disable_option_when_disables_is_rejected_without_saving_the
             .json(common::submit(json!({"name": "Changed", "roles": ["3"]})))
             .await
             .assert_errors(&["roles"]);
-        assert_eq!(Member::find_or_fail(1).await.unwrap().name, "Original");
+        assert_eq!(Member::find_or_fail(member.id).await.unwrap().name, "Original");
         assert_eq!(links().await, json!([[1, "import"]]));
     })
     .await;
@@ -595,8 +595,8 @@ async fn records_the_relationship_filters_out_are_not_options_and_keep_their_lin
     let app = member_app(|| [roles()]);
     app.scope(async || {
         seed().await.unwrap();
-        Member::create().name("Ada").await.unwrap();
-        link(&[1, 3], "import").await.unwrap();
+        let member = Member::create().name("Ada").await.unwrap();
+        link(member.id, &[1, 3], "import").await.unwrap();
         Role::query()
             .filter(Role::id.eq(3))
             .update()
@@ -643,8 +643,8 @@ async fn above_100_options_the_list_neither_requires_a_value_nor_evaluates_pivot
     });
     app.scope(async || {
         seed().await.unwrap();
-        Member::create().name("Original").await.unwrap();
-        link(&[1, 2], "import").await.unwrap();
+        let member = Member::create().name("Original").await.unwrap();
+        link(member.id, &[1, 2], "import").await.unwrap();
         add_roles(case["count"].as_u64().unwrap() - 2, true)
             .await
             .unwrap();
@@ -664,7 +664,7 @@ async fn above_100_options_the_list_neither_requires_a_value_nor_evaluates_pivot
             response.assert_submitted().json()["submitted"]["state"].get("roles"),
             Some(&case["state"])
         );
-        assert_eq!(Member::find_or_fail(1).await.unwrap().name, "Changed");
+        assert_eq!(Member::find_or_fail(member.id).await.unwrap().name, "Changed");
         assert_eq!(links().await, original);
 
         app.get(PAGE)
