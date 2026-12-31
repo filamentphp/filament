@@ -258,6 +258,12 @@ func seedNestedResources(t *testing.T, client *laraveltest.Client) nestedCases {
 		if err := db.Table(table).Insert(client.Context(), rows...); err != nil {
 			t.Fatal(err)
 		}
+		// PostgreSQL doesn't move a sequence past explicit keys, so the shared cases' next key would be taken.
+		if db.From(client.Context()).Dialect() == db.Postgres {
+			if _, err := db.Exec(client.Context(), "select setval(pg_get_serial_sequence('"+table+"', 'id'), (select max(id) from "+table+"))"); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 	for _, instructor := range cases.ManyToMany.Instructors {
 		if err := db.Table("instructors").Insert(client.Context(), db.Values{"id": instructor.ID, "name": instructor.Name}); err != nil {
@@ -560,7 +566,7 @@ func TestNestedResourceScopesARelationPageOnANestedRecordToThatRecordAndItsParen
 	lessons.Pages(map[string]*filament.Page{
 		"index":     filament.NewListRecords("/"),
 		"exercises": filament.NewManageRelatedRecords("/{record}/exercises").Relationship[lesson, exercise]("exercises").RelatedResource(exercises),
-	})
+	}).RecordSubNavigation()
 	client := newClient(t, filament.NewPanel("admin").Resources(courses, lessons, exercises)).ActingAs(&projectUser{ID: 7})
 	seedNestedResources(t, client)
 	if err := db.Table("exercises").Insert(client.Context(), test.Exercise); err != nil {
@@ -633,7 +639,7 @@ func TestNestedResourceManagesASimpleResourceOnOnePageUnderItsParent(t *testing.
 		t.Fatal(err)
 	}
 	lessons.Table(tables.NewTable().Columns(tables.NewTextColumn("title")).RecordActions(edit)).
-		Pages(map[string]*filament.Page{"index": filament.NewManageRecords("/").HeaderActions(create)})
+		Pages(map[string]*filament.Page{"index": filament.NewManageRecords("/").HeaderActions(create)}).RecordSubNavigation()
 	client := newClient(t, filament.NewPanel("admin").Resources(courses, lessons)).ActingAs(&projectUser{ID: 7})
 	test := seedNestedResources(t, client).SimpleResource
 
@@ -690,7 +696,7 @@ func TestNestedResourceImportsNewRowsIntoItsParentAndRefusesAnUpdateThatMovesARo
 	courses, lessons, _ := nestedResources()
 	lessons.Pages(map[string]*filament.Page{"index": filament.NewResourcePage("/").Content(filament.NewSchema(
 		actions.NewImportAction().Importer(lessonImporter{}),
-	))})
+	))}).RecordSubNavigation()
 	client := newClient(t, filament.NewPanel("admin").CanAccessPanel[projectUser](true).DatabaseNotifications(true).Resources(courses, lessons)).ActingAs(&projectUser{ID: 7})
 	seedNestedResources(t, client)
 	if err := db.Table("project_users").Insert(client.Context(), db.Values{"id": 7, "organization_id": 1, "editor": true}); err != nil {
@@ -812,8 +818,7 @@ func TestNestedResourceUsesACustomRelationshipAndInverseName(t *testing.T) {
 	// The relationship's own scope leaves out Types.
 	courses, lessons, _ = nestedResources()
 	lessons.ParentResource(courses.AsParent().Relationship("Featured").InverseRelationship(test.Inverse))
-	client = newClient(t, filament.NewPanel("admin").Resources(courses, lessons)).ActingAs(&projectUser{ID: 7})
-	seedNestedResources(t, client)
+	client = newClient(t, filament.NewPanel("admin").Resources(courses, lessons)).WithContext(db.From(client.Context()).Context).ActingAs(&projectUser{ID: 7})
 	client.Get(test.URL).AssertOK()
 	client.GetJSON("/admin/courses/1/lessons/12/edit").AssertNotFound()
 }
@@ -948,7 +953,7 @@ func TestNestedResourceParentRecordReturnsTheVerifiedParent(t *testing.T) {
 
 			return parent.Name, nil
 		})}),
-	})
+	}).RecordSubNavigation()
 	client := newClient(t, filament.NewPanel("admin").Resources(courses, lessons)).ActingAs(&projectUser{ID: 7})
 	seedNestedResources(t, client)
 
@@ -1032,21 +1037,23 @@ func TestNestedResourceBreadcrumbLinksToTheParentPageInsteadOfAMissingList(t *te
 		{"lessons", cases.RelationPage.Path, false, cases.RelationPage.Breadcrumb},
 		{cases.NamedPage.Page, cases.NamedPage.Path, true, cases.NamedPage.Breadcrumb},
 	} {
-		courses, lessons, _ := nestedResources()
-		courses.Pages(map[string]*filament.Page{
-			"index":   filament.NewListRecords("/"),
-			"edit":    filament.NewEditRecord("/{record}/edit"),
-			test.page: filament.NewViewRecord("/{record}/" + test.page),
-		})
-		if test.named {
-			lessons.ParentResource(courses.AsParent().Page(test.page))
-		} else {
-			lessons.Pages(map[string]*filament.Page{"edit": filament.NewEditRecord("/{record}/edit")})
-		}
-		client := newClient(t, filament.NewPanel("admin").Resources(courses, lessons)).ActingAs(&projectUser{ID: 7})
-		seedNestedResources(t, client)
+		t.Run(test.page, func(t *testing.T) {
+			courses, lessons, _ := nestedResources()
+			courses.Pages(map[string]*filament.Page{
+				"index":   filament.NewListRecords("/"),
+				"edit":    filament.NewEditRecord("/{record}/edit"),
+				test.page: filament.NewViewRecord("/{record}/" + test.page),
+			})
+			if test.named {
+				lessons.ParentResource(courses.AsParent().Page(test.page))
+			} else {
+				lessons.Pages(map[string]*filament.Page{"edit": filament.NewEditRecord("/{record}/edit")}).RecordSubNavigation()
+			}
+			client := newClient(t, filament.NewPanel("admin").Resources(courses, lessons)).ActingAs(&projectUser{ID: 7})
+			seedNestedResources(t, client)
 
-		assertJSONEqual(t, client.Get(test.path).AssertOK().Prop[any]("page.breadcrumbs.2"), test.breadcrumb)
+			assertJSONEqual(t, client.Get(test.path).AssertOK().Prop[any]("page.breadcrumbs.2"), test.breadcrumb)
+		})
 	}
 }
 

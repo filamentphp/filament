@@ -22,6 +22,16 @@ import (
 	"go.laravel.com/webtest"
 )
 
+// MySQL cannot read a temporary table twice in the scoped record query.
+var editPageMigration = db.Migration{Name: "2026_12_31_000000_create_contact_projects", Run: func(ctx context.Context) error {
+	return schema.Create(ctx, "contact_projects", func(table *schema.Blueprint) {
+		table.ID()
+		table.Integer("organization_id")
+		table.String("name")
+		table.String("owner")
+	})
+}}
+
 func TestEditPageBindsTheScopedRecordAndRechecksAccessOnEveryRequest(t *testing.T) {
 	data, err := os.ReadFile("../../conformance/edit-page.json")
 	if err != nil {
@@ -192,15 +202,6 @@ func TestRecordPagesScopeTheRecordAndASecondEditPageSavesOnlyItsOwnFields(t *tes
 	panel := filament.NewPanel("app").CanAccessPanel[tenantMember](true).Tenant[organization]().TenantSlugAttribute("slug").Resources(projects)
 	client := newClient(t, panel)
 	ctx := client.Context()
-	if err := schema.Create(ctx, "contact_projects", func(table *schema.Blueprint) {
-		table.Temporary()
-		table.ID()
-		table.Integer("organization_id")
-		table.String("name")
-		table.String("owner")
-	}); err != nil {
-		t.Fatal(err)
-	}
 	tenants := seedTenants(t, client)
 	for _, values := range tenants.Projects {
 		if err := db.Table("contact_projects").Insert(ctx, db.Values{"id": values["id"], "organization_id": values["organization_id"], "name": "", "owner": ""}); err != nil {

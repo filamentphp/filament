@@ -164,7 +164,14 @@ func (o ComponentOrigin) bindWithQuery(ctx context.Context, panel *Panel, rawQue
 	ctx, page, err := bindPage(ctx, panel, o.Page, o.Record, o.Parents, rawQuery, false)
 	if err != nil || page == nil {
 		// A nested page refuses a missing or denied parent with an HTTP error, not a denial.
-		return nil, originError(err)
+		if _, denied := errors.AsType[*auth.Denial](err); denied || db.IsNotFound(err) {
+			return nil, nil
+		}
+		if status := web.StatusOf(err); status == http.StatusForbidden || status == http.StatusNotFound {
+			return nil, nil
+		}
+
+		return nil, err
 	}
 	bound, err := o.bindComponent(ctx, page)
 

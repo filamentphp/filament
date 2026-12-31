@@ -884,17 +884,9 @@ func (l *listSummaries) apiValues(ctx context.Context, page *RecordPage) (map[st
 				return nil, err
 			}
 		}
-		onPage := map[string]bool{}
-		for _, row := range rows {
-			if row.Group != nil {
-				onPage[valueOrEmpty(row.Group.Key)] = true
-			}
-		}
 		values := []map[string]any{}
-		for _, group := range groups {
-			if onPage[valueOrEmpty(group.key)] {
-				values = append(values, map[string]any{"id": selection.grouping.id, "key": group.key, "values": group.values})
-			}
+		for _, group := range pageGroups(groups, rows) {
+			values = append(values, map[string]any{"id": selection.grouping.id, "key": group.key, "values": group.values})
 		}
 		result["groups"] = values
 	}
