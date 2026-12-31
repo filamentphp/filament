@@ -9,3 +9,6 @@ type BulkAction = filament.BulkAction
 func NewBulkAction(handler any) *BulkAction {
 	return filament.NewBulkAction(handler)
 }
+
+// NewDeleteBulkAction deletes the selected table records after confirmation.
+func NewDeleteBulkAction() *BulkAction { return filament.NewDeleteBulkAction() }

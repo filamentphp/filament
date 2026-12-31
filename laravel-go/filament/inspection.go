@@ -366,10 +366,25 @@ func (s *inspectionPlacements) walk(resolved *tree, page string) {
 			}
 		case *BulkAction:
 			table, _ := resolved.actionTable(index)
-			if table == nil || table.list == nil || component.template == nil {
+			if table == nil || table.list == nil {
 				break
 			}
 			resource := s.panel.resources[table.list.slug]
+			// A delete bulk action without its own callback runs the resource's registered delete.
+			template, err := component.registeredDelete(resource)
+			if err != nil {
+				s.markUnknown(page)
+
+				break
+			}
+			if template != nil {
+				s.addAction(actionLookup{source: resource, name: template.GetKey(), template: template}, page, component)
+
+				break
+			}
+			if component.template == nil {
+				break
+			}
 			name := component.template.GetKey()
 			if resource != nil && resource.action(name).template == component.template {
 				s.addAction(actionLookup{source: resource, name: name, template: component.template}, page, component)

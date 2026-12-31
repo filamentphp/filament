@@ -45,7 +45,7 @@ use super::search::TableSearch;
 use super::{Column, Direction, FiltersLayout, IntoColumns, PaginationMode};
 use crate::actions::Action;
 #[cfg(feature = "database")]
-use crate::actions::ActionHost;
+use crate::actions::{ActionHost, BulkResult};
 use crate::forms::{BoxFuture, CallbackFuture, Form};
 #[cfg(feature = "database")]
 use crate::inspection;
@@ -82,7 +82,9 @@ pub(crate) use relationship::TablePivot;
 pub(crate) use reordering::Reordering;
 use reordering::{Movement, ReorderingSettings};
 #[cfg(feature = "database")]
-use selection::{Changes, Controls, InlineSelection, SelectionSettings};
+pub(crate) use selection::{BulkSelection, InlineRun, RecordAuthorization};
+#[cfg(feature = "database")]
+use selection::{Changes, Controls, SelectionSettings};
 
 /// The effective filters, searches, ordering and page to load from a standalone source.
 #[derive(Clone, Debug)]
@@ -253,7 +255,7 @@ type Load = Box<dyn Fn(Context, ListOptions) -> CallbackFuture<Records> + Send +
 #[cfg(feature = "database")]
 type Related<A> = Box<dyn Fn(&A) -> Box<dyn Any> + Send + Sync>;
 #[cfg(feature = "database")]
-type SelectModels = for<'a> fn(&'a TableRequest, &'a str) -> BoxFuture<'a, InlineSelection>;
+type SelectModels = for<'a> fn(&'a TableRequest, InlineRun<'a>) -> BoxFuture<'a, Vec<BulkResult>>;
 #[cfg(feature = "database")]
 type ResolveActionHost = Box<dyn Fn(Option<&Context>) -> ActionHost + Send + Sync>;
 #[cfg(feature = "database")]
@@ -2600,6 +2602,10 @@ pub(crate) trait ActionTable: Any + Send + Sync + fmt::Debug {
     #[cfg(feature = "database")]
     fn selection(&self) -> Option<SelectModels>;
 
+    /// The slug of the resource whose records the table reads.
+    #[cfg(feature = "database")]
+    fn resource_slug(&self) -> Option<&str>;
+
     fn read_only(&self) -> bool;
 
     #[cfg(feature = "database")]
@@ -2619,6 +2625,14 @@ impl<A: Send + Sync + 'static> ActionTable for Table<A> {
     #[cfg(feature = "database")]
     fn selection(&self) -> Option<SelectModels> {
         Some(self.query.as_ref()?.model.as_ref()?.selected)
+    }
+
+    #[cfg(feature = "database")]
+    fn resource_slug(&self) -> Option<&str> {
+        self.component
+            .resource_reads
+            .first()
+            .map(|(slug, _)| slug.as_str())
     }
 
     fn read_only(&self) -> bool {

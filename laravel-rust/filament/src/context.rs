@@ -25,6 +25,8 @@ use crate::schemas::Trigger;
 #[cfg(feature = "database")]
 use crate::subject::Instance;
 use crate::subject::{Replacement, Scope};
+#[cfg(feature = "database")]
+use crate::tables::ActionTable;
 use crate::tables::{LayoutRow, RecordActionRequest, RowLoop, TableRequest};
 use crate::tree::{Inherited, Memo, lock};
 use crate::upload::UploadTarget;
@@ -56,6 +58,8 @@ pub(crate) struct ActionState {
     pub(crate) replacement: Option<Value>,
     pub(crate) feedback: Option<ActionStop>,
     pub(crate) serialization_error: Option<serde_json::Error>,
+    /// The one-line summary of an incomplete bulk run.
+    pub(crate) bulk_message: Option<String>,
 }
 
 pub(crate) const UNCOMMITTED: &str = "filament-actions::action.errors.uncommitted";
@@ -223,6 +227,9 @@ pub struct Context {
     pub(crate) columns_layout: Option<bool>,
     #[cfg(feature = "database")]
     pub(crate) table_has_bulk_actions: bool,
+    /// For a bulk action, the table whose selection it runs on.
+    #[cfg(feature = "database")]
+    pub(crate) slot_table: Option<Arc<dyn ActionTable>>,
     #[cfg(feature = "database")]
     pub(crate) file_component: Option<(Arc<str>, bool)>,
     pub(crate) table: Option<Arc<TableRequest>>,
@@ -379,6 +386,8 @@ impl Context {
             columns_layout: None,
             #[cfg(feature = "database")]
             table_has_bulk_actions: false,
+            #[cfg(feature = "database")]
+            slot_table: None,
             #[cfg(feature = "database")]
             file_component: None,
             table: None,

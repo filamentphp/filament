@@ -146,6 +146,9 @@ impl Lifecycle {
                                 "bulkResults": response.result,
                                 "deselectRecordsAfterCompletion": clear,
                             });
+                            if let Some(message) = lock(&action).bulk_message.take() {
+                                response.result["message"] = message.into();
+                            }
                             response
                         } else {
                             response
@@ -635,6 +638,13 @@ pub struct Action {
     pub(crate) handler_kind: Option<HandlerKind>,
     #[cfg(feature = "database")]
     pub(super) bulk_handler: Option<crate::subject::Instance>,
+    /// Whether a bulk placement without a registration runs the `DeleteAction` registered on
+    /// its table's resource.
+    #[cfg(feature = "database")]
+    pub(crate) runs_registered_delete: bool,
+    /// Why inspection can't tell what a bulk placement writes instead of the registered action.
+    #[cfg(feature = "database")]
+    pub(crate) placement_handler: Option<String>,
     pub(crate) tenant_menu_page: Option<&'static str>,
     pub(crate) user_menu_item: Option<&'static str>,
     component: CustomComponent,
@@ -804,6 +814,10 @@ impl Action {
             handler_kind: None,
             #[cfg(feature = "database")]
             bulk_handler: None,
+            #[cfg(feature = "database")]
+            runs_registered_delete: false,
+            #[cfg(feature = "database")]
+            placement_handler: None,
             #[cfg(feature = "agents")]
             task: None,
             tenant_menu_page: None,

@@ -80,6 +80,9 @@ impl Action {
                 },
             );
             ui.insert("retries".to_owned(), setting("retries"));
+            if let Some(handler) = placement_handler(&placements) {
+                ui.insert("handler".to_owned(), handler);
+            }
             if let Some(fields) = settings.remove("fields")
                 && fields.as_object().is_some_and(|fields| !fields.is_empty())
             {
@@ -254,6 +257,20 @@ impl Action {
         }
         fields
     }
+}
+
+/// Why inspection can't tell what the placements write, when a bulk placement writes without
+/// the registered handler.
+fn placement_handler(placements: &[Arc<Action>]) -> Option<Value> {
+    let mut handlers = placements
+        .iter()
+        .filter_map(|placement| placement.placement_handler.as_deref());
+    let reason = handlers.next()?;
+    Some(if handlers.all(|other| other == reason) {
+        unknown(reason)
+    } else {
+        unknown("The action has different settings across placements.")
+    })
 }
 
 /// Adds the fields among `components`, including inside layouts, which group fields without

@@ -479,7 +479,7 @@ func (p *TestPage) translate(key string, pairs ...any) string {
 	}
 	for index := 0; index < len(pairs); index += 2 {
 		if count, ok := pairs[index+1].(int); ok && pairs[index] == "count" {
-			text = choose(text, count, locale)
+			text = localization.Choose(text, count, locale)
 
 			break
 		}

@@ -298,6 +298,14 @@ func (r *Resource[T]) pluralLabel() string {
 	return cmp.Or(r.pluralModelLabel, str.Plural(r.singularLabel()))
 }
 
+func (r *Resource[T]) titleCasePluralLabel() string {
+	if r.titleCaseModelLabel {
+		return str.Title(r.pluralLabel())
+	}
+
+	return r.pluralLabel()
+}
+
 func (p *Page) authorizeResource(ctx context.Context) error {
 	if err := p.resource.AuthorizeViewAny(ctx); err != nil {
 		return err

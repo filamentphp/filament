@@ -2330,7 +2330,7 @@ impl<M: Model + Serialize, A> ListQuery<M, A> {
         self.scope.first().await
     }
 
-    pub(super) fn checked(&self, model: &M) -> laravel::Result<Record<M::Key>> {
+    pub(crate) fn checked(&self, model: &M) -> laravel::Result<Record<M::Key>> {
         let mut record = project(model, &self.attributes)?;
         if self
             .required

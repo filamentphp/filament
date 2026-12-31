@@ -163,7 +163,7 @@ impl InspectedPanel {
 
         let mut actions = Map::new();
         for (name, action) in settings.shared_actions.iter() {
-            let ui = placements.action_ui(action, None);
+            let ui = placements.action_ui(action, None, false);
             let facts = action
                 .inspection_facts(inspector, ui, None, None, false)
                 .await;
@@ -379,11 +379,18 @@ pub(crate) struct Placements {
 }
 
 struct ActionPlacement {
-    /// The address of the registered definition.
-    definition: usize,
+    definition: Placed,
     page: String,
     /// A bulk placement's own settings and the resource of the table that runs it.
     bulk: Option<(Arc<Action>, String)>,
+}
+
+/// The registered definition an action places.
+enum Placed {
+    /// The definition's address.
+    Definition(usize),
+    /// The `delete` definition of the table's resource, which a bulk delete runs.
+    Delete,
 }
 
 impl Placements {
@@ -393,12 +400,19 @@ impl Placements {
             match &*component.0 {
                 Inner::Node(node) => {
                     if let Some(action) = &node.action
-                        && let Some(definition) = &action.registration
+                        && let Some(definition) = action
+                            .registration
+                            .as_ref()
+                            .map(|definition| Placed::Definition(definition.as_ptr().addr()))
+                            .or_else(|| {
+                                let bulk = action.bulk.as_ref()?;
+                                bulk.runs_registered_delete.then_some(Placed::Delete)
+                            })
                     {
                         let bulk = action.bulk.clone().zip(table.map(str::to_owned));
                         if bulk.is_some() == action.bulk.is_some() {
                             self.actions.push(ActionPlacement {
-                                definition: definition.as_ptr().addr(),
+                                definition,
                                 page: page.to_owned(),
                                 bulk,
                             });
@@ -493,18 +507,25 @@ impl Placements {
     }
 
     /// The `ui` fact of a registered action, and the settings of each placement its pages
-    /// show. `resource` owns the action, unless the panel does.
+    /// show. `resource` owns the action, unless the panel does. `bulk_delete_fails` means the
+    /// definition is the resource's `delete` but not a `DeleteAction`, so a bulk delete without
+    /// its own writes fails.
     pub(crate) fn action_ui(
         &self,
         definition: &Arc<Action>,
         resource: Option<&str>,
+        bulk_delete_fails: bool,
     ) -> Option<(Value, Vec<Arc<Action>>)> {
         let address = Arc::as_ptr(definition).addr();
         let placed: Vec<_> = self
             .actions
             .iter()
             .filter(|placement| {
-                placement.definition == address
+                let places = match placement.definition {
+                    Placed::Definition(placed) => placed == address,
+                    Placed::Delete => definition.name() == "delete",
+                };
+                places
                     && placement
                         .bulk
                         .as_ref()
@@ -514,8 +535,21 @@ impl Placements {
         let ui = self.ui(&distinct(placed.iter().map(|placement| &placement.page)))?;
         let mut settings: Vec<_> = placed
             .iter()
-            .filter_map(|placement| placement.bulk.as_ref())
-            .map(|(action, _)| Arc::clone(action))
+            .filter_map(|placement| {
+                let (action, _) = placement.bulk.as_ref()?;
+                if bulk_delete_fails
+                    && matches!(placement.definition, Placed::Delete)
+                    && action.placement_handler.is_none()
+                {
+                    let mut action = (**action).clone();
+                    action.placement_handler = Some(
+                        "The bulk delete fails because the registered action [delete] isn't a DeleteAction."
+                            .to_owned(),
+                    );
+                    return Some(Arc::new(action));
+                }
+                Some(Arc::clone(action))
+            })
             .collect();
         // Every other placement, such as one a callback builds, keeps the registered settings.
         if settings.len() != placed.len() || placed.is_empty() {

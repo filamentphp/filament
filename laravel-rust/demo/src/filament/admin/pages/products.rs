@@ -3,7 +3,8 @@ use std::sync::Arc;
 use filament::actions::exports::{ExportColumn, Exporter};
 use filament::actions::imports::{ImportColumn, ImportRecord, ImportRow, Importer};
 use filament::actions::{
-    Action, Approval, ApprovalContext, Approvals, ExportAction, ExportBulkAction, ImportAction,
+    Action, ActionGroupItem, Approval, ApprovalContext, Approvals, DeleteBulkAction,
+    ExportAction, ExportBulkAction, ImportAction,
 };
 use filament::forms::TextInput;
 use filament::infolists::TextEntry;
@@ -221,9 +222,16 @@ pub fn resource_and_page() -> (Arc<Resource<Product, User>>, Page) {
             products.action("import").expect("registered import action"),
             products.action("export").expect("registered export action"),
         ])
-        .toolbar_actions([products
-            .action("exportSelected")
-            .expect("registered selected export action")]);
+        .toolbar_actions([
+            products
+                .action("exportSelected")
+                .expect("registered selected export action")
+                .into(),
+            ActionGroupItem::from(
+                DeleteBulkAction::<Product, User>::new()
+                    .authorize_individual_records(|_: &User, product: &Product| product.stock == 0),
+            ),
+        ]);
     let page = Page::new("products").content((table, Section::new(|context: Context| async move {
         Ok(context.subject::<Product>()?.or_abort(404)?.name.clone())
     })

@@ -58,6 +58,11 @@ class ActionRecords
         return $this->resource?->getTitleCaseModelLabel() ?? Str::ucwords($this->getModelLabel());
     }
 
+    public function getTitleCasePluralModelLabel(): string
+    {
+        return $this->resource?->getTitleCasePluralModelLabel() ?? Str::ucwords(Str::plural($this->getModelLabel()));
+    }
+
     public function getRecordTitle(Model | Record $record): string
     {
         return $this->resource?->getRecordTitle($record) ?? $this->getTitleCaseModelLabel();

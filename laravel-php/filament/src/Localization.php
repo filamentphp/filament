@@ -3,6 +3,7 @@
 namespace Filament;
 
 use Illuminate\Support\Facades\Lang;
+use Illuminate\Support\Number;
 use stdClass;
 
 /** @internal */
@@ -18,6 +19,15 @@ class Localization
         }
 
         return is_string($line) ? $line : $key;
+    }
+
+    /** @param array<string, mixed> $replace */
+    public static function choice(string $key, int $count, array $replace = []): string
+    {
+        $replace = ['count' => Number::format($count), ...$replace];
+        $line = Lang::has($key) ? trans_choice($key, $count, $replace) : trans_choice($key, $count, $replace, 'en');
+
+        return $line === $key ? $key : $line;
     }
 
     /** @return array<string, string> */

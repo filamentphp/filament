@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"maps"
 	"reflect"
 	"slices"
 
@@ -186,17 +185,45 @@ func (s *RecordSelection[T]) captureVisible(ctx context.Context, key string, rec
 	return nil
 }
 
-func (s *RecordSelection[T]) selectedModels(ctx context.Context) (map[string]T, error) {
-	query, err := s.tableQuery()
-	if err != nil {
-		return nil, err
-	}
-	s.models = make(map[string]T, len(s.targets))
-	if err := s.collect(ctx, query, slices.Collect(maps.Keys(s.targets)), false, 0); err != nil {
+// selectedModels loads the listed frozen keys that still match the table's query and checks.
+func (s *RecordSelection[T]) selectedModels(ctx context.Context, query *model.Builder[T], keys []string) (map[string]T, error) {
+	s.models = make(map[string]T, len(keys))
+	defer func() { s.models = nil }()
+	if err := s.collect(ctx, query, keys, false, 0); err != nil {
 		return nil, err
 	}
 
 	return s.models, nil
+}
+
+// checkTarget locks a frozen key in the current transaction and checks that it
+// still matches the table's query, read identifier, view access and selectability.
+func (s *RecordSelection[T]) checkTarget(ctx context.Context, query *model.Builder[T], key string) error {
+	record, err := query.WhereEq(s.records.key.Column, key).LockForUpdate().First(ctx)
+	if err != nil {
+		return err
+	}
+	identifier, err := s.records.host.readIdentifier(ctx, &record)
+	if err != nil {
+		return err
+	}
+	if identifier != s.targets[key] {
+		return ErrStaleRecord
+	}
+	if err := s.records.authorizeView(ctx, &record); err != nil {
+		return err
+	}
+	if s.selectable != nil {
+		allowed, err := s.selectable(ctx, record)
+		if err != nil {
+			return err
+		}
+		if !allowed {
+			return InvalidSelection("key")
+		}
+	}
+
+	return nil
 }
 
 func currentSelectionOwner(ctx context.Context) (selectionOwner, error) {

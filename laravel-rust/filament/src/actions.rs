@@ -17,6 +17,8 @@ mod create_action;
 #[cfg(feature = "database")]
 mod delete_action;
 #[cfg(feature = "database")]
+mod delete_bulk_action;
+#[cfg(feature = "database")]
 mod edit_action;
 #[cfg(feature = "database")]
 mod export_action;
@@ -85,6 +87,8 @@ pub use bulk_action::BulkAction;
 pub use create_action::CreateAction;
 #[cfg(feature = "database")]
 pub use delete_action::DeleteAction;
+#[cfg(feature = "database")]
+pub use delete_bulk_action::{DeleteBulkAction, FailureTitle};
 #[cfg(feature = "database")]
 pub use edit_action::EditAction;
 #[cfg(feature = "database")]

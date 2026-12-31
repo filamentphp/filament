@@ -97,9 +97,10 @@ class RecordSelection
      * @param  Builder<Model>  $query
      * @param  list<int|string>  $keys
      * @param  (Closure(Model): bool)|null  $selectable
+     * @param  positive-int  $chunkSize
      * @return Generator<int|string, Model>
      */
-    private static function matchingRecords(?Resource $resource, Builder $query, array $keys, bool $all, ?Closure $selectable, bool $isPicker = false): Generator
+    private static function matchingRecords(?Resource $resource, Builder $query, array $keys, bool $all, ?Closure $selectable, bool $isPicker = false, int $chunkSize = 250): Generator
     {
         $requested = array_fill_keys($keys, true);
         $model = $query->getModel();
@@ -109,10 +110,10 @@ class RecordSelection
             ModelAuthorization::inspect('viewAny', $model::class, null)->authorize();
         }
 
-        foreach ($all ? [null] : array_chunk(array_keys($requested), 250) as $batch) {
+        foreach ($all ? [null] : array_chunk(array_keys($requested), $chunkSize) as $batch) {
             $matches = $batch === null ? $query : (clone $query)->whereKey($batch);
 
-            foreach ($matches->lazyById(250, $model->getQualifiedKeyName(), $model->getKeyName()) as $record) {
+            foreach ($matches->lazyById($chunkSize, $model->getQualifiedKeyName(), $model->getKeyName()) as $record) {
                 $key = $record->getKey();
 
                 if (! is_string($key) && ! is_int($key)) {
@@ -129,22 +130,26 @@ class RecordSelection
     }
 
     /**
-     * @return array<int|string, Model>
+     * Loads the selected models that still match, in chunks of `$chunkSize` when set. Only restore and force delete
+     * select deleted records.
+     *
+     * @param  positive-int | null  $chunkSize
+     * @return iterable<int|string, Model>
      *
      * @internal
      */
-    public function selectedModels(?Resource $resource): array
+    public function selectedModels(?Resource $resource, ?int $chunkSize = null, bool $trashed = false): iterable
     {
         $query = $this->query($resource);
-        $records = [];
-
-        foreach (self::matchingRecords($resource, $query, array_keys($this->targets), false, $this->selectable) as $key => $record) {
-            if (! Resource::isRecordTrashed($record) && $this->targets[$key] === [$resource?->getReadIdentifier($record), $resource?->getGeneration($record)]) {
-                $records[$key] = $record;
+        $records = (function () use ($resource, $query, $chunkSize, $trashed): Generator {
+            foreach (self::matchingRecords($resource, $query, array_keys($this->targets), false, $this->selectable, chunkSize: $chunkSize ?? 250) as $key => $record) {
+                if (Resource::isRecordTrashed($record) === $trashed && $this->targets[$key] === [$resource?->getReadIdentifier($record), $resource?->getGeneration($record)]) {
+                    yield $key => $record;
+                }
             }
-        }
+        })();
 
-        return $records;
+        return $chunkSize === null ? iterator_to_array($records) : $records;
     }
 
     /**

@@ -25,7 +25,7 @@ use crate::resources::{Resource, ResourceRecord};
 use crate::schemas::{Method, Modal};
 use crate::{Color, Context, Heroicon};
 
-type Callback<M, A> = Arc<dyn Fn(&A, M) -> BoxFuture<'_, ()> + Send + Sync>;
+pub(super) type Callback<M, A> = Arc<dyn Fn(&A, M) -> BoxFuture<'_, ()> + Send + Sync>;
 
 const BUILT_IN: HandlerKind =
     HandlerKind::BuiltIn("filament::actions::DeleteAction", ResourceAbility::Delete);
@@ -208,6 +208,23 @@ impl<M: ResourceRecord, A: 'static> DeleteAction<M, A> {
 }
 
 impl<M: Model, A: 'static> DeleteAction<M, A> {
+    /// Deletes each record of a bulk action with its own hooks.
+    pub(super) fn for_bulk(
+        before: Option<Callback<M, A>>,
+        using: Option<Callback<M, A>>,
+        after: Option<Callback<M, A>>,
+    ) -> Self {
+        Self {
+            action: Arc::new(Action::new("delete")),
+            parent_key: None,
+            source: None,
+            before,
+            using,
+            after,
+            refresh_approval: None,
+        }
+    }
+
     /// Deletes the record by key, with the same hooks and policies as the page action.
     ///
     /// # Errors
@@ -325,7 +342,7 @@ impl<M: Model, A: 'static> DeleteAction<M, A> {
         self.process_record(&records, model, parent, api).await
     }
 
-    async fn process_record(
+    pub(super) async fn process_record(
         &self,
         records: &super::ActionRecords<'_, M, A>,
         model: M,
@@ -660,7 +677,7 @@ pub(super) fn heading(model_label: &str) -> String {
     )
 }
 
-fn callback<M: ResourceRecord, A: 'static>(
+pub(super) fn callback<M: ResourceRecord, A: 'static>(
     handler: impl for<'a> UiHandler<'a, A, (M,), (), IgnoredAny, ()> + Send + Sync + 'static,
 ) -> Callback<M, A> {
     Arc::new(move |access, model| Box::pin(handler.invoke(access, (model,), IgnoredAny)))

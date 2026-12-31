@@ -325,9 +325,53 @@ Table::new()
     .toolbar_actions([archive])
 ```
 
-Restrict the query to records the caller may access and authorize the operation. Filament reloads the selection and skips records that no longer match the query or selection rules. If no records remain, the callback doesn't run.
+Restrict the query to records the caller may access and authorize the operation in the callback, or with [`authorize_individual_records()`](#authorizing-each-selected-record). Filament reloads the selection and skips records that no longer match the query or selection rules. If no records remain, the callback doesn't run.
+
+To delete the selected records, use the [prebuilt bulk action](../actions/delete#deleting-selected-records).
 
 On a resource table, give the inline bulk action a key that isn't already registered on the resource.
+
+### Authorizing each selected record
+
+Use `authorize_individual_records()` to check each selected record with a callback that returns a `bool` or `Access`. It receives the resource's caller on a resource table, or the authenticated user. Records the user may not act on are reported as rejected and left out of the callback's records:
+
+```rust
+use filament::actions::BulkAction;
+use serde_json::Value;
+
+use crate::models::{Project, User};
+
+let archive = BulkAction::inline("archive", |_, records: Vec<Project>, _: Value| async move {
+    for mut project in records {
+        project.update().status("archived").await?;
+    }
+    Ok(())
+})
+    .authorize_individual_records(|user: &User, project: &Project| {
+        user.editor && project.status != "archived"
+    });
+```
+
+### Improving the performance of bulk actions
+
+By default, Filament loads every selected record before calling the callback. Use `chunk_selected_records()` to load them a few at a time and call the callback once for each chunk:
+
+```rust
+use filament::actions::BulkAction;
+use serde_json::Value;
+
+use crate::models::Project;
+
+let archive = BulkAction::inline("archive", |_, records: Vec<Project>, _: Value| async move {
+    for mut project in records {
+        project.update().status("archived").await?;
+    }
+    Ok(())
+})
+    .chunk_selected_records(250);
+```
+
+If a chunk's callback fails, its records are reported with that result. Records the callback doesn't reach after an unknown outcome are reported as unattempted.
 
 ### Running a registered action for each record
 

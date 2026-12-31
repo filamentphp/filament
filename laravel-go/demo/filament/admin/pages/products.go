@@ -7,6 +7,7 @@ import (
 	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/infolists"
 	"github.com/filamentphp/filament-laravel-go/schemas"
+	"go.laravel.com/auth"
 
 	"app/models"
 )
@@ -48,7 +49,13 @@ func Products(products *filament.Resource[models.Product]) *filament.Page {
 			Heading("Product inventory").
 			Description("Review prices and stock levels.").
 			HeaderActions(importProducts, export).
-			ToolbarActions(exportSelected),
+			ToolbarActions(
+				exportSelected,
+				actions.NewDeleteBulkAction().
+					AuthorizeIndividualRecords(func(_ *filament.Context, record *models.Product) error {
+						return auth.Allow(record.Stock == 0)
+					}),
+			),
 		schemas.NewSection(func(ctx *filament.Context) (string, error) {
 			record, err := ctx.Subject[models.Product]()
 			if err != nil || record == nil {

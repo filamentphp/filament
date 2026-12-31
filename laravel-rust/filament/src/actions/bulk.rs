@@ -104,7 +104,7 @@ pub enum BulkStatus {
 }
 
 impl BulkStatus {
-    fn from_result(result: laravel::Result<()>) -> Self {
+    pub(crate) fn from_result(result: laravel::Result<()>) -> Self {
         let Err(error) = result else {
             return Self::Completed;
         };

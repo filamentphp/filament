@@ -21303,6 +21303,10 @@
                 },
                 "deselectRecordsAfterCompletion": {
                     "type": "boolean"
+                },
+                "message": {
+                    "type": "string",
+                    "description": "Summarizes an incomplete run, such as which records the user lacked permission to delete."
                 }
             },
             "required": [

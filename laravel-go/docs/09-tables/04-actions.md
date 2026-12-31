@@ -345,9 +345,65 @@ tables.NewTable().
 	)
 ```
 
-Restrict the query to records the user may act on. Filament rechecks the query, selection rules and any resource permissions before calling `Action()`. If no records remain, it skips the callback.
+Restrict the query to records the user may act on. Filament rechecks the query, selection rules and any resource permissions before calling `Action()`. If no records remain, it skips the callback. Authorize the operation itself in the callback, or with [`AuthorizeIndividualRecords()`](#authorizing-each-selected-record).
+
+To delete the selected records, use the [prebuilt delete bulk action](../actions/delete#deleting-selected-records).
 
 On a resource table, give the inline bulk action a key that isn't already registered on the resource.
+
+### Authorizing each selected record
+
+Use `AuthorizeIndividualRecords()` to check each selected record. Records the user may not act on are reported as rejected and left out of the callback's records:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"go.laravel.com/auth"
+)
+
+type Project struct {
+	ID     int64
+	Owner  string
+	Status string
+}
+
+actions.NewBulkAction("archive").
+	AuthorizeIndividualRecords(func(ctx *filament.Context, record *Project) error {
+		return auth.Allow(record.Owner == auth.ID(ctx))
+	}).
+	Action(func(ctx *filament.Context, projects []Project, _ struct{}) error {
+		// ...
+		return nil
+	})
+```
+
+Return a Laravel `*auth.Denial` to deny a record. Any other error fails the run.
+
+### Improving the performance of bulk actions
+
+By default, Filament loads every selected record before calling `Action()`. Use `ChunkSelectedRecords()` to load them a few at a time and call `Action()` once for each chunk:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+)
+
+type Project struct {
+	ID     int64
+	Status string
+}
+
+actions.NewBulkAction("archive").
+	ChunkSelectedRecords(250).
+	Action(func(ctx *filament.Context, projects []Project, _ struct{}) error {
+		// ...
+		return nil
+	})
+```
+
+If a chunk's callback returns an error, its records are reported with that result. Records the callback doesn't reach after an unknown outcome are reported as unattempted.
 
 ### Running a registered action for each record
 

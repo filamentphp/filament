@@ -38,6 +38,7 @@ use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\EmptyState;
 use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Method;
+use Filament\Schemas\ResolvedComponent;
 use Filament\Schemas\Slot;
 use Filament\Schemas\Tree;
 use Filament\Subject\SubjectScope;
@@ -275,6 +276,36 @@ class Table extends Component
     public function getResourceSlug(): ?string
     {
         return $this->resourceSlug;
+    }
+
+    /**
+     * The trashed filter's value on the records this request last read: `null` hides deleted records, `'1'` includes them and `'0'` shows only them.
+     *
+     * @internal
+     */
+    public function getTrashedFilterState(Context $context): ?string
+    {
+        $key = $this->trashedFilterStateKey();
+        $table = $context->wireRequest->table ?? null;
+
+        // An action request checks visibility before it reads the table, so read the submitted filters first.
+        $owner = array_find($context->getResolvedComponent()->ancestors ?? [], fn (ResolvedComponent $ancestor): bool => $ancestor->component === $this);
+
+        if (! $context->request->attributes->has($key) && $table instanceof stdClass && $owner !== null && ($table->component ?? null) === $owner->key) {
+            $table = json_decode(json_encode($table, JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR);
+            assert(is_array($table));
+            unset($table['key'], $table['selection']);
+            $this->selectedRecords($this->tableActionContext($context->forComponent($this), $table), $table, controlsOnly: true);
+        }
+
+        $state = $context->request->attributes->get($key);
+
+        return is_string($state) ? $state : null;
+    }
+
+    private function trashedFilterStateKey(): string
+    {
+        return 'filament.tables.trashed.' . spl_object_id($this);
     }
 
     /** @internal */
@@ -1528,6 +1559,7 @@ class Table extends Component
         }
 
         $prepared = $this->prepareFilters($list, $context, $filters, $arguments);
+        $context->request->attributes->set($this->trashedFilterStateKey(), $prepared->trashed);
         $query = $getQuery($prepared->withTrashed);
         $model = $query->getModel();
 

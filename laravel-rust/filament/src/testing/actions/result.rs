@@ -3,8 +3,8 @@ use laravel_core::lang::replace;
 use serde_json::{Map, Value, json};
 
 use super::super::Form;
-use super::super::choice::choose;
 use super::{Button, Identity, TestAction, TestPage, cancellation, validation_errors};
+use crate::localization::choose;
 
 fn translate(translations: &Value, key: &str) -> String {
     translations[key]

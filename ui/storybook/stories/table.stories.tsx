@@ -2328,6 +2328,65 @@ export const BulkSelection: Story = {
     ),
 }
 
+const bulkDeleteServer: Server = (request) => {
+    if (request.method === 'getRecords' || !request.table)
+        return bulkServer(request)
+    const snapshot = snapshots.get(request.table.selection)
+    if (!snapshot) return bulkServer(request)
+    // Every third project is locked, so the user may not delete it.
+    const bulkResults: BulkActionResult['bulkResults'] = [...snapshot.keys].map(
+        (key, index) => ({
+            key,
+            status: index % 3 === 1 ? 'rejected' : 'completed',
+        }),
+    )
+    const denied = bulkResults.filter(({ status }) => status === 'rejected')
+    bulkProjects = bulkProjects.filter(
+        (project) =>
+            !bulkResults.some(
+                ({ key, status }) =>
+                    key === project.key && status === 'completed',
+            ),
+    )
+    return {
+        result: {
+            bulkResults,
+            deselectRecordsAfterCompletion: true,
+            ...(denied.length && {
+                message: `Deleted ${bulkResults.length - denied.length} of ${bulkResults.length}. You don't have permission to delete ${denied.length}.`,
+            }),
+        } satisfies BulkActionResult,
+    }
+}
+
+/** Select projects and delete them. Locked projects are rejected and the notification says how many. */
+export const BulkDelete: Story = {
+    parameters: { server: bulkDeleteServer },
+    render: () => (
+        <SchemaStory
+            wide
+            schema={[
+                table(bulkPage({}), [
+                    noResults,
+                    slot('toolbarActions', [
+                        confirmedButton(
+                            'Delete selected',
+                            'delete',
+                            {
+                                heading: 'Delete selected Projects',
+                                icon: 'heroicon-o-trash',
+                                iconColor: 'danger',
+                                submitActionLabel: 'Delete',
+                            },
+                            { bulk: true, color: 'danger' },
+                        ),
+                    ]),
+                ]),
+            ]}
+        />
+    ),
+}
+
 function projectSummary(
     heading: string,
     list: Project[],

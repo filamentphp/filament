@@ -1609,6 +1609,8 @@ export interface BulkActionResult {
         status: 'completed' | 'rejected' | 'failed' | 'unattempted' | 'unknown'
     }[]
     deselectRecordsAfterCompletion: boolean
+    /** Summarizes an incomplete run, such as which records the user lacked permission to delete. */
+    message?: string
 }
 
 export interface TableFiltersProps {

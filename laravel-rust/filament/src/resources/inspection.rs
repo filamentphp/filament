@@ -155,7 +155,8 @@ impl<M: Model, A: 'static> Resource<M, A> {
         let settings = self.enabled_api();
         let mut actions = Map::new();
         for (name, action) in self.actions.iter() {
-            let ui = placements.action_ui(action, Some(&self.slug));
+            let bulk_delete_fails = name == "delete" && self.delete_write.is_none();
+            let ui = placements.action_ui(action, Some(&self.slug), bulk_delete_fails);
             let write = settings.and_then(|api| {
                 api.writes(self.attributes.is_some())
                     .find(|op| op.action() == name)

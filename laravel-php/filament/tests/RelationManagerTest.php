@@ -7,6 +7,7 @@ use Filament\Actions\ActionFailed;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\BulkAction;
 use Filament\Actions\CreateAction;
+use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
 use Filament\Attribute as AttributeDefinition;
 use Filament\Context;
@@ -333,6 +334,25 @@ it('rechecks membership of retained bulk targets after a link is removed', funct
         'table' => ['component' => 'tasks', 'selection' => $token],
     ])->assertOk()->assertJsonPath('result.bulkResults.0.status', 'rejected');
     expect(Task::findOrFail(11)->name)->toBe('Review');
+});
+
+it('deletes only selected records that still belong to the owner', function (): void {
+    $this->related->relationship('tasks')->table(static fn (Table $table): Table => $table->toolbarActions([DeleteBulkAction::make()]));
+    $this->panel->register();
+    $url = '/app/projects/1/tasks';
+    $token = $this->postJson($url, [
+        'component' => 'tasks', 'method' => 'getRecords', 'arguments' => ['selectAll' => true],
+    ])->assertOk()->json('result.recordSelection.token');
+    DB::table('tasks')->where('id', 13)->update(['project_id' => 2]);
+
+    $this->postJson($url, [
+        'component' => 'tasks.toolbarActions.delete', 'method' => 'action',
+        'table' => ['component' => 'tasks', 'selection' => $token],
+    ])->assertOk()
+        ->assertJsonPath('result.bulkResults', [['key' => '11', 'status' => 'completed'], ['key' => '13', 'status' => 'rejected']])
+        ->assertJsonPath('result.message', 'Deleted 1 of 2. 1 could not be deleted.');
+
+    expect(DB::table('tasks')->orderBy('id')->pluck('id')->all())->toBe([12, 13, 14, 15]);
 });
 
 it('isolates persisted filters by owner and reuses the same scoped list on a dedicated page', function (): void {

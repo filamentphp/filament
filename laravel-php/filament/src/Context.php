@@ -436,19 +436,42 @@ class Context
     public function getTable(): Table
     {
         $table = $this->wireRequest->table ?? null;
+        [$component, $key, $inSlot] = $this->closestTable() ?? throw new LogicException('This action needs a table.');
+        abort_unless($inSlot && $table instanceof stdClass && $key === ($table->component ?? null), 404);
+
+        return $component;
+    }
+
+    /**
+     * The table whose header, toolbar or layout slot holds the current component, while rendering it.
+     *
+     * @internal
+     */
+    public function getSlotTable(): ?Table
+    {
+        [$component, , $inSlot] = $this->closestTable() ?? [null, null, false];
+
+        return $inSlot ? $component : null;
+    }
+
+    /**
+     * The closest table around the current component, and whether the component is in its header, toolbar or layout slots.
+     *
+     * @return array{Table, string, bool} | null
+     */
+    private function closestTable(): ?array
+    {
         $child = null;
 
         foreach (array_reverse($this->resolvedComponent->ancestors ?? []) as $ancestor) {
             if ($ancestor->component instanceof Table) {
-                abort_unless($child instanceof Slot && in_array($child->getKey(), ['headerActions', 'toolbarActions', 'header', 'footer'], true) && $table instanceof stdClass && $ancestor->key === ($table->component ?? null), 404);
-
-                return $ancestor->component;
+                return [$ancestor->component, $ancestor->key, $child instanceof Slot && in_array($child->getKey(), ['headerActions', 'toolbarActions', 'header', 'footer'], true)];
             }
 
             $child = $ancestor->component;
         }
 
-        throw new LogicException('This action needs a table.');
+        return null;
     }
 
     public function validateSchema(string $key): void

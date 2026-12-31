@@ -18,6 +18,8 @@ mod common;
 mod create;
 #[path = "resources/data_sources.rs"]
 mod data_sources;
+#[path = "resources/delete_bulk.rs"]
+mod delete_bulk;
 #[path = "resources/display.rs"]
 mod display;
 #[path = "resources/edit.rs"]

@@ -347,6 +347,7 @@ function bulkFeedback(response: MethodResponse, t: Translate): MethodResponse {
               : 'failure',
         message:
             response.message ??
+            result.message ??
             (statuses.includes('unknown')
                 ? t('filament-tables::table.bulk_actions.feedback.unknown')
                 : t('filament-tables::table.bulk_actions.feedback.incomplete', {

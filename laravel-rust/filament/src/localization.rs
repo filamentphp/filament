@@ -1,9 +1,13 @@
+mod choice;
+
 use std::sync::OnceLock;
 
 use laravel::lang;
 use laravel_core::context::{Context, Internals};
 use laravel_core::lang::replace as replace_placeholders;
 use serde_json::{Map, Value, json};
+
+pub(crate) use self::choice::choose;
 
 /// Registers Filament's translations for applications using schemas without a panel.
 pub fn register_translations(app: &mut laravel::container::Registrar) {
@@ -37,6 +41,20 @@ pub(crate) fn get(key: &str) -> String {
 
 pub(crate) fn replace(key: &str, replacements: &[(&str, String)]) -> String {
     replace_placeholders(&get(key), replacements)
+}
+
+/// Chooses the form of a `trans_choice()` line for `count` and fills in `:count`.
+pub(crate) fn choice(key: &str, count: usize, replacements: &[(&str, String)]) -> String {
+    let line = get(key);
+    // An English fallback follows English plural rules.
+    let locale = if line == english(key) {
+        "en".to_owned()
+    } else {
+        lang::locale()
+    };
+    let mut replacements = replacements.to_vec();
+    replacements.push(("count", count.to_string()));
+    replace_placeholders(choose(&line, count, &locale), &replacements)
 }
 
 pub(crate) fn props() -> Value {

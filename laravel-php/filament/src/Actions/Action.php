@@ -1254,7 +1254,18 @@ class Action extends ActionTrigger
             },
             'retries' => $this->isRetryable() ? Inspection::fixed(true) : Inspection::none(),
             'fields' => $this->inspectFields($inspection, $context),
+            ...(($handler = $this->inspectPlacementHandler()) === null ? [] : ['handler' => $handler]),
         ];
+    }
+
+    /**
+     * Describes a placement that writes differently from the registered action, such as a bulk action's own delete.
+     *
+     * @return array<string, mixed> | null
+     */
+    protected function inspectPlacementHandler(): ?array
+    {
+        return null;
     }
 
     /** @return array<string, mixed> */
@@ -1387,11 +1398,11 @@ class Action extends ActionTrigger
 
         $records = $this instanceof RecordAction ? $this->records($context) : $resource;
 
-        if ($records === null || ($resource === null && ($selection !== null || $identifier !== null || $this->requiresReadIdentifier))) {
+        if ($records === null || ($resource === null && ($identifier !== null || $this->requiresReadIdentifier || ($selection !== null && ! $this instanceof RecordAction)))) {
             throw new LogicException('Read identifiers require a resource action.');
         }
 
-        $query = $selection !== null && $resource !== null ? $selection->query($resource) : $records->scopedQuery(withTrashed: $this->requiresTrashedRecord);
+        $query = $selection !== null ? $selection->query($resource) : $records->scopedQuery(withTrashed: $this->requiresTrashedRecord);
 
         $result = $this->runInTransaction(function () use ($resource, $query, $key, $context, $identifier, $run, $selection): mixed {
             $check = $this->requiresReadIdentifier || $identifier !== null;

@@ -2,8 +2,8 @@ use std::any::{Any, type_name};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
 
-use laravel::auth::Authenticatable;
-use laravel::db::Builder;
+use laravel::auth::{Access, Authenticatable};
+use laravel::db::{self, Builder};
 use laravel::model::Model;
 use laravel::time::ToSpan;
 use laravel::{OrAbort, cache, str};
@@ -13,21 +13,30 @@ use serde_json::{Map, Value, json};
 
 use super::{Arguments, Caller, ColumnManager, Picker, SelectedRecords, Table, TableRequest};
 use crate::Context;
-use crate::actions::{BulkResult, BulkStatus};
+use crate::actions::{ActionFailed, ActionRecords, BulkResult, BulkStatus, StaleRecord};
 use crate::forms::BoxFuture;
 use crate::panel::tenancy::Verified;
 use crate::props::Prop;
 use crate::resources::{
     AttributeName, Destinations, DisplayPlan, DisplaySource, ListLayers, ListQuery, ListSource,
-    Paginate, Record, RecordPage, RecordSelection, ResolvedList, Resource, Selectable,
+    Paginate, Record, RecordCheck, RecordPage, RecordSelection, ResolvedList, Resource, Selectable,
     SelectionValues, Targets, invalid_selection, selection_limit,
 };
 use crate::support::state::sha256_hex;
 use crate::tables::PaginationMode;
 
-pub(crate) type InlineSelection = (Box<dyn Any + Send>, Vec<BulkResult>);
-
 impl TableRequest {
+    /// The selection of a table whose caller is `A`, or `None` for a table of another caller type.
+    pub(crate) async fn bulk_selection<M: Model + Serialize, A: Send + Sync + 'static>(
+        &self,
+    ) -> laravel::Result<Option<BulkSelection<'_, M, A>>> {
+        self.validate_owner()?;
+        match (&*self.table as &dyn Any).downcast_ref::<Table<A>>() {
+            Some(table) => BulkSelection::new(self, table).await.map(Some),
+            None => Ok(None),
+        }
+    }
+
     /// Resolve the table before pagination. Only validated list inputs travel to a worker.
     pub(crate) async fn export_query<'a, M: Model + Serialize, A: Sync + 'static>(
         &'a self,
@@ -679,68 +688,353 @@ impl<A: Sync + 'static> Table<A> {
 
     pub(super) fn inline_selection<'a, M: Model + Serialize>(
         request: &'a TableRequest,
-        name: &'a str,
-    ) -> BoxFuture<'a, InlineSelection>
+        run: InlineRun<'a>,
+    ) -> BoxFuture<'a, Vec<BulkResult>>
     where
         A: Send,
     {
         Box::pin(async move {
+            let InlineRun {
+                name,
+                authorize,
+                chunk_size,
+                handle,
+            } = run;
             let table = request.owner::<A>()?;
-            let context = &request.context;
-            let access = table.caller(context).await?;
-            let resource = table.resource::<M>(context)?;
-            if resource.is_some_and(|resource| resource.actions.definition(name).is_some()) {
+            if table
+                .resource::<M>(&request.context)?
+                .is_some_and(|resource| resource.actions.definition(name).is_some())
+            {
                 return Err(laravel::Error::msg(format!(
                     "a bulk callback cannot replace the registered action [{name}]"
                 )));
             }
-            let (mut query, snapshot, retained) =
-                Self::snapshot(request, resource, &access).await?;
-            if retained {
-                query.without_filters()?;
-            }
-            let targets = snapshot.targets;
-            let keys = targets.keys.values().map(|(key, _)| key.clone()).collect();
-            let mut records = BTreeMap::new();
-            query
-                .matching_models(
-                    resource,
-                    &access,
-                    &keys,
-                    false,
-                    table.selection.check.as_ref().map(|check| (context, check)),
-                    |model, identifier| {
-                        if model.__connection().name() != targets.connection.as_deref() {
-                            return Err(laravel::abort(409));
-                        }
-                        let key = M::META.key.get(&model);
-                        let name = key.to_string();
-                        if targets.keys.get(&name).is_some_and(|(original, expected)| {
-                            original == key && *expected == identifier
-                        }) {
-                            records.insert(name, model);
-                        }
-                        Ok(())
+            let selection = BulkSelection::<M, A>::new(request, table).await?;
+            let (context, access) = (selection.context, &*selection.access);
+            let (results, _) = selection
+                .run_callback(
+                    chunk_size,
+                    |model| {
+                        Box::pin(async move {
+                            match authorize {
+                                Some(authorize) => authorize(context, access, &model).await,
+                                None => Ok(Access::allow()),
+                            }
+                        })
                     },
+                    |models| handle(Box::new(models)),
                 )
                 .await?;
-            let results = targets
-                .keys
-                .into_keys()
-                .map(|key| {
-                    let status = if records.contains_key(&key) {
-                        BulkStatus::Completed
-                    } else {
-                        BulkStatus::Rejected
-                    };
-                    BulkResult { key, status }
-                })
-                .collect();
-            Ok((
-                Box::new(records.into_values().collect::<Vec<_>>()) as Box<dyn Any + Send>,
-                results,
-            ))
+            Ok(results)
         })
+    }
+}
+
+/// Checks one selected record for a bulk callback, given the request, the table's caller and the
+/// model.
+pub(crate) type RecordAuthorization = Arc<
+    dyn for<'a> Fn(
+            &'a Context,
+            &'a (dyn Any + Send + Sync),
+            &'a (dyn Any + Send + Sync),
+        ) -> BoxFuture<'a, Access>
+        + Send
+        + Sync,
+>;
+
+/// An inline bulk callback's settings and its handler, which receives a `Vec` of the table's
+/// models.
+pub(crate) struct InlineRun<'a> {
+    pub(crate) name: &'a str,
+    pub(crate) authorize: Option<&'a RecordAuthorization>,
+    pub(crate) chunk_size: Option<usize>,
+    pub(crate) handle: &'a mut (dyn FnMut(Box<dyn Any + Send>) -> BoxFuture<'static, ()> + Send),
+}
+
+/// A table's selection, resolved for a run that checks every selected record again.
+pub(crate) struct BulkSelection<'a, M: Model, A> {
+    pub(crate) context: &'a Context,
+    pub(crate) access: Caller<'a, A>,
+    pub(crate) resource: Option<&'a Resource<M, A>>,
+    query: ListQuery<M, A>,
+    targets: Targets<M::Key>,
+    selectable: Option<&'a Selectable>,
+}
+
+impl<'a, M: Model + Serialize, A: Send + Sync + 'static> BulkSelection<'a, M, A> {
+    async fn new(request: &'a TableRequest, table: &'a Table<A>) -> laravel::Result<Self> {
+        let context = &request.context;
+        let access = table.caller(context).await?;
+        let resource = table.resource::<M>(context)?;
+        let (mut query, snapshot, retained) = Table::snapshot(request, resource, &access).await?;
+        if retained {
+            query.without_filters()?;
+        }
+        Ok(Self {
+            context,
+            access,
+            resource,
+            query,
+            targets: snapshot.targets,
+            selectable: table.selection.check.as_ref(),
+        })
+    }
+
+    /// The selected keys, as strings, in the order of their results.
+    pub(crate) fn keys(&self) -> impl Iterator<Item = &String> {
+        self.targets.keys.keys()
+    }
+
+    pub(crate) fn ensure_independent(&self) -> laravel::Result<()> {
+        if let Some(name) = &self.targets.connection
+            && db::connection(name)?.in_transaction()
+        {
+            return Err(laravel::Error::msg(
+                "bulk actions require independent transactions",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Runs `run` in its own transaction on the locked record, once it still belongs to the
+    /// selection. `required` checks the read identifier it had when selected.
+    pub(crate) async fn run(
+        &self,
+        name: &str,
+        required: bool,
+        run: impl AsyncFnOnce(M) -> laravel::Result<()>,
+    ) -> laravel::Result<()> {
+        let (key, identifier) = self.targets.keys.get(name).or_abort(404)?;
+        let checked = async |model: M| {
+            self.check(key, &model).await?;
+            run(model).await
+        };
+        match self.resource {
+            Some(resource) => {
+                let read = RecordCheck {
+                    required,
+                    identifier: identifier.as_deref().filter(|_| required),
+                    lock: true,
+                };
+                resource
+                    .action_transaction(
+                        &self.access,
+                        key.clone(),
+                        read,
+                        Some(self.query.query.clone()),
+                        checked,
+                    )
+                    .await
+            }
+            None if required => Err(laravel::Error::new(409, StaleRecord)),
+            None => {
+                ActionRecords::<M, A>::transaction(
+                    self.query.query.clone(),
+                    key.clone(),
+                    true,
+                    true,
+                    checked,
+                )
+                .await
+            }
+        }
+    }
+
+    /// Calls `handle` once with the matching records that `authorize` allows, or once for each
+    /// `chunk_size` selected keys. Returns the results and the number of denied records.
+    ///
+    /// Without chunks, an error from `handle` fails the request. With chunks, it is the result of
+    /// the chunk's records, and an unknown outcome leaves the later chunks unattempted. Once a
+    /// chunk has run, an error loading or checking a later chunk is reported and leaves that
+    /// chunk and the rest unattempted, so the committed results are kept.
+    pub(crate) async fn run_callback<'f>(
+        &self,
+        chunk_size: Option<usize>,
+        authorize: impl Fn(M) -> BoxFuture<'f, Access>,
+        mut handle: impl FnMut(Vec<M>) -> BoxFuture<'static, ()>,
+    ) -> laravel::Result<(Vec<BulkResult>, usize)> {
+        let names: Vec<&String> = self.keys().collect();
+        let mut results = Vec::with_capacity(names.len());
+        let mut denied = 0;
+        let mut running = true;
+        let mut ran = false;
+        for chunk in names.chunks(chunk_size.unwrap_or(names.len()).max(1)) {
+            let unattempted = |results: &mut Vec<BulkResult>| {
+                results.extend(chunk.iter().map(|&name| BulkResult {
+                    key: name.clone(),
+                    status: BulkStatus::Unattempted,
+                }));
+            };
+            if !running {
+                unattempted(&mut results);
+                continue;
+            }
+            let checked = async {
+                let mut records = self.load(chunk).await?;
+                let mut passed = Vec::with_capacity(records.len());
+                let mut refused = 0;
+                for &name in chunk {
+                    if let Some(model) = records.remove(name) {
+                        if authorize(model.clone()).await?.allowed() {
+                            passed.push((name, model));
+                        } else {
+                            refused += 1;
+                        }
+                    }
+                }
+                Ok::<_, laravel::Error>((passed, refused))
+            };
+            let passed = match checked.await {
+                Ok((passed, refused)) => {
+                    denied += refused;
+                    passed
+                }
+                Err(error) if !ran => return Err(error),
+                // Earlier chunks have committed, so keep their results.
+                Err(error) => {
+                    laravel::report(error);
+                    running = false;
+                    unattempted(&mut results);
+                    continue;
+                }
+            };
+            if passed.is_empty() {
+                results.extend(chunk.iter().map(|&name| BulkResult {
+                    key: name.clone(),
+                    status: BulkStatus::Rejected,
+                }));
+                continue;
+            }
+            let (keys, models): (BTreeSet<_>, Vec<_>) = passed.into_iter().unzip();
+            ran = true;
+            let status = match handle(models).await {
+                Ok(()) => BulkStatus::Completed,
+                Err(error) if chunk_size.is_none() => return Err(error),
+                Err(error) => BulkStatus::from_result(Err(error)),
+            };
+            running = status != BulkStatus::Unknown;
+            results.extend(chunk.iter().map(|&name| BulkResult {
+                key: name.clone(),
+                status: if keys.contains(name) {
+                    status
+                } else {
+                    BulkStatus::Rejected
+                },
+            }));
+        }
+        Ok((results, denied))
+    }
+
+    /// Deletes the selected records that still match the table's query in one transaction,
+    /// without loading them, and returns the keys it deleted.
+    ///
+    /// A database refusal of its queries is an [`ActionFailed`] with the `failure` message. An
+    /// error from the commit or after it stays as it is, since the rows may already be deleted.
+    pub(crate) async fn delete_keys(
+        &self,
+        names: &[&String],
+        failure: &str,
+    ) -> laravel::Result<HashSet<String>> {
+        let connection = db::connection(self.targets.connection.as_deref().or_abort(404)?)?;
+        let keys: Vec<M::Key> = names
+            .iter()
+            .filter_map(|&name| self.targets.keys.get(name))
+            .map(|(key, _)| key.clone())
+            .collect();
+        connection
+            .transaction(async |_| {
+                let refusal = |error| ActionFailed::database_refusal(error, Some(failure));
+                let query = self
+                    .query
+                    .query
+                    .clone()
+                    .unordered()
+                    .connection(connection.name());
+                let found = query
+                    .clone()
+                    .filter(M::META.key.expr().is_in(keys))
+                    .lock_for_update()
+                    .pluck(M::META.key)
+                    .await
+                    .map_err(refusal)?;
+                if !found.is_empty()
+                    && query
+                        .filter(M::META.key.expr().is_in(found.iter().cloned()))
+                        .delete()
+                        .await
+                        .map_err(refusal)?
+                        != found.len() as u64
+                {
+                    return Err(ActionFailed.into());
+                }
+                Ok(found.iter().map(ToString::to_string).collect())
+            })
+            .await
+    }
+
+    async fn load(&self, names: &[&String]) -> laravel::Result<BTreeMap<String, M>> {
+        let keys = names
+            .iter()
+            .filter_map(|&name| self.targets.keys.get(name))
+            .map(|(key, _)| key.clone())
+            .collect();
+        let mut records = BTreeMap::new();
+        self.query
+            .matching_models(
+                self.resource,
+                &self.access,
+                &keys,
+                false,
+                self.selectable.map(|check| (self.context, check)),
+                |model, identifier| {
+                    if model.__connection().name() != self.targets.connection.as_deref() {
+                        return Err(laravel::abort(409));
+                    }
+                    let key = M::META.key.get(&model);
+                    let name = key.to_string();
+                    if self
+                        .targets
+                        .keys
+                        .get(&name)
+                        .is_some_and(|(original, expected)| {
+                            original == key && *expected == identifier
+                        })
+                    {
+                        records.insert(name, model);
+                    }
+                    Ok(())
+                },
+            )
+            .await?;
+        Ok(records)
+    }
+
+    async fn check(&self, key: &M::Key, model: &M) -> laravel::Result<()> {
+        if M::META.key.get(model) != key
+            || model.__connection().name() != self.targets.connection.as_deref()
+        {
+            return Err(laravel::abort(404));
+        }
+        if let Some(resource) = self.resource
+            && !resource.can_view(&self.access, model).await?
+        {
+            return Err(laravel::abort(403));
+        }
+        match self.selectable {
+            // A record that is no longer selectable left the selection. It isn't a denial.
+            Some(check) => {
+                if !check(
+                    self.context.clone(),
+                    self.query.selectable_record(model).await?,
+                )
+                .await?
+                {
+                    return Err(laravel::abort(404));
+                }
+            }
+            None => drop(self.query.checked(model)?),
+        }
+        Ok(())
     }
 }
 

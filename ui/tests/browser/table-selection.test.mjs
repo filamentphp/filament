@@ -875,6 +875,33 @@ test('bulk partial outcomes include every key, send outer table context and refr
     expect(example.requests.at(-1).arguments).not.toHaveProperty('selectAll')
 })
 
+test('bulk feedback uses the action summary unless the response overrides it', async (context) => {
+    const summary = 'Archived 1 of 5. Permission denied for 1.'
+    for (const message of [
+        undefined,
+        'Review the archive results before continuing.',
+    ]) {
+        const example = fixture()
+        const page = await schemaPage(context, [example.node], (request) => {
+            const response = example.respond(request)
+            if (request.method === 'action') {
+                response.result.message = summary
+                if (message) response.message = message
+            }
+            return response
+        })
+        await page
+            .getByRole('button', { name: 'Select all matching', exact: true })
+            .click()
+        await page.getByRole('button', { name: 'Bulk actions' }).click()
+        await page.getByRole('menuitem', { name: 'Archive selected' }).click()
+        await expect(
+            page.getByText(message ?? summary, { exact: true }),
+        ).toBeVisible()
+        await expect(page.locator('.fi-ta-bulk-results li')).toHaveCount(5)
+    }
+})
+
 test('modal reads and applySurface carry table metadata separately and completion can retain selection', async (context) => {
     const modal = modalButton('projects.toolbarActions.archive', {
         label: 'Archive selected',

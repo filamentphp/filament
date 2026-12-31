@@ -36,6 +36,8 @@ use crate::schemas::{
 use crate::subject::{Scope, Subjects};
 use crate::support::boxed;
 use crate::support::state::{LazyLoadedStateGroup, sha256_hex};
+#[cfg(feature = "database")]
+use crate::tables::ActionTable;
 use crate::tables::TableRequest;
 use crate::upload::UploadTarget;
 use crate::{Context, Schema, Upload};
@@ -127,6 +129,9 @@ pub(crate) struct Entry {
     field_restriction: Option<&'static str>,
     #[cfg(feature = "database")]
     table_has_bulk_actions: bool,
+    /// For a bulk action, the table whose selection it runs on.
+    #[cfg(feature = "database")]
+    slot_table: Option<Arc<dyn ActionTable>>,
     /// Whether this collection or one around it could opt into submission while hidden.
     pub(crate) may_submit_when_hidden: bool,
     // Construction lacks settled item paths, so final withholding evaluates
@@ -167,6 +172,8 @@ impl Entry {
             field_restriction: None,
             #[cfg(feature = "database")]
             table_has_bulk_actions: false,
+            #[cfg(feature = "database")]
+            slot_table: None,
             may_submit_when_hidden: false,
             hidden_by_closure: None,
         }
@@ -646,6 +653,10 @@ impl Tree {
             _ => None,
         }
         .map(Arc::from);
+        #[cfg(feature = "database")]
+        {
+            context.slot_table.clone_from(&entry.slot_table);
+        }
         if entry
             .surfaces()
             .is_some_and(|surfaces| !surfaces.is_empty())
@@ -3639,7 +3650,9 @@ fn register_bulk_action(
         {
             return Err(laravel::Error::msg("bulk actions require a table query"));
         }
+        let table = table.table.clone();
         entries[owner].table_has_bulk_actions = true;
+        entries[index].slot_table = table;
     }
     Ok(())
 }

@@ -3,10 +3,12 @@
 namespace App\Filament;
 
 use App\Actions\CorrectProduct;
+use App\Models\Product;
 use App\Models\User;
 use DateTimeInterface;
 use Filament\Actions\Action;
 use Filament\Actions\Approval;
+use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\ExportAction;
 use Filament\Actions\ExportBulkAction;
 use Filament\Actions\ImportAction;
@@ -58,6 +60,8 @@ class ProductResource extends Resource
             $this->getAction('export'),
         ])->toolbarActions([
             $this->getAction('exportSelected'),
+            DeleteBulkAction::make()
+                ->authorizeIndividualRecords(static fn (Product $record): bool => $record->stock === 0),
         ]);
     }
 
