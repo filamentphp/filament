@@ -87,7 +87,8 @@ use selection::{Changes, Controls, InlineSelection, SelectionSettings};
 /// The effective filters, searches, ordering and page to load from a standalone source.
 #[derive(Clone, Debug)]
 pub struct ListOptions {
-    /// Only validated, nonempty filters.
+    /// Only validated, nonempty filters. Query builder date rules also have their resolved
+    /// `range` or `month`.
     pub filters: Map<String, Value>,
     /// The trimmed global input, before splitting.
     pub search: Option<String>,
@@ -1816,7 +1817,7 @@ impl<A> Table<A> {
         };
         let mut options = ListOptions::new(
             &list.search,
-            list.values.clone(),
+            list.described_values(),
             sort,
             direction,
             mode,

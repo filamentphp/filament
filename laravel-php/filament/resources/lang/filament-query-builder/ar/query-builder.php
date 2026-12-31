@@ -44,6 +44,134 @@ return [
     'label' => 'منشئ الاستعلامات',
     'max_rules_reached_tooltip' => 'يمكنك إضافة ما يصل إلى :count قاعدة.',
     'operators' => [
+        'date' => [
+            'form' => [
+                'date' => [
+                    'label' => 'التاريخ',
+                ],
+                'mode' => [
+                    'label' => 'نوع التاريخ',
+                    'options' => [
+                        'absolute' => 'تاريخ محدد',
+                        'relative' => 'نطاق زمني متحرّك',
+                    ],
+                ],
+                'month' => [
+                    'label' => 'الشهر',
+                ],
+                'preset' => [
+                    'label' => 'الفترة الزمنية',
+                ],
+                'relative_unit' => [
+                    'label' => 'وحدة الزمن',
+                ],
+                'relative_value' => [
+                    'label' => 'كم العدد',
+                ],
+                'tense' => [
+                    'label' => 'الزمن',
+                    'options' => [
+                        'future' => 'المستقبل',
+                        'past' => 'الماضي',
+                    ],
+                ],
+                'year' => [
+                    'label' => 'السنة',
+                ],
+            ],
+            'is_after' => [
+                'label' => [
+                    'direct' => 'بعد',
+                    'inverse' => 'ليس بعد',
+                ],
+                'summary' => [
+                    'direct' => ':attribute بعد :date',
+                    'inverse' => ':attribute ليس بعد :date',
+                ],
+            ],
+            'is_before' => [
+                'label' => [
+                    'direct' => 'قبل',
+                    'inverse' => 'ليس قبل',
+                ],
+                'summary' => [
+                    'direct' => ':attribute قبل :date',
+                    'inverse' => ':attribute ليس قبل :date',
+                ],
+            ],
+            'is_date' => [
+                'label' => [
+                    'direct' => 'تاريخ',
+                    'inverse' => 'ليس تاريخاً',
+                ],
+                'summary' => [
+                    'direct' => ':attribute هو :date',
+                    'inverse' => ':attribute ليس :date',
+                ],
+            ],
+            'is_month' => [
+                'label' => [
+                    'direct' => 'شهر',
+                    'inverse' => 'ليس شهراً',
+                ],
+                'summary' => [
+                    'direct' => ':attribute هو :month',
+                    'inverse' => ':attribute ليس :month',
+                ],
+            ],
+            'is_year' => [
+                'label' => [
+                    'direct' => 'سنة',
+                    'inverse' => 'ليس سنةً',
+                ],
+                'summary' => [
+                    'direct' => ':attribute هو :year',
+                    'inverse' => ':attribute ليس :year',
+                ],
+            ],
+            'presets' => [
+                'custom' => 'مخصص',
+                'next_2_weeks' => 'الأسبوعان القادمان',
+                'next_2_years' => 'السنتان القادمتان',
+                'next_5_years' => 'السنوات الخمس القادمة',
+                'next_6_months' => 'الأشهر الستة القادمة',
+                'next_decade' => 'العقد القادم',
+                'next_hour' => 'الساعة القادمة',
+                'next_minute' => 'الدقيقة القادمة',
+                'next_month' => 'الشهر القادم',
+                'next_quarter' => 'الربع السنوي القادم',
+                'next_week' => 'الأسبوع القادم',
+                'next_year' => 'السنة القادمة',
+                'past_2_weeks' => 'الأسبوعان الماضيان',
+                'past_2_years' => 'السنتان الماضيتان',
+                'past_5_years' => 'السنوات الخمس الماضية',
+                'past_6_months' => 'الأشهر الستة الماضية',
+                'past_decade' => 'العقد الماضي',
+                'past_hour' => 'الساعة الماضية',
+                'past_minute' => 'الدقيقة الماضية',
+                'past_month' => 'الشهر الماضي',
+                'past_quarter' => 'الربع السنوي الماضي',
+                'past_week' => 'الأسبوع الماضي',
+                'past_year' => 'السنة الماضية',
+                'this_decade' => 'هذا العقد',
+                'this_hour' => 'هذه الساعة',
+                'this_minute' => 'هذه الدقيقة',
+                'this_month' => 'هذا الشهر',
+                'this_quarter' => 'هذا الربع',
+                'this_year' => 'هذه السنة',
+                'today' => 'اليوم',
+            ],
+            'unit_labels' => [
+                'day' => 'أيام',
+                'hour' => 'ساعات',
+                'minute' => 'دقائق',
+                'month' => 'أشهر',
+                'quarter' => 'أرباع السنة',
+                'second' => 'ثواني',
+                'week' => 'أسابيع',
+                'year' => 'سنوات',
+            ],
+        ],
         'is_filled' => [
             'label' => [
                 'direct' => 'غير فارغ',

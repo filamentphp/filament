@@ -100,7 +100,8 @@
     & .fi-fo-builder-item-content {
         @apply gap-fi-action grid min-w-0 grow grid-cols-1 items-start;
 
-        & > .fi-sc {
+        /* Includes layouts in an operator's settings, such as a grid of fields. */
+        & .fi-sc {
             @apply gap-fi-field;
         }
     }

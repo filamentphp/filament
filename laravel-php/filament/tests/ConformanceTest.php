@@ -69,8 +69,10 @@ use Filament\Notifications\Notification;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Persistence\ModelPersistence;
+use Filament\QueryBuilder\Constraints\DateConstraint;
 use Filament\Resources\Attribute;
 use Filament\Resources\DataSource;
+use Filament\Resources\Filters\QueryBuilder;
 use Filament\Resources\Filters\SelectFilter;
 use Filament\Resources\Record;
 use Filament\Resources\RecordList;
@@ -987,6 +989,19 @@ class ConformanceFixture
                         ['a' => ['status' => 'closed', 'channel' => 'store'], 'b' => ['status' => 'open', 'channel' => 'online']],
                         static fn (array $order): bool => array_diff_assoc($filters, $order) === [],
                     )),
+            ]),
+            Page::make('table-dates')->content([
+                Table::make()->key('orders')
+                    ->columns([TextColumn::make('placed_on'), TextColumn::make('placed_at')])
+                    ->filters([QueryBuilder::make()->constraints([
+                        DateConstraint::make('placed_on')->nullable(),
+                        DateConstraint::make('placed_at')->time()->timezone('Europe/Chisinau'),
+                    ])])
+                    // Each record key describes one rule, including those in a nested group, as the records callback receives it.
+                    ->records(static fn (array $filters): array => collect($filters['queryBuilder']['rules'] ?? [])
+                        ->flatMap(static fn (array $rule): array => $rule['rules'] ?? [$rule])
+                        ->mapWithKeys(static fn (array $rule): array => [(isset($rule['month']) ? "month|{$rule['month']}" : "range|{$rule['range']['from']}|{$rule['range']['until']}") => []])
+                        ->all()),
             ]),
             Page::make('numbers')->title('Numbers')->content([static::recordingForm('numbers', [
                 TextInput::make('quantity')->integer()->minValue(1)->maxValue(100),

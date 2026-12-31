@@ -5,6 +5,9 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"time"
+
+	"go.laravel.com/date"
 )
 
 // Constraint offers a set of operators for one readable attribute.
@@ -15,6 +18,8 @@ type Constraint struct {
 	attribute, icon func(context.Context) (string, error)
 	attributeLabel  func(context.Context, Rule) (string, error)
 	nullable        func(context.Context) (bool, error)
+	hasTime         func(context.Context) (bool, error)
+	timezone        func(context.Context) (string, error)
 	operators       []*Operator
 }
 
@@ -24,7 +29,7 @@ func NewConstraint(name string) *Constraint {
 		panic("filament: a constraint needs a name")
 	}
 
-	return (&Constraint{name: name}).Attribute(name).Label(defaultLabel(name)).Nullable(false)
+	return (&Constraint{name: name}).Attribute(name).Label(defaultLabel(name)).Nullable(false).Time(false).Timezone("UTC")
 }
 
 // NewTextConstraint offers contains, starts with, ends with and equals.
@@ -33,6 +38,14 @@ func NewTextConstraint(name string) *Constraint {
 
 	return constraint.Operators(NewContainsOperator(), NewStartsWithOperator(), NewEndsWithOperator(), NewEqualsOperator(),
 		NewIsFilledOperator().Visible(func(ctx context.Context) (bool, error) { return constraint.nullable(ctx) }))
+}
+
+// NewDateConstraint offers is after, is before, is date, is month and is year.
+func NewDateConstraint(name string) *Constraint {
+	constraint := NewConstraint(name).Icon("query-builder::constraints.date")
+
+	return constraint.Operators(NewIsAfterOperator(), NewIsBeforeOperator(), NewIsDateOperator(), NewIsMonthOperator(), NewIsYearOperator(),
+		NewIsFilledOperator().CastToString(true).Visible(func(ctx context.Context) (bool, error) { return constraint.nullable(ctx) }))
 }
 
 // Name is the identifier a rule submits.
@@ -92,6 +105,21 @@ func (c *Constraint) Nullable[V bool | func(context.Context) (bool, error)](cond
 	return c
 }
 
+// Time makes the date operators compare dates and times, offering a time
+// picker and rolling windows such as the past hour. Other operators ignore it.
+func (c *Constraint) Time[V bool | func(context.Context) (bool, error)](condition V) *Constraint {
+	c.hasTime = resourceSetting[bool](condition)
+	return c
+}
+
+// Timezone sets where the date operators pick times, count rolling windows
+// from and start each day, instead of UTC. Stored times are UTC. Other
+// operators ignore it.
+func (c *Constraint) Timezone[V string | func(context.Context) (string, error)](name V) *Constraint {
+	c.timezone = resourceSetting[string](name)
+	return c
+}
+
 // Operators replaces all the operators, including any nullable comparisons.
 func (c *Constraint) Operators(operators ...*Operator) *Constraint {
 	c.operators = nil
@@ -129,17 +157,28 @@ func (c *Constraint) fromAttribute(attributeCase HasAttribute, attribute *Attrib
 	}
 }
 
-func (f resourceField) textConstraint() *Constraint {
+// inferredConstraint offers text comparisons for strings without options and
+// date comparisons for calendar dates and times.
+func (f resourceField) inferredConstraint() *Constraint {
 	column := f.columnType
 	for column != nil && column.Kind() == reflect.Pointer {
 		column = column.Elem()
 	}
-	if column == nil || column.Kind() != reflect.String || f.related != nil || f.attribute.options != nil ||
-		column.Implements(reflect.TypeFor[interface{ Options() []SelectOption }]()) {
+	if column == nil || f.related != nil || f.attribute.options != nil {
 		return nil
 	}
-
-	constraint := NewTextConstraint(f.attribute.name).Nullable(true)
+	var constraint *Constraint
+	switch {
+	case column == reflect.TypeFor[date.Date]():
+		constraint = NewDateConstraint(f.attribute.name)
+	case column == reflect.TypeFor[time.Time]():
+		constraint = NewDateConstraint(f.attribute.name).Time(true)
+	case column.Kind() == reflect.String && !column.Implements(reflect.TypeFor[interface{ Options() []SelectOption }]()):
+		constraint = NewTextConstraint(f.attribute.name)
+	default:
+		return nil
+	}
+	constraint.Nullable(true)
 	if attributeCase := f.attribute.attributeCase; attributeCase != nil {
 		attribute := attributeCase.Attribute()
 		if attribute.options != nil {

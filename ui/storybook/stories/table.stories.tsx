@@ -1,6 +1,7 @@
 import { Schema, TranslationProvider } from '@filament-hq/ui/react'
 import type {
     BulkActionResult,
+    Expression,
     FormValue,
     RuleBuilderProps,
     SchemaComponent,
@@ -12,6 +13,7 @@ import type { ReactElement } from 'react'
 
 import {
     actionGroup,
+    affixDefaults,
     button,
     checkbox,
     component,
@@ -1301,6 +1303,235 @@ const textOperators = [
     defaults: { text: null },
 }))
 
+/** The story's "today", so rolling windows match the same projects every time. */
+const today = '2026-12-18'
+
+const presets = [
+    ...[
+        'decade',
+        '5_years',
+        '2_years',
+        'year',
+        '6_months',
+        'quarter',
+        'month',
+        '2_weeks',
+        'week',
+    ].map((period) => `past_${period}`),
+    ...['decade', 'year', 'quarter', 'month'].map((period) => `this_${period}`),
+    'today',
+    ...[
+        'week',
+        '2_weeks',
+        'month',
+        'quarter',
+        '6_months',
+        'year',
+        '2_years',
+        '5_years',
+        'decade',
+    ].map((period) => `next_${period}`),
+]
+
+const presetLabel = (preset: string) =>
+    (preset.charAt(0).toUpperCase() + preset.slice(1)).replace(/_/g, ' ')
+
+const dateField = (extra = {}) =>
+    component(
+        'date-time-picker',
+        {
+            ...affixDefaults,
+            name: 'date',
+            label: 'Date',
+            helperText: null,
+            required: true,
+            disabled: false,
+            live: null,
+            placeholder: null,
+            readOnly: false,
+            native: true,
+            date: true,
+            time: false,
+            seconds: true,
+            minDate: null,
+            maxDate: null,
+            datalist: [],
+            step: null,
+        },
+        extra,
+    )
+
+const isRelative: Expression = {
+    eq: [{ state: 'mode' }, { value: 'relative' }],
+}
+
+/** The fields the hosts send for a date constraint without a time. */
+const pointSchema = [
+    select('mode', 'Date type', {
+        native: true,
+        selectablePlaceholder: false,
+        options: options({
+            absolute: 'Specific date',
+            relative: 'Rolling window',
+        }),
+    }),
+    dateField({ hiddenWhen: isRelative }),
+    select(
+        'preset',
+        'Time period',
+        {
+            required: true,
+            native: true,
+            selectablePlaceholder: false,
+            options: options(
+                Object.fromEntries(
+                    [...presets, 'custom'].map((preset) => [
+                        preset,
+                        presetLabel(preset),
+                    ]),
+                ),
+            ),
+        },
+        { hiddenWhen: { not: isRelative } },
+    ),
+    component(
+        'grid',
+        {},
+        {
+            hiddenWhen: {
+                any: [
+                    { not: isRelative },
+                    { not: { eq: [{ state: 'preset' }, { value: 'custom' }] } },
+                ],
+            },
+            schemaLayout: { columns: { lg: 2 } },
+            schema: [
+                select(
+                    'tense',
+                    'Tense',
+                    {
+                        required: true,
+                        native: true,
+                        selectablePlaceholder: false,
+                        options: options({ past: 'Past', future: 'Future' }),
+                    },
+                    { columnSpan: { default: 'full' } },
+                ),
+                textInput('relative_value', 'How many', {
+                    required: true,
+                    type: 'integer',
+                    minValue: 1,
+                }),
+                select('relative_unit', 'Time unit', {
+                    required: true,
+                    native: true,
+                    selectablePlaceholder: false,
+                    options: options({
+                        day: 'Days',
+                        week: 'Weeks',
+                        month: 'Months',
+                        quarter: 'Quarters',
+                        year: 'Years',
+                    }),
+                }),
+            ],
+        },
+    ),
+]
+
+const pointDefaults = {
+    mode: 'absolute',
+    date: null,
+    preset: 'past_month',
+    tense: 'past',
+    relative_value: 1,
+    relative_unit: 'day',
+}
+
+const months = Array.from({ length: 12 }, (_, index) =>
+    new Date(Date.UTC(2026, index)).toLocaleString('en-US', {
+        month: 'long',
+        timeZone: 'UTC',
+    }),
+)
+
+const dateOperators: RuleBuilderProps['constraints'][number]['operators'] = [
+    {
+        name: 'isAfter',
+        label: 'Is after',
+        inverseLabel: 'Is not after',
+        schema: pointSchema,
+        defaults: pointDefaults,
+    },
+    {
+        name: 'isBefore',
+        label: 'Is before',
+        inverseLabel: 'Is not before',
+        schema: pointSchema,
+        defaults: pointDefaults,
+    },
+    {
+        name: 'isDate',
+        label: 'Is date',
+        inverseLabel: 'Is not date',
+        schema: [dateField()],
+        defaults: { date: null },
+    },
+    {
+        name: 'isMonth',
+        label: 'Is month',
+        inverseLabel: 'Is not month',
+        schema: [
+            select('month', 'Month', {
+                required: true,
+                native: true,
+                options: months.map((label, index) => ({
+                    value: String(index + 1),
+                    label,
+                })),
+            }),
+        ],
+        defaults: { month: null },
+    },
+    {
+        name: 'isYear',
+        label: 'Is year',
+        inverseLabel: 'Is not year',
+        schema: [
+            textInput('year', 'Year', {
+                required: true,
+                type: 'integer',
+                minValue: 1,
+                maxValue: 9999,
+            }),
+        ],
+        defaults: { year: null },
+    },
+]
+
+/**
+ * The date a rule compares with. The story only simulates custom rolling
+ * windows in days or weeks; the hosts resolve every preset and unit.
+ */
+function datePoint(settings: Record<string, FormValue>): string {
+    if (settings.mode !== 'relative') return String(settings.date ?? today)
+    const days =
+        Number(settings.relative_value ?? 1) *
+        (settings.relative_unit === 'week' ? 7 : 1) *
+        (settings.tense === 'future' ? 1 : -1)
+    return new Date(Date.parse(`${today}T00:00:00Z`) + days * 86_400_000)
+        .toISOString()
+        .slice(0, 10)
+}
+
+const formatDate = (date: string) =>
+    new Date(`${date}T00:00:00Z`).toLocaleDateString('en-US', {
+        timeZone: 'UTC',
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+    })
+
 const constraints: RuleBuilderProps['constraints'] = [
     {
         name: 'name',
@@ -1349,14 +1580,21 @@ const constraints: RuleBuilderProps['constraints'] = [
             },
         ],
     },
+    {
+        name: 'updated',
+        label: 'Updated',
+        icon: 'query-builder::constraints.date',
+        group: 'Project',
+        operators: dateOperators,
+    },
 ]
 
 type ProjectRule =
     | { boolean: 'and' | 'or'; rules: ProjectRule[] }
     | {
-          constraint: 'name' | 'status' | 'owner'
+          constraint: 'name' | 'status' | 'owner' | 'updated'
           operator: string
-          settings?: { text: string | null }
+          settings?: Record<string, FormValue>
       }
 
 function projectQuery(rule: ProjectRule): {
@@ -1384,7 +1622,32 @@ function projectQuery(rule: ProjectRule): {
         (operator) => operator.name === name,
     )!
     const label = inverse ? operator.inverseLabel : operator.label
-    const text = rule.settings?.text ?? ''
+    if (rule.constraint === 'updated') {
+        const settings = rule.settings ?? {}
+        const point = datePoint(settings)
+        const shown =
+            name === 'isMonth'
+                ? months[Number(settings.month) - 1]
+                : name === 'isYear'
+                  ? String(settings.year)
+                  : formatDate(point)
+        return {
+            // Matches the hosts' summaries, such as "Updated is after Dec 1, 2026" or "Updated is March".
+            label: `${constraint.label} ${label.toLowerCase().replace(/ (date|month|year)$/, '')} ${shown}`,
+            matches({ updated }) {
+                const matches = {
+                    isAfter: updated >= point,
+                    isBefore: updated <= point,
+                    isDate: updated === point,
+                    isMonth:
+                        Number(updated.slice(5, 7)) === Number(settings.month),
+                    isYear: updated.slice(0, 4) === String(settings.year),
+                }[name]
+                return inverse ? !matches : !!matches
+            },
+        }
+    }
+    const text = String(rule.settings?.text ?? '')
     return {
         label: `${constraint.label} ${label.toLowerCase()}${text ? ` ${text}` : ''}`,
         matches(project) {
@@ -1558,6 +1821,17 @@ export const RuleBuilder: Story = {
                                                 settings: { text: 'Ada' },
                                             },
                                         ],
+                                    },
+                                    {
+                                        constraint: 'updated',
+                                        operator: 'isAfter',
+                                        settings: {
+                                            ...pointDefaults,
+                                            mode: 'relative',
+                                            preset: 'custom',
+                                            relative_value: 3,
+                                            relative_unit: 'week',
+                                        },
                                     },
                                 ],
                             },

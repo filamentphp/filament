@@ -4,14 +4,18 @@ namespace App\Filament;
 
 use App\Actions\CorrectProduct;
 use App\Models\User;
+use DateTimeInterface;
 use Filament\Actions\Action;
 use Filament\Actions\Approval;
 use Filament\Actions\ExportAction;
 use Filament\Actions\ExportBulkAction;
 use Filament\Actions\ImportAction;
 use Filament\Forms\Components\TextInput;
+use Filament\QueryBuilder\Constraints\DateConstraint;
+use Filament\QueryBuilder\Constraints\TextConstraint;
 use Filament\Resources\Attribute;
 use Filament\Resources\Filters\Filter;
+use Filament\Resources\Filters\QueryBuilder;
 use Filament\Resources\RecordList;
 use Filament\Resources\Resource;
 use Filament\Tables\Columns\Summarizers\Range;
@@ -25,7 +29,7 @@ class ProductResource extends Resource
 {
     public function getAttributes(): array
     {
-        return [Attribute::make('name'), Attribute::fromAttribute(ProductAttribute::Price), Attribute::fromAttribute(ProductAttribute::Stock)];
+        return [Attribute::make('name'), Attribute::fromAttribute(ProductAttribute::Price), Attribute::fromAttribute(ProductAttribute::Stock), Attribute::make('published_at')];
     }
 
     public function configureList(RecordList $list): RecordList
@@ -41,8 +45,13 @@ class ProductResource extends Resource
             TextColumn::make('name')->sortable(),
             TextColumn::fromAttribute(ProductAttribute::Price)->formatStateUsing(static fn (float $state): string => '£' . number_format($state, 2)),
             TextColumn::fromAttribute(ProductAttribute::Stock),
+            TextColumn::make('published_at')->label('Publishing date')->formatStateUsing(static fn (?DateTimeInterface $state): ?string => $state?->format('M j, Y')),
         ])->filters([
             Filter::make('available')->label('In stock')->query(static fn (Builder $query): Builder => $query->where('stock', '>', 0)),
+            QueryBuilder::make()->constraints([
+                TextConstraint::make('name'),
+                DateConstraint::make('published_at')->label('Publishing date')->nullable(),
+            ]),
         ])->headerActions([
             $this->getAction('import'),
             $this->getAction('export'),

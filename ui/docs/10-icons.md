@@ -343,6 +343,7 @@ The build fails if an alias is already defined. Components in your app pass icon
 | `panels::topbar.group.toggle-button` | `heroicon-m-chevron-down` | Button to open a navigation group in the topbar |
 | `panels::topbar.open-sidebar-button` | `heroicon-o-bars-3` | Button to open the navigation drawer |
 | `query-builder::add-rule-action` | `heroicon-m-plus` | Button to add a rule |
+| `query-builder::constraints.date` | `heroicon-m-calendar` | Date constraint in the query builder |
 | `query-builder::constraints.text` | `heroicon-m-language` | Text constraint in the query builder |
 | `query-builder::or-group.add-group-action` | `heroicon-m-rectangle-stack` | Button to add a group of rules |
 | `schema::components.callout.danger` | `heroicon-o-x-circle` | Danger callout |

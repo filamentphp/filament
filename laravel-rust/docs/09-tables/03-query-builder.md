@@ -27,7 +27,7 @@ Users can add, edit, clone and delete rules and nested groups. **Apply filters**
 
 ## Inferring constraints from attributes
 
-Omit `constraints()` to offer text constraints for readable model attributes with a known string type and no options. Pass typed columns such as `Project::name` so Filament can recognize `String` and `Option<String>`:
+Omit `constraints()` to offer text constraints for readable model attributes with a known string type and no options, and date constraints for date and date-time attributes. Pass typed columns such as `Project::name` so Filament can recognize `String`, `Date`, `DateTime`, `Timestamp` and `ZonedDateTime`, with or without `Option`. Inferred date constraints are nullable, and `Timestamp`, `ZonedDateTime` and civil `DateTime` attributes get `time(true)`:
 
 ```rust
 use filament::resources::filters::QueryBuilder;
@@ -40,7 +40,7 @@ Table::new()
     .filters([QueryBuilder::new()])
 ```
 
-Use `constraints()` to replace inference, including for columns declared by name alone. To use an [attribute](../resources/attributes)'s label and view rules, pass its enum variant to `TextConstraint::from_attribute()`.
+Use `constraints()` to replace inference, including for columns declared by name alone. To use an [attribute](../resources/attributes)'s label and view rules, pass its enum variant to `TextConstraint::from_attribute()` or `DateConstraint::from_attribute()`.
 
 ## Using text constraints
 
@@ -58,6 +58,55 @@ let name: Constraint = TextConstraint::new("name")
 ```
 
 `nullable()` also accepts a callback receiving the caller.
+
+## Using date constraints
+
+Use `DateConstraint` to filter dates. Users can check whether the date is after, before or on a date, in a month or in a year, or choose the opposite of each operator:
+
+```rust
+use filament::query_builder::{Constraint, DateConstraint};
+
+let placed_on: Constraint = DateConstraint::new("placed_on");
+```
+
+“Is after” and “is before” include the chosen date, so “is after 1 March” matches 1 March. Their opposites match the remaining dates. Rules never match blank dates, in either direction. Use `nullable(true)` to add **Is blank** and **Is filled**.
+
+“Is after” and “is before” also accept a rolling window, such as the past month or the next 2 weeks, counted from today.
+
+`nullable()` also accepts a callback receiving the caller.
+
+### Filtering dates and times
+
+Use `time(true)` when the attribute stores a date and time. Users can then pick a time for “is after” and “is before”, and windows such as the past hour. “Is after” and “is before” include the chosen second:
+
+```rust
+use filament::query_builder::{Constraint, DateConstraint};
+
+let placed_at: Constraint = DateConstraint::new("placed_at")
+    .time(true);
+```
+
+On a civil `DateTime` field, pass the typed column to `DateConstraint::new()`, such as `DateConstraint::new(Order::placed_at)`, rather than a name, so Filament compares it as stored.
+
+`time()` also accepts a callback receiving the caller. It only affects the date operators.
+
+### Setting the time zone
+
+Use `timezone()` to filter in another IANA time zone, such as the user's. Users pick times in it, rolling windows count from its current date and time, and days and years start at its midnight. Filament converts each boundary to UTC before comparing it with stored values:
+
+```rust
+use filament::query_builder::{Constraint, DateConstraint};
+
+let placed_at: Constraint = DateConstraint::new("placed_at")
+    .time(true)
+    .timezone("America/New_York");
+```
+
+Without one, the constraint uses UTC. A date constraint without `time(true)` uses the time zone only to find today's date for rolling windows.
+
+“Is month” reads the month from the stored value, in UTC.
+
+`timezone()` also accepts a callback receiving the caller. It only affects the date operators.
 
 ## Limiting the size of the rule tree
 
@@ -246,6 +295,32 @@ Send the following JSON as the URL-encoded value of `filter[queryBuilder]`. Each
 
 The text operators are `contains`, `startsWith`, `endsWith` and `equals`. Append `.inverse` to negate an operator. `isFilled` and `isFilled.inverse` (blank) take no settings.
 
+The date operators take these settings:
+
+| Operator | Settings |
+| --- | --- |
+| `isAfter`, `isBefore` | `date`, or `mode` set to `relative` with a `preset` such as `past_month` |
+| `isDate` | `date` |
+| `isMonth` | `month`, from `"1"` to `"12"` |
+| `isYear` | `year`, from 1 to 9999 |
+
+Send a `date` as `YYYY-MM-DD`, or as `YYYY-MM-DDTHH:MM:SS` in the constraint's time zone when it uses `time(true)`. A `custom` preset also takes a `tense` of `past` or `future`, a `relative_value` and a `relative_unit` of `day`, `week`, `month`, `quarter` or `year`, or with `time(true)` also `second`, `minute` or `hour`. Rolling windows must stay between the years 1 and 9999.
+
+For example, find orders placed in the past 30 days:
+
+```json
+{
+    "boolean": "and",
+    "rules": [
+        {
+            "constraint": "placed_at",
+            "operator": "isAfter",
+            "settings": { "mode": "relative", "preset": "custom", "tense": "past", "relative_value": 30, "relative_unit": "day" }
+        }
+    ]
+}
+```
+
 The OpenAPI parameter's `x-constraints` lists the constraints and operator names available to the caller, without the `.inverse` suffix.
 
 With `paginate()`, pass the group as a `serde_json::Value` to `.filter("queryBuilder", group)`. To change the filter name, use `QueryBuilder::named("search")` and send `filter[search]` instead.
@@ -253,3 +328,15 @@ With `paginate()`, pass the group as a `serde_json::Value` to `.filter("queryBui
 ## Filtering other data sources
 
 For [your own records](overview#supplying-your-own-records), define constraints explicitly and apply `options.filters["queryBuilder"]` in `records()`. Filament passes the same groups with validated settings and adds the resolved `attribute` to each rule. It doesn't run the operators' database callbacks.
+
+Date rules also receive the dates to compare, already resolved from rolling windows and time zones. `isMonth` rules receive the `month` number. Other date rules receive a `range` with an inclusive `from` and an exclusive `until`, either of which may be `null`. Dates are `YYYY-MM-DD`, or ISO 8601 times in UTC with `time(true)`. An inverse rule matches values outside the range:
+
+```json
+{
+    "constraint": "placed_at",
+    "attribute": "placed_at",
+    "operator": "isDate",
+    "settings": { "date": "2026-03-01" },
+    "range": { "from": "2026-02-28T22:00:00+00:00", "until": "2026-03-01T22:00:00+00:00" }
+}
+```

@@ -5,6 +5,7 @@ namespace Filament\Resources\Filters;
 use Closure;
 use Filament\Localization;
 use Filament\QueryBuilder\Constraints\Constraint;
+use Filament\QueryBuilder\Constraints\DateConstraint;
 use Filament\QueryBuilder\Constraints\Operators\Operator;
 use Filament\QueryBuilder\Constraints\TextConstraint;
 use Filament\QueryBuilder\Forms\Components\RuleBuilder;
@@ -147,10 +148,15 @@ class QueryBuilder extends QueryFilter
                 }
 
                 $cast = $model->getCasts()[$name] ?? null;
+                $castType = is_string($cast) ? strtolower(explode(':', $cast, 2)[0]) : null;
+                $hasTime = in_array($castType, ['datetime', 'immutable_datetime'], true) || (($cast === null) && in_array($name, $model->getDates(), true));
 
                 if (($cast === 'string') || ($cast === null && $definition?->getType($model) === 'string')) {
                     $constraint = $case === null ? TextConstraint::make($name) : TextConstraint::fromAttribute($case);
                     $filter->constraints([$constraint->nullable()]);
+                } elseif ($hasTime || in_array($castType, ['date', 'immutable_date'], true)) {
+                    $constraint = $case === null ? DateConstraint::make($name) : DateConstraint::fromAttribute($case);
+                    $filter->constraints([$constraint->time($hasTime)->nullable()]);
                 }
             }
         }
@@ -295,16 +301,16 @@ class QueryBuilder extends QueryFilter
 
     /**
      * @param  array<array-key, mixed>  $group
-     * @return iterable<Operator | array<array-key, mixed>>
+     * @return iterable<int, Operator | array<array-key, mixed>>
      */
     private function rules(array $group): iterable
     {
         /** @var list<array{constraint:string, operator:string, settings?:array<array-key, mixed>} | array{rules:list<mixed>}> $rules */
         $rules = $group['rules'];
 
-        foreach ($rules as $rule) {
+        foreach ($rules as $index => $rule) {
             if (isset($rule['rules'])) {
-                yield $rule;
+                yield $index => $rule;
 
                 continue;
             }
@@ -314,8 +320,29 @@ class QueryBuilder extends QueryFilter
             $settings = $rule['settings'] ?? [];
             $constraint = (clone $operator->getConstraint())->settings($settings)->inverse($inverse);
 
-            yield $operator->constraint($constraint)->settings($settings)->inverse($inverse);
+            yield $index => $operator->constraint($constraint)->settings($settings)->inverse($inverse);
         }
+    }
+
+    /**
+     * Adds each operator's description to a validated rule tree for data sources other than models.
+     *
+     * @param  array<array-key, mixed>  $group
+     * @return array<array-key, mixed>
+     *
+     * @internal
+     */
+    public function describe(array $group): array
+    {
+        /** @var list<array<array-key, mixed>> $originals */
+        $originals = $group['rules'];
+        $rules = [];
+
+        foreach ($this->rules($group) as $index => $rule) {
+            $rules[] = $rule instanceof Operator ? [...$originals[$index], ...$rule->describe()] : $this->describe($rule);
+        }
+
+        return ['boolean' => $group['boolean'], 'rules' => $rules];
     }
 
     public function apply(Builder $query, array $data = [], PaginationMode $mode = PaginationMode::Default): Builder

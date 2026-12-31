@@ -23,7 +23,7 @@ Users can add, edit, clone and delete rules and nested groups. **Apply filters**
 
 ## Inferring constraints from attributes
 
-Omit `constraints()` to offer text constraints for readable model attributes with a known string type and no options. For example, cast `name` to `string` on the model:
+Omit `constraints()` to offer text constraints for readable model attributes with a known string type and no options, and date constraints for attributes cast to a date or date and time, including timestamps. Date constraints for dates and times use [`time()`](#filtering-dates-and-times). For example, cast `name` to `string` on the model:
 
 ```php
 use Filament\Resources\Filters\QueryBuilder;
@@ -31,7 +31,7 @@ use Filament\Resources\Filters\QueryBuilder;
 QueryBuilder::make();
 ```
 
-Use `constraints()` to replace inference, including for columns without a declared type. To use an [attribute](../resources/attributes)'s label and view rules, pass its enum case to `TextConstraint::fromAttribute()`.
+Use `constraints()` to replace inference, including for columns without a declared type. To use an [attribute](../resources/attributes)'s label and view rules, pass its enum case to `TextConstraint::fromAttribute()` or `DateConstraint::fromAttribute()`.
 
 ## Using text constraints
 
@@ -49,6 +49,53 @@ TextConstraint::make('code')
 ```
 
 <DynamicSetting language="php" methods="nullable()" expressions="none" />
+
+## Using date constraints
+
+Use `DateConstraint` to filter dates. Users can check whether the date is after, before or on a date, in a month or in a year, or choose the opposite of each operator:
+
+```php
+use Filament\QueryBuilder\Constraints\DateConstraint;
+
+DateConstraint::make('placed_on');
+```
+
+“Is after” and “is before” include the chosen date, so “is after 1 March” matches 1 March. Their opposites match the remaining dates. Rules never match blank dates, in either direction. Inferred date constraints also offer **Is blank** and **Is filled**, and `nullable()` adds them to an explicit constraint.
+
+“Is after” and “is before” also accept a rolling window, such as the past month or the next 2 weeks, counted from today.
+
+<DynamicSetting language="php" methods="nullable()" expressions="none" />
+
+### Filtering dates and times
+
+Use `time()` when the attribute stores a date and time. Users can then pick a time for “is after” and “is before”, and windows such as the past hour. “Is after” and “is before” include the chosen second:
+
+```php
+use Filament\QueryBuilder\Constraints\DateConstraint;
+
+DateConstraint::make('placed_at')
+    ->time();
+```
+
+<DynamicSetting language="php" methods="time()" expressions="none" />
+
+### Setting the time zone
+
+Use `timezone()` to filter in another time zone, such as the user's. Users pick times in it, rolling windows count from its current date and time, and days and years start at its midnight. Filament converts each boundary to the application's time zone before comparing it with stored values:
+
+```php
+use Filament\QueryBuilder\Constraints\DateConstraint;
+
+DateConstraint::make('placed_at')
+    ->time()
+    ->timezone('America/New_York');
+```
+
+Without one, the constraint uses the application's time zone. A date constraint without `time()` uses the time zone only to find today's date for rolling windows.
+
+“Is month” reads the month from the stored value, in the application's time zone.
+
+<DynamicSetting language="php" methods="timezone()" expressions="none" />
 
 ## Limiting the size of the rule tree
 
@@ -214,8 +261,46 @@ Send the following JSON as the URL-encoded value of `filter[queryBuilder]`. Each
 
 The text operators are `contains`, `startsWith`, `endsWith` and `equals`. Append `.inverse` to negate an operator. `isFilled` and `isFilled.inverse` (blank) take no settings.
 
+The date operators take these settings:
+
+| Operator | Settings |
+| --- | --- |
+| `isAfter`, `isBefore` | `date`, or `mode` set to `relative` with a `preset` such as `past_month` |
+| `isDate` | `date` |
+| `isMonth` | `month`, from `"1"` to `"12"` |
+| `isYear` | `year`, from 1 to 9999 |
+
+Send a `date` as `YYYY-MM-DD`, or as `YYYY-MM-DDTHH:MM:SS` in the constraint's time zone when it uses `time()`. A `custom` preset also takes a `tense` of `past` or `future`, a `relative_value` and a `relative_unit` of `day`, `week`, `month`, `quarter` or `year`, or with `time()` also `second`, `minute` or `hour`. Rolling windows must stay between the years 1 and 9999.
+
+For example, find orders placed in the past 30 days:
+
+```json
+{
+    "boolean": "and",
+    "rules": [
+        {
+            "constraint": "placed_at",
+            "operator": "isAfter",
+            "settings": { "mode": "relative", "preset": "custom", "tense": "past", "relative_value": 30, "relative_unit": "day" }
+        }
+    ]
+}
+```
+
 Use `QueryBuilder::make('search')` to change the parameter to `filter[search]`. The OpenAPI parameter lists the available operators by constraint in `x-constraints`.
 
 ## Filtering other data sources
 
 For [your own records](overview#supplying-your-own-records), define constraints explicitly and apply `$filters['queryBuilder']` in `records()`. Filament passes the same groups with validated settings and adds the resolved `attribute` to each rule. It doesn't run the operators' database callbacks.
+
+Date rules also receive the dates to compare, already resolved from rolling windows and time zones. `isMonth` rules receive the `month` number. Other date rules receive a `range` with an inclusive `from` and an exclusive `until`, either of which may be `null`. Dates are `YYYY-MM-DD`, or ISO 8601 times in the application's time zone with `time()`. An inverse rule matches values outside the range:
+
+```php
+$rule = [
+    'constraint' => 'placed_at',
+    'attribute' => 'placed_at',
+    'operator' => 'isDate',
+    'settings' => ['date' => '2026-03-01'],
+    'range' => ['from' => '2026-02-28T22:00:00+00:00', 'until' => '2026-03-01T22:00:00+00:00'],
+];
+```

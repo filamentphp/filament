@@ -22,7 +22,7 @@ Users can add, edit, clone and delete rules and nested groups. **Apply filters**
 
 ## Inferring constraints from attributes
 
-Omit `Constraints()` to offer text constraints for readable model attributes with a string type and no options. Both `string` and `*string` fields qualify:
+Omit `Constraints()` to offer text constraints for readable model attributes with a string type and no options, and date constraints for `date.Date` and `time.Time` fields. Pointers such as `*string` and `*time.Time` qualify too:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/filters"
@@ -30,7 +30,7 @@ import "github.com/filamentphp/filament-laravel-go/filters"
 filters.NewQueryBuilder()
 ```
 
-Use `Constraints()` to replace inference. To use an [attribute](../resources/attributes)'s label and view rules, pass its case to `filters.NewTextConstraintFromAttribute()`.
+Use `Constraints()` to replace inference. To use an [attribute](../resources/attributes)'s label and view rules, pass its case to `filters.NewTextConstraintFromAttribute()` or `filters.NewDateConstraintFromAttribute()`.
 
 ## Using text constraints
 
@@ -48,6 +48,55 @@ filters.NewTextConstraint("code").
 ```
 
 <DynamicSetting language="go" methods="Nullable()" expressions="none" />
+
+## Using date constraints
+
+Use `filters.NewDateConstraint()` to filter dates. Users can check whether the date is after, before or on a date, in a month or in a year, or choose the opposite of each operator:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/filters"
+
+filters.NewDateConstraint("placed_on")
+```
+
+“Is after” and “is before” include the chosen date, so “is after 1 March” matches 1 March. Their opposites match the remaining dates. Rules never match blank dates, in either direction. Use `Nullable(true)` to add **Is blank** and **Is filled**. Inferred date constraints offer them already.
+
+“Is after” and “is before” also accept a rolling window, such as the past month or the next 2 weeks, counted from today.
+
+<DynamicSetting language="go" methods="Nullable()" expressions="none" />
+
+### Filtering dates and times
+
+Use `Time(true)` when the attribute stores a date and time, such as a `time.Time` field. Users can then pick a time for “is after” and “is before”, and windows such as the past hour. “Is after” and “is before” include the chosen second:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/filters"
+
+filters.NewDateConstraint("placed_at").
+	Time(true)
+```
+
+Inferred constraints use `Time(true)` for `time.Time` fields.
+
+<DynamicSetting language="go" methods="Time()" expressions="none" />
+
+### Setting the time zone
+
+Use `Timezone()` to filter in another time zone, such as the user's. Users pick times in it, rolling windows count from its current date and time, and days and years start at its midnight. Filament converts each boundary to UTC, the time zone of stored times, before comparing it with stored values:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/filters"
+
+filters.NewDateConstraint("placed_at").
+	Time(true).
+	Timezone("America/New_York")
+```
+
+Without one, the constraint uses UTC. A date constraint without `Time(true)` uses the time zone only to find today's date for rolling windows.
+
+“Is month” reads the month from the stored value, in UTC.
+
+<DynamicSetting language="go" methods="Timezone()" expressions="none" />
 
 ## Limiting the size of the rule tree
 
@@ -246,8 +295,46 @@ Send the following JSON as the URL-encoded value of `filter[queryBuilder]`. Each
 
 The text operators are `contains`, `startsWith`, `endsWith` and `equals`. Append `.inverse` to negate an operator. `isFilled` and `isFilled.inverse` (blank) take no settings.
 
+The date operators take these settings:
+
+| Operator | Settings |
+| --- | --- |
+| `isAfter`, `isBefore` | `date`, or `mode` set to `relative` with a `preset` such as `past_month` |
+| `isDate` | `date` |
+| `isMonth` | `month`, from `"1"` to `"12"` |
+| `isYear` | `year`, from 1 to 9999 |
+
+Send a `date` as `YYYY-MM-DD`, or as `YYYY-MM-DDTHH:MM:SS` in the constraint's time zone when it uses `Time(true)`. A `custom` preset also takes a `tense` of `past` or `future`, a `relative_value` and a `relative_unit` of `day`, `week`, `month`, `quarter` or `year`, or with `Time(true)` also `second`, `minute` or `hour`. Rolling windows must stay between the years 1 and 9999.
+
+For example, find orders placed in the past 30 days:
+
+```json
+{
+    "boolean": "and",
+    "rules": [
+        {
+            "constraint": "placed_at",
+            "operator": "isAfter",
+            "settings": { "mode": "relative", "preset": "custom", "tense": "past", "relative_value": 30, "relative_unit": "day" }
+        }
+    ]
+}
+```
+
 Use `Key("search")` on the query builder to change the parameter to `filter[search]`. The OpenAPI parameter lists the available operators by constraint in `x-constraints`.
 
 ## Filtering other data sources
 
 For [your own records](overview#supplying-your-own-records), define constraints explicitly and apply `options.Filters["queryBuilder"]` in `Records()`. Filament passes the same groups with validated settings and adds the resolved `attribute` to each rule. It doesn't run the operators' database callbacks.
+
+Date rules also receive the dates to compare, already resolved from rolling windows and time zones. `isMonth` rules receive the `month` number. Other date rules receive a `range` with an inclusive `from` and an exclusive `until`, either of which may be `nil`. Dates are `YYYY-MM-DD`, or ISO 8601 times in UTC with `Time(true)`. An inverse rule matches values outside the range:
+
+```go
+var rule = map[string]any{
+	"constraint": "placed_at",
+	"attribute":  "placed_at",
+	"operator":   "isDate",
+	"settings":   map[string]any{"date": "2026-03-01"},
+	"range":      map[string]any{"from": "2026-02-28T22:00:00+00:00", "until": "2026-03-01T22:00:00+00:00"},
+}
+```

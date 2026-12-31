@@ -30,7 +30,21 @@ type Operator struct {
 	query, baseQuery any
 	castToString     func(context.Context) (bool, error)
 	textPattern      func(string) string
+	comparison       operatorComparison
 	translationKey   string
+}
+
+// operatorComparison is a built-in operator's condition, which data sources other
+// than models receive as a description instead.
+type operatorComparison interface {
+	// form returns the settings fields when the operator has no Form of its own.
+	form(ctx context.Context, constraint *Constraint) ([]Component, error)
+	// validate returns the settings field to reject, with the reason.
+	validate(ctx context.Context, constraint *Constraint, settings map[string]any) (field, message string, err error)
+	// summary returns the replacements of the default summary.
+	summary(ctx context.Context, constraint *Constraint, rule Rule) ([]any, error)
+	describe(ctx context.Context, constraint *Constraint, rule Rule) (map[string]any, error)
+	condition(ctx context.Context, constraint *Constraint, rule Rule) (func(*db.Query) *db.Query, error)
 }
 
 // NewOperator starts a named comparison with no fields or database callback.
@@ -114,7 +128,8 @@ func (o *Operator) Form[V []Component | func(context.Context) ([]Component, erro
 	return o
 }
 
-// WithoutForm removes the settings fields.
+// WithoutForm removes the custom settings fields, restoring a built-in date
+// operator's own.
 func (o *Operator) WithoutForm() *Operator {
 	o.form = nil
 	return o
@@ -207,11 +222,15 @@ func (o *Operator) isVisible(ctx context.Context) (bool, error) {
 	return o.visible(ctx)
 }
 
-func (o *Operator) settingsForm(ctx context.Context) (*formSettings, error) {
-	if o.form == nil {
-		return nil, nil
+func (o *Operator) settingsForm(ctx context.Context, constraint *Constraint) (*formSettings, error) {
+	var schema []Component
+	var err error
+	switch {
+	case o.form != nil:
+		schema, err = o.form(ctx)
+	case o.comparison != nil:
+		schema, err = o.comparison.form(ctx, constraint)
 	}
-	schema, err := o.form(ctx)
 	if err != nil || len(schema) == 0 {
 		return nil, err
 	}
@@ -233,27 +252,37 @@ func (o *Operator) describe(ctx context.Context, rule Rule, constraint *Constrai
 	if err != nil {
 		return "", err
 	}
+	var values []any
+	if o.comparison != nil {
+		if values, err = o.comparison.summary(ctx, constraint, rule); err != nil {
+			return "", err
+		}
+	} else if o.textPattern != nil {
+		values = []any{"text", rule.Settings["text"]}
+	}
 	if o.translationKey != "" {
 		direction := ".summary.direct"
 		if rule.IsInverse {
 			direction = ".summary.inverse"
 		}
 
-		return localization.Get(ctx, o.translationKey+direction, "attribute", attribute, "text", rule.Settings["text"]), nil
+		return localization.Get(ctx, o.translationKey+direction, append([]any{"attribute", attribute}, values...)...), nil
 	}
 	label, err := o.label(ctx, rule)
 	if err != nil {
 		return "", err
 	}
 	summary := attribute + " " + changeFirst(label, unicode.ToLower)
-	if text, ok := rule.Settings["text"].(string); ok && o.textPattern != nil {
-		summary += " " + text
+	for index := 1; index < len(values); index += 2 {
+		if value, ok := values[index].(string); ok {
+			summary += " " + value
+		}
 	}
 
 	return summary, nil
 }
 
-func (o *Operator) apply[T any](ctx context.Context, query *db.Query, source *model.Builder[T], key string, rule Rule, mode PaginationMode) (*db.Query, error) {
+func (o *Operator) apply[T any](ctx context.Context, query *db.Query, source *model.Builder[T], key string, rule Rule, constraint *Constraint, mode PaginationMode) (*db.Query, error) {
 	rule.Column = modelTable[T]() + "." + rule.Attribute
 	if callback := cmp.Or(o.baseQuery, o.query); callback != nil {
 		// WhereGroup supplies an empty builder. Give application code the
@@ -274,6 +303,14 @@ func (o *Operator) apply[T any](ctx context.Context, query *db.Query, source *mo
 		return query.WhereExists(correlatedKeys[T](keys, key)), nil
 	}
 
+	if o.comparison != nil {
+		condition, err := o.comparison.condition(ctx, constraint, rule)
+		if err != nil {
+			return nil, err
+		}
+
+		return query.WhereGroup(condition), nil
+	}
 	// On() can select a different driver from the request's default connection.
 	// Quote identifiers and choose casts when the query is compiled.
 	if o.textPattern != nil {

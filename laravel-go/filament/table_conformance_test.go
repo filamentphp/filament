@@ -1,6 +1,7 @@
 package filament_test
 
 import (
+	"fmt"
 	"slices"
 
 	"github.com/filamentphp/filament-laravel-go"
@@ -257,6 +258,42 @@ func tableFiltersConformancePage() *filament.Page {
 				} {
 					if (status == nil || status == order.Attributes["status"]) && (channel == nil || channel == order.Attributes["channel"]) {
 						records = append(records, order)
+					}
+				}
+
+				return records, nil
+			}),
+	))
+}
+
+func tableDatesConformancePage() *filament.Page {
+	return filament.NewPage("table-dates").Content(filament.NewSchema(
+		tables.NewTable().Key("orders").
+			Columns(tables.NewTextColumn("placed_on"), tables.NewTextColumn("placed_at")).
+			Filters([]filament.ListFilter{filters.NewQueryBuilder().Constraints(
+				filters.NewDateConstraint("placed_on").Nullable(true),
+				filters.NewDateConstraint("placed_at").Time(true).Timezone("Europe/Chisinau"),
+			)}).
+			// Each record key describes one rule, including those in a nested group, as the records callback receives it.
+			Records(func(_ *filament.Context, options filament.ListOptions) ([]filament.Record, error) {
+				var records []filament.Record
+				group, _ := options.Filters["queryBuilder"].(map[string]any)
+				rules, _ := group["rules"].([]any)
+				for _, item := range rules {
+					rule := item.(map[string]any)
+					nested, ok := rule["rules"].([]any)
+					if !ok {
+						nested = []any{rule}
+					}
+					for _, item := range nested {
+						rule := item.(map[string]any)
+						key := fmt.Sprint("month|", rule["month"])
+						if bounds, ok := rule["range"].(map[string]any); ok {
+							from, _ := bounds["from"].(string)
+							until, _ := bounds["until"].(string)
+							key = "range|" + from + "|" + until
+						}
+						records = append(records, filament.Record{Key: key, Attributes: map[string]any{}})
 					}
 				}
 

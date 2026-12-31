@@ -1,5 +1,5 @@
 #[cfg(feature = "database")]
-use std::any::Any;
+use std::any::{Any, TypeId};
 use std::fmt;
 use std::sync::Arc;
 
@@ -10,7 +10,7 @@ use laravel::model::Model;
 use laravel::str::Str;
 #[cfg(feature = "database")]
 use laravel_database::db::{BuilderInternals, ExprInternals};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use super::Constraint;
 use crate::forms::{Form, TextInput};
@@ -78,6 +78,38 @@ type BaseQuery<A> = Arc<
         + Sync,
 >;
 
+/// A built-in operator's settings form, validation, summary and condition. Data sources other
+/// than models receive its description instead of its condition.
+pub(super) trait Comparison<A>: Send + Sync {
+    /// The comparison with the constraint's settings for this caller.
+    fn resolve(
+        &self,
+        access: &A,
+        constraint: &Constraint<A>,
+    ) -> laravel::Result<Arc<dyn Comparison<A>>>;
+
+    /// The settings form.
+    fn form(&self) -> Schema;
+
+    /// The validated setting that the comparison can't use, with the reason.
+    fn validate(&self, settings: &Value) -> Option<(&'static str, String)>;
+
+    /// The replacements of the default summary besides `attribute`.
+    fn summary(&self, settings: &Value) -> Vec<(&'static str, String)>;
+
+    /// What data sources other than models receive beside the rule's settings.
+    fn describe(&self, settings: &Value) -> Map<String, Value>;
+
+    /// The condition on the qualified column, whose attribute holds `value_type` when known.
+    #[cfg(feature = "database")]
+    fn condition(
+        &self,
+        column: Expr,
+        value_type: Option<TypeId>,
+        rule: &OperatorContext,
+    ) -> laravel::Result<Condition>;
+}
+
 /// A comparison and its inverse, with optional settings collected by a form.
 pub struct Operator<A = Context> {
     name: &'static str,
@@ -88,7 +120,8 @@ pub struct Operator<A = Context> {
     pub(super) requires_nullable: bool,
     form: Option<Arc<Prop<Schema>>>,
     text_pattern: Option<(&'static str, &'static str)>,
-    translation: Option<&'static str>,
+    pub(super) translation: Option<&'static str>,
+    pub(super) comparison: Option<Arc<dyn Comparison<A>>>,
     cast_to_string: Option<Arc<Rule<A, bool>>>,
     #[cfg(feature = "database")]
     query: Option<Query<A>>,
@@ -117,6 +150,7 @@ impl<A> Operator<A> {
             form: None,
             text_pattern: None,
             translation: None,
+            comparison: None,
             cast_to_string: None,
             #[cfg(feature = "database")]
             query: None,
@@ -261,24 +295,32 @@ impl<A> Operator<A> {
             .map(|label| (label.0)(access, rule));
         let label = attribute_label.as_deref().unwrap_or(label);
         if let Some(translation) = self.translation {
+            let mut replacements = vec![("attribute", label.to_owned())];
+            if let Some(comparison) = &self.comparison {
+                replacements.extend(comparison.summary(rule.settings));
+            } else {
+                replacements.push((
+                    "text",
+                    rule.settings["text"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_owned(),
+                ));
+            }
             return crate::localization::replace(
                 &format!(
                     "{translation}.summary.{}",
                     if rule.is_inverse { "inverse" } else { "direct" }
                 ),
-                &[
-                    ("attribute", label.to_owned()),
-                    (
-                        "text",
-                        rule.settings["text"]
-                            .as_str()
-                            .unwrap_or_default()
-                            .to_owned(),
-                    ),
-                ],
+                &replacements,
             );
         }
         let comparison = self.resolve_label(access, rule).lower_first();
+        if let Some(values) = &self.comparison {
+            let values = values.summary(rule.settings);
+            let values: Vec<_> = values.iter().map(|(_, value)| value.as_str()).collect();
+            return format!("{label} {comparison} {}", values.join(" "));
+        }
         if self.text_pattern.is_some()
             && let Some(text) = rule.settings["text"].as_str()
         {
@@ -288,37 +330,47 @@ impl<A> Operator<A> {
     }
 
     pub(crate) async fn resolve_form(&self, context: &Context) -> laravel::Result<Option<Form>> {
-        let Some(schema) = &self.form else {
-            return Ok(None);
+        let schema = match (&self.form, &self.comparison) {
+            (Some(schema), _) => schema.resolve(context).await?,
+            (None, Some(comparison)) => comparison.form(),
+            (None, None) => return Ok(None),
         };
         Ok(Some(
-            Form::new("settings")
-                .submit_directly(true)
-                .schema(schema.resolve(context).await?),
+            Form::new("settings").submit_directly(true).schema(schema),
         ))
     }
 
-    pub(crate) fn text_error(&self, settings: &Value) -> Option<String> {
+    /// The setting that the validated form accepted but the operator can't use, with its message.
+    pub(crate) fn settings_error(&self, settings: &Value) -> Option<(&'static str, String)> {
+        if let Some(comparison) = &self.comparison {
+            return comparison.validate(settings);
+        }
         let (prefix, suffix) = self.text_pattern?;
         let text = settings["text"].as_str().unwrap_or_default();
-        if text.is_empty() {
-            return Some(crate::localization::get(
-                "filament-query-builder::validation.text.required",
-            ));
+        let message = if text.is_empty() {
+            "filament-query-builder::validation.text.required"
+        } else if text.contains('\0') {
+            "filament-query-builder::validation.text.null_bytes"
+        } else {
+            // SQLite limits LIKE patterns to 50,000 bytes. Count the escapes added by `like_text()`.
+            let escapes = text
+                .bytes()
+                .filter(|byte| matches!(byte, b'\\' | b'%' | b'_'))
+                .count();
+            if prefix.len() + text.len() + escapes + suffix.len() <= 50_000 {
+                return None;
+            }
+            "filament-query-builder::validation.text.pattern_too_long"
+        };
+        Some(("text", crate::localization::get(message)))
+    }
+
+    /// What data sources other than models receive about the rule beside its settings.
+    pub(crate) fn describe(&self, settings: &Value) -> Map<String, Value> {
+        match &self.comparison {
+            Some(comparison) => comparison.describe(settings),
+            None => Map::new(),
         }
-        if text.contains('\0') {
-            return Some(crate::localization::get(
-                "filament-query-builder::validation.text.null_bytes",
-            ));
-        }
-        // SQLite limits LIKE patterns to 50,000 bytes. Count the escapes added by `like_text()`.
-        let escapes = text
-            .bytes()
-            .filter(|byte| matches!(byte, b'\\' | b'%' | b'_'))
-            .count();
-        (prefix.len() + text.len() + escapes + suffix.len() > 50_000).then(|| {
-            crate::localization::get("filament-query-builder::validation.text.pattern_too_long")
-        })
     }
 
     #[cfg(feature = "database")]
@@ -328,6 +380,7 @@ impl<A> Operator<A> {
         scope: &Builder<M>,
         mode: PaginationMode,
         column: Expr,
+        value_type: Option<TypeId>,
         rule: &OperatorContext,
     ) -> laravel::Result<Condition> {
         if let Some(build) = &self.base_query {
@@ -342,6 +395,9 @@ impl<A> Operator<A> {
                 .ok_or_else(|| laravel::Error::msg("a text comparison needs a text setting"))?;
             let matches = column.like_text(prefix, text, suffix);
             return Ok(if rule.is_inverse { !matches } else { matches });
+        }
+        if let Some(comparison) = &self.comparison {
+            return comparison.condition(column, value_type, rule);
         }
         let Some(cast) = &self.cast_to_string else {
             return Err(laravel::Error::msg("an operator on a model needs a query"));
@@ -364,6 +420,7 @@ impl<A> Clone for Operator<A> {
             label: self.label.clone(),
             summary: self.summary.clone(),
             translation: self.translation,
+            comparison: self.comparison.clone(),
             hidden: self.hidden.clone(),
             visible: self.visible.clone(),
             requires_nullable: self.requires_nullable,

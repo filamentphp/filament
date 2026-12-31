@@ -83,9 +83,13 @@ class AdminSeeder extends Seeder
         }
 
         $user->forceFill(['manages_prices' => true])->save();
-        Product::firstOrCreate(['name' => 'Oak desk lamp'], ['price' => '89.00', 'stock' => 24]);
-        Product::firstOrCreate(['name' => 'Felt desk mat'], ['price' => '29.50', 'stock' => 0]);
-        Product::firstOrCreate(['name' => 'Walnut bookends'], ['price' => '45.00', 'stock' => 12]);
+        foreach ([
+            ['Oak desk lamp', '89.00', 24, '2026-03-02'],
+            ['Felt desk mat', '29.50', 0, '2025-11-14'],
+            ['Walnut bookends', '45.00', 12, null],
+        ] as [$name, $price, $stock, $publishedAt]) {
+            Product::firstOrCreate(['name' => $name], ['price' => $price, 'stock' => $stock])->forceFill(['published_at' => $publishedAt])->save();
+        }
 
         foreach (['Northwind Traders' => 120000, 'Contoso' => 4550] as $customer => $amount) {
             Invoice::firstOrCreate(['customer' => $customer], ['amount' => $amount, 'currency' => 'GBP']);

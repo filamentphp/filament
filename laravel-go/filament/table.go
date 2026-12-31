@@ -244,9 +244,20 @@ func (t *Table) Records[F recordProvider[ListOptions]](load F) *Table {
 	return t
 }
 
-// recordOptions are the arguments Records receives, each call with its own copies.
-func (t *Table) recordOptions(selection *resolvedList) ListOptions {
+// recordOptions are the arguments Records receives, each call with its own
+// copies, with the descriptions of query builder rules.
+func (t *Table) recordOptions(ctx context.Context, selection *resolvedList) (ListOptions, error) {
 	options := selection.options
+	options.Filters = maps.Clone(options.Filters)
+	for _, active := range selection.active {
+		if group, ok := options.Filters[active.filter.name].(map[string]any); ok && active.builder != nil {
+			described, err := active.builder.describe(ctx, group)
+			if err != nil {
+				return options, err
+			}
+			options.Filters[active.filter.name] = described
+		}
+	}
 	options.IsPaginated = t.paginatedRecords && (!options.IsReordering || selection.reordering.paginated)
 	options.Cursor, options.PaginationMode = selection.position.Native, selection.mode
 	options.ColumnSearches = maps.Clone(options.ColumnSearches)
@@ -254,11 +265,14 @@ func (t *Table) recordOptions(selection *resolvedList) ListOptions {
 		options.Search = new(*options.Search)
 	}
 
-	return options
+	return options, nil
 }
 
 func (t *Table) recordPage(ctx *Context, selection *resolvedList) (*RecordPage, error) {
-	options := t.recordOptions(selection)
+	options, err := t.recordOptions(ctx, selection)
+	if err != nil {
+		return nil, err
+	}
 	if t.picker != nil {
 		return t.pickerRecords(ctx, selection, options)
 	}
@@ -1242,7 +1256,10 @@ func (t *Table) load(ctx *Context, request ListOptions, read listRead) (*RecordP
 	}
 	// Pickers list choices, so they have no summaries.
 	if err == nil && read.summarize && selection.columns != nil && selection.reordering == nil && t.picker == nil {
-		err = t.summarizeRecords(ctx, selection, page, t.recordOptions(selection))
+		var options ListOptions
+		if options, err = t.recordOptions(ctx, selection); err == nil {
+			err = t.summarizeRecords(ctx, selection, page, options)
+		}
 	}
 	if !t.paginatedRecords {
 		selection.sizes = []int{}

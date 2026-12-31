@@ -837,6 +837,7 @@ func conformanceFixture() *filament.Panel {
 		tableLayoutConformancePage(),
 		tablesConformancePage(),
 		tableFiltersConformancePage(),
+		tableDatesConformancePage(),
 		enumPresentationConformancePage(),
 		liveTasksConformancePage(),
 		formSettingsConformancePage(),

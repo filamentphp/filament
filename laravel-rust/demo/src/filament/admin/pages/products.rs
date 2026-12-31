@@ -7,13 +7,15 @@ use filament::actions::{
 };
 use filament::forms::TextInput;
 use filament::infolists::TextEntry;
-use filament::resources::filters::Filter;
+use filament::query_builder::{DateConstraint, TextConstraint};
+use filament::resources::filters::{Filter, QueryBuilder};
 use filament::resources::{Record, Resource};
 use filament::schemas::{Section, Timeline};
 use filament::tables::TextColumn;
 use filament::{Attribute, Attributes, Context, Page, Subject};
 use laravel::db::Builder;
 use laravel::numeric::Decimal;
+use laravel::time::civil::Date;
 use laravel::validation::Rule;
 use laravel::{Enum, OrAbort};
 use serde::{Deserialize, Serialize};
@@ -31,6 +33,7 @@ enum ProductAttribute {
     Name,
     Price,
     Stock,
+    PublishedAt,
 }
 
 impl Attributes for ProductAttribute {
@@ -39,6 +42,7 @@ impl Attributes for ProductAttribute {
             Self::Name => Attribute::new(Product::name).sortable(true),
             Self::Price => Attribute::new(Product::price),
             Self::Stock => Attribute::new(Product::stock).label("In stock"),
+            Self::PublishedAt => Attribute::new(Product::published_at),
         }
     }
 }
@@ -191,10 +195,26 @@ pub fn resource_and_page() -> (Arc<Resource<Product, User>>, Page) {
                             },
                         ),
                         TextColumn::from_attribute(ProductAttribute::Stock),
+                        TextColumn::new(Product::published_at)
+                            .label("Publishing date")
+                            .format_state_using(|_, state| async move {
+                                let published: Option<Date> = serde_json::from_value(state)?;
+                                Ok(json!(
+                                    published.map(|date| date.strftime("%b %-d, %Y").to_string())
+                                ))
+                            }),
                     ])
-                    .filters([Filter::new("available")
-                        .label("In stock")
-                        .query(|_, query: Builder<Product>, _| query.filter(Product::stock.gt(0)))])
+                    .filters((
+                        Filter::new("available").label("In stock").query(
+                            |_, query: Builder<Product>, _| query.filter(Product::stock.gt(0)),
+                        ),
+                        QueryBuilder::new().constraints([
+                            TextConstraint::new(Product::name),
+                            DateConstraint::new(Product::published_at)
+                                .label("Publishing date")
+                                .nullable(true),
+                        ]),
+                    ))
             }),
     );
 

@@ -41,7 +41,7 @@ func (b *ruleBuilder) Props(ctx *Context, _ ResolvedField) (any, error) {
 			}
 			var operators []map[string]any
 			for _, name := range choices.names {
-				props, err := choices.operators[name].props(ctx, Rule{Constraint: constraint.name, Attribute: choices.attribute, Operator: name})
+				props, err := choices.operators[name].props(ctx, constraint, Rule{Constraint: constraint.name, Attribute: choices.attribute, Operator: name})
 				if err != nil {
 					return nil, err
 				}
@@ -56,12 +56,12 @@ func (b *ruleBuilder) Props(ctx *Context, _ ResolvedField) (any, error) {
 	return map[string]any{"constraints": constraints, "maxRules": b.filter.limit, "maxNestingDepth": b.filter.depth}, nil
 }
 
-func (o *Operator) props(ctx context.Context, rule Rule) (map[string]any, error) {
+func (o *Operator) props(ctx context.Context, constraint *Constraint, rule Rule) (map[string]any, error) {
 	label, err := o.label(ctx, rule)
 	if err != nil {
 		return nil, err
 	}
-	form, err := o.settingsForm(ctx)
+	form, err := o.settingsForm(ctx, constraint)
 	if err != nil {
 		return nil, err
 	}

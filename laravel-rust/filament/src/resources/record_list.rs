@@ -598,7 +598,7 @@ impl<A> ListLayers<'_, A> {
         .await?;
         Ok(DataListSelection {
             attributes: attributes.into_iter().map(|(name, _)| name).collect(),
-            filters: list.values,
+            filters: list.described_values(),
             sort,
             direction,
             per_page: list.size,
@@ -850,6 +850,20 @@ pub(crate) struct ResolvedList<A> {
 }
 
 impl<A> ResolvedList<A> {
+    /// The validated filter values, with the rule descriptions that data sources other than
+    /// models apply.
+    pub(crate) fn described_values(&self) -> Map<String, Value> {
+        let mut values = self.values.clone();
+        for filter in &self.filters {
+            if let BaseFilter::QueryBuilder(filter) = filter
+                && let Some(value) = values.get_mut(filter.name())
+            {
+                *value = filter.describe(value);
+            }
+        }
+        values
+    }
+
     pub(crate) fn deny_column(&mut self, column: &Column<A>) {
         let name = column.cell.name.name;
         self.denied_columns.insert(name);

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"go.laravel.com/date"
 	"go.laravel.com/lang"
 )
@@ -81,90 +82,7 @@ func (f Formats) Format(ctx *filament.Context, moment time.Time, kind Kind) (str
 		return "", err
 	}
 
-	return Format(ctx, moment, cmp.Or(layout, fallback)), nil
-}
-
-func english(ctx context.Context) bool {
-	tag := lang.Locale(ctx)
-	if end := strings.IndexAny(tag, "-_"); end >= 0 {
-		tag = tag[:end]
-	}
-
-	return strings.EqualFold(tag, "en")
-}
-
-// Format translates the names in a Go layout, keeping moment's time zone.
-func Format(ctx context.Context, moment time.Time, layout string) string {
-	if english(ctx) {
-		return moment.Format(layout)
-	}
-
-	// Split the layout, not the formatted text: a literal or zone abbreviation
-	// can look like a name, and a translated name can itself contain Go tokens.
-	var result []byte
-	start := 0
-	for index := range layout {
-		if index < start {
-			continue
-		}
-		token, field := nameToken(moment, layout[index:])
-		if token == "" {
-			continue
-		}
-		result = moment.AppendFormat(result, layout[start:index])
-		start = index + len(token)
-		if field == "" {
-			result = append(result, token...)
-
-			continue
-		}
-		if token == "January" || token == "Jan" {
-			// Use the grammatical form after a day of the month, but not a day of the year.
-			prefix := strings.TrimRight(layout[:index], " \t\r\n")
-			day := strings.TrimSuffix(prefix, ".")
-			if len(prefix) == index || !strings.HasSuffix(day, "2") || strings.HasSuffix(day, "002") || strings.HasSuffix(day, "__2") {
-				field = "standalone_" + field
-			}
-		}
-		key := "filament::dates." + field
-		name := lang.Get(ctx, key)
-		if name == key {
-			name = moment.Format(token)
-		} else if token == "pm" {
-			name = strings.ToLower(name)
-		}
-		result = append(result, name...)
-	}
-
-	return string(moment.AppendFormat(result, layout[start:]))
-}
-
-func nameToken(moment time.Time, layout string) (string, string) {
-	for _, token := range []string{"January", "Monday", "Jan", "Mon", "PM", "pm"} {
-		rest, found := strings.CutPrefix(layout, token)
-		if !found {
-			continue
-		}
-		// Go leaves Jan and Mon literal before a lowercase ASCII letter.
-		if (token == "Jan" || token == "Mon") && len(rest) > 0 && rest[0] >= 'a' && rest[0] <= 'z' {
-			return token, ""
-		}
-
-		switch token {
-		case "January":
-			return token, "months." + strconv.Itoa(int(moment.Month()))
-		case "Jan":
-			return token, "short_months." + strconv.Itoa(int(moment.Month()))
-		case "Monday":
-			return token, "days." + strings.ToLower(moment.Format("Mon"))
-		case "Mon":
-			return token, "short_days." + strings.ToLower(moment.Format("Mon"))
-		default:
-			return token, "periods." + moment.Format("pm")
-		}
-	}
-
-	return "", ""
+	return localization.FormatDate(ctx, moment, cmp.Or(layout, fallback)), nil
 }
 
 func since(ctx context.Context, moment, now time.Time) string {
@@ -200,7 +118,7 @@ func since(ctx context.Context, moment, now time.Time) string {
 	if future {
 		direction, suffix = "future", "from now"
 	}
-	if !english(ctx) {
+	if !localization.IsEnglish(ctx) {
 		key := "filament::dates." + direction + "." + unit
 		if text := lang.Choice(ctx, count, key, key); text != key {
 			// CLDR can place a word directly after the count, where Laravel would read it as part of `:count`.

@@ -410,7 +410,7 @@ class DataSource
             'tenant' => $tenant,
             'parentRecord' => $parentRecord,
             'list' => $request->list,
-            'filters' => $selection->values ?? [],
+            'filters' => $selection?->describedValues() ?? [],
             'sortColumn' => $selection?->sort,
             'sortDirection' => $selection->direction ?? 'asc',
             'grouping' => $selection?->grouping?->getId(),

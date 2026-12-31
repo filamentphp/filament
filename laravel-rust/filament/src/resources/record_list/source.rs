@@ -248,7 +248,7 @@ impl SourceSelection {
         };
         let mut input = ListOptions::new(
             &list.search,
-            list.values.clone(),
+            list.described_values(),
             list.sort.map(|field| field.name.to_owned()),
             list.direction,
             mode,

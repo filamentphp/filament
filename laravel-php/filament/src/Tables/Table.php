@@ -1993,7 +1993,7 @@ class Table extends Component
         return [
             'isReordering' => $reordering,
             'isPaginated' => $paginated,
-            'filters' => $unfiltered ? [] : $selection->values,
+            'filters' => $unfiltered ? [] : $selection->describedValues(),
             'search' => $unfiltered ? null : $search->search,
             'columnSearches' => $unfiltered ? [] : $search->columnSearches,
             'searchWords' => $unfiltered ? [] : $search->searchWords,

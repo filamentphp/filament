@@ -3,7 +3,8 @@ use std::sync::{Arc, Mutex};
 use filament::actions::{Action, ActionGroup, ActionGroupItem};
 use filament::forms::{Form, Radio, Select, TextInput};
 use filament::infolists::TextEntry;
-use filament::resources::filters::SelectFilter;
+use filament::query_builder::DateConstraint;
+use filament::resources::filters::{QueryBuilder, SelectFilter};
 use filament::resources::{
     Attribute as ResourceAttribute, AttributeName, DataSource, Record, RecordList, Resource,
 };
@@ -484,6 +485,45 @@ pub(super) fn filters() -> Page {
                     .all(|(name, value)| order.attributes.get(name) == Some(value))
             });
             Ok(orders)
+        })])
+}
+
+pub(super) fn dates() -> Page {
+    Page::new("table-dates").content([Table::new()
+        .key("orders")
+        .columns([TextColumn::new("placed_on"), TextColumn::new("placed_at")])
+        .filters([QueryBuilder::new().constraints([
+            DateConstraint::new("placed_on").nullable(true),
+            DateConstraint::new("placed_at")
+                .time(true)
+                .timezone("Europe/Chisinau"),
+        ])])
+        // Each record key describes one rule, including those in a nested group, as the records
+        // callback receives it.
+        .records(|_, options| async move {
+            let rules = options
+                .filters
+                .get("queryBuilder")
+                .and_then(|group| group["rules"].as_array())
+                .into_iter()
+                .flatten()
+                .flat_map(|rule| match rule["rules"].as_array() {
+                    Some(rules) => rules.clone(),
+                    None => vec![rule.clone()],
+                });
+            Ok(rules
+                .map(|rule| {
+                    let key = if rule["month"].is_null() {
+                        let bound = |side: &str| {
+                            rule["range"][side].as_str().unwrap_or_default().to_owned()
+                        };
+                        format!("range|{}|{}", bound("from"), bound("until"))
+                    } else {
+                        format!("month|{}", rule["month"])
+                    };
+                    Record::new(key, Vec::<(String, Value)>::new())
+                })
+                .collect::<Vec<_>>())
         })])
 }
 
