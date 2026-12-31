@@ -41,7 +41,7 @@ class Posts extends Page
                 }
 
                 $userId = Auth::id();
-                $continuation = 'post_editor.'.$userId;
+                $continuation = 'post_editor.' . $userId;
                 $selected = $request->session()->get($continuation);
                 $directory = "post-images/{$userId}";
                 $content = RichContent::make()->customTextColors()->customBlocks(['Editorial' => [QuoteBlock::class]])
@@ -82,7 +82,7 @@ class Posts extends Page
                                     ['details', 'grid', 'table', 'attachFiles', 'customBlocks', 'mergeTags'],
                                     ['undo', 'redo'],
                                 ]),
-                            Text::make(static fn (?Post $subject): string => $subject === null ? 'No post has been created yet.' : 'Editing post '.$subject->id),
+                            Text::make(static fn (?Post $subject): string => $subject === null ? 'No post has been created yet.' : 'Editing post ' . $subject->id),
                             Repeater::make('notes')
                                 ->relationship()
                                 ->orderColumn('position')

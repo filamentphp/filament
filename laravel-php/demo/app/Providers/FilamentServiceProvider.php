@@ -115,7 +115,7 @@ class FilamentServiceProvider extends ServiceProvider
             ->recordTitleAttribute('name')
             ->globallySearchableAttributes(['name'])
             ->globalSearchResultDetails(['In stock' => 'stock'])
-            ->globalSearchResultUrl(static fn (Record $record): string => '/admin/products?product='.$record->key);
+            ->globalSearchResultUrl(static fn (Record $record): string => '/admin/products?product=' . $record->key);
 
         Panel::make('admin')
             ->brandName('Admin')
