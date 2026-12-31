@@ -1,12 +1,15 @@
+use std::panic::{AssertUnwindSafe, catch_unwind};
+
 use filament::Panel;
 use filament::actions::{ActionReceipts, CreateAction, DeleteAction, EditAction, ResultContext};
-use filament::resources::{Api, Attribute, Resource};
+use filament::resources::{Api, Attribute, DataSource, Resource};
 use laravel::db;
 use laravel::model::Users;
 use laravel::testing::prelude::*;
 
 use super::{
-    Editor, Member, Team, app, common, editor, fixture, members, migrations, pivot_actions, seed,
+    Editor, Member, MembershipAttribute, Team, app, common, editor, fixture, members, migrations,
+    pivot_actions, seed,
 };
 
 const MEDIA_TYPE: &str = "application/vnd.api+json";
@@ -281,4 +284,236 @@ async fn a_write_outside_a_relationship_refuses_pivot_meta() {
     })
     .await
     .unwrap();
+}
+
+#[laravel::test]
+async fn nested_reads_show_each_teams_role_in_the_pivot_meta() {
+    let read = &fixture()["pivot"]["read"];
+    let teams = Resource::<_, Editor>::new(Team::query);
+    let members = members()
+        .parent_resource(
+            teams
+                .as_parent()
+                .relationship(Team::members)
+                .allow_pivot_attributes([MembershipAttribute::Role]),
+        )
+        .attributes([Attribute::new(Member::name)])
+        .api(Api::new());
+    let app = app(Panel::new("staff")
+        .open_api(true)
+        .resources([members])
+        .resources([teams]));
+    app.scope(async || {
+        seed().await?;
+        let member = Member::create().name("Ada").await?;
+        Member::create().name("Bea").await?;
+        let links = read["links"].as_array().unwrap();
+        for link in links {
+            db::table("member_team")
+                .insert(db::values! {team_id: link["parent"].as_u64().unwrap(), member_id: member.id, role: link["pivot"]["role"].as_str().unwrap()})
+                .await?;
+        }
+        // A later link to the same team doesn't replace the first link's role.
+        db::table("member_team")
+            .insert(db::values! {team_id: links[0]["parent"].as_u64().unwrap(), member_id: member.id, role: "viewer"})
+            .await?;
+        let get = async |user, path: String| {
+            app.get(format!("/api/staff/teams/{path}"))
+                .acting_as(&editor(user))
+                .header("Accept", MEDIA_TYPE)
+                .await
+        };
+        for link in links {
+            let parent = &link["parent"];
+            get(1, format!("{parent}/members"))
+                .await
+                .assert_ok()
+                .assert_json_count_at("data", 1)
+                .assert_json_path("data.0.meta.pivot", &link["pivot"]);
+            get(1, format!("{parent}/members/{}?fields[members]=", member.id))
+                .await
+                .assert_ok()
+                .assert_json_path("data.attributes", json!({}))
+                .assert_json_path("data.meta.pivot", &link["pivot"]);
+        }
+        let document = app
+            .get("/api/staff/openapi.json")
+            .acting_as(&editor(1))
+            .await
+            .assert_ok()
+            .json();
+        let schema = &document["paths"]["/api/staff/teams/{team}/members"]["get"]["responses"]["200"]["content"][MEDIA_TYPE]["schema"];
+        let pivot = &schema["properties"]["data"]["items"]["properties"]["meta"]["properties"]["pivot"];
+        assert_eq!(pivot["type"], "object", "{schema}");
+        assert_eq!(pivot["additionalProperties"], false, "{schema}");
+        let roles = pivot["properties"]["role"]["enum"].as_array().cloned().unwrap_or_default();
+        for role in ["manager", "contributor", "viewer"] {
+            assert!(roles.contains(&json!(role)), "{schema}");
+        }
+        let hidden = read["hiddenFrom"].as_u64().unwrap();
+        for link in links {
+            let parent = &link["parent"];
+            get(hidden, format!("{parent}/members"))
+                .await
+                .assert_ok()
+                .assert_json_path("data.0.id", member.id.to_string())
+                .assert_json_missing_path("data.0.meta.pivot");
+            get(hidden, format!("{parent}/members/{}", member.id))
+                .await
+                .assert_ok()
+                .assert_json_missing_path("data.meta.pivot");
+        }
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+}
+
+#[laravel::test]
+async fn nested_reads_take_a_role_only_from_links_that_the_relationship_keeps() {
+    let teams = Resource::<_, Editor>::new(Team::query);
+    let members = members()
+        .parent_resource(
+            teams
+                .as_parent()
+                .relationship(Team::leads)
+                .allow_pivot_attributes([MembershipAttribute::Role]),
+        )
+        .attributes([Attribute::new(Member::name)])
+        .api(Api::new());
+    let app = app(Panel::new("staff").resources([members]).resources([teams]));
+    app.scope(async || {
+        seed().await?;
+        let member = Member::create().name("Ada").await?;
+        for role in ["viewer", "manager"] {
+            db::table("member_team")
+                .insert(db::values! {team_id: 12_u64, member_id: member.id, role: role})
+                .await?;
+        }
+        app.get(format!("/api/staff/teams/12/members/{}", member.id))
+            .acting_as(&editor(1))
+            .header("Accept", MEDIA_TYPE)
+            .await
+            .assert_ok()
+            .assert_json_path("data.meta.pivot", json!({"role":"manager"}));
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+}
+
+#[laravel::test]
+async fn nested_writes_return_the_saved_links_role() {
+    let pivot = &fixture()["pivot"];
+    let teams = Resource::<_, Editor>::new(Team::query);
+    let (create, edit) = pivot_actions(false);
+    let members = members()
+        .parent_resource(
+            teams
+                .as_parent()
+                .relationship(Team::members)
+                .allow_pivot_attributes([MembershipAttribute::Role]),
+        )
+        .attributes([Attribute::new(Member::name)])
+        .actions([&create, &edit])
+        .api(Api::new().create(true).update(true));
+    let app = app(Panel::new("staff").resources([members]).resources([teams]));
+    app.scope(async || {
+        seed().await?;
+        let write = async |method: &str, path: &str, data: serde_json::Value| {
+            let mut document = json!({"type":"members"});
+            document.as_object_mut().unwrap().extend(data.as_object().unwrap().clone());
+            let url = format!("/api/staff/teams/{path}");
+            let request = if method == "POST" { app.post(url) } else { app.patch(url) };
+            request
+                .acting_as(&editor(1))
+                .header("Content-Type", MEDIA_TYPE)
+                .body(json!({"data":document}).to_string())
+                .await
+        };
+        write("POST", "7/members", json!({"attributes":{"name":"Ada"}, "meta":{"pivot":pivot["create"]}}))
+            .await
+            .assert_status(201)
+            .assert_json_path("data.meta.pivot", &pivot["create"]);
+        let member = Team::find_or_fail(7).await?.members().query().first_or_fail().await?;
+        db::table("member_team")
+            .insert(db::values! {team_id: 12_u64, member_id: member.id, role: pivot["create"]["role"].as_str().unwrap()})
+            .await?;
+        let id = member.id.to_string();
+        write("PATCH", &format!("12/members/{id}"), json!({"id":id, "attributes":{"name":"Bea"}, "meta":{"pivot":pivot["edit"]}}))
+            .await
+            .assert_ok()
+            .assert_json_path("data.meta.pivot", &pivot["edit"]);
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+}
+
+#[test]
+fn registration_allows_read_pivot_attributes_only_on_declared_columns_of_a_many_to_many_relationship()
+ {
+    let register = |relationship: &str, attributes: Vec<MembershipAttribute>| {
+        let teams = Resource::<_, Editor>::new(Team::query);
+        let parent = teams.as_parent();
+        let members = match relationship {
+            "reports" => members().parent_resource(
+                parent
+                    .relationship(Team::reports)
+                    .allow_pivot_attributes([MembershipAttribute::Role])
+                    .allow_pivot_attributes(attributes),
+            ),
+            "guests" => members().parent_resource(
+                parent
+                    .relationship(Team::guests)
+                    .allow_pivot_attributes(attributes),
+            ),
+            _ => members().parent_resource(
+                parent
+                    .relationship(Team::members)
+                    .allow_pivot_attributes(attributes),
+            ),
+        };
+        Panel::new("staff").resources([teams]).resources([members])
+    };
+    let role = MembershipAttribute::Role;
+    for (relationship, attributes, message) in [
+        (
+            "reports",
+            vec![role],
+            "pivot attributes require a many-to-many relationship",
+        ),
+        (
+            "guests",
+            vec![role],
+            "declare pivot column [role] on the relationship's join row",
+        ),
+        (
+            "members",
+            vec![role, role],
+            "invalid or duplicate pivot attribute [role]",
+        ),
+    ] {
+        let error = catch_unwind(AssertUnwindSafe(|| register(relationship, attributes)))
+            .expect_err("registration fails");
+        let panic = error
+            .downcast_ref::<String>()
+            .cloned()
+            .or_else(|| error.downcast_ref::<&str>().map(|text| (*text).to_owned()))
+            .unwrap_or_default();
+        assert!(panic.contains(message), "{relationship}: {panic}");
+    }
+    // An empty list clears the attributes.
+    register("reports", Vec::new());
+}
+
+#[test]
+#[should_panic(expected = "pivot attributes require a many-to-many relationship")]
+fn a_data_source_refuses_read_pivot_attributes() {
+    let teams = Resource::<_, Editor>::new(Team::query);
+    let _ = Resource::from_source(DataSource::new("notes")).parent_resource(
+        teams
+            .as_parent()
+            .allow_pivot_attributes([MembershipAttribute::Role]),
+    );
 }

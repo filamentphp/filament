@@ -2,11 +2,14 @@
 
 namespace Filament\Resources;
 
+use Filament\AttributeInput;
+use Filament\Contracts\HasAttribute;
 use Filament\Panel;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\MorphToMany;
+use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Illuminate\Support\Str;
 use LogicException;
 use ReflectionMethod;
@@ -19,6 +22,9 @@ class ParentResourceRegistration
     protected ?string $inverseRelationshipName = null;
 
     protected ?string $pageName = null;
+
+    /** @var array<string, HasAttribute> */
+    protected array $pivotAttributes = [];
 
     private ?Resource $childResource = null;
 
@@ -52,6 +58,20 @@ class ParentResourceRegistration
         $this->pageName = $name;
 
         return $this;
+    }
+
+    /** @param list<HasAttribute> $attributes */
+    public function allowPivotAttributes(array $attributes): static
+    {
+        $this->pivotAttributes = AttributeInput::pivotAttributes($attributes);
+
+        return $this;
+    }
+
+    /** @return array<string, HasAttribute> */
+    public function getPivotAttributes(): array
+    {
+        return $this->pivotAttributes;
     }
 
     /** @internal */
@@ -97,7 +117,67 @@ class ParentResourceRegistration
             throw new LogicException("The [{$name}] relationship on [{$parentRecord->getTable()}] must be a has-many or many-to-many relationship to [{$model}].");
         }
 
+        if ($this->pivotAttributes !== []) {
+            AttributeInput::pivotRelationship($relationship, array_map(strval(...), array_keys($this->pivotAttributes)));
+        }
+
         return $relationship;
+    }
+
+    /**
+     * Reads the pivot values the caller may view from each record's link to the parent. A record with several links shows the first by pivot key.
+     *
+     * @param  array<int | string>  $keys
+     * @param  bool  $useWritePdo  Whether to read from the write connection, as right after a save.
+     * @return array<int | string, array<string, mixed>>
+     *
+     * @internal
+     */
+    public function getPivotValues(Model $parentRecord, array $keys, bool $useWritePdo = false): array
+    {
+        $names = array_map(strval(...), array_keys(array_filter($this->pivotAttributes, static fn (HasAttribute $case): bool => $case->getAttribute()->getViewAuthorizationResponse($parentRecord)->allowed())));
+
+        if (($names === []) || ($keys === [])) {
+            return [];
+        }
+
+        $relationship = AttributeInput::pivotRelationship($this->getRelationship($parentRecord), $names);
+        $relatedKey = $relationship->getRelated()->getQualifiedKeyName();
+        $pivotKey = $relationship->newPivot()->getKeyName();
+        // @phpstan-ignore filament.directQuery (The child records are already scoped. This only reads their links to the parent, through the relationship's pivot constraints.)
+        $links = $relationship->getQuery()->withoutGlobalScope(SoftDeletingScope::class)->toBase()->reorder()
+            ->whereIn($relatedKey, $keys)
+            ->select([$relatedKey . ' as filament_record_key', ...array_map(static fn (string $name): string => "{$relationship->getTable()}.{$name} as {$name}", $names)]);
+
+        if ($relationship->hasPivotColumn($pivotKey)) {
+            $links->orderBy($relationship->qualifyPivotColumn($pivotKey));
+        }
+
+        // The parent's connection may differ from the child's, so the write connection must be chosen on this query.
+        if ($useWritePdo) {
+            $links->useWritePdo();
+        }
+
+        $values = [];
+
+        foreach ($links->get() as $link) {
+            $attributes = (array) $link;
+            $key = $attributes['filament_record_key'];
+            unset($attributes['filament_record_key']);
+
+            if ((! is_int($key) && ! is_string($key)) || isset($values[$key])) {
+                continue;
+            }
+
+            // Cast each value through the pivot model, including a custom `using()` pivot.
+            $pivot = $relationship->newExistingPivot($attributes);
+
+            foreach ($names as $name) {
+                $values[$key][$name] = $pivot->getAttributeValue($name);
+            }
+        }
+
+        return $values;
     }
 
     public function getRelationshipName(): string

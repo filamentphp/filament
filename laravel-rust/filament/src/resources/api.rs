@@ -435,8 +435,16 @@ impl<M: ResourceRecord, A> Resource<M, A> {
             summaries,
         } = selection(list, query, &self.slug)?;
 
-        // Sparse fieldsets must not narrow the attributes available for sorting and filtering.
-        let object = |record| self.api_object(record, fields.as_ref());
+        // Sparse fieldsets must not narrow the attributes available for sorting and filtering,
+        // or the values of each record's link to its parent.
+        let objects = async |records| {
+            let objects = self
+                .with_parent_pivot(context, records, false)
+                .await?
+                .into_iter()
+                .map(|(record, pivot)| self.api_object(record, fields.as_ref()).with_pivot(pivot));
+            Ok::<_, laravel::Error>(objects.collect::<Vec<_>>())
+        };
         if let Some(list) = list {
             let (page, summaries) = list
                 .with_context(context)
@@ -451,11 +459,7 @@ impl<M: ResourceRecord, A> Resource<M, A> {
             }
             return Ok(serde_json::to_value(Payload {
                 meta: Some(meta),
-                data: page
-                    .into_items()
-                    .into_iter()
-                    .map(object)
-                    .collect::<Vec<_>>(),
+                data: objects(page.into_items()).await?,
             })?);
         }
 
@@ -464,8 +468,9 @@ impl<M: ResourceRecord, A> Resource<M, A> {
             |error| format!("the `key` route parameter doesn't fit the model key: {error}"),
         )?;
         let lookup = self.api_lookup(access, key)?;
+        let record = lookup.await?.or_abort(404)?;
         Ok(serde_json::to_value(Payload {
-            data: object(lookup.await?.or_abort(404)?),
+            data: objects(vec![record]).await?.pop(),
             meta: None,
         })?)
     }
@@ -628,13 +633,20 @@ impl<M: ResourceRecord, A> Resource<M, A> {
 }
 
 impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
+    /// The saved record's resource object, with the values of its saved link to the parent.
     pub(crate) async fn saved_for_api(
         &self,
         access: &A,
+        context: &Context,
         key: M::Key,
     ) -> laravel::Result<Option<Value>> {
         let saved = self.api_lookup(access, key)?.use_write_connection().await?;
-        Ok(saved.map(|record| serde_json::json!(self.api_object(record, None))))
+        let saved = self
+            .with_parent_pivot(context, saved.into_iter().collect(), true)
+            .await?;
+        Ok(saved.into_iter().next().map(|(record, pivot)| {
+            serde_json::json!(self.api_object(record, None).with_pivot(pivot))
+        }))
     }
 }
 
@@ -673,6 +685,17 @@ pub(crate) struct ResourceObject<'a> {
     attributes: Map<String, Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     meta: Option<Value>,
+}
+
+impl ResourceObject<'_> {
+    /// Adds the values the caller may view on the record's link to its parent as `meta.pivot`.
+    fn with_pivot(mut self, pivot: Map<String, Value>) -> Self {
+        if !pivot.is_empty() {
+            self.meta.get_or_insert_with(|| Value::Object(Map::new()))["pivot"] =
+                Value::Object(pivot);
+        }
+        self
+    }
 }
 
 #[derive(Serialize)]

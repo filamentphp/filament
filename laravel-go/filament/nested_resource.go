@@ -261,14 +261,22 @@ func (r *Resource[T]) checkParent(panel *Panel) error {
 	}
 	// A data source has no relationship. Its callbacks scope each service request to ParentRecord instead.
 	if r.source != nil {
+		if len(r.parent.pivotAttributes) != 0 {
+			return errors.New("filament: pivot attributes require a many-to-many relationship")
+		}
+
 		return nil
 	}
 	if _, err := r.parent.relation(reflect.TypeFor[T]()); err != nil {
 		return err
 	}
+	// Actions create, link and check membership through the same relationship, which the API reads pivot values from.
+	parent := r.recordsForActions().bindParent(r.parentForActions())
+	if parent.invalid != nil {
+		return parent.invalid
+	}
 
-	// Actions create, link and check membership through the same relationship.
-	return r.recordsForActions().bindParent(r.parentForActions()).invalid
+	return checkPivotRelationship(parent, r.parent.pivotAttributes)
 }
 
 func isSourceResource(resource ResourceReader) bool {

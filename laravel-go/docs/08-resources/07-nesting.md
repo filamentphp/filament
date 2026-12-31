@@ -31,7 +31,7 @@ func Panel() *filament.Panel {
 }
 ```
 
-Filament infers the `Lessons` relationship on the course model and the `Course` relationship on the lesson model, and names the route parameter `{course}`. The relationship must be `has_many` or `belongs_to_many`. Call `ParentResource()` before registering the resource on a panel, and `WithoutParentResource()` to stop nesting it.
+Filament infers the `Lessons` relationship on the course model and the `Course` relationship on the lesson model, and names the route parameter `{course}`. The relationship must be `has_many` or `belongs_to_many`. Through a `belongs_to_many` relationship, the API can also [send](../actions/relationships#sending-pivot-attributes-through-the-api) and [read](../actions/relationships#reading-pivot-attributes-through-the-api) pivot values, such as a member's role. Call `ParentResource()` before registering the resource on a panel, and `WithoutParentResource()` to stop nesting it.
 
 A nested resource doesn't appear in the navigation. New lessons, including imported ones, are linked to the course through its `Lessons` relationship. A lesson stays in its course whatever course the submitted data names, and a save that moves it elsewhere, such as from an `After` hook, is refused.
 

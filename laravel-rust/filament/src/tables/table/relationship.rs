@@ -2,7 +2,7 @@ use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
-use laravel::db::{self, Builder, Condition, Expr, FromRow, IntoExpr, Row, col};
+use laravel::db::{self, Builder, Condition, Expr, IntoExpr, col};
 use laravel::model::{AnyRelation, Model};
 use laravel_database::db::BuilderInternals;
 use serde_json::{Map, Value};
@@ -10,7 +10,7 @@ use serde_json::{Map, Value};
 use super::Table;
 use crate::Context;
 use crate::actions::ActionHost;
-use crate::actions::pivot_attributes::{column_value, declares_pivot_column, links as pivot_links};
+use crate::actions::pivot_attributes::{PivotRow, declares_pivot_column, links as pivot_links};
 use crate::forms::BoxFuture;
 use crate::props::Prop;
 use crate::resources::Rule;
@@ -143,32 +143,6 @@ fn pivot<M: Model, N: Model>(
         value: Box::new(value),
         read,
     }
-}
-
-struct PivotRow<N: Model> {
-    related: N::Key,
-    link: Option<u64>,
-    values: Map<String, Value>,
-}
-
-impl<N: Model> FromRow for PivotRow<N> {
-    fn from_row(row: &Row) -> laravel::Result<Self> {
-        Ok(Self {
-            related: row.try_get("filament_related_key")?,
-            link: row
-                .try_get::<Option<u64>>("filament_link_key")
-                .ok()
-                .flatten(),
-            values: row
-                .column_names()
-                .into_iter()
-                .filter(|name| name.starts_with("filament_pivot_"))
-                .map(|name| (name.to_owned(), column_value(row, name)))
-                .collect(),
-        })
-    }
-
-    fn __read_from(&mut self, _: &Arc<str>) {}
 }
 
 impl<A> Table<A> {

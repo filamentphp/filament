@@ -272,7 +272,7 @@ func (a resourceAPI) savedRecord(ctx context.Context, saved any) (*apiObject, er
 		if err != nil {
 			return nil, err
 		}
-		data, err := a.object(*row, nil)
+		data, err := a.object(*row, nil, nil)
 
 		return &data, err
 	}
@@ -284,11 +284,17 @@ func (a resourceAPI) savedRecord(ctx context.Context, saved any) (*apiObject, er
 	if err != nil {
 		return nil, err
 	}
-	record, err := a.resource.apiReader().Find(db.Writer(ctx), key.Interface(), intersectAllowed(a.only, a.recordOnly)...)
+	reader := a.resource.apiReader()
+	record, err := reader.Find(db.Writer(ctx), key.Interface(), intersectAllowed(a.only, a.recordOnly)...)
 	if err != nil || record == nil {
 		return nil, err
 	}
-	data, err := a.object(*record, nil)
+	// Return the saved link's pivot values, so a client sees what it wrote.
+	pivot, err := a.pivotValues(db.Writer(ctx), reader, *record)
+	if err != nil {
+		return nil, err
+	}
+	data, err := a.object(*record, nil, pivot)
 
 	return &data, err
 }

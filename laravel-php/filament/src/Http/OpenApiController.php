@@ -16,12 +16,14 @@ use Filament\Resources\Filters\Filter;
 use Filament\Resources\Filters\QueryBuilder;
 use Filament\Resources\Filters\SelectFilter;
 use Filament\Resources\ListSelection;
+use Filament\Resources\Resource;
 use Filament\Tables\Columns\Summarizers\Average;
 use Filament\Tables\Columns\Summarizers\Count;
 use Filament\Tables\Columns\Summarizers\Range;
 use Filament\Tables\Columns\Summarizers\Sum;
 use Filament\Tables\Enums\PaginationMode;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -49,6 +51,7 @@ class OpenApiController
             }
 
             $model = $resource->getSource() === null ? app($resource->getModel()) : null;
+            $pivot = $this->pivotProperties($resource, $panel);
 
             foreach ($operations as $operation => $definition) {
                 $route = Route::getRoutes()->getByName("{$prefix}{$slug}.{$operation}");
@@ -64,7 +67,7 @@ class OpenApiController
                 $paths[$path]['get'] = [
                     'operationId' => "{$panel->getId()}.{$slug}.{$operation}",
                     'parameters' => static::parameters($path, $slug, array_map(strval(...), array_keys($properties)), $selection),
-                    'responses' => $this->responses($slug, $properties, $selection, $resource->hasReadIdentifier()),
+                    'responses' => $this->responses($slug, $properties, $selection, $resource->hasReadIdentifier(), $pivot),
                 ];
             }
 
@@ -399,10 +402,33 @@ class OpenApiController
     }
 
     /**
+     * Describes the pivot values that a nested resource's parent registration allows, which a record's `meta.pivot` carries when the caller may view them.
+     *
+     * @return array<array-key, mixed>
+     */
+    private function pivotProperties(Resource $resource, Panel $panel): array
+    {
+        $registration = $resource->resolveParentRegistration();
+
+        if (($registration === null) || ($registration->getPivotAttributes() === []) || ($resource->getSource() !== null)) {
+            return [];
+        }
+
+        $relationship = $registration->getRelationship(app($registration->getParentResource($panel)->getModel()));
+
+        return static::properties(
+            array_map(Attribute::fromAttribute(...), $registration->getPivotAttributes()),
+            $relationship instanceof BelongsToMany ? $relationship->newPivot() : null,
+            Api::make(),
+        );
+    }
+
+    /**
      * @param  array<array-key, mixed>  $properties
+     * @param  array<array-key, mixed>  $pivot
      * @return array<int | string, mixed>
      */
-    private function responses(string $slug, array $properties, ?ListSelection $selection, bool $hasReadIdentifier): array
+    private function responses(string $slug, array $properties, ?ListSelection $selection, bool $hasReadIdentifier, array $pivot): array
     {
         $record = [
             'type' => 'object', 'required' => ['type', 'id', 'attributes'],
@@ -413,6 +439,10 @@ class OpenApiController
             ],
         ];
         $recordMeta = $hasReadIdentifier ? ['readIdentifier' => ['type' => 'string']] : [];
+
+        if ($pivot !== []) {
+            $recordMeta['pivot'] = ['type' => 'object', 'properties' => $pivot, 'additionalProperties' => false];
+        }
 
         if ($selection && ($selection->groups || $selection->grouping)) {
             $recordMeta['group'] = [

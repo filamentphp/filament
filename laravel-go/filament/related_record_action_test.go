@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"go.laravel.com/auth"
 	"go.laravel.com/db"
+	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
@@ -475,6 +477,13 @@ type relatedPivotCase struct {
 	Pivot               struct {
 		Create, Edit map[string]any
 		Invalid      []map[string]any
+		Read         struct {
+			Links []struct {
+				Parent int64
+				Pivot  map[string]any
+			}
+			HiddenFrom int64
+		}
 	}
 }
 
@@ -765,6 +774,151 @@ func TestRelatedRecordActionsWriteRolesThroughThePivotMetaOfTheNestedAPI(t *test
 	client.AssertDatabaseHas("link_members", db.Values{"id": member.ID, "name": "Cy"}).
 		AssertDatabaseHas("team_links", db.Values{"team_id": 7, "member_id": member.ID, "role": example.Pivot.Create["role"]}).
 		AssertDatabaseHas("team_links", db.Values{"team_id": 12, "member_id": member.ID, "role": example.Pivot.Edit["role"]})
+}
+
+func TestRelatedRecordActionsReadEachTeamsRoleForAMemberThroughThePivotMetaOfTheNestedAPI(t *testing.T) {
+	read := relatedPivotExample(t).Pivot.Read
+	teams := filament.NewResource[linkTeam]().Slug("teams")
+	members := filament.NewResource[linkMember]().Slug("members").
+		ParentResource(teams.AsParent().Relationship("Memberships").AllowPivotAttributes(teamRole{})).
+		Attributes([]filament.ResourceAttribute{filament.NewAttribute("name")}).
+		API(filament.NewAPI())
+	client := newClient(t, filament.NewPanel("staff").OpenAPI(true).Resources(members, teams)).ActingAs(&projectUser{ID: 1})
+	ctx := client.Context()
+	if err := db.Table("link_members").Insert(ctx, db.Values{"id": 1, "name": "Ada", "allowed": true, "active": true}, db.Values{"id": 2, "name": "Bea", "allowed": true, "active": true}); err != nil {
+		t.Fatal(err)
+	}
+	for _, link := range read.Links {
+		if err := db.Table("link_teams").Insert(ctx, db.Values{"id": link.Parent}); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Table("team_links").Insert(ctx, db.Values{"team_id": link.Parent, "member_id": 1, "role": link.Pivot["role"]}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A later link to the same team doesn't replace the first link's role.
+	if err := db.Table("team_links").Insert(ctx, db.Values{"team_id": read.Links[0].Parent, "member_id": 1, "role": "viewer"}); err != nil {
+		t.Fatal(err)
+	}
+	get := func(client *laraveltest.Client, path string) *webtest.Response {
+		return client.WithHeader("Accept", apiMediaType).Get("/api/staff/teams/" + path).AssertOK()
+	}
+	for _, link := range read.Links {
+		parent := fmt.Sprint(link.Parent)
+		get(client, parent+"/members").AssertJSONPath("data.0.id", "1").AssertJSONMissingPath("data.1").AssertJSONPath("data.0.meta.pivot", link.Pivot)
+		get(client, parent+"/members/1?fields[members]=").AssertJSONPath("data.attributes", map[string]any{}).AssertJSONPath("data.meta.pivot", link.Pivot)
+	}
+
+	schema := client.Get("/api/staff/openapi.json").AssertOK().JSON[map[string]any]()["paths"].(map[string]any)["/api/staff/teams/{link_team}/members"].(map[string]any)["get"].(map[string]any)["responses"].(map[string]any)["200"].(map[string]any)["content"].(map[string]any)[apiMediaType].(map[string]any)["schema"].(map[string]any)
+	pivot := schema["properties"].(map[string]any)["data"].(map[string]any)["items"].(map[string]any)["properties"].(map[string]any)["meta"].(map[string]any)["properties"].(map[string]any)["pivot"].(map[string]any)
+	if enum := pivot["properties"].(map[string]any)["role"].(map[string]any)["enum"].([]any); pivot["additionalProperties"] != false || !slices.Contains(enum, any("manager")) || !slices.Contains(enum, any("contributor")) {
+		t.Fatalf("got %v, want the role's schema in meta.pivot", pivot)
+	}
+
+	hidden := client.ActingAs(&projectUser{ID: read.HiddenFrom})
+	for _, link := range read.Links {
+		parent := fmt.Sprint(link.Parent)
+		get(hidden, parent+"/members").AssertJSONPath("data.0.id", "1").AssertJSONMissingPath("data.0.meta.pivot")
+		get(hidden, parent+"/members/1").AssertJSONMissingPath("data.meta.pivot")
+	}
+}
+
+func TestRelatedRecordActionsReadARoleOnlyFromLinksThatTheRelationshipsScopeKeeps(t *testing.T) {
+	teams := filament.NewResource[linkTeam]().Slug("teams")
+	members := filament.NewResource[linkMember]().Slug("members").
+		ParentResource(teams.AsParent().Relationship("Leads").AllowPivotAttributes(teamRole{})).
+		Attributes([]filament.ResourceAttribute{filament.NewAttribute("name")}).
+		API(filament.NewAPI())
+	client := newClient(t, filament.NewPanel("staff").Resources(members, teams)).ActingAs(&projectUser{ID: 1})
+	ctx := client.Context()
+	if err := db.Table("link_teams").Insert(ctx, db.Values{"id": 12}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Table("link_members").Insert(ctx, db.Values{"id": 1, "name": "Ada", "allowed": true, "active": true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Table("team_links").Insert(ctx, db.Values{"team_id": 12, "member_id": 1, "role": "viewer"}, db.Values{"team_id": 12, "member_id": 1, "role": "manager"}); err != nil {
+		t.Fatal(err)
+	}
+
+	client.WithHeader("Accept", apiMediaType).Get("/api/staff/teams/12/members/1").AssertOK().AssertJSONPath("data.meta.pivot", map[string]any{"role": "manager"})
+}
+
+func TestRelatedRecordActionsReturnTheSavedLinksRoleFromNestedAPIWrites(t *testing.T) {
+	pivot := relatedPivotExample(t).Pivot
+	teams := filament.NewResource[linkTeam]().Slug("teams")
+	members := filament.NewResource[linkMember]().Slug("members").
+		ParentResource(teams.AsParent().Relationship("Memberships").AllowPivotAttributes(teamRole{})).
+		Form(filament.NewSchema(forms.NewTextInput("name").Required(true))).
+		Attributes([]filament.ResourceAttribute{filament.NewAttribute("name")}).
+		Actions(actions.NewCreateAction().AllowPivotAttributes(teamRole{}), actions.NewEditAction().AllowPivotAttributes(teamRole{})).
+		API(filament.NewAPI().Create(true).Update(true))
+	client := newClient(t, filament.NewPanel("staff").Resources(members, teams)).ActingAs(&projectUser{ID: 1})
+	ctx := client.Context()
+	if err := db.Table("link_teams").Insert(ctx, db.Values{"id": 7}, db.Values{"id": 12}); err != nil {
+		t.Fatal(err)
+	}
+	write := func(method, path string, data map[string]any) *webtest.Response {
+		data["type"] = "members"
+		body, err := json.Marshal(map[string]any{"data": data})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return client.Do(writeRequest(method, "/api/staff/teams/"+path, string(body)))
+	}
+
+	write("POST", "7/members", map[string]any{"attributes": map[string]any{"name": "Ada"}, "meta": map[string]any{"pivot": pivot.Create}}).
+		AssertCreated().AssertJSONPath("data.meta.pivot", pivot.Create)
+	member, err := model.Related[linkMember](&linkTeam{ID: 7}, "memberships").Sole(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := model.AttachWith(ctx, &linkTeam{ID: 12}, map[int64]db.Values{member.ID: pivot.Create}, "memberships"); err != nil {
+		t.Fatal(err)
+	}
+	id := fmt.Sprint(member.ID)
+	write("PATCH", "12/members/"+id, map[string]any{"id": id, "attributes": map[string]any{"name": "Bea"}, "meta": map[string]any{"pivot": pivot.Edit}}).
+		AssertOK().AssertJSONPath("data.meta.pivot", pivot.Edit)
+}
+
+func TestNestedPivotAttributesRequireDeclaredColumnsOfAManyToManyRelationship(t *testing.T) {
+	register := func(relationship string, attributes ...filament.HasAttribute) error {
+		teams := filament.NewResource[linkTeam]().Slug("teams")
+		members := filament.NewResource[linkMember]().Slug("members").
+			ParentResource(teams.AsParent().Relationship(relationship).AllowPivotAttributes(teamRole{}).AllowPivotAttributes(attributes...))
+
+		return startupError(filament.NewPanel("staff").Resources(teams, members))
+	}
+	for relationship, message := range map[string]string{
+		"Reports": "pivot attributes require a many-to-many relationship",
+		"Members": "pivot attributes require a many-to-many relationship whose join model declares them",
+	} {
+		if err := register(relationship, teamRole{}); err == nil || !strings.Contains(err.Error(), message) {
+			t.Fatalf("got %v for %s, want %q", err, relationship, message)
+		}
+	}
+	func() {
+		defer func() {
+			if recovered := recover(); recovered == nil || !strings.Contains(fmt.Sprint(recovered), `distinct non-key columns, got "role"`) {
+				t.Fatalf("got %v, want the duplicate attribute rejected", recovered)
+			}
+		}()
+		filament.NewResource[linkTeam]().AsParent().AllowPivotAttributes(teamRole{}, teamRole{})
+	}()
+
+	teams := filament.NewResource[linkTeam]().Slug("teams")
+	notes := filament.NewResourceFromSource(filament.NewDataSource().Name("notes").
+		Records(func(*filament.Context, filament.DataSourceOptions) ([]filament.Record, error) { return nil, nil })).
+		ParentResource(teams.AsParent().AllowPivotAttributes(teamRole{}))
+	if err := startupError(filament.NewPanel("notes").Resources(teams, notes)); err == nil || !strings.Contains(err.Error(), "pivot attributes require a many-to-many relationship") {
+		t.Fatalf("got %v, want a data source child's pivot attributes refused", err)
+	}
+
+	// Calling it without attributes removes them.
+	if err := register("Reports"); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestRelatedRecordActionsOnlyWritePivotValuesThatTheActionAllowsOnAManyToManyRelationship(t *testing.T) {

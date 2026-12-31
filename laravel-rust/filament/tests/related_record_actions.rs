@@ -50,10 +50,15 @@ struct Team {
     reports: HasMany<Member>,
     #[belongs_to_many]
     members: BelongsToMany<Member, Membership>,
+    #[belongs_to_many(filter = col("member_team.role").ne("viewer"))]
+    leads: BelongsToMany<Member, Membership>,
+    #[belongs_to_many]
+    guests: BelongsToMany<Member>,
 }
 
 #[join_row(table = "member_team")]
 struct Membership {
+    id: u64,
     role: Option<String>,
 }
 
@@ -944,16 +949,26 @@ enum MembershipAttribute {
     Role,
 }
 
-// Editors 2 to 4 have resource restrictions, so editor 8 may not view roles and editor 9 may
-// not change them on the first team.
+// Editors 2 to 4 have resource restrictions, so editor 8 and the read case's `hiddenFrom` may
+// not view roles and editor 9 may not change them on the first team.
 impl Attributes for MembershipAttribute {
     fn attribute(self) -> filament::Attribute {
         filament::Attribute::new("role")
             .rules([Rule::required()])
-            .options([("manager", "Manager"), ("contributor", "Contributor")])
+            .options([
+                ("manager", "Manager"),
+                ("contributor", "Contributor"),
+                ("viewer", "Viewer"),
+            ])
             .authorize_view(|context: Context| async move {
                 let user = context.request().user::<Editor>().await?;
-                Ok(Access::from(user.is_none_or(|user| user.id != 8)))
+                let hidden = [
+                    8,
+                    fixture()["pivot"]["read"]["hiddenFrom"].as_u64().unwrap(),
+                ];
+                Ok(Access::from(
+                    user.is_none_or(|user| !hidden.contains(&user.id)),
+                ))
             })
             .authorize_update(|context: Context| async move {
                 let user = context.request().user::<Editor>().await?;

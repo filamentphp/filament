@@ -32,7 +32,7 @@ class LessonResource extends Resource
 }
 ```
 
-Filament infers the `lessons` relationship on the course model and the `course` relationship on the lesson model, and names the route parameter `{course}`. The relationship must be has-many or many-to-many, with that return type declared on the method.
+Filament infers the `lessons` relationship on the course model and the `course` relationship on the lesson model, and names the route parameter `{course}`. The relationship must be has-many or many-to-many, with that return type declared on the method. Through a many-to-many relationship, the API can also [send](../actions/relationships#sending-pivot-attributes-through-the-api) and [read](../actions/relationships#reading-pivot-attributes-through-the-api) pivot values, such as a member's role.
 
 A nested resource doesn't appear in the navigation. New lessons, including imported ones, are saved through the course's `lessons` relationship. A lesson stays in its course whatever course the submitted data names, and a save that moves it elsewhere, such as from an `after()` hook, is refused.
 

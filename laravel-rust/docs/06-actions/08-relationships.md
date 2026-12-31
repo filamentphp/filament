@@ -377,6 +377,7 @@ use crate::models::{MembershipAttribute, Project, User};
 let projects = Resource::<_, User>::new(Project::query);
 
 Resource::<_, User>::new(User::query)
+    .slug("members")
     .parent_resource(projects.as_parent().relationship(Project::members))
     .actions([
         &CreateAction::new()
@@ -401,6 +402,41 @@ Send pivot values in `data.meta.pivot`, not in `data.attributes`:
 ```
 
 Send this body to `PATCH /api/staff/projects/42/members/7`, or leave out `data.id` and send it to `POST /api/staff/projects/42/members`. Errors point to the value, such as `/data/meta/pivot/role`. An edit that sends pivot values for a user linked to the project more than once fails without writing.
+
+## Reading pivot attributes through the API
+
+To read pivot values from the nested [resource API](../resources/api), allow them on the parent registration. This list is separate from the actions' `allow_pivot_attributes()`, so a create or edit response shows a value only when the registration allows it too:
+
+```rust
+use filament::resources::{Api, Resource};
+
+use crate::models::{MembershipAttribute, Project, User};
+
+let projects = Resource::<_, User>::new(Project::query);
+
+Resource::<_, User>::new(User::query)
+    .slug("members")
+    .parent_resource(
+        projects
+            .as_parent()
+            .relationship(Project::members)
+            .allow_pivot_attributes([MembershipAttribute::Role]),
+    )
+    .api(Api::new())
+```
+
+Each record from `GET /api/staff/projects/42/members` or `GET /api/staff/projects/42/members/7` then carries the values of the user's link to that project in `meta.pivot`. Create and edit responses carry the saved link's values the same way:
+
+```json
+{
+    "type": "members",
+    "id": "7",
+    "attributes": { "name": "Ada Lovelace" },
+    "meta": { "pivot": { "role": "manager" } }
+}
+```
+
+Filament leaves out each value the caller can't view on the project, and leaves out `meta.pivot` when none remain.
 
 ## Associating and dissociating records
 

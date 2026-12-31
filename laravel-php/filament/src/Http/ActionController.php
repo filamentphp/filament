@@ -267,6 +267,7 @@ class ActionController
                 }
 
                 $saved = null;
+                $pivot = [];
 
                 if ($operation !== 'delete' && $result instanceof Record) {
                     $saved = $resource->projectSourceRecord($result, $api);
@@ -275,12 +276,13 @@ class ActionController
 
                     if (is_int($savedKey) || is_string($savedKey)) {
                         $saved = $result->getConnection()->usingWritePdo(static fn (): ?Record => $resource->findForApi($api, $savedKey));
+                        $pivot = $resource->getParentPivotValues([$savedKey], useWritePdo: true)[$savedKey] ?? [];
                     }
                 }
 
                 return self::response([
                     'meta' => ['outcome' => 'success'],
-                    ...($saved === null ? [] : ['data' => ResourceController::record($saved, $slug)]),
+                    ...($saved === null ? [] : ['data' => ResourceController::record($saved, $slug, pivot: $pivot)]),
                 ], $operation === 'create' ? 201 : 200);
             }
 

@@ -164,6 +164,10 @@ func (r *Resource[T]) openAPIOperation(ctx context.Context, api API, endpoint ap
 	if err != nil {
 		return nil, err
 	}
+	pivot, err := r.openAPIPivotProperties(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var summaries map[string]any
 	if selection != nil {
 		var summaryParameters []map[string]any
@@ -176,8 +180,32 @@ func (r *Resource[T]) openAPIOperation(ctx context.Context, api API, endpoint ap
 
 	return map[string]any{
 		"parameters": parameters,
-		"responses":  openAPIResponses(r.slug, properties, selection, summaries, r.version != nil),
+		"responses":  openAPIResponses(r.slug, properties, selection, summaries, r.version != nil, pivot),
 	}, nil
+}
+
+// openAPIPivotProperties describes the pivot values that a nested resource's
+// parent registration allows, which a record's meta.pivot holds when the
+// caller may view them.
+func (r *Resource[T]) openAPIPivotProperties(ctx context.Context) (map[string]any, error) {
+	if r.parent == nil || len(r.parent.pivotAttributes) == 0 || r.source != nil {
+		return nil, nil
+	}
+	parent := r.recordsForActions().bindParent(r.parentForActions())
+	if err := checkPivotRelationship(parent, r.parent.pivotAttributes); err != nil {
+		return nil, err
+	}
+	join := reflect.New(parent.pivot.join).Interface()
+	properties := map[string]any{}
+	for _, attribute := range r.parent.pivotAttributes {
+		var err error
+		properties[attribute.name], err = API{}.openAPIProperty(ctx, resourceField{attribute: attribute, columnType: attribute.fieldType(join)})
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	return properties, nil
 }
 
 // openAPISummaries describes the summaries a list offers for each scope and their raw values.
@@ -582,7 +610,7 @@ func openAPIParameters(ctx context.Context, path, slug string, names, sorts []st
 	return parameters, nil
 }
 
-func openAPIResponses(slug string, properties map[string]any, selection *resolvedList, summaries map[string]any, hasReadIdentifier bool) map[string]any {
+func openAPIResponses(slug string, properties map[string]any, selection *resolvedList, summaries map[string]any, hasReadIdentifier bool, pivot map[string]any) map[string]any {
 	record := map[string]any{
 		"type": "object", "required": []string{"type", "id", "attributes"},
 		"properties": map[string]any{
@@ -594,6 +622,9 @@ func openAPIResponses(slug string, properties map[string]any, selection *resolve
 	meta := map[string]any{}
 	if hasReadIdentifier {
 		meta["readIdentifier"] = map[string]any{"type": "string"}
+	}
+	if len(pivot) > 0 {
+		meta["pivot"] = map[string]any{"type": "object", "properties": pivot, "additionalProperties": false}
 	}
 	if selection != nil && len(selection.groups) > 0 {
 		meta["group"] = map[string]any{

@@ -19,6 +19,7 @@ use Filament\Page as CustomPage;
 use Filament\Panel;
 use Filament\Resources\Api;
 use Filament\Resources\Attribute;
+use Filament\Resources\DataSource;
 use Filament\Resources\Pages\EditRecord;
 use Filament\Resources\Pages\Page;
 use Filament\Resources\Resource;
@@ -45,6 +46,16 @@ class Team extends Model
     public function members(): BelongsToMany
     {
         return $this->belongsToMany(Member::class)->withPivot('id', 'role');
+    }
+
+    public function leads(): BelongsToMany
+    {
+        return $this->belongsToMany(Member::class)->withPivot('id', 'role')->wherePivot('role', '!=', 'viewer');
+    }
+
+    public function guests(): BelongsToMany
+    {
+        return $this->belongsToMany(Member::class);
     }
 
     public function reports(): HasMany
@@ -700,6 +711,86 @@ it('writes roles through `data.meta.pivot` on the nested API', function (): void
 
     expect($member->refresh()->name)->toBe('Cy')
         ->and(DB::table('member_team')->orderBy('team_id')->pluck('role', 'team_id')->all())->toBe([7 => $pivot['create']['role'], 12 => $pivot['edit']['role']]);
+});
+
+it('reads each team’s role for a member through `meta.pivot` on the nested API', function (): void {
+    $read = $this->case['pivot']['read'];
+    $this->members->parentResource($this->teams->asParent()->relationship('members')->allowPivotAttributes([MembershipAttribute::Role]))->attributes([Attribute::make('name')])->api();
+    Panel::make('staff')->openApi()->resources([$this->members, $this->teams])->register();
+    $member = Member::forceCreate(['name' => 'Ada']);
+    Member::forceCreate(['name' => 'Bea']);
+
+    foreach ($read['links'] as $link) {
+        Team::findOrFail($link['parent'])->members()->attach($member, $link['pivot']);
+    }
+
+    // A later link to the same team doesn't replace the first link's role.
+    Team::findOrFail($read['links'][0]['parent'])->members()->attach($member, ['role' => 'viewer']);
+    $get = fn (string $path) => $this->getJson("/api/staff/teams/{$path}", ['Accept' => JsonApi::MEDIA_TYPE])->assertOk();
+
+    foreach ($read['links'] as $link) {
+        $get("{$link['parent']}/members")->assertJsonCount(1, 'data')->assertJsonPath('data.0.meta.pivot', $link['pivot']);
+        $get("{$link['parent']}/members/{$member->id}?fields[members]=")->assertJsonPath('data.attributes', [])->assertJsonPath('data.meta.pivot', $link['pivot']);
+    }
+
+    $schema = $this->get('/api/staff/openapi.json')->assertOk()->json('paths./api/staff/teams/{team}/members.get.responses.200.content')[JsonApi::MEDIA_TYPE]['schema'];
+    expect($schema['properties']['data']['items']['properties']['meta']['properties']['pivot'])->toMatchArray(['type' => 'object', 'additionalProperties' => false])
+        ->and($schema['properties']['data']['items']['properties']['meta']['properties']['pivot']['properties']['role']['enum'])->toContain('manager', 'contributor', 'viewer');
+
+    $this->actingAs(new GenericUser(['id' => $read['hiddenFrom']]));
+
+    foreach ($read['links'] as $link) {
+        $get("{$link['parent']}/members")->assertJsonPath('data.0.id', (string) $member->id)->assertJsonMissingPath('data.0.meta.pivot');
+        $get("{$link['parent']}/members/{$member->id}")->assertJsonMissingPath('data.meta.pivot');
+    }
+});
+
+it('reads a role only from links that the relationship’s pivot constraints keep', function (): void {
+    $members = Resource::make(Member::class)
+        ->parentResource($this->teams->asParent()->relationship('leads')->allowPivotAttributes([MembershipAttribute::Role]))
+        ->attributes([Attribute::make('name')])
+        ->api();
+    Panel::make('staff')->resources([$members, $this->teams])->register();
+    $member = Member::forceCreate(['name' => 'Ada']);
+    Team::findOrFail(12)->members()->attach($member, ['role' => 'viewer']);
+    Team::findOrFail(12)->members()->attach($member, ['role' => 'manager']);
+
+    $this->getJson("/api/staff/teams/12/members/{$member->id}", ['Accept' => JsonApi::MEDIA_TYPE])->assertOk()->assertJsonPath('data.meta.pivot', ['role' => 'manager']);
+});
+
+it('returns the saved link’s role from nested API writes', function (): void {
+    $pivot = $this->case['pivot'];
+    $this->members->parentResource($this->teams->asParent()->relationship('members')->allowPivotAttributes([MembershipAttribute::Role]))->attributes([Attribute::make('name')])->actions([
+        CreateAction::make()
+            ->allowPivotAttributes([MembershipAttribute::Role]),
+        EditAction::make()
+            ->allowPivotAttributes([MembershipAttribute::Role]),
+    ])->api(static fn (Api $api) => $api->create()->update());
+    Panel::make('staff')->resources([$this->members, $this->teams])->register();
+    $write = fn (string $method, string $path, array $data) => $this->call($method, '/api/staff/teams/' . $path, server: ['CONTENT_TYPE' => JsonApi::MEDIA_TYPE], content: json_encode(['data' => ['type' => 'members', ...$data]]));
+
+    $write('POST', '7/members', ['attributes' => ['name' => 'Ada'], 'meta' => ['pivot' => $pivot['create']]])->assertCreated()
+        ->assertJsonPath('data.meta.pivot', $pivot['create']);
+    $member = Team::findOrFail(7)->members()->sole();
+    Team::findOrFail(12)->members()->attach($member, $pivot['create']);
+    $write('PATCH', "12/members/{$member->id}", ['id' => (string) $member->id, 'attributes' => ['name' => 'Bea'], 'meta' => ['pivot' => $pivot['edit']]])->assertOk()
+        ->assertJsonPath('data.meta.pivot', $pivot['edit']);
+});
+
+it('allows readable pivot attributes only on declared columns of a many-to-many relationship', function (): void {
+    $register = static function (string $panel, string $relationship, array $attributes): void {
+        $teams = Resource::make(Team::class);
+        $members = Resource::make(Member::class)->parentResource($teams->asParent()->relationship($relationship)->allowPivotAttributes([MembershipAttribute::Role])->allowPivotAttributes($attributes));
+        Panel::make($panel)->resources([$teams, $members])->register();
+    };
+
+    expect(static fn () => $register('reports', 'reports', [MembershipAttribute::Role]))->toThrow(LogicException::class, 'Pivot attributes require a many-to-many relationship.')
+        ->and(static fn () => $register('guests', 'guests', [MembershipAttribute::Role]))->toThrow(LogicException::class, 'Declare a non-key pivot column [role] using `withPivot()`.')
+        ->and(fn () => $this->teams->asParent()->allowPivotAttributes([MembershipAttribute::Role, MembershipAttribute::Role]))->toThrow(LogicException::class, 'Invalid or duplicate pivot attribute [role].')
+        ->and(fn () => Panel::make('source')->resources([$this->teams, Resource::fromSource(DataSource::make('members')->records(static fn (Team $parentRecord): array => []))->parentResource($this->teams->asParent()->allowPivotAttributes([MembershipAttribute::Role]))])->register())->toThrow(LogicException::class, 'Pivot attributes require a many-to-many relationship.');
+
+    // An empty list clears the attributes.
+    $register('staff', 'reports', []);
 });
 
 it('only writes pivot values that the action allows on a many-to-many relationship', function (): void {

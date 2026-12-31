@@ -354,6 +354,8 @@ class Panel
 
                 if ($resource->getSource() === null) {
                     $registration->getRelationship(app($parent->getModel()));
+                } elseif ($registration->getPivotAttributes() !== []) {
+                    throw new LogicException('Pivot attributes require a many-to-many relationship.');
                 } elseif (! $resource->getSource()->requestsInEveryCallback('parentRecord')) {
                     throw new LogicException("Request `\$parentRecord` in each callback of the data source behind resource [{$resource->getSlug()}], and limit the service request to that parent's records.");
                 }

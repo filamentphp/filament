@@ -1,6 +1,6 @@
 //! Values stored on the link between a related record and its owner, such as a member's role.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use laravel::db::{Builder, FromRow, Row, Values, col, exists};
@@ -269,6 +269,78 @@ pub(crate) fn links<P: Model, N: Model>(
         links = links.filter(exists(related));
     }
     links
+}
+
+/// The values of `names` on the owner's link to each record in `keys`, in the order of `keys`,
+/// read in one query. A record with several links shows the first by key when the join row
+/// declares `id`.
+pub(crate) async fn first_link_values<P: Model, N: Model>(
+    native: &'static dyn AnyRelation<P, N>,
+    owner: &P,
+    keys: &[N::Key],
+    names: &[&str],
+    write: bool,
+) -> laravel::Result<Vec<Map<String, Value>>> {
+    let table = native.join_table().expect("a many-to-many relationship");
+    let related = format!("{}.{}", table.table, table.related_column);
+    let mut selected = vec![col(related.clone()).alias("filament_related_key")];
+    selected.extend(names.iter().map(|name| {
+        col(format!("{}.{name}", table.table)).alias(format!("filament_pivot_{name}"))
+    }));
+    let mut query = links(native, owner)
+        .select(selected)
+        .filter(col(related).is_in(keys.to_vec()));
+    if declares_pivot_column(table, "id") {
+        query = query.order_by(col(format!("{}.id", table.table)));
+    }
+    if write {
+        query = query.use_write_connection();
+    }
+    let mut by_record = HashMap::new();
+    for row in query.get::<PivotRow<N>>().await? {
+        by_record.entry(row.related).or_insert(row.values);
+    }
+    Ok(keys
+        .iter()
+        .map(|key| {
+            let mut values = by_record.remove(key).unwrap_or_default();
+            names
+                .iter()
+                .filter_map(|name| {
+                    let value = values.remove(&format!("filament_pivot_{name}"))?;
+                    Some(((*name).to_owned(), value))
+                })
+                .collect()
+        })
+        .collect())
+}
+
+/// A join row's related key, its `id` when selected, and its values selected with the
+/// `filament_pivot_` prefix.
+pub(crate) struct PivotRow<N: Model> {
+    pub(crate) related: N::Key,
+    pub(crate) link: Option<u64>,
+    pub(crate) values: Map<String, Value>,
+}
+
+impl<N: Model> FromRow for PivotRow<N> {
+    fn from_row(row: &Row) -> laravel::Result<Self> {
+        Ok(Self {
+            related: row.try_get("filament_related_key")?,
+            link: row
+                .try_get::<Option<u64>>("filament_link_key")
+                .ok()
+                .flatten(),
+            values: row
+                .column_names()
+                .into_iter()
+                .filter(|name| name.starts_with("filament_pivot_"))
+                .map(|name| (name.to_owned(), column_value(row, name)))
+                .collect(),
+        })
+    }
+
+    fn __read_from(&mut self, _: &Arc<str>) {}
 }
 
 /// The link between an owner and one related record that a related record action changes.

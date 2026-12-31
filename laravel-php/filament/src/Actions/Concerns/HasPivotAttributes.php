@@ -24,19 +24,7 @@ trait HasPivotAttributes
             throw new LogicException('Configure the pivot attributes on the action definition.');
         }
 
-        $this->pivotAttributes = [];
-        $names = [];
-
-        foreach ($attributes as $case) {
-            $name = (string) $case->value;
-
-            if (! preg_match('/\A[a-zA-Z_][a-zA-Z0-9_]*\z/', $name) || in_array(strtolower($name), ['id', 'recordid'], true) || isset($names[strtolower($name)])) {
-                throw new LogicException("Invalid or duplicate pivot attribute [{$name}].");
-            }
-
-            $names[strtolower($name)] = true;
-            $this->pivotAttributes[$name] = $case;
-        }
+        $this->pivotAttributes = AttributeInput::pivotAttributes($attributes);
 
         return $this;
     }
@@ -54,15 +42,8 @@ trait HasPivotAttributes
             return [];
         }
 
+        AttributeInput::pivotRelationship($relationship, array_map(strval(...), array_keys($this->pivotAttributes)));
         $pivot = $relationship->newPivot();
-        $keys = array_map(strtolower(...), [$pivot->getKeyName(), $relationship->getForeignPivotKeyName(), $relationship->getRelatedPivotKeyName()]);
-
-        foreach (array_keys($this->pivotAttributes) as $name) {
-            if (! $relationship->hasPivotColumn($name) || in_array(strtolower($name), $keys, true)) {
-                throw new LogicException("Declare a non-key pivot column [{$name}] using `withPivot()`.");
-            }
-        }
-
         $writable = $this->getWritablePivotAttributes($relationship->getParent(), $data, $inputPaths);
         $values = [];
 

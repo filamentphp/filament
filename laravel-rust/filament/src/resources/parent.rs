@@ -12,14 +12,17 @@ use laravel::routing::RouteModel;
 use laravel::str::Str;
 use laravel::url::RouteParam;
 use serde::Serialize;
+use serde_json::{Map, Value};
 
 use super::source::SourceResource;
 use super::{
-    ParentResourceRegistration, Resource, ResourceRecord, request_extension_access,
+    ParentResourceRegistration, Record, Resource, ResourceRecord, request_extension_access,
     request_user_access,
 };
 use crate::Context;
 use crate::actions::ParentRelationship as ActionRelationship;
+use crate::actions::PivotAttributes;
+use crate::actions::pivot_attributes::first_link_values;
 use crate::forms::BoxFuture;
 use crate::page::{Breadcrumb, ResourcePage};
 use crate::panel::auth::PanelUser;
@@ -77,6 +80,40 @@ impl<M: ResourceRecord, A> Resource<M, A> {
 tokio::task_local! {
     /// The nested resource whose current action call names its parent explicitly.
     static EXPLICIT: Arc<()>;
+}
+
+impl<M: ResourceRecord, A> Resource<M, A> {
+    /// The attributes of each record's link to the parent that the nested API reads.
+    pub(crate) fn parent_pivot_attributes(&self) -> Option<&PivotAttributes> {
+        let relationship = self.parent.as_ref()?.relationship.as_ref()?;
+        Some(relationship.pivot_attributes())
+    }
+
+    /// Pairs each record with the values the caller may view on its link to the request's
+    /// verified parent, read in one query. Values are empty unless the parent registration
+    /// allows pivot attributes.
+    pub(crate) async fn with_parent_pivot(
+        &self,
+        context: &Context,
+        records: Vec<Record<M::Id>>,
+        write: bool,
+    ) -> laravel::Result<Vec<(Record<M::Id>, Map<String, Value>)>> {
+        let mut pivot = Vec::new().into_iter();
+        if let Some(parent) = &self.parent
+            && let Some(relationship) = &parent.relationship
+            && !relationship.pivot_attributes().is_empty()
+        {
+            let verified = parent.current()?;
+            pivot = relationship
+                .pivot_values(context, &verified.record, &records, write)
+                .await?
+                .into_iter();
+        }
+        Ok(records
+            .into_iter()
+            .map(|record| (record, pivot.next().unwrap_or_default()))
+            .collect())
+    }
 }
 
 impl SourceResource {
@@ -343,19 +380,38 @@ pub(super) trait NestedRelationship<M>: Send + Sync {
     fn action(&self) -> &ActionRelationship<M>
     where
         M: Model;
+    /// The attributes of each record's link to the parent that the nested API reads.
+    fn pivot_attributes(&self) -> &PivotAttributes;
+    /// The values the caller may view on each record's link to `parent`, in the order of
+    /// `records`. Empty when none are allowed.
+    fn pivot_values<'a>(
+        &'a self,
+        context: &'a Context,
+        parent: &'a Instance,
+        records: &'a [Record<<M as ResourceRecord>::Id>],
+        write: bool,
+    ) -> BoxFuture<'a, Vec<Map<String, Value>>>
+    where
+        M: ResourceRecord;
 }
 
 pub(super) struct TypedRelationship<P, M: Model, R> {
     relation: R,
     action: ActionRelationship<M>,
+    pivot_attributes: PivotAttributes,
     model: PhantomData<fn() -> P>,
 }
 
 impl<P, M: Model, R> TypedRelationship<P, M, R> {
-    pub(super) fn new(relation: R, action: ActionRelationship<M>) -> Self {
+    pub(super) fn new(
+        relation: R,
+        action: ActionRelationship<M>,
+        pivot_attributes: PivotAttributes,
+    ) -> Self {
         Self {
             relation,
             action,
+            pivot_attributes,
             model: PhantomData,
         }
     }
@@ -382,7 +438,15 @@ where
                 M::META.name
             ));
         }
-        Ok(())
+        if self.pivot_attributes.is_empty() {
+            return Ok(());
+        }
+        let table = relation
+            .join_table()
+            .ok_or("pivot attributes require a many-to-many relationship")?;
+        self.pivot_attributes
+            .check(table)
+            .map_err(|error| error.to_string())
     }
 
     #[expect(
@@ -396,6 +460,37 @@ where
 
     fn action(&self) -> &ActionRelationship<M> {
         &self.action
+    }
+
+    fn pivot_attributes(&self) -> &PivotAttributes {
+        &self.pivot_attributes
+    }
+
+    fn pivot_values<'a>(
+        &'a self,
+        context: &'a Context,
+        parent: &'a Instance,
+        records: &'a [Record<<M as ResourceRecord>::Id>],
+        write: bool,
+    ) -> BoxFuture<'a, Vec<Map<String, Value>>> {
+        Box::pin(async move {
+            let owner = parent
+                .downcast_ref::<P>()
+                .expect("the verified parent has the relationship's parent model");
+            // Access to a pivot value depends only on the parent, so it's the same for every record.
+            let owner_context = context.for_action_parent(Arc::clone(parent));
+            let mut names = Vec::new();
+            for attribute in self.pivot_attributes.iter() {
+                if attribute.owner_view_access(&owner_context).await?.allowed() {
+                    names.push(attribute.name());
+                }
+            }
+            if names.is_empty() || records.is_empty() {
+                return Ok(Vec::new());
+            }
+            let keys: Vec<_> = records.iter().map(|record| record.key.clone()).collect();
+            first_link_values(self.relation.__relation(), owner, &keys, &names, write).await
+        })
     }
 }
 

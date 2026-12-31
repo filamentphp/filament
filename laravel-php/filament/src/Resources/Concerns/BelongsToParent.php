@@ -294,6 +294,27 @@ trait BelongsToParent
     }
 
     /**
+     * The pivot values the caller may view on each record's link to the current parent, keyed by record key.
+     *
+     * @param  array<int | string>  $keys
+     * @return array<int | string, array<string, mixed>>
+     *
+     * @internal
+     */
+    final public function getParentPivotValues(array $keys, bool $useWritePdo = false): array
+    {
+        $registration = $this->resolveParentRegistration();
+
+        if (($registration === null) || ($registration->getPivotAttributes() === []) || ($this->getSource() !== null)) {
+            return [];
+        }
+
+        $parentRecord = $this->getParentRecord();
+
+        return $parentRecord === null ? [] : $registration->getPivotValues($parentRecord, $keys, $useWritePdo);
+    }
+
+    /**
      * @param  Builder<Model>  $query
      *
      * @internal

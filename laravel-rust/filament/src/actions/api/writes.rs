@@ -207,13 +207,21 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
             Pending::run(pending.as_ref(), run).await
         })
         .await;
-        self.write_response(access, operation, pending.as_deref(), result, related)
-            .await
+        self.write_response(
+            access,
+            context,
+            operation,
+            pending.as_deref(),
+            result,
+            related,
+        )
+        .await
     }
 
     async fn write_response(
         &self,
         access: &A,
+        context: &Context,
         operation: Write,
         pending: Option<&Pending>,
         result: laravel::Result<Option<M>>,
@@ -260,7 +268,7 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
         if let Some(saved) = saved {
             // A failed read after commit must never invite a second write.
             match self
-                .saved_for_api(access, M::META.key.get(&saved).clone())
+                .saved_for_api(access, context, M::META.key.get(&saved).clone())
                 .await
             {
                 Ok(Some(data)) => body["data"] = data,

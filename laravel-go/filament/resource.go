@@ -77,6 +77,7 @@ type ResourceReader interface {
 	verifiedTenant(context.Context) (*identifiedTenant, error)
 	parentRegistration() *ParentResourceRegistration
 	verifiedParent(context.Context) (any, error)
+	parentPivotValues(ctx context.Context, recordKeys []any) (map[string]map[string]any, error)
 	lookupParent(ctx context.Context, request routeLookup, param string, key any) (any, error)
 	parentRecordTitle(ctx context.Context, record any) (string, error)
 	breadcrumbLabel() string

@@ -42,7 +42,7 @@ fn courses_panel() -> Panel<User> {
 }
 ```
 
-Call `as_parent()` after setting the parent's slug and its own parent. Filament names the route parameter `{course}` after the parent model. The relationship must be has-many or many-to-many.
+Call `as_parent()` after setting the parent's slug and its own parent. Filament names the route parameter `{course}` after the parent model. The relationship must be has-many or many-to-many. Through a many-to-many relationship, the API can also [send](../actions/relationships#sending-pivot-attributes-through-the-api) and [read](../actions/relationships#reading-pivot-attributes-through-the-api) pivot values, such as a member's role.
 
 A nested resource doesn't appear in the navigation. New lessons, including imported ones, are saved through the course's `lessons` relationship. A lesson stays in its course whatever course the submitted data names, and a save that moves it elsewhere, such as from an `after()` hook, is refused. Remove the parent with `without_parent_resource()`.
 

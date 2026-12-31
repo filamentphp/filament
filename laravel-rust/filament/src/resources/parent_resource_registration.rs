@@ -13,7 +13,8 @@ use serde::Serialize;
 use super::parent::{Parent, ParentResource, TypedRelationship};
 use super::source::SourceResource;
 use super::{PanelRegistration, Resource};
-use crate::actions::ParentRelationship;
+use crate::Attributes;
+use crate::actions::{ParentRelationship, PivotAttributes};
 
 /// A parent resource and the relationship that holds the records of a resource nested under it.
 /// Start one with [`Resource::as_parent()`] and pass it to [`Resource::parent_resource()`].
@@ -25,6 +26,7 @@ pub struct ParentResourceRegistration<P: Model, A, R = ()> {
     relationship: R,
     pub(super) inverse_relationship: Option<String>,
     pub(super) page: Option<String>,
+    pivot_attributes: PivotAttributes,
 }
 
 impl<P: Model, A, R> ParentResourceRegistration<P, A, R> {
@@ -40,7 +42,22 @@ impl<P: Model, A, R> ParentResourceRegistration<P, A, R> {
             relationship,
             inverse_relationship: self.inverse_relationship,
             page: self.page,
+            pivot_attributes: self.pivot_attributes,
         }
+    }
+
+    /// Replaces the attributes of each record's link to the parent that the nested API reads,
+    /// such as a member's role, in each record's `meta.pivot`. A value appears only when the
+    /// caller may view its attribute on the parent record. An empty list reads none.
+    ///
+    /// Registering the nested resource on a panel panics unless the relationship is many-to-many
+    /// and its join row declares each attribute as a distinct non-key column.
+    pub fn allow_pivot_attributes(
+        mut self,
+        attributes: impl IntoIterator<Item = impl Attributes>,
+    ) -> Self {
+        self.pivot_attributes = PivotAttributes::new(attributes);
+        self
     }
 
     /// Names the nested model's relationship back to the parent, whose singular snake case names
@@ -94,6 +111,7 @@ impl<M: Model + Serialize + RouteModel<Key: IntoExpr> + RouteParam, A: Authentic
             relationship: (),
             inverse_relationship: None,
             page: None,
+            pivot_attributes: PivotAttributes::default(),
         }
     }
 }
@@ -116,7 +134,11 @@ impl<M: Model, A: Authenticatable> Resource<M, A> {
             registration.relationship,
             Arc::clone(&registration.registration),
         );
-        let relationship = TypedRelationship::new(registration.relationship, action);
+        let relationship = TypedRelationship::new(
+            registration.relationship,
+            action,
+            registration.pivot_attributes.clone(),
+        );
         self.parent = Some(Parent::new(registration, Some(Arc::new(relationship))));
         self
     }
@@ -133,11 +155,19 @@ impl SourceResource {
     /// Every request names the parent record, which the caller must be allowed to view. Read it
     /// with [`Context::parent_record()`](crate::Context::parent_record) in each of the source's
     /// read and write callbacks to limit the service request to that parent's records.
+    ///
+    /// # Panics
+    /// Panics when the registration allows pivot attributes, which need a many-to-many
+    /// relationship.
     #[must_use]
     pub fn parent_resource<P: Model, A>(
         mut self,
         registration: ParentResourceRegistration<P, A>,
     ) -> Self {
+        assert!(
+            registration.pivot_attributes.is_empty(),
+            "pivot attributes require a many-to-many relationship"
+        );
         self.parent = Some(Parent::new(registration, None));
         self
     }

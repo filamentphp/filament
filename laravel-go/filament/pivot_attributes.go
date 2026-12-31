@@ -130,6 +130,14 @@ func (a *Action) AllowPivotAttributes(attributes ...HasAttribute) *Action {
 	if a.resourceAction == nil || a.save == nil || a.isRegistered != nil {
 		panic("filament: set AllowPivotAttributes on a create or edit action definition")
 	}
+	a.resourceAction.pivotAttributes = pivotAttributesFrom(attributes)
+
+	return a
+}
+
+// pivotAttributesFrom returns the attributes of the cases, rejecting names
+// that can't stand beside a link's keys.
+func pivotAttributesFrom(attributes []HasAttribute) []*Attribute {
 	allowed := make([]*Attribute, len(attributes))
 	names := map[string]bool{}
 	for index, attributeCase := range attributes {
@@ -141,9 +149,21 @@ func (a *Action) AllowPivotAttributes(attributes ...HasAttribute) *Action {
 		names[name] = true
 		allowed[index] = attribute
 	}
-	a.resourceAction.pivotAttributes = allowed
 
-	return a
+	return allowed
+}
+
+// checkPivotRelationship reports whether parent is a many-to-many
+// relationship whose join model declares each attribute as a non-key column.
+func checkPivotRelationship(parent *parentRelationship, attributes []*Attribute) error {
+	if len(attributes) == 0 {
+		return nil
+	}
+	if parent == nil || parent.pivot == nil {
+		return errors.New("filament: pivot attributes require a many-to-many relationship")
+	}
+
+	return checkPivotColumns(parent.pivot.join, parent.pivot.parentColumn, parent.pivot.relatedColumn, attributes)
 }
 
 // joinModel returns the join row of a belongs_to_many element that holds
@@ -368,10 +388,7 @@ func (a *Action) pivotData(ctx *Context, state any, supplied bool) (db.Values, e
 // form's data, from the one link the action changes.
 func (a *resourceAction) fillPivot(ctx *Context, data map[string]any) (map[string]any, error) {
 	parent := a.parent
-	if parent == nil || parent.pivot == nil {
-		return nil, errors.New("filament: pivot attributes require a many-to-many relationship")
-	}
-	if err := checkPivotColumns(parent.pivot.join, parent.pivot.parentColumn, parent.pivot.relatedColumn, a.pivotAttributes); err != nil {
+	if err := checkPivotRelationship(parent, a.pivotAttributes); err != nil {
 		return nil, err
 	}
 	owner, err := parent.resolve(ctx, false)
@@ -404,6 +421,39 @@ func (a *resourceAction) fillPivot(ctx *Context, data map[string]any) (map[strin
 	data[pivotState] = values
 
 	return data, nil
+}
+
+// parentPivotValues returns, by record ID, the pivot values that the parent
+// registration allows and the caller may view on the request's parent, from
+// each record's link to it. A record with several links shows the first by
+// link key.
+func (r *Resource[T]) parentPivotValues(ctx context.Context, recordKeys []any) (map[string]map[string]any, error) {
+	if r.parent == nil || len(r.parent.pivotAttributes) == 0 || r.source != nil || len(recordKeys) == 0 {
+		return nil, nil
+	}
+	owner, err := r.verifiedParent(ctx)
+	if err != nil || owner == nil {
+		return nil, err
+	}
+	var columns []string
+	for _, attribute := range r.parent.pivotAttributes {
+		allowed, err := resourceAllowed(attribute.ViewAuthorization(ctx, owner))
+		if err != nil {
+			return nil, err
+		}
+		if allowed {
+			columns = append(columns, attribute.name)
+		}
+	}
+	if len(columns) == 0 {
+		return nil, nil
+	}
+	parent := r.recordsForActions().bindParent(r.parentForActions())
+	if err := checkPivotRelationship(parent, r.parent.pivotAttributes); err != nil {
+		return nil, err
+	}
+
+	return parent.pivot.first(ctx, parent.local(owner), recordKeys, columns)
 }
 
 // requestPaths lists the paths of the values in state, which may nest them.

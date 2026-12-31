@@ -30,6 +30,7 @@ type linkTeam struct {
 	Editors        []linkMember     `model:"belongs_to_many,table=team_links,parent_column=team_id,related_column=member_id,scope=Editors"`
 	ActiveMembers  []linkMember     `model:"belongs_to_many,table=team_links,parent_column=team_id,related_column=member_id,scope=ActiveMembers"`
 	PendingEditors []linkMember     `model:"belongs_to_many,table=team_links,parent_column=team_id,related_column=member_id,scope=PendingEditors"`
+	Leads          []teamMembership `model:"belongs_to_many,table=team_links,parent_column=team_id,related_column=member_id,scope=Leads"`
 	Reports        []linkMember     `model:"has_many,foreign_key=team_id"`
 }
 
@@ -69,6 +70,10 @@ func (linkMember) Editors(query *model.Builder[linkMember]) *model.Builder[linkM
 
 func (linkMember) ActiveMembers(query *model.Builder[linkMember]) *model.Builder[linkMember] {
 	return query.WhereEq("active", true)
+}
+
+func (linkMember) Leads(query *model.Builder[linkMember]) *model.Builder[linkMember] {
+	return query.WhereNe("team_links.role", "viewer")
 }
 
 func (linkMember) PendingEditors(query *model.Builder[linkMember]) *model.Builder[linkMember] {

@@ -10,6 +10,8 @@ type ParentResourceRegistration struct {
 	relationship string
 	inverse      string
 	page         string
+	// pivotAttributes are the values on each record's link to the parent that the nested API reads.
+	pivotAttributes []*Attribute
 }
 
 type parentResourceSource interface {
@@ -64,6 +66,17 @@ func (p *ParentResourceRegistration) Page(name string) *ParentResourceRegistrati
 // WithoutPage restores the page inferred from the relationship name.
 func (p *ParentResourceRegistration) WithoutPage() *ParentResourceRegistration {
 	return p.Page("")
+}
+
+// AllowPivotAttributes replaces the values on each nested record's link to
+// the parent record that the nested API reads into meta.pivot, such as a
+// member's role on a team. The relationship must be belongs_to_many and
+// declare each column on its join model. Calling it without attributes
+// removes them.
+func (p *ParentResourceRegistration) AllowPivotAttributes(attributes ...HasAttribute) *ParentResourceRegistration {
+	p.pivotAttributes = pivotAttributesFrom(attributes)
+
+	return p
 }
 
 // ParentResource nests the resource under a parent resource, or a

@@ -46,6 +46,10 @@ type pivotLinks struct {
 	// a child key that the relationship holds, or only link, and with id, each
 	// link's key as filament_link_key. Without link it returns at most two.
 	find func(ctx context.Context, local, key any, link string, columns []string, lock bool) ([]map[string]any, error)
+	// first returns, by the ID of each record in recordKeys, the columns of its
+	// first link to the parent's local value that the relationship holds, by
+	// link key when the join model has one.
+	first func(ctx context.Context, local any, recordKeys []any, columns []string) (map[string]map[string]any, error)
 }
 
 type parentRun struct {
@@ -279,15 +283,7 @@ func (r *modelRecords[T]) pivotLinks(read *relatedRead, scope func(*model.Builde
 			selected = append(selected, read.pivotRelated+" as filament_related_key")
 			scan = append(scan, reflect.StructField{Name: "Related", Type: reflect.TypeFor[any](), Tag: `db:"filament_related_key"`})
 		}
-		for index, column := range columns {
-			field := NewAttribute(column).fieldType(reflect.New(read.join).Interface())
-			if field.Kind() != reflect.Pointer {
-				field = reflect.PointerTo(field)
-			}
-			alias := fmt.Sprintf("filament_pivot_%d", index)
-			selected = append(selected, read.pivot+"."+column+" as "+alias)
-			scan = append(scan, reflect.StructField{Name: fmt.Sprintf("Column%d", index), Type: field, Tag: reflect.StructTag(fmt.Sprintf("db:%q", alias))})
-		}
+		selected, scan = pivotColumnFields(read, columns, selected, scan)
 		rows := reflect.New(reflect.SliceOf(reflect.StructOf(scan)))
 		limited := query.Select(selected...)
 		if link == "" {
@@ -310,8 +306,61 @@ func (r *modelRecords[T]) pivotLinks(read *relatedRead, scope func(*model.Builde
 
 		return found, nil
 	}
+	links.first = func(ctx context.Context, local any, recordKeys []any, columns []string) (map[string]map[string]any, error) {
+		ownership, err := scopedOwnership[T](ctx)
+		if err != nil {
+			return nil, err
+		}
+		// The records are already scoped. This only reads their links to the parent, through the relationship.
+		related := modelTable[T]() + "." + r.key.Column
+		query := ownership.newQuery().Join(read.pivot, read.pivotRelated, "=", related).WhereEq(read.pivotParent, local).WhereIn(related, recordKeys)
+		if scope != nil {
+			query = query.Scope(scope)
+		}
+		if links.id {
+			query = query.OrderBy(read.pivot + ".id")
+		}
+		key := reflect.TypeFor[T]().FieldByIndex(r.key.Index).Type
+		selected, scan := pivotColumnFields(read, columns, []string{read.pivotRelated + " as filament_record_key"}, []reflect.StructField{{Name: "Record", Type: key, Tag: `db:"filament_record_key"`}})
+		rows := reflect.New(reflect.SliceOf(reflect.StructOf(scan)))
+		if err := query.Select(selected...).GetInto(ctx, rows.Interface()); err != nil {
+			return nil, err
+		}
+		values := map[string]map[string]any{}
+		for index := range rows.Elem().Len() {
+			row := rows.Elem().Index(index)
+			id, err := keys.Model(row.Field(0).Interface())
+			if err != nil {
+				return nil, err
+			}
+			if _, seen := values[id]; seen {
+				continue
+			}
+			values[id] = map[string]any{}
+			for position, column := range columns {
+				values[id][column] = displayValue(row.Field(position + 1))
+			}
+		}
+
+		return values, nil
+	}
 
 	return links
+}
+
+// pivotColumnFields adds each link column to a selection, typed by the join model.
+func pivotColumnFields(read *relatedRead, columns, selected []string, scan []reflect.StructField) ([]string, []reflect.StructField) {
+	for index, column := range columns {
+		field := NewAttribute(column).fieldType(reflect.New(read.join).Interface())
+		if field.Kind() != reflect.Pointer {
+			field = reflect.PointerTo(field)
+		}
+		alias := fmt.Sprintf("filament_pivot_%d", index)
+		selected = append(selected, read.pivot+"."+column+" as "+alias)
+		scan = append(scan, reflect.StructField{Name: fmt.Sprintf("Column%d", index), Type: field, Tag: reflect.StructTag(fmt.Sprintf("db:%q", alias))})
+	}
+
+	return selected, scan
 }
 
 // pivotLink returns, by column, the one link to the parent that a related

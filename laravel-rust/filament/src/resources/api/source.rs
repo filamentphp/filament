@@ -94,6 +94,7 @@ impl SourceResource {
                 read.mode,
                 read.grouped,
                 self.version.is_some(),
+                &Map::new(),
             );
             paths.insert(path,json!({"get":{"operationId":format!("{panel}.{}.{operation}",self.slug),"parameters":read.parameters,"responses":responses}}));
         }

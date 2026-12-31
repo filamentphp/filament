@@ -6,13 +6,63 @@ use Filament\Contracts\HasAttribute;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Select;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
+use LogicException;
 
 /** @internal */
 class AttributeInput
 {
+    /**
+     * Keys pivot attributes by name, rejecting names that can't stand beside a link's keys.
+     *
+     * @param  list<HasAttribute>  $attributes
+     * @return array<string, HasAttribute>
+     */
+    public static function pivotAttributes(array $attributes): array
+    {
+        $pivotAttributes = [];
+        $names = [];
+
+        foreach ($attributes as $case) {
+            $name = (string) $case->value;
+
+            if (! preg_match('/\A[a-zA-Z_][a-zA-Z0-9_]*\z/', $name) || in_array(strtolower($name), ['id', 'recordid'], true) || isset($names[strtolower($name)])) {
+                throw new LogicException("Invalid or duplicate pivot attribute [{$name}].");
+            }
+
+            $names[strtolower($name)] = true;
+            $pivotAttributes[$name] = $case;
+        }
+
+        return $pivotAttributes;
+    }
+
+    /**
+     * @param  HasMany<Model, Model> | BelongsToMany<Model, Model>  $relationship
+     * @param  list<string>  $names
+     * @return BelongsToMany<Model, Model>
+     */
+    public static function pivotRelationship(HasMany | BelongsToMany $relationship, array $names): BelongsToMany
+    {
+        if (! $relationship instanceof BelongsToMany) {
+            throw new LogicException('Pivot attributes require a many-to-many relationship.');
+        }
+
+        $keys = array_map(strtolower(...), [$relationship->newPivot()->getKeyName(), $relationship->getForeignPivotKeyName(), $relationship->getRelatedPivotKeyName()]);
+
+        foreach ($names as $name) {
+            if (! $relationship->hasPivotColumn($name) || in_array(strtolower($name), $keys, true)) {
+                throw new LogicException("Declare a non-key pivot column [{$name}] using `withPivot()`.");
+            }
+        }
+
+        return $relationship;
+    }
+
     /**
      * @param  array<string, HasAttribute | null>  $writable
      * @param  array<string, mixed>  $input
