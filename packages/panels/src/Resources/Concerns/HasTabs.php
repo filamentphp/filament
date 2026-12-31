@@ -55,6 +55,10 @@ trait HasTabs
     #[Unexposed]
     public function updatedActiveTab(): void
     {
+        // Bulk actions always apply the active tab's query, so records selected in
+        // another tab can't be acted on, even with `deselectAllRecordsWhenFiltered(false)`.
+        $this->deselectAllTableRecords();
+
         $this->resetPage();
     }
 

@@ -178,6 +178,8 @@ public function table(Table $table): Table
 }
 ```
 
+Changing the active tab of a resource's List page, a relation manager, or a page that manages related records always deselects all records, since bulk actions only apply to records in the active tab.
+
 ## Modifying the base query
 
 Filters' `query()` callbacks run together inside a `where()` group. Group your own `orWhere()` conditions inside another `where()` callback so they do not bypass other filters.
