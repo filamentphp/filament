@@ -129,6 +129,7 @@ export function PanelMenu({
                 container={container}
                 className="fi-panel-menu"
                 placement={placement}
+                keepMounted
             >
                 {content}
             </Dropdown>
@@ -144,6 +145,7 @@ export function PanelMenu({
                 align="start"
                 aria-label={searchLabel}
                 initialFocus='input[type="search"]'
+                keepMounted
             >
                 <ActionMenuContext.Provider
                     value={{

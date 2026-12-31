@@ -204,13 +204,17 @@ async function renderNavigation(context) {
                 before: [],
                 groups: [],
             },
-            actions: [
-                {
-                    type: 'button',
-                    key: 'profile',
-                    props: { label: 'Profile', url: '/profile' },
-                },
-            ],
+            userMenu: {
+                name: 'Ada',
+                before: [
+                    {
+                        type: 'button',
+                        key: 'profile',
+                        props: { label: 'Profile', url: '/profile' },
+                    },
+                ],
+                groups: [],
+            },
             navigation: [
                 {
                     items: [
@@ -293,10 +297,17 @@ test('the sidebar rail keeps links and labelled group menus accessible by keyboa
     await button('North').press('Enter')
     await expect(page.getByRole('menuitem', { name: 'South' })).toBeVisible()
     await page.keyboard.press('Escape')
-    await expect(page.getByRole('link', { name: 'Profile' })).toBeVisible()
+    await button('User menu').press('Enter')
+    await expect(page.getByRole('menuitem', { name: 'Profile' })).toBeFocused()
+    await page.keyboard.press('Escape')
     await expect(current).toHaveAccessibleName('Dashboard')
-    await expect(current).toHaveText('D')
-    await expect(page.getByRole('link', { name: 'Orders' })).toHaveText('O')
+    await expect(current.locator('[data-initials]')).toHaveAttribute(
+        'data-initials',
+        'D',
+    )
+    await expect(
+        page.getByRole('link', { name: 'Orders' }).locator('[data-initials]'),
+    ).toHaveAttribute('data-initials', 'O')
     await button('Settings').press('ArrowDown')
     await expect(page.getByRole('group', { name: 'Settings' })).toBeVisible()
     await expect(page.getByRole('menuitem', { name: 'Billing' })).toBeFocused()
@@ -318,11 +329,17 @@ test('sidebar collapse is per panel, preferring icons to full collapse and respe
     await button('Expand sidebar').click()
     await load('?both')
     await expect(button('Expand sidebar')).toBeVisible()
-    await expect(page.getByRole('link', { name: 'Dashboard' })).toHaveText('D')
+    await expect(
+        page
+            .getByRole('link', { name: 'Dashboard' })
+            .locator('[data-initials]'),
+    ).toHaveAttribute('data-initials', 'D')
     await page.evaluate(() => window.visit('/edit?top'))
     await expect(page.getByRole('complementary')).toHaveCount(0)
     await expect(button('North')).toBeVisible()
-    await expect(page.getByRole('link', { name: 'Profile' })).toBeVisible()
+    await button('User menu').press('Enter')
+    await expect(page.getByRole('menuitem', { name: 'Profile' })).toBeFocused()
+    await page.keyboard.press('Escape')
     await button('Settings').press('Enter')
     await expect(current).toHaveText('Billing')
     await page.evaluate(() => window.visit('/edit?top-next', true, true))

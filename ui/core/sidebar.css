@@ -7,6 +7,10 @@
 
     border-inline-end: var(--fi-border-width) solid var(--fi-divider-color);
 
+    &[hidden] {
+        @apply hidden;
+    }
+
     & > .fi-sidebar-nav {
         @apply sticky top-0;
 
