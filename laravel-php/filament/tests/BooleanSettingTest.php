@@ -6,6 +6,7 @@ use Filament\Actions\BulkAction;
 use Filament\Actions\CreateAction;
 use Filament\Actions\EditAction;
 use Filament\Actions\ExportAction;
+use Filament\Actions\ImportAction;
 use Filament\Actions\RecordAction;
 use Filament\Actions\ViewAction;
 use Filament\Context;
@@ -14,6 +15,10 @@ use Filament\Forms\Components\Builder;
 use Filament\Forms\Components\Builder\Block;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Form;
+use Filament\Forms\Components\ModalTableSelect;
+use Filament\Forms\Components\RichEditor;
+use Filament\Forms\Components\RichEditor\RichContent;
+use Filament\Forms\Components\RichEditor\RichContentCustomBlock;
 use Filament\Schema;
 use Filament\Schemas\Components\Chart;
 use Filament\Schemas\Components\Component;
@@ -22,6 +27,7 @@ use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Surface;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
+use Filament\Upload;
 use Illuminate\Http\Request;
 
 /** @return list<class-string<Component | Surface>> */
@@ -103,6 +109,16 @@ function makeBooleanSettingOwner(string $class): Component | Surface
         $owner->columns([TextColumn::make('name')])->records(static fn (): array => []);
     }
 
+    // An editor reads its block and panel settings only once it has blocks or merge tags, and its image settings with attachments.
+    if ($owner instanceof RichEditor) {
+        $owner->richContent(RichContent::make()->customBlocks([BooleanSettingBlock::class])->upload(Upload::make('images')))
+            ->customBlocks([BooleanSettingBlock::class])->mergeTags(['name']);
+    }
+
+    if ($owner instanceof ModalTableSelect) {
+        $owner->tableConfiguration(Table::make()->columns([TextColumn::make('name')]));
+    }
+
     if ($owner instanceof CreateAction) {
         $owner->label('Create');
     }
@@ -128,8 +144,16 @@ function booleanSettings(): array
                 continue;
             }
 
-            // These actions always open their own surface and reject confirmation.
-            if ($method->getName() === 'requiresConfirmation' && in_array($class, [CreateAction::class, EditAction::class, ViewAction::class], true)) {
+            // These actions always open their own form, so they reject or ignore confirmation.
+            if ($method->getName() === 'requiresConfirmation' && in_array($class, [CreateAction::class, EditAction::class, ImportAction::class, ViewAction::class], true)) {
+                continue;
+            }
+
+            // A modal table select replaces the select input, so it inherits but never reads its affixes or option list settings.
+            if ($class === ModalTableSelect::class && in_array($method->getName(), [
+                'inlinePrefix', 'inlineSuffix', 'native', 'prefix', 'prefixAction', 'prefixActions', 'prefixIcon', 'searchLabels', 'searchValues',
+                'selectablePlaceholder', 'suffix', 'suffixAction', 'suffixActions', 'suffixIcon', 'wrapOptionLabels',
+            ], true)) {
                 continue;
             }
 
@@ -248,3 +272,16 @@ it('finds the boolean settings it guards', function (): void {
         ->toHaveKey('Filament\Schemas\Components\Section::collapsible($condition)')
         ->not->toHaveKey('Filament\Forms\Components\TextInput::autocomplete($autocomplete)');
 });
+
+class BooleanSettingBlock extends RichContentCustomBlock
+{
+    public static function getId(): string
+    {
+        return 'probe';
+    }
+
+    public static function toHtml(array $config, array $data): string
+    {
+        return '';
+    }
+}

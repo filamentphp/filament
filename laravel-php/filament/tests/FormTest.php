@@ -285,7 +285,7 @@ it('renders scoped expressions on built-in and custom props and validates their 
         'state' => ['mode' => 'on', 'address.contact' => 'invalid'],
     ])->assertOk()->assertJsonPath('schema.1.schema.0.props', [
         'name' => 'address.contact', 'label' => 'Email', 'helperText' => 'Work email', 'required' => true, 'disabled' => false,
-        'live' => ['onBlur' => false, 'debounce' => null], 'type' => 'email', 'placeholder' => 'you@example.com',
+        'live' => ['onBlur' => false, 'debounce' => null], 'type' => 'email', 'mask' => null, 'placeholder' => 'you@example.com',
         'prefix' => '@', 'suffix' => '.com', 'prefixIcon' => null, 'suffixIcon' => null, 'prefixIconColor' => 'gray', 'suffixIconColor' => 'gray',
         'inlinePrefix' => false, 'inlineSuffix' => false, 'maxLength' => 40, 'minLength' => null, 'inputMode' => null, 'autocomplete' => null,
         'autocapitalize' => null, 'readOnly' => false, 'datalist' => [], 'revealable' => true,

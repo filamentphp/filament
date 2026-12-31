@@ -465,6 +465,11 @@ class Page
             }
         }
 
+        // A page without sub-navigation can render outside a panel.
+        if ($items === []) {
+            return [];
+        }
+
         $navigation = Panel::fromRequest(request())->groupNavigation($items);
         $count = 0;
 
