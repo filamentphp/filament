@@ -25,6 +25,12 @@ impl<T, R> IntoLayoutSetting<T, R, Prop<T>> for Prop<T> {
     }
 }
 
+impl<R> IntoLayoutSetting<Option<String>, R, String> for &str {
+    fn into_layout_setting(self) -> Prop<Option<String>> {
+        Prop::fixed(Some(self.to_owned()))
+    }
+}
+
 impl<R> IntoLayoutSetting<Option<Breakpoint>, R, Prop<Breakpoint>> for Prop<Breakpoint> {
     fn into_layout_setting(self) -> Prop<Option<Breakpoint>> {
         self.optional()

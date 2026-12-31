@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -1095,4 +1096,26 @@ func TestResourceTablesAreCopiesThatAPageMayChange(t *testing.T) {
 		AssertProp("page.schema.1.props.records.0.key", "2").AssertProp("page.schema.1.props.hasRecordUrl", false).
 		AssertProp("page.schema.1.props.paginationPageOptions", []int{5}).AssertProp("page.schema.1.props.filters.0.props.name", "name").
 		AssertProp("page.schema.1.schema.0.schema.0.props.heading", "Nothing here")
+}
+
+func TestTableRejectsACellActionNamedLikeARecordActionOfTheSameRow(t *testing.T) {
+	table := tables.NewTable().
+		Columns(tables.NewTextColumn("status").Action(actions.NewAction("edit"))).
+		Records(func(*filament.Context, filament.ListOptions) ([]filament.Record, error) { return nil, nil }).
+		RecordActions(actions.NewAction("edit"))
+
+	err := startupError(filament.NewPanel("admin").Pages(filament.NewPage("overview").Content(filament.NewSchema(table))))
+
+	if want := `more than one component has the key "table.recordActions-*.edit"`; err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("got %v, want an error containing %q", err, want)
+	}
+}
+
+func TestEditableColumnsKeepTheirOwnClickWithoutCellTargets(t *testing.T) {
+	if _, ok := reflect.TypeFor[*tables.TextColumn]().MethodByName("Action"); !ok {
+		t.Fatal("got a text column without Action, want one")
+	}
+	if _, ok := reflect.TypeFor[*tables.CheckboxColumn]().MethodByName("Action"); ok {
+		t.Fatal("got a checkbox column with Action, want none")
+	}
 }

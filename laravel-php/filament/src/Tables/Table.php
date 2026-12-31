@@ -4,6 +4,7 @@ namespace Filament\Tables;
 
 use Closure;
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Actions\ActionRecords;
 use Filament\Auth\ModelAuthorization;
 use Filament\Color;
@@ -768,8 +769,12 @@ class Table extends Component
 
                 return $result;
             }),
-            ...$this->recordActions === [] ? [] : ['getRecord' => Method::make($this->getRecord(...))],
+            ...$this->getRowActions() === [] ? [] : ['getRecord' => Method::make($this->getRecord(...))],
             'openRecord' => Method::make(function (Context $context, array $arguments): string {
+                if (array_key_exists('column', $arguments)) {
+                    return $this->openCellUrl($context, $arguments);
+                }
+
                 $view = $this->opensViewPage($context);
                 [$records, , $selection, $subjects, $resource] = $this->selectedRecords($context, $arguments, true, withSubjects: $view || $this->hasRelationshipRecordUrl());
                 $key = $arguments['key'] ?? null;
@@ -817,6 +822,67 @@ class Table extends Component
         }
 
         return $this->read($context, []);
+    }
+
+    /**
+     * Resolves a cell's URL when it is clicked, after checking that the row and column are still shown.
+     *
+     * @param  array<array-key, mixed>  $arguments
+     */
+    private function openCellUrl(Context $context, array $arguments): string
+    {
+        $key = $arguments['key'] ?? null;
+        $name = $arguments['column'];
+        $column = is_string($name) ? ($this->getColumns()[$name] ?? null) : null;
+
+        if (! is_string($key) || ! $column?->hasUrl() || (($arguments['reordering'] ?? false) === true) || ($this->pickerLabels !== null)) {
+            abort(404);
+        }
+
+        unset($arguments['columnManager']);
+        $related = $this->tableRelationship !== null;
+        [$records, , $selection, $subjects, , , , , $manager] = $this->selectedRecords($context, $arguments, opening: true, withSubjects: $related, rendering: true);
+
+        if (! isset($records[$key], $manager->visible[$name]) || ($related && ! isset($subjects[$key]))) {
+            abort(404);
+        }
+
+        $targets = $this->getCellTargets($context, $records[$key], $selection, [$column], $this->getHiddenColumns($context, $selection->recordFor($records[$key])));
+
+        return $targets[$name]['url'] ?? abort(404);
+    }
+
+    /**
+     * What clicking each shown cell does instead of the row's URL or action, by column name.
+     *
+     * @param  list<Column>  $columns
+     * @param  array<string, mixed>  $hidden
+     * @return array<string, array{url: string, openUrlInNewTab: bool} | array{action: Action} | array{clickDisabled: true}>
+     */
+    private function getCellTargets(Context $context, Record $record, ListSelection $selection, array $columns, array $hidden): array
+    {
+        $targets = [];
+
+        foreach ($columns as $column) {
+            $name = $column->getName();
+
+            // Editable cells keep their own click.
+            if (isset($hidden[$name]) || $column instanceof EditableColumn) {
+                continue;
+            }
+
+            $display = $selection->recordFor($record, $name);
+
+            if ($column->isClickDisabled($context, $display)) {
+                $targets[$name] = ['clickDisabled' => true];
+            } elseif ($column->hasUrl() && (($url = $column->getUrl($context, $display)) !== null)) {
+                $targets[$name] = ['url' => $url, 'openUrlInNewTab' => $column->shouldOpenUrlInNewTab($context, $display)];
+            } elseif (($action = $column->getAction()) !== null) {
+                $targets[$name] = ['action' => $action];
+            }
+        }
+
+        return $targets;
     }
 
     /**
@@ -1039,24 +1105,39 @@ class Table extends Component
     }
 
     /**
+     * Resolves a row for an action, with the record actions and the actions of the cells the row shows.
+     *
      * @internal
      *
      * @param  array<array-key, mixed>  $table
+     * @return array{Model | Record | null, list<Action | ActionGroup>}
      */
-    public function resolveRecord(Context $context, array $table): Model | Record | null
+    public function resolveRow(Context $context, array $table): array
     {
         abort_if(array_key_exists('selection', $table), 404);
         $key = $table['key'] ?? null;
 
         if (! is_string($key)) {
-            return null;
+            return [null, []];
         }
 
-        [, , , $subjects] = $this->selectedRecords($this->tableActionContext($context, $table), $table, opening: true, withSubjects: true);
+        $cellActions = ($table['reordering'] ?? false) === true ? [] : $this->getCellActions();
+        unset($table['columnManager']);
+        [$records, , $selection, $subjects, , , , , $manager] = $this->selectedRecords($this->tableActionContext($context, $table), $table, opening: true, withSubjects: true, rendering: $cellActions !== []);
 
         $record = $subjects[$key]->instance ?? null;
+        $record = $record instanceof Model || $record instanceof Record ? $record : null;
 
-        return $record instanceof Model || $record instanceof Record ? $record : null;
+        if ($cellActions !== []) {
+            assert($manager instanceof ColumnManager);
+            $visible = array_values(array_intersect_key($manager->visible, $cellActions));
+            // A removed row can still report its action's result, so its cells keep their actions.
+            $cellActions = isset($records[$key])
+                ? array_column(array_filter($this->getCellTargets($context, $records[$key], $selection, $visible, $this->getHiddenColumns($context, $selection->recordFor($records[$key]))), static fn (array $target): bool => isset($target['action'])), 'action')
+                : array_map(static fn (Column $column): ?Action => $column->getAction(), $visible);
+        }
+
+        return [$record, [...$this->getRecordActions(), ...array_values(array_filter($cellActions))]];
     }
 
     private function hasEditableColumns(): bool
@@ -1114,7 +1195,7 @@ class Table extends Component
                 ...$reload,
                 'columns' => array_map(static fn (Column $column): string => $column->getName(), $columns),
                 'record' => [
-                    ...$this->withViewLink($this->renderRecord($context, $records[$key], $selection, $columns, $subjects[$key], $actions === [] ? null : Schema::from($actions), isset($readOnly[$key])), $this->hasRelationshipRecordUrl() || ($this->opensViewPage($context) && $this->hasViewRoute($subjects[$key]))),
+                    ...$this->withViewLink($this->renderRecord($context, $records[$key], $selection, $columns, $subjects[$key], $actions === [] ? null : Schema::from($actions), isset($readOnly[$key]), cellTargets: ($arguments['reordering'] ?? false) !== true), $this->hasRelationshipRecordUrl() || ($this->opensViewPage($context) && $this->hasViewRoute($subjects[$key]))),
                     ...($checkboxes[$key] ?? []),
                 ],
             ];
@@ -1135,7 +1216,9 @@ class Table extends Component
         $schema = $actions === [] ? null : Schema::from($actions);
         $view = ! $controlsOnly && ! $reordering && $this->opensViewPage($context);
         $relationshipUrl = ! $controlsOnly && ! $reordering && $this->hasRelationshipRecordUrl();
-        [$records, $pagination, $selection, $subjects, $resource, $query, $activeTab, $readOnly, $manager] = $this->selectedRecords($context, $arguments, withSubjects: $schema !== null || $view || $relationshipUrl, rendering: true, controlsOnly: $controlsOnly, reordering: $reordering);
+        $cellTargets = ! $controlsOnly && ! $reordering && $this->pickerLabels === null;
+        $cellSubjects = $cellTargets && ($this->getCellActions() !== [] || ($this->tableRelationship !== null && array_any($this->getColumns() ?? [], static fn (Column $column): bool => $column->hasUrl())));
+        [$records, $pagination, $selection, $subjects, $resource, $query, $activeTab, $readOnly, $manager] = $this->selectedRecords($context, $arguments, withSubjects: $schema !== null || $view || $relationshipUrl || $cellSubjects, rendering: true, controlsOnly: $controlsOnly, reordering: $reordering);
         $available = $controlsOnly || $requested ? $reordering : $this->resolveReordering($context, source: $resource ?? $query);
         assert($manager instanceof ColumnManager);
         $columns = array_values($manager->visible);
@@ -1173,7 +1256,7 @@ class Table extends Component
 
         foreach (array_values($records) as $index => $record) {
             $rows[] = [
-                ...$this->withViewLink($this->renderRecord($context, $record, $selection, $columns, $subjects[$record->key] ?? null, $schema, $this->pickerLabels !== null || $this->isRelationshipReadOnly || isset($readOnly[$record->key]), $this->rowLoop($index, count($records))), isset($subjects[$record->key]) && ($relationshipUrl || ($view && $this->hasViewRoute($subjects[$record->key])))),
+                ...$this->withViewLink($this->renderRecord($context, $record, $selection, $columns, $subjects[$record->key] ?? null, $schema, $this->pickerLabels !== null || $this->isRelationshipReadOnly || isset($readOnly[$record->key]), $this->rowLoop($index, count($records)), $cellTargets), isset($subjects[$record->key]) && ($relationshipUrl || ($view && $this->hasViewRoute($subjects[$record->key])))),
                 ...($checkboxes[$record->key] ?? []),
             ];
         }
@@ -1228,7 +1311,7 @@ class Table extends Component
      * @param  list<Column>  $columns
      * @return array<string, mixed>
      */
-    private function renderRecord(Context $context, Record $record, ListSelection $selection, array $columns, ?SubjectScope $subject, ?Schema $actions, bool $readOnly, ?stdClass $rowLoop = null): array
+    private function renderRecord(Context $context, Record $record, ListSelection $selection, array $columns, ?SubjectScope $subject, ?Schema $actions, bool $readOnly, ?stdClass $rowLoop = null, bool $cellTargets = true): array
     {
         $cells = [];
         $canEdit = null;
@@ -1274,6 +1357,34 @@ class Table extends Component
             $cells[] = $cell;
         }
 
+        $targets = [];
+        $cellActions = [];
+
+        foreach ($cellTargets ? $this->getCellTargets($context, $record, $selection, $columns, $hidden) : [] as $name => $target) {
+            if (! isset($shown[$name])) {
+                continue;
+            }
+
+            if (isset($target['action'])) {
+                if ($subject !== null) {
+                    $cellActions[$name] = $target['action'];
+                }
+            } elseif (isset($target['url'])) {
+                // A relation manager links only the rows the user may view, as its row URLs do.
+                if ($this->tableRelationship === null || $subject !== null) {
+                    $targets[$name] = ['url' => true, ...$target['openUrlInNewTab'] ? ['openUrlInNewTab' => true] : []];
+                }
+            } else {
+                $targets[$name] = $target;
+            }
+        }
+
+        if ($cellActions !== []) {
+            foreach ($this->renderCellActions($context, (string) $record->key, $subject, $cellActions) as $name => $node) {
+                $targets[$name] = ['action' => $node];
+            }
+        }
+
         $columnVisibility = [];
 
         if (! $this->hasColumnsLayout()) {
@@ -1289,6 +1400,7 @@ class Table extends Component
             'cells' => $cells,
             ...($record->group === null ? [] : ['group' => $record->group]),
             ...$columnVisibility !== [] ? ['columnVisibility' => (object) $columnVisibility] : [],
+            ...$targets !== [] ? ['cellTargets' => (object) $targets] : [],
             ...$this->hasColumnsLayout() ? ['layout' => $this->renderLayout($this->columnsLayout, $context, $layoutRecord, $rowLoop, $shown)] : [],
             ...($subject !== null && $actions !== null ? $this->renderRecordActions($context, (string) $record->key, $subject, $actions) : []),
         ];

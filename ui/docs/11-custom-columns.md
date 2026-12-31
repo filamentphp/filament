@@ -28,7 +28,7 @@ export const components = {
 
 `TextColumnProps.state` is a string, number, boolean or `null`. To reuse the built-in labels, colors, icons and badges, pass the props to `<TextColumn {...props} />` from `@filament-hq/ui/react`. For a list, `state` is `null` and each element of `items` has its own `state` and optional `color` and `icon`. The column's `badge` setting applies to every item.
 
-Return the cell's content, not a `<td>`. Give it a readable text equivalent. The button that opens a record URL or runs a record action uses the first visible cell outside the collapsible group and the record key. If that cell is a checkbox, the button uses the key alone. Put actions in the table's record actions rather than inside the cell.
+Return the cell's content, not a `<td>`. Give it a readable text equivalent. The button that opens a record URL or runs a record action uses the first visible cell outside the collapsible group and the record key. If that cell is a checkbox, the button uses the key alone. Put actions in the table's record actions rather than inside the cell. A cell with its own URL or action puts your content inside a button, so return text, icons and other inline content without links or buttons.
 
 For an editable boolean, use the built-in `checkbox-column`. It labels the checkbox with the column and record, saves changes independently of the surrounding form and displays validation errors in the cell.
 

@@ -196,6 +196,8 @@ impl<A: Sync + 'static> Table<A> {
         self.tabs = None;
         self.record_actions = RecordActions::default();
         for column in &mut self.columns {
+            // A picker row selects its record, so its cells have no click targets.
+            column.cell.click = None;
             if let Some(edit) = &mut column.cell.editable {
                 edit.disabled = true.into();
             }

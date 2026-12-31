@@ -6,6 +6,7 @@ use App\Models\Project;
 use App\Models\Task;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Heroicon;
 use Filament\Page;
@@ -103,7 +104,17 @@ class Tables extends Page
                 return $project === null ? 'Select a project to edit it.' : 'Selected project: ' . $project['name'];
             }),
             Table::make()->key('recent')
-                ->columns([TextColumn::make('name')->sortable()->searchable(), StatusColumn::make('status')->toggleable(), TextColumn::make('team')->toggleable()->searchable(isIndividual: true)])
+                ->columns([
+                    TextColumn::make('name')->sortable()->searchable(),
+                    StatusColumn::make('status')->toggleable()->action(Action::make('changeStatus')
+                        ->schema([Select::make('status')->options(['open' => 'Open', 'closed' => 'Closed'])->required()])
+                        ->fillForm(static fn (Record $record): array => ['status' => $record->attributes['status']])
+                        ->action(static function (Request $request, Record $record, array $data): void {
+                            $request->session()->put("project-edits.{$record->key}.status", $data['status']);
+                        })
+                        ->successNotificationTitle('Status updated')),
+                    TextColumn::make('team')->toggleable()->searchable(isIndividual: true)->url('/admin/teams'),
+                ])
                 ->reorderableColumns()
                 ->searchPlaceholder('Search projects and teams')
                 ->filters([SelectFilter::make('status')->options(['open' => 'Open', 'closed' => 'Closed'])])

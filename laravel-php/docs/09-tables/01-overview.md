@@ -791,6 +791,79 @@ Use `recordUrl(null)` on a page's table to disable a link inherited from the res
 
 You may also [add actions to each row](actions) or [open an action when a row is clicked](actions#opening-an-action-when-a-row-is-clicked).
 
+## Making cells clickable
+
+When a cell is clicked, you may open a URL or run an action for its record. A cell's URL or action replaces the row's for that cell only.
+
+### Opening a URL from a cell
+
+To open a URL, use the `url()` method. Filament resolves the URL again when the user clicks the cell, after checking that the record is still in the table and the column is still shown. Return `null` to leave a record's cell without a link:
+
+```php
+use App\Filament\Resources\Projects\ProjectResource;
+use Filament\Resources\Record;
+use Filament\Tables\Columns\TextColumn;
+
+TextColumn::make('project.name')
+    ->requires(['project_id'])
+    ->url(static fn (Record $record): ?string => isset($record->attributes['project_id'])
+        ? ProjectResource::make()->getUrl('edit', ['record' => $record->attributes['project_id']])
+        : null);
+```
+
+Authorize the destination independently. Filament only opens relative and HTTP(S) URLs, but validate destinations that come from user input.
+
+<DynamicSetting language="php" methods="url() openUrlInNewTab()" expressions="none" />
+
+You may also open the URL in a new tab:
+
+```php
+use Filament\Resources\Record;
+use Filament\Tables\Columns\TextColumn;
+
+TextColumn::make('website')
+    ->url(static fn (Record $record): ?string => $record->attributes['website'])
+    ->openUrlInNewTab();
+```
+
+### Running an action from a cell
+
+To run an [action](../actions/overview) when a cell is clicked, pass it to the `action()` method. It runs for the cell's record, with the same authorization and modals as [record actions](actions). A `url()` takes precedence:
+
+```php
+use App\Models\Project;
+use Filament\Actions\Action;
+use Filament\Forms\Components\Select;
+use Filament\Tables\Columns\TextColumn;
+
+TextColumn::make('status')
+    ->action(Action::make('changeStatus')
+        ->fillForm(static fn (Project $record): array => ['status' => $record->status])
+        ->schema([Select::make('status')->options(['open' => 'Open', 'closed' => 'Closed'])->required()])
+        ->action(static function (Project $record, array $data): void {
+            $record->status = $data['status'];
+            $record->save();
+        })
+        ->successNotificationTitle('Status updated'));
+```
+
+Give each cell action a name that differs from the table's other actions.
+
+### Preventing cells from being clicked
+
+You may prevent a cell from being clicked by using the `disabledClick()` method. The cell then opens neither its own URL or action nor the row's:
+
+```php
+use Filament\Tables\Columns\TextColumn;
+
+TextColumn::make('notes')
+    ->disabledClick();
+```
+
+<DynamicSetting language="php" methods="disabledClick()" expressions="none" />
+
+Editable columns, such as the [checkbox column](checkbox-column), keep their own click and don't accept `url()`, `action()` or `disabledClick()`.
+
 ## Displaying records from a query
 
 Pass an Eloquent builder to `query()` to display records without registering a resource. Restrict the query to records the caller may see. Filament applies the table's filters, sorting and pagination to that selection:

@@ -11300,6 +11300,13 @@
                                     "recordAction": {
                                         "type": "string",
                                         "description": "The absolute key of the action activated by the row."
+                                    },
+                                    "cellTargets": {
+                                        "type": "object",
+                                        "additionalProperties": {
+                                            "$ref": "#/definitions/TableCellTarget"
+                                        },
+                                        "description": "What clicking a shown cell does instead of the row's URL or action, by column name."
                                     }
                                 },
                                 "required": [
@@ -11939,6 +11946,13 @@
                                     "recordAction": {
                                         "type": "string",
                                         "description": "The absolute key of the action activated by the row."
+                                    },
+                                    "cellTargets": {
+                                        "type": "object",
+                                        "additionalProperties": {
+                                            "$ref": "#/definitions/TableCellTarget"
+                                        },
+                                        "description": "What clicking a shown cell does instead of the row's URL or action, by column name."
                                     }
                                 },
                                 "required": [
@@ -12578,6 +12592,13 @@
                                     "recordAction": {
                                         "type": "string",
                                         "description": "The absolute key of the action activated by the row."
+                                    },
+                                    "cellTargets": {
+                                        "type": "object",
+                                        "additionalProperties": {
+                                            "$ref": "#/definitions/TableCellTarget"
+                                        },
+                                        "description": "What clicking a shown cell does instead of the row's URL or action, by column name."
                                     }
                                 },
                                 "required": [
@@ -13313,6 +13334,53 @@
                 }
             },
             "additionalProperties": false
+        },
+        "TableCellTarget": {
+            "anyOf": [
+                {
+                    "type": "object",
+                    "properties": {
+                        "url": {
+                            "type": "boolean",
+                            "const": true
+                        },
+                        "openUrlInNewTab": {
+                            "type": "boolean",
+                            "const": true
+                        }
+                    },
+                    "required": [
+                        "url"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "action": {
+                            "$ref": "#/definitions/SchemaComponent"
+                        }
+                    },
+                    "required": [
+                        "action"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "clickDisabled": {
+                            "type": "boolean",
+                            "const": true
+                        }
+                    },
+                    "required": [
+                        "clickDisabled"
+                    ],
+                    "additionalProperties": false
+                }
+            ],
+            "description": "A cell's own click target. `url` resolves through `openRecord` with the column's name, and `action` renders in the row's action tree. `clickDisabled` cells trigger nothing, not even the row."
         },
         "SelectOption": {
             "type": "object",

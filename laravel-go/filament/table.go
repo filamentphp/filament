@@ -601,6 +601,7 @@ const (
 	resolveActionFilters
 	refreshRecord
 	saveOrder
+	openCell
 )
 
 type tableArguments struct {
@@ -622,6 +623,9 @@ type tableArguments struct {
 	Linked            bool            `json:"linked,omitempty"`
 	Selection         *string         `json:"selection"`
 	Reordering        bool            `json:"reordering,omitempty"`
+	// Column opens that column's cell URL instead of the row's. Any value,
+	// even null, asks for a cell, so a malformed one is not found.
+	Column jsontext.Value `json:"column,omitempty"`
 	// An explicit null is a malformed selection change, not an omitted one.
 	Select    jsontext.Value `json:"select,omitempty"`
 	Deselect  jsontext.Value `json:"deselect,omitempty"`
@@ -640,6 +644,10 @@ func (t *Table) Methods() map[string]Method {
 			return t.read(ctx, arguments, getRecords)
 		}),
 		"openRecord": NewMethod(func(ctx *Context, arguments tableArguments) (any, error) {
+			if arguments.Column != nil {
+				return t.openCellURL(ctx, arguments)
+			}
+
 			return t.read(ctx, arguments, openRecord)
 		}),
 	}
@@ -649,7 +657,7 @@ func (t *Table) Methods() map[string]Method {
 	if t.reorderColumn != nil {
 		methods["reorderTable"] = Method{isolated: true, call: t.reorderTable}
 	}
-	if len(t.recordActions) > 0 {
+	if len(t.rowActions()) > 0 {
 		methods["getRecord"] = Method{call: t.getRecord}
 	}
 	if len(t.tabs) > 0 {
@@ -930,9 +938,9 @@ func (t *Table) selectedRecords(ctx *Context, arguments tableArguments, operatio
 		controls:      rendering || operation == resolveBulk,
 		controlsOnly:  operation == resolveActionFilters,
 		summarize:     rendering,
-		withSubjects:  view != nil || operation == refreshRecord || operation == saveOrder || (rendering || operation == getRecord || operation == resolveRecord) && len(t.recordActions) > 0,
+		withSubjects:  view != nil || operation == refreshRecord || operation == saveOrder || (rendering || operation == getRecord || operation == resolveRecord) && (len(t.recordActions) > 0 || t.cellSubjects()) || operation == openCell && t.relationship != nil,
 	}
-	if arguments.Linked && (operation == openRecord || operation == getRecord || operation == resolveRecord) {
+	if arguments.Linked && (operation == openRecord || operation == openCell || operation == getRecord || operation == resolveRecord) {
 		// A dialog link names a record on any page of the filtered list.
 		read.key = arguments.Key
 	}
@@ -950,7 +958,8 @@ func (t *Table) selectedRecords(ctx *Context, arguments tableArguments, operatio
 		}
 		read.bulkActions = true
 	}
-	if rendering || operation == getRecord {
+	// Cell URLs and actions need the columns the user shows.
+	if rendering || operation == getRecord || operation == openCell || operation == resolveRecord && !arguments.Reordering && t.hasCellActions() {
 		read.arguments = &arguments
 	}
 	if arguments.ResetFilters != nil {
@@ -1035,7 +1044,7 @@ func (t *Table) selectedRecords(ctx *Context, arguments tableArguments, operatio
 }
 
 func (t *Table) read(ctx *Context, arguments tableArguments, operation tableRead) (any, error) {
-	if resolved := ctx.where.tree; t.picker == nil && operation != openRecord && resolved != nil && (t.reorderColumn != nil || len(t.recordActions) > 0 || t.hasEditableColumns()) {
+	if resolved := ctx.where.tree; t.picker == nil && operation != openRecord && resolved != nil && (t.reorderColumn != nil || len(t.rowActions()) > 0 || t.hasEditableColumns()) {
 		// Row controls and reordering inherit the table's disabled state, including on getRecords reads.
 		index := resolved.indexOf(ctx.where.key)
 		if operation == getRecords || operation == getRecord {
@@ -1401,6 +1410,11 @@ func (t *Table) renderRecord(ctx, here *Context, selected *selectedTablePage, in
 			return nil, err
 		}
 	}
+	if t.picker == nil && selection.reordering == nil {
+		if err := t.renderCellTargets(ctx, here, selected, index, visible, hidden, record); err != nil {
+			return nil, err
+		}
+	}
 
 	return record, nil
 }
@@ -1472,7 +1486,7 @@ func (t *Table) props(ctx *Context, arguments tableArguments, selected *selected
 			return nil, err
 		}
 	}
-	withSubjects := selected.view != nil || selected.relatedRecordURL || len(t.recordActions) > 0 && selection.reordering == nil || manager.hasEditable
+	withSubjects := selected.view != nil || selected.relatedRecordURL || (len(t.recordActions) > 0 || t.cellSubjects()) && selection.reordering == nil || manager.hasEditable
 	for index := range rows {
 		if t.picker != nil && records[index] == nil {
 			continue

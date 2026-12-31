@@ -1620,6 +1620,15 @@ export interface TableColumnVisibility {
     hiddenFrom?: FlexProps['from']
 }
 
+/**
+ * A cell's own click target. `url` resolves through `openRecord` with the column's name, and `action`
+ * renders in the row's action tree. `clickDisabled` cells trigger nothing, not even the row.
+ */
+export type TableCellTarget =
+    | { url: true; openUrlInNewTab?: true }
+    | { action: SchemaComponent }
+    | { clickDisabled: true }
+
 /** Layout leaves refer to the same named columns used for sorting and editing. */
 export type TableLayout = TableColumnVisibility & {
     grow?: boolean
@@ -1730,6 +1739,8 @@ export type TableProps = Pagination & {
         hasRecordUrl?: true
         /** The absolute key of the action activated by the row. */
         recordAction?: string
+        /** What clicking a shown cell does instead of the row's URL or action, by column name. */
+        cellTargets?: Record<string, TableCellTarget>
     }[]
     maxSelectableRecords?: number
     selectsCurrentPageOnly?: true

@@ -1149,8 +1149,8 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 			children, _ := settings.schema.Value()
 			mode.fieldRestriction = cmp.Or(settings.fieldRestriction, mode.fieldRestriction)
 			childMode := mode
-			if table, ok := component.(*Table); ok && !mode.live && len(table.recordActions) > 0 {
-				if err := t.walk(NewSchema(table.recordActions...), with(innerKeys, "recordActions-*"), innerState, index, mode); err != nil {
+			if table, ok := component.(*Table); ok && !mode.live && len(table.rowActions()) > 0 {
+				if err := t.walk(NewSchema(table.rowActions()...), with(innerKeys, "recordActions-*"), innerState, index, mode); err != nil {
 					return err
 				}
 			}

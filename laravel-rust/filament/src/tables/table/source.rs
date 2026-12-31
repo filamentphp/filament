@@ -112,7 +112,9 @@ impl Table {
                         .offered
                         .retain(|field| !selection.list.denied_columns.contains(field.field.name));
                     // Only actions need the full subject. Cells and browser props use projected rows.
-                    let mut subjects = (!table.record_actions.is_empty()).then(Vec::new);
+                    let mut subjects = (!table.record_actions.is_empty()
+                        || table.has_cell_actions())
+                    .then(Vec::new);
                     let records = if arguments.controls_only {
                         Vec::new().into()
                     } else {

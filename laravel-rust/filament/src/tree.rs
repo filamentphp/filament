@@ -3676,7 +3676,9 @@ async fn walk_record_actions(
             }
             let mut here = entries[index].context(context);
             here.component_key = Some(Arc::from(request.table.as_str()));
-            schema.subject = match actions.subject.resolve_in(&here, values).await? {
+            let row = actions.row.resolve_in(&here, values).await?;
+            schema = actions.for_row(&row);
+            schema.subject = match row.subject {
                 Some(subject) => Some(subject),
                 // Only a guarded receipt read can outlive its row. Never inherit a page subject.
                 #[cfg(feature = "database")]

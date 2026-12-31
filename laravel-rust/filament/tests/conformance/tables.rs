@@ -344,6 +344,69 @@ pub(super) fn record_actions() -> Page {
         .record_action("edit")])
 }
 
+pub(super) fn cell_targets() -> Page {
+    let change_status = Action::new("changeStatus")
+        .requires_confirmation(true)
+        .action(Method::write(|context, _: IgnoredAny| async move {
+            let record = context.subject::<Record<String>>()?.or_abort(404)?;
+            Ok(format!(
+                "Changed {}",
+                record.attributes["number"].as_str().unwrap()
+            ))
+        }));
+    Page::new("cell-targets").content([Table::new()
+        .key("orders")
+        .columns([
+            TextColumn::new("number"),
+            TextColumn::new("customer")
+                .url(|_, record: Record<String>| async move {
+                    Ok(record
+                        .attributes
+                        .get("customer")
+                        .and_then(Value::as_str)
+                        .map(|customer| format!("/customers/{customer}")))
+                })
+                .open_url_in_new_tab(true),
+            TextColumn::new("status")
+                .hidden(|_, record: Option<Record<String>>| async move {
+                    Ok(record.is_some_and(|record| record.key == "o2"))
+                })
+                .action(change_status),
+            TextColumn::new("notes").url("/notes").disabled_click(true),
+            TextColumn::new("secret")
+                .url("/secret")
+                .toggleable(true)
+                .toggled_hidden_by_default(true),
+        ])
+        .records(|_, _| async {
+            Ok(vec![
+                Record::new(
+                    "o1".to_owned(),
+                    [
+                        ("number", "1001".into()),
+                        ("customer", "Ada".into()),
+                        ("status", "Open".into()),
+                        ("notes", "Rush".into()),
+                        ("secret", "x".into()),
+                    ],
+                ),
+                Record::new(
+                    "o2".to_owned(),
+                    [
+                        ("number", "1002".into()),
+                        ("customer", Value::Null),
+                        ("status", "Paid".into()),
+                        ("notes", "None".into()),
+                        ("secret", "y".into()),
+                    ],
+                ),
+            ])
+        })
+        .record_url(
+            |_, record: Record<String>| async move { Ok(format!("/orders/{}", record.key)) },
+        )])
+}
+
 pub(super) fn live_tasks() -> Page {
     Page::new("live-tasks").content([Table::new()
         .key("tasks")

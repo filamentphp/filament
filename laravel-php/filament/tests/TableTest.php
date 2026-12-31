@@ -20,6 +20,7 @@ use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Method;
+use Filament\Tables\Columns\CheckboxColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Enums\FiltersLayout;
 use Filament\Tables\Enums\PaginationMode;
@@ -422,3 +423,21 @@ it('keeps table reads separate from the surrounding form and preserves large int
         ->assertJsonPath('result.records.0.cells.1.props.state', '9007199254740993')
         ->assertJsonPath('result.filters.0.type', 'text-input')->assertJsonMissingPath('state');
 });
+
+it('rejects a cell action named like a record action of the same row', function (): void {
+    $table = Table::make()->columns([TextColumn::make('status')->action(Action::make('edit'))])
+        ->records(static fn (): array => ['o1' => ['status' => 'Open']])
+        ->recordActions([Action::make('edit')]);
+    Panel::make('admin')->pages([Page::make('overview')->content([$table])])->register();
+
+    $this->withoutExceptionHandling()->get('/admin/overview', ['X-Inertia' => 'true']);
+})->throws(LogicException::class, 'More than one component has the key [table.recordActions-*.edit].');
+
+it('rejects click settings on editable columns, which keep their own click', function (Closure $configure): void {
+    $configure(CheckboxColumn::make('approved'));
+})->throws(LogicException::class)->with([
+    'url' => [static fn (CheckboxColumn $column) => $column->url('/reports')],
+    'openUrlInNewTab' => [static fn (CheckboxColumn $column) => $column->openUrlInNewTab()],
+    'action' => [static fn (CheckboxColumn $column) => $column->action(Action::make('review'))],
+    'disabledClick' => [static fn (CheckboxColumn $column) => $column->disabledClick()],
+]);

@@ -40,6 +40,10 @@ interface Cell {
     busy: boolean
     edit?: Edit
     save: (column: string, input: FormValue, label: string) => Promise<void>
+    /** The cell's content is inside its own link or action button, so it must not render other controls. */
+    target?: boolean
+    /** Runs the row's URL or action, for content raised above the row's button. Absent when a click shouldn't reach the row. */
+    activateRow?: (trigger: HTMLElement) => void
 }
 
 export const CellContext = createContext<Cell | null>(null)

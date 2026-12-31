@@ -613,14 +613,14 @@ class Tree
         $owner = $this->find($table->component);
         $root = $table->component . '.recordActions-' . bin2hex($table->key);
 
-        if (! $owner?->component instanceof Table || ! str_starts_with($key, $root . '.') || $owner->isHidden($context, $state) || ! ($actions = $owner->component->getRecordActions())) {
+        if (! $owner?->component instanceof Table || ! str_starts_with($key, $root . '.') || $owner->isHidden($context, $state) || ! $owner->component->getRowActions()) {
             return null;
         }
 
         // Resolve the row only for dispatch. It may no longer exist when the form renders after the action.
         $here = $owner->context($context, $state);
         $selection = json_decode(json_encode($table, JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR);
-        $record = is_array($selection) ? $owner->component->resolveRecord($here, $selection) : null;
+        [$record, $actions] = is_array($selection) ? $owner->component->resolveRow($here, $selection) : [null, []];
 
         if ($record === null && (($context->wireRequest->method ?? null) !== 'actionResult' || $owner->component->getResourceSlug() === null || $owner->component->allowsDuplicates($here))) {
             return null;

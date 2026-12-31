@@ -18,9 +18,10 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use super::editable_column::EditableColumn;
-use super::layout::{Layout, Placement};
+use super::layout::{IntoLayoutSetting, Layout, Placement};
 use super::search::ColumnSearch;
 use super::text_column::TextSettings;
+use crate::actions::Action;
 use crate::expression::blank;
 use crate::forms::{CallbackFuture, SelectOption};
 use crate::has_label::{TextStyle, option_for};
@@ -28,7 +29,7 @@ use crate::props::{Prop, browser_number, default_label};
 #[cfg(feature = "database")]
 use crate::resources::Aggregate;
 use crate::resources::{AttributeName, IntoAttributeNames, IntoRequirements, Record, Rule, Sort};
-use crate::schemas::Node;
+use crate::schemas::{Component, Node};
 use crate::{Attribute, Attributes, Context};
 
 type Compute = Box<dyn Fn(Context, Record<String>) -> CallbackFuture<Value> + Send + Sync>;
@@ -143,6 +144,7 @@ impl<A> Column<A> {
                 props: None,
                 text: None,
                 editable: None,
+                click: None,
                 attribute_case: None,
                 pivot_visible: false,
             },
@@ -303,6 +305,80 @@ impl<A> Column<A> {
         }));
         self
     }
+
+    fn click(&mut self) -> &mut CellClick {
+        self.cell.click.get_or_insert_default()
+    }
+
+    /// Opens the URL when the cell is clicked, instead of the row's URL or action. A callback
+    /// that returns `None` or an empty string leaves that record's cell without a link. Validate
+    /// untrusted destinations first.
+    ///
+    /// # Panics
+    /// Panics for an editable column, whose control keeps its own click.
+    #[must_use]
+    pub fn url<Kind>(
+        mut self,
+        url: impl IntoLayoutSetting<Option<String>, Record<String>, Kind>,
+    ) -> Self {
+        assert!(
+            !self.cell.is_editable(),
+            "an editable column cannot open a URL; its control keeps its own click"
+        );
+        self.click().url = Some(url.into_layout_setting());
+        self
+    }
+
+    /// Sets whether the cell's URL opens in a new tab.
+    ///
+    /// # Panics
+    /// Panics for an editable column, whose control keeps its own click.
+    #[must_use]
+    pub fn open_url_in_new_tab<Kind>(
+        mut self,
+        condition: impl IntoLayoutSetting<bool, Record<String>, Kind>,
+    ) -> Self {
+        assert!(
+            !self.cell.is_editable(),
+            "an editable column cannot open a URL; its control keeps its own click"
+        );
+        self.click().open_url_in_new_tab = condition.into_layout_setting();
+        self
+    }
+
+    /// Runs `action` for the cell's record when the cell is clicked, instead of the row's URL or
+    /// action. A [`url()`](Self::url) takes precedence. The action's name must differ from the
+    /// table's record actions and other cell actions.
+    ///
+    /// # Panics
+    /// Panics for an editable column, whose control keeps its own click.
+    #[must_use]
+    pub fn action(mut self, action: Action) -> Self {
+        assert!(
+            !self.cell.is_editable(),
+            "an editable column cannot run an action; its control keeps its own click"
+        );
+        self.click().action = Some(action.into());
+        self
+    }
+
+    /// Stops the cell from opening its URL, running its action or triggering the row's.
+    ///
+    /// # Panics
+    /// Panics for an editable column, whose control keeps its own click. Use `disabled()` to
+    /// disable its control.
+    #[must_use]
+    pub fn disabled_click<Kind>(
+        mut self,
+        condition: impl IntoLayoutSetting<bool, Record<String>, Kind>,
+    ) -> Self {
+        assert!(
+            !self.cell.is_editable(),
+            "an editable column cannot disable its click; use `disabled()` to disable its control"
+        );
+        self.click().disabled = condition.into_layout_setting();
+        self
+    }
 }
 
 impl<A> fmt::Debug for Column<A> {
@@ -322,6 +398,7 @@ pub(crate) struct Cell {
     pub(crate) pivot_visible: bool,
     pub(super) text: Option<Box<TextSettings>>,
     pub(super) editable: Option<Box<EditableColumn>>,
+    pub(super) click: Option<Box<CellClick>>,
     pub(super) placement: Option<Box<Placement>>,
     pub(super) toggleable: Prop<bool>,
     pub(super) toggled_hidden_by_default: Prop<bool>,
@@ -531,6 +608,48 @@ impl Cell {
     }
 }
 
+/// What clicking a cell does instead of the row's URL or action.
+pub(super) struct CellClick {
+    pub url: Option<Prop<Option<String>>>,
+    open_url_in_new_tab: Prop<bool>,
+    pub action: Option<Component>,
+    disabled: Prop<bool>,
+}
+
+impl CellClick {
+    /// The target for the record in the context's layout row. A disabled click wins, then a
+    /// URL the record has, then the action.
+    pub async fn target(&self, context: &Context) -> laravel::Result<Option<CellTarget>> {
+        if self.disabled.resolve(context).await? {
+            return Ok(Some(CellTarget::Disabled));
+        }
+        if let Some(url) = &self.url
+            && let Some(url) = url.resolve(context).await?.filter(|url| !url.is_empty())
+        {
+            let new_tab = self.open_url_in_new_tab.resolve(context).await?;
+            return Ok(Some(CellTarget::Url { url, new_tab }));
+        }
+        Ok(self.action.is_some().then_some(CellTarget::Action))
+    }
+}
+
+impl Default for CellClick {
+    fn default() -> Self {
+        Self {
+            url: None,
+            open_url_in_new_tab: false.into(),
+            action: None,
+            disabled: false.into(),
+        }
+    }
+}
+
+pub(super) enum CellTarget {
+    Url { url: String, new_tab: bool },
+    Action,
+    Disabled,
+}
+
 fn column_context(context: &Context, state: &Value) -> Context {
     let mut context = context.clone();
     context.column_state = Some(Arc::new(state.clone()));
@@ -542,6 +661,62 @@ fn column_context(context: &Context, state: &Value) -> Context {
 macro_rules! column_builders {
     ($type:ident) => {
         $crate::column_builders!(@methods $type);
+
+        // Editable columns use only `@methods`: their control keeps its own click.
+        impl<A> $type<A> {
+            /// Opens the URL when the cell is clicked, instead of the row's URL or action. A
+            /// callback that returns `None` or an empty string leaves that record's cell without
+            /// a link. Validate untrusted destinations first.
+            #[must_use]
+            pub fn url<Kind>(
+                mut self,
+                url: impl $crate::tables::IntoLayoutSetting<
+                    Option<String>,
+                    $crate::resources::Record<String>,
+                    Kind,
+                >,
+            ) -> Self {
+                self.column = self.column.url(url);
+                self
+            }
+
+            /// Sets whether the cell's URL opens in a new tab.
+            #[must_use]
+            pub fn open_url_in_new_tab<Kind>(
+                mut self,
+                condition: impl $crate::tables::IntoLayoutSetting<
+                    bool,
+                    $crate::resources::Record<String>,
+                    Kind,
+                >,
+            ) -> Self {
+                self.column = self.column.open_url_in_new_tab(condition);
+                self
+            }
+
+            /// Runs `action` for the cell's record when the cell is clicked, instead of the
+            /// row's URL or action. A `url()` takes precedence. The action's name must differ
+            /// from the table's record actions and other cell actions.
+            #[must_use]
+            pub fn action(mut self, action: $crate::actions::Action) -> Self {
+                self.column = self.column.action(action);
+                self
+            }
+
+            /// Stops the cell from opening its URL, running its action or triggering the row's.
+            #[must_use]
+            pub fn disabled_click<Kind>(
+                mut self,
+                condition: impl $crate::tables::IntoLayoutSetting<
+                    bool,
+                    $crate::resources::Record<String>,
+                    Kind,
+                >,
+            ) -> Self {
+                self.column = self.column.disabled_click(condition);
+                self
+            }
+        }
 
         impl<A> From<$type<A>> for $crate::tables::Column<A> {
             fn from(column: $type<A>) -> Self {

@@ -330,7 +330,7 @@ func (read *listRead) checkReorderPosition(ctx *Context, definitions attributeDe
 	delete(read.searchFields, reorder.column)
 	read.denied[reorder.column] = true
 	read.reordering, read.reorderOption = nil, nil
-	read.withSubjects = read.withSubjects || len(read.table.recordActions) > 0
+	read.withSubjects = read.withSubjects || len(read.table.recordActions) > 0 || read.table.cellSubjects()
 
 	return nil
 }

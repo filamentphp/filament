@@ -298,7 +298,7 @@ func (t *tree) appendRecordActions(ctx context.Context, request *methodRequest, 
 	}
 	owner := &t.entries[index]
 	table, ok := owner.component.(*Table)
-	if !ok || len(table.recordActions) == 0 {
+	if !ok || len(table.rowActions()) == 0 {
 		return nil
 	}
 	if usable, _, err := t.usable(ctx, index, state, true); !usable {
@@ -309,12 +309,22 @@ func (t *tree) appendRecordActions(ctx context.Context, request *methodRequest, 
 	if err != nil {
 		return err
 	}
+	// Only getRecords can apply or reset preferences.
+	arguments.ColumnManager = nil
 	selected, err := table.selectedRecords(source, arguments, resolveRecord)
 	if err != nil {
 		return err
 	}
+	actions := table.recordActions
+	position := slices.Index(selected.identities, key)
+	if !arguments.Reordering && table.hasCellActions() {
+		actions, err = table.shownRowActions(source, selected, position)
+		if err != nil {
+			return err
+		}
+	}
 	var here *Context
-	if position := slices.Index(selected.identities, key); position >= 0 {
+	if position >= 0 {
 		here, err = selected.actionContext(source, position)
 		if err != nil {
 			return err
@@ -349,7 +359,7 @@ func (t *tree) appendRecordActions(ctx context.Context, request *methodRequest, 
 	mode := resolveMode{live: true, recordActions: true, actionTable: table, ctx: here, state: state, entryScope: owner.entryScope}
 	mode.readOnlyRelation = owner.readOnlyRelation
 	mode.usesLinkKeys = table.usesLinkKeys()
-	if err := t.walk(NewSchema(table.recordActions...), levels(root), owner.container, index, mode); err != nil {
+	if err := t.walk(NewSchema(actions...), levels(root), owner.container, index, mode); err != nil {
 		return err
 	}
 	t.entries[index].children = children

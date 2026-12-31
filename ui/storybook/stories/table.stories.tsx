@@ -2501,3 +2501,61 @@ export const SummariesArabic: Story = {
         ),
     ],
 }
+
+/** Owners link to their profile, statuses open a dialog and update dates don't respond to clicks. */
+function cellTargets(selection: Selection): TableProps {
+    const result = page(selection)
+
+    return {
+        ...result,
+        hasRecordUrl: true,
+        stackedOnMobile: true,
+        records: result.records.map((record) => ({
+            ...record,
+            cellTargets: {
+                owner: { url: true, openUrlInNewTab: true },
+                status: {
+                    action: confirmedButton(
+                        'Change status',
+                        `changeStatus-${record.key}`,
+                        { heading: 'Change the project status?' },
+                    ),
+                },
+                updated: { clickDisabled: true },
+            },
+        })),
+    }
+}
+
+const cellTargetsServer: Server = ({ method, arguments: selection }) =>
+    method === 'openRecord'
+        ? {
+              result: selection.column
+                  ? '#owner'
+                  : `#project-${String(selection.key)}`,
+          }
+        : method === 'getRecords'
+          ? { result: cellTargets(selection as unknown as Selection) }
+          : { result: null }
+
+export const CellTargets: Story = {
+    parameters: { server: cellTargetsServer },
+    render: () => (
+        <SchemaStory
+            wide
+            schema={[table(cellTargets({ ...firstPage, perPage: 5 }))]}
+        />
+    ),
+}
+
+export const CellTargetsArabic: Story = {
+    ...CellTargets,
+    globals: { direction: 'rtl' },
+    decorators: [
+        (Story) => (
+            <TranslationProvider locale="ar" direction="rtl" translations={{}}>
+                <Story />
+            </TranslationProvider>
+        ),
+    ],
+}

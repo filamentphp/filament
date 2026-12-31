@@ -4,6 +4,7 @@ namespace Filament\Tables\Columns;
 
 use BackedEnum;
 use Closure;
+use Filament\Actions\Action;
 use Filament\Context;
 use Filament\Contracts\HasAttribute;
 use Filament\Expression;
@@ -47,6 +48,26 @@ abstract class EditableColumn extends Column
     public static function fromPivotAttribute(HasAttribute $case): static
     {
         throw new LogicException('Edit pivot attributes with an edit action that allows them.');
+    }
+
+    public function url(string | Closure | null $url, bool | Closure | null $shouldOpenInNewTab = null): static
+    {
+        throw new LogicException('An editable column cannot open a URL. Its control keeps its own click.');
+    }
+
+    public function openUrlInNewTab(bool | Closure $condition = true): static
+    {
+        throw new LogicException('An editable column cannot open a URL. Its control keeps its own click.');
+    }
+
+    public function action(?Action $action): static
+    {
+        throw new LogicException('An editable column cannot run an action. Its control keeps its own click.');
+    }
+
+    public function disabledClick(bool | Closure $condition = true): static
+    {
+        throw new LogicException('An editable column cannot disable its click. Its control keeps its own click, so use `disabled()` to disable the control.');
     }
 
     /** @param bool | Expression<bool> | Closure $condition */

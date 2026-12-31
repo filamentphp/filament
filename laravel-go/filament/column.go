@@ -45,6 +45,10 @@ type columnSettings struct {
 	sortQuery              any
 	search                 columnSearch
 	splitIndividual        func(context.Context) (bool, error)
+	url                    func(*Context, Record) (string, error)
+	openURLInNewTab        func(*Context, Record) (bool, error)
+	action                 actionComponent
+	clickDisabled          func(*Context, Record) (bool, error)
 
 	attributeCase HasAttribute
 }
@@ -71,8 +75,19 @@ type aggregateName interface {
 
 // ColumnBase binds a column to its named attribute unless State is set.
 type ColumnBase[Self any] struct {
+	columnCore[Self]
+}
+
+// columnCore holds the settings that editable columns share. Only
+// [ColumnBase] makes cells clickable, since an editable cell keeps its
+// control's own click.
+type columnCore[Self any] struct {
 	columnLayoutBase[Self]
 	settings columnSettings
+}
+
+type cellFlag interface {
+	bool | func(ctx *Context, record Record) (bool, error)
 }
 
 // NewColumnBase uses kind as the registered cell type and derives a label from name.
@@ -82,21 +97,68 @@ func NewColumnBase[Self any](self Self, kind, name string) ColumnBase[Self] {
 		panic("filament: a table column needs a type and name")
 	}
 
-	return ColumnBase[Self]{
+	return ColumnBase[Self]{columnCore[Self]{
 		columnLayoutBase: columnLayoutBase[Self]{self: self},
 		settings:         columnSettings{kind: kind, Attribute: NewAttribute(name), label: fixed(label)},
+	}}
+}
+
+// URL opens a trusted destination when the cell is clicked, instead of the
+// row's URL or action. An empty text leaves that record's cell without a link.
+func (c *ColumnBase[Self]) URL[V string | func(ctx *Context, record Record) (string, error)](url V) Self {
+	c.settings.url = cellSetting[string](url)
+
+	return c.self
+}
+
+// OpenURLInNewTab sets whether the cell's URL opens in a new tab.
+func (c *ColumnBase[Self]) OpenURLInNewTab[V cellFlag](condition V) Self {
+	c.settings.openURLInNewTab = cellSetting[bool](condition)
+
+	return c.self
+}
+
+// Action runs an actions.Action for the row's record when the cell is
+// clicked, instead of the row's URL or action. A URL takes precedence.
+func (c *ColumnBase[Self]) Action(action actionComponent) Self {
+	if nilResourceDefinition(action) {
+		panic("filament: a column action cannot be nil")
 	}
+	c.settings.action = action
+
+	return c.self
+}
+
+// DisabledClick stops the cell from opening its URL, running its action or
+// triggering the row's.
+func (c *ColumnBase[Self]) DisabledClick[V cellFlag](condition V) Self {
+	c.settings.clickDisabled = cellSetting[bool](condition)
+
+	return c.self
+}
+
+func cellSetting[T any](value any) func(*Context, Record) (T, error) {
+	if callback, ok := value.(func(*Context, Record) (T, error)); ok {
+		if callback == nil {
+			panic("filament: a cell setting takes a callback, not nil")
+		}
+
+		return callback
+	}
+	fixedValue := value.(T)
+
+	return func(*Context, Record) (T, error) { return fixedValue, nil }
 }
 
 // Label changes the column heading. The server works out an [Expression].
-func (c *ColumnBase[Self]) Label[V string | func(*Context) (string, error) | Expression[string]](label V) Self {
+func (c *columnCore[Self]) Label[V string | func(*Context) (string, error) | Expression[string]](label V) Self {
 	c.settings.label = NewProp[string](label)
 
 	return c.self
 }
 
 // Toggleable lets users hide or show this column and resets its default to visible.
-func (c *ColumnBase[Self]) Toggleable[V bool | func(*Context) (bool, error) | Expression[bool]](condition V) Self {
+func (c *columnCore[Self]) Toggleable[V bool | func(*Context) (bool, error) | Expression[bool]](condition V) Self {
 	c.settings.toggleable = NewProp[bool](condition)
 	c.settings.toggledHiddenByDefault = Prop[bool]{}
 
@@ -104,7 +166,7 @@ func (c *ColumnBase[Self]) Toggleable[V bool | func(*Context) (bool, error) | Ex
 }
 
 // ToggledHiddenByDefault hides a toggleable column until the user shows it.
-func (c *ColumnBase[Self]) ToggledHiddenByDefault[V bool | func(*Context) (bool, error) | Expression[bool]](condition V) Self {
+func (c *columnCore[Self]) ToggledHiddenByDefault[V bool | func(*Context) (bool, error) | Expression[bool]](condition V) Self {
 	c.settings.toggledHiddenByDefault = NewProp[bool](condition)
 
 	return c.self
@@ -112,12 +174,12 @@ func (c *ColumnBase[Self]) ToggledHiddenByDefault[V bool | func(*Context) (bool,
 
 // AttributeCase returns the case the column was built from, such as by
 // tables.NewTextColumnFromAttribute, or nil for a column made with a name.
-func (c *ColumnBase[Self]) AttributeCase() HasAttribute {
+func (c *columnCore[Self]) AttributeCase() HasAttribute {
 	return publicAttributeCase(c.settings.attributeCase)
 }
 
 // Sortable allows sorting by this binding or by the given model columns in order.
-func (c *ColumnBase[Self]) Sortable[V bool | []string | func(context.Context) (bool, error)](condition V) Self {
+func (c *columnCore[Self]) Sortable[V bool | []string | func(context.Context) (bool, error)](condition V) Self {
 	c.settings.sortQuery = nil
 	if columns, ok := any(condition).([]string); ok {
 		if len(columns) == 0 || slices.ContainsFunc(columns, func(name string) bool {
@@ -136,7 +198,7 @@ func (c *ColumnBase[Self]) Sortable[V bool | []string | func(context.Context) (b
 
 // SortableQuery orders the filtered models when this column is selected.
 // Call Sortable first to make the sort conditional.
-func (c *ColumnBase[Self]) SortableQuery[T any](query func(ctx context.Context, query *model.Builder[T], direction db.Direction) *model.Builder[T]) Self {
+func (c *columnCore[Self]) SortableQuery[T any](query func(ctx context.Context, query *model.Builder[T], direction db.Direction) *model.Builder[T]) Self {
 	if query == nil {
 		panic("filament: SortableQuery takes a callback, not nil")
 	}
@@ -146,7 +208,7 @@ func (c *ColumnBase[Self]) SortableQuery[T any](query func(ctx context.Context, 
 }
 
 // Searchable searches this column globally by default, optionally using other model fields.
-func (c *ColumnBase[Self]) Searchable[V bool | func(context.Context) (bool, error) | string | []string](condition V) Self {
+func (c *columnCore[Self]) Searchable[V bool | func(context.Context) (bool, error) | string | []string](condition V) Self {
 	search := columnSearch{global: true, enabled: resourceSetting[bool](true)}
 	switch value := any(condition).(type) {
 	case string:
@@ -162,7 +224,7 @@ func (c *ColumnBase[Self]) Searchable[V bool | func(context.Context) (bool, erro
 }
 
 // SearchableQuery matches each term with a grouped alternative instead of matching fields.
-func (c *ColumnBase[Self]) SearchableQuery[T any](query searchQuery[T]) Self {
+func (c *columnCore[Self]) SearchableQuery[T any](query searchQuery[T]) Self {
 	if query == nil {
 		panic("filament: SearchableQuery takes a callback, not nil")
 	}
@@ -172,35 +234,35 @@ func (c *ColumnBase[Self]) SearchableQuery[T any](query searchQuery[T]) Self {
 }
 
 // SearchableIsIndividual offers a separate search input for this column.
-func (c *ColumnBase[Self]) SearchableIsIndividual(condition bool) Self {
+func (c *columnCore[Self]) SearchableIsIndividual(condition bool) Self {
 	c.searchSettings().individual = condition
 
 	return c.self
 }
 
 // SearchableIsGlobal controls whether global searches include this searchable column.
-func (c *ColumnBase[Self]) SearchableIsGlobal(condition bool) Self {
+func (c *columnCore[Self]) SearchableIsGlobal(condition bool) Self {
 	c.searchSettings().global = condition
 
 	return c.self
 }
 
 // SplitIndividualSearchTerms overrides the table's term splitting for this input only.
-func (c *ColumnBase[Self]) SplitIndividualSearchTerms[V bool | func(context.Context) (bool, error)](condition V) Self {
+func (c *columnCore[Self]) SplitIndividualSearchTerms[V bool | func(context.Context) (bool, error)](condition V) Self {
 	c.settings.splitIndividual = resourceSetting[bool](condition)
 
 	return c.self
 }
 
 // WithoutSplitIndividualSearchTerms restores the table's term splitting.
-func (c *ColumnBase[Self]) WithoutSplitIndividualSearchTerms() Self {
+func (c *columnCore[Self]) WithoutSplitIndividualSearchTerms() Self {
 	c.settings.splitIndividual = nil
 
 	return c.self
 }
 
 // State replaces the binding with a fixed value or a callback on the projected record.
-func (c *ColumnBase[Self]) State(state any) Self {
+func (c *columnCore[Self]) State(state any) Self {
 	c.settings.aggregate = nil
 	callback, ok := state.(func(*Context, Record) (any, error))
 	c.settings.stateCallback = ok
@@ -220,93 +282,93 @@ func (c *ColumnBase[Self]) State(state any) Self {
 }
 
 // Requires adds readable inputs to this column's record only.
-func (c *ColumnBase[Self]) Requires[V requiredInput](attributes ...V) Self {
+func (c *columnCore[Self]) Requires[V requiredInput](attributes ...V) Self {
 	c.settings.requires = requiredAttributes(attributes)
 
 	return c.self
 }
 
 // WithoutRequires removes this column's additional inputs.
-func (c *ColumnBase[Self]) WithoutRequires() Self {
+func (c *columnCore[Self]) WithoutRequires() Self {
 	c.settings.requires = Prop[[]string]{}
 
 	return c.self
 }
 
 // WithoutAggregate removes the summary and restores the named binding.
-func (c *ColumnBase[Self]) WithoutAggregate() Self {
+func (c *columnCore[Self]) WithoutAggregate() Self {
 	c.settings.aggregate = nil
 
 	return c.self
 }
 
 // Counts displays the number of related records.
-func (c *ColumnBase[Self]) Counts[R aggregateName](relationship R) Self {
+func (c *columnCore[Self]) Counts[R aggregateName](relationship R) Self {
 	return c.aggregate("count", relationship, "")
 }
 
 // Exists displays whether any related record exists.
-func (c *ColumnBase[Self]) Exists[R aggregateName](relationship R) Self {
+func (c *columnCore[Self]) Exists[R aggregateName](relationship R) Self {
 	return c.aggregate("exists", relationship, "")
 }
 
 // Sum displays the sum of a related column.
-func (c *ColumnBase[Self]) Sum[R, C aggregateName](relationship R, column C) Self {
+func (c *columnCore[Self]) Sum[R, C aggregateName](relationship R, column C) Self {
 	return c.aggregate("sum", relationship, column)
 }
 
 // Avg displays the average of a related column.
-func (c *ColumnBase[Self]) Avg[R, C aggregateName](relationship R, column C) Self {
+func (c *columnCore[Self]) Avg[R, C aggregateName](relationship R, column C) Self {
 	return c.aggregate("avg", relationship, column)
 }
 
 // Min displays the minimum of a related column.
-func (c *ColumnBase[Self]) Min[R, C aggregateName](relationship R, column C) Self {
+func (c *columnCore[Self]) Min[R, C aggregateName](relationship R, column C) Self {
 	return c.aggregate("min", relationship, column)
 }
 
 // Max displays the maximum of a related column.
-func (c *ColumnBase[Self]) Max[R, C aggregateName](relationship R, column C) Self {
+func (c *columnCore[Self]) Max[R, C aggregateName](relationship R, column C) Self {
 	return c.aggregate("max", relationship, column)
 }
 
 // CountsWhere counts the related records matching the condition.
-func (c *ColumnBase[Self]) CountsWhere[R aggregateName, T any](relationship R, condition aggregateCondition[T]) Self {
+func (c *columnCore[Self]) CountsWhere[R aggregateName, T any](relationship R, condition aggregateCondition[T]) Self {
 	c.Counts(relationship)
 	return c.where(condition)
 }
 
 // ExistsWhere checks whether a related record matches the condition.
-func (c *ColumnBase[Self]) ExistsWhere[R aggregateName, T any](relationship R, condition aggregateCondition[T]) Self {
+func (c *columnCore[Self]) ExistsWhere[R aggregateName, T any](relationship R, condition aggregateCondition[T]) Self {
 	c.Exists(relationship)
 	return c.where(condition)
 }
 
 // SumWhere totals a column of the matching related records.
-func (c *ColumnBase[Self]) SumWhere[R, C aggregateName, T any](relationship R, column C, condition aggregateCondition[T]) Self {
+func (c *columnCore[Self]) SumWhere[R, C aggregateName, T any](relationship R, column C, condition aggregateCondition[T]) Self {
 	c.Sum(relationship, column)
 	return c.where(condition)
 }
 
 // AvgWhere averages a column of the matching related records.
-func (c *ColumnBase[Self]) AvgWhere[R, C aggregateName, T any](relationship R, column C, condition aggregateCondition[T]) Self {
+func (c *columnCore[Self]) AvgWhere[R, C aggregateName, T any](relationship R, column C, condition aggregateCondition[T]) Self {
 	c.Avg(relationship, column)
 	return c.where(condition)
 }
 
 // MinWhere shows the lowest value among the matching related records.
-func (c *ColumnBase[Self]) MinWhere[R, C aggregateName, T any](relationship R, column C, condition aggregateCondition[T]) Self {
+func (c *columnCore[Self]) MinWhere[R, C aggregateName, T any](relationship R, column C, condition aggregateCondition[T]) Self {
 	c.Min(relationship, column)
 	return c.where(condition)
 }
 
 // MaxWhere shows the highest value among the matching related records.
-func (c *ColumnBase[Self]) MaxWhere[R, C aggregateName, T any](relationship R, column C, condition aggregateCondition[T]) Self {
+func (c *columnCore[Self]) MaxWhere[R, C aggregateName, T any](relationship R, column C, condition aggregateCondition[T]) Self {
 	c.Max(relationship, column)
 	return c.where(condition)
 }
 
-func (c *ColumnBase[Self]) where[T any](condition aggregateCondition[T]) Self {
+func (c *columnCore[Self]) where[T any](condition aggregateCondition[T]) Self {
 	c.settings.aggregate.constrain(condition)
 	return c.self
 }
@@ -318,7 +380,7 @@ func (a *columnAggregate) constrain[T any](condition aggregateCondition[T]) {
 	a.condition = condition
 }
 
-func (c *ColumnBase[Self]) aggregate[R, C aggregateName](operation string, relationship R, column C) Self {
+func (c *columnCore[Self]) aggregate[R, C aggregateName](operation string, relationship R, column C) Self {
 	c.settings.state = nil
 	c.settings.stateCallback = false
 	c.settings.aggregate = &columnAggregate{operation: operation, relationship: NewProp[string](relationship), column: NewProp[string](column)}
@@ -340,7 +402,7 @@ func (c *columnSettings) mappedName(name string) string {
 }
 
 // FormatStateUsing changes only the displayed value, not its source or ordering.
-func (c *ColumnBase[Self]) FormatStateUsing(format func(ctx *Context, state any) (any, error)) Self {
+func (c *columnCore[Self]) FormatStateUsing(format func(ctx *Context, state any) (any, error)) Self {
 	if format == nil {
 		panic("filament: FormatStateUsing takes a callback, not nil")
 	}
@@ -350,11 +412,11 @@ func (c *ColumnBase[Self]) FormatStateUsing(format func(ctx *Context, state any)
 }
 
 // Props receives the formatted Go value. The table sends state separately.
-func (c *ColumnBase[Self]) Props(*Context, any) (map[string]any, error) { return nil, nil }
+func (c *columnCore[Self]) Props(*Context, any) (map[string]any, error) { return nil, nil }
 
-func (c *ColumnBase[Self]) columnBase() *columnSettings { return &c.settings }
+func (c *columnCore[Self]) columnBase() *columnSettings { return &c.settings }
 
-func (c *ColumnBase[Self]) searchSettings() *columnSearch {
+func (c *columnCore[Self]) searchSettings() *columnSearch {
 	if c.settings.search.enabled == nil {
 		c.Searchable(true)
 	}
@@ -364,7 +426,7 @@ func (c *ColumnBase[Self]) searchSettings() *columnSearch {
 
 // fromAttribute copies the label and sortability as Label and Sortable would,
 // and gives the resource attribute the column binds the case's decisions.
-func (c *ColumnBase[Self]) fromAttribute(attributeCase HasAttribute, attribute *Attribute) {
+func (c *columnCore[Self]) fromAttribute(attributeCase HasAttribute, attribute *Attribute) {
 	c.settings.attributeCase = attributeCase
 	c.settings.Attribute.attributeCase = attributeCase
 	if attribute.label != nil {

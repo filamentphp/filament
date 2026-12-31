@@ -1,13 +1,23 @@
+use std::collections::BTreeMap;
+
+use filament::actions::Action;
+use filament::forms::Select;
 use filament::query_builder::TextConstraint;
 use filament::resources::filters::{QueryBuilder, SelectFilter};
 use filament::resources::{AttributeName, Record, Resource};
-use filament::schemas::{Section, Text};
+use filament::schemas::{Method, Section, Text};
 use filament::tables::{Column, Direction, ListOptions, Table, TextColumn};
 use filament::{Context, Page};
+use laravel::OrAbort;
 use laravel::pagination::Paginator;
 use laravel::session::Session;
+use serde::Deserialize;
+use serde_json::json;
 
 use crate::models::{Project, Task};
+
+/// The session key of the statuses changed from the table, by project key.
+const STATUSES: &str = "project-statuses";
 
 const PROJECTS: [(&str, &str, &str, &str); 11] = [
     ("p1", "Account migration", "open", "Platform"),
@@ -26,6 +36,11 @@ const PROJECTS: [(&str, &str, &str, &str); 11] = [
 #[laravel::query]
 struct Selection {
     project: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct StatusChange {
+    status: String,
 }
 
 struct StatusColumn<A> {
@@ -58,11 +73,14 @@ pub fn page(projects: &Resource<Project, Session>) -> Page {
             .key("recent")
             .columns((
                 TextColumn::new("name").sortable(true).searchable(true),
-                StatusColumn::new("status").toggleable(true),
+                StatusColumn::new("status")
+                    .toggleable(true)
+                    .action(change_status()),
                 TextColumn::new("team")
                     .toggleable(true)
                     .searchable(true)
-                    .searchable_is_individual(true),
+                    .searchable_is_individual(true)
+                    .url("/admin/teams"),
             ))
             .reorderable_columns(true)
             .search_placeholder("Search projects and teams")
@@ -104,12 +122,45 @@ pub fn page(projects: &Resource<Project, Session>) -> Page {
     ))
 }
 
+fn change_status() -> Action {
+    Action::new("changeStatus")
+        .schema([Select::new("status")
+            .options([("open", "Open"), ("closed", "Closed")])
+            .required(true)])
+        .fill_form(|context: Context| async move {
+            let record = context.subject::<Record<String>>()?.or_abort(404)?;
+            Ok(json!({"status": record.attributes.get("status")}))
+        })
+        .action(Method::write(
+            |context: Context, data: StatusChange| async move {
+                let record = context.subject::<Record<String>>()?.or_abort(404)?;
+                let session = context.request().session()?;
+                let mut statuses = session
+                    .get::<BTreeMap<String, String>>(STATUSES)
+                    .unwrap_or_default();
+                statuses.insert(record.key.clone(), data.status);
+                session.put(STATUSES, statuses);
+                Ok(())
+            },
+        ))
+        .success_notification_title("Status updated")
+}
+
 async fn load_projects(
-    _: Context,
+    context: Context,
     options: ListOptions,
 ) -> laravel::Result<Paginator<Record<String>>> {
+    let statuses = context
+        .request()
+        .session()?
+        .get::<BTreeMap<String, String>>(STATUSES)
+        .unwrap_or_default();
     let mut projects = PROJECTS
         .into_iter()
+        .map(|(key, name, status, team)| {
+            let status = statuses.get(key).map_or(status, String::as_str);
+            (key, name, status, team)
+        })
         .filter(|(_, name, _, team)| {
             let name = name.to_lowercase();
             let team = team.to_lowercase();

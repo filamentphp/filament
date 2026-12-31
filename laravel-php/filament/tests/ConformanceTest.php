@@ -929,6 +929,27 @@ class ConformanceFixture
                     ], position: 'before_columns')
                     ->recordAction('edit'),
             ]),
+            Page::make('cell-targets')->content([
+                Table::make()->key('orders')
+                    ->columns([
+                        TextColumn::make('number'),
+                        TextColumn::make('customer')
+                            ->url(static fn (Record $record): ?string => $record->attributes['customer'] === null ? null : '/customers/' . $record->attributes['customer'])
+                            ->openUrlInNewTab(),
+                        TextColumn::make('status')
+                            ->hidden(static fn (?Record $record): bool => $record?->key === 'o2')
+                            ->action(Action::make('changeStatus')
+                                ->requiresConfirmation()
+                                ->action(static fn (Record $record): string => 'Changed ' . $record->attributes['number'])),
+                        TextColumn::make('notes')->url('/notes')->disabledClick(),
+                        TextColumn::make('secret')->url('/secret')->toggleable(isToggledHiddenByDefault: true),
+                    ])
+                    ->records(static fn (): array => [
+                        'o1' => ['number' => '1001', 'customer' => 'Ada', 'status' => 'Open', 'notes' => 'Rush', 'secret' => 'x'],
+                        'o2' => ['number' => '1002', 'customer' => null, 'status' => 'Paid', 'notes' => 'None', 'secret' => 'y'],
+                    ])
+                    ->recordUrl(static fn (Record $record): string => '/orders/' . $record->key),
+            ]),
             static::approvalPage(),
             Page::make('table-layout')->content([
                 Table::make()->key('projects')->columnManager()->columns([

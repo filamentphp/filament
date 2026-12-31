@@ -41,6 +41,59 @@ fn table_layout_rejects_duplicate_names_across_nested_groups() {
     ));
 }
 
+#[test]
+#[should_panic(expected = "an editable column cannot open a URL; its control keeps its own click")]
+fn an_editable_column_converted_to_a_column_rejects_a_url() {
+    let _ = Column::<Context>::from(CheckboxColumn::new("approved")).url("/reports");
+}
+
+#[test]
+#[should_panic(
+    expected = "an editable column cannot run an action; its control keeps its own click"
+)]
+fn an_editable_column_converted_to_a_column_rejects_an_action() {
+    let _ = Column::<Context>::from(CheckboxColumn::new("approved")).action(Action::new("review"));
+}
+
+#[test]
+#[should_panic(expected = "an editable column cannot open a URL; its control keeps its own click")]
+fn an_editable_column_converted_to_a_column_rejects_a_new_tab() {
+    let _ = Column::<Context>::from(CheckboxColumn::new("approved")).open_url_in_new_tab(true);
+}
+
+#[test]
+#[should_panic(expected = "an editable column cannot disable its click")]
+fn an_editable_column_converted_to_a_column_rejects_a_disabled_click() {
+    let _ = Column::<Context>::from(CheckboxColumn::new("approved")).disabled_click(true);
+}
+
+#[laravel::test]
+async fn a_cell_action_named_like_a_record_action_is_reported_at_startup() {
+    let table = Table::new()
+        .columns([TextColumn::new("status").action(Action::new("edit"))])
+        .records(|_, _| async {
+            Ok(vec![Record::new(
+                "o1".to_owned(),
+                [("status", "Open".into())],
+            )])
+        })
+        .record_actions([Action::new("edit")]);
+    let error =
+        common::configure([Panel::new("admin").pages([Page::new("overview").content([table])])])
+            .create()
+            .boot()
+            .await
+            .expect_err("booting fails")
+            .to_string();
+
+    assert!(
+        error.contains(
+            r#"more than one component has the key "table.recordActions-*.edit", so give one of them another key()"#
+        ),
+        "{error}"
+    );
+}
+
 #[laravel::test]
 #[expect(
     clippy::too_many_lines,

@@ -5,6 +5,7 @@ namespace Filament\Tables\Columns;
 use BackedEnum;
 use Closure;
 use DateTimeInterface;
+use Filament\Actions\Action;
 use Filament\Concerns\CanAggregateRelatedModels;
 use Filament\Concerns\HasAttributeCase;
 use Filament\Context;
@@ -66,6 +67,14 @@ abstract class Column
 
     protected ?Closure $formatStateUsing = null;
 
+    protected string | Closure | null $url = null;
+
+    protected bool | Closure $shouldOpenUrlInNewTab = false;
+
+    protected ?Action $action = null;
+
+    protected bool | Closure $isClickDisabled = false;
+
     /** @return array{column: self} */
     private function parameters(): array
     {
@@ -115,6 +124,7 @@ abstract class Column
     public function __clone(): void
     {
         $this->attribute = clone $this->attribute;
+        $this->action = $this->action?->copyForConfiguration();
     }
 
     abstract public function getType(): string;
@@ -170,7 +180,10 @@ abstract class Column
             || $this->usesRecord($this->isHidden)
             || $this->usesRecord($this->isVisible)
             || $this->usesRecord($this->visibleFrom)
-            || $this->usesRecord($this->hiddenFrom);
+            || $this->usesRecord($this->hiddenFrom)
+            || $this->usesRecord($this->url)
+            || $this->usesRecord($this->shouldOpenUrlInNewTab)
+            || $this->usesRecord($this->isClickDisabled);
     }
 
     protected function usesRecord(mixed $setting, bool $hasState = true): bool
@@ -327,6 +340,76 @@ abstract class Column
         $this->formatStateUsing = $callback;
 
         return $this;
+    }
+
+    /** Opens the URL when the cell is clicked, instead of the row's URL or action. Validate untrusted destinations first. */
+    public function url(string | Closure | null $url, bool | Closure | null $shouldOpenInNewTab = null): static
+    {
+        if ($shouldOpenInNewTab !== null) {
+            $this->openUrlInNewTab($shouldOpenInNewTab);
+        }
+
+        $this->url = $url;
+
+        return $this;
+    }
+
+    public function openUrlInNewTab(bool | Closure $condition = true): static
+    {
+        $this->shouldOpenUrlInNewTab = $condition;
+
+        return $this;
+    }
+
+    /** Runs the action when the cell is clicked, instead of the row's URL or action. A `url()` takes precedence. */
+    public function action(?Action $action): static
+    {
+        $this->action = $action;
+
+        return $this;
+    }
+
+    /** Stops the cell from opening its URL, running its action or triggering the row's. */
+    public function disabledClick(bool | Closure $condition = true): static
+    {
+        $this->isClickDisabled = $condition;
+
+        return $this;
+    }
+
+    /** @internal */
+    public function getUrl(Context $context, Record $record): ?string
+    {
+        $url = $context->evaluate($this->url, parameters: ['column' => $this, 'record' => $record]);
+
+        if (($url !== null) && (! is_string($url))) {
+            throw new LogicException('A column URL must be a string or null.');
+        }
+
+        return ($url === '') ? null : $url;
+    }
+
+    /** @internal */
+    public function hasUrl(): bool
+    {
+        return $this->url !== null;
+    }
+
+    /** @internal */
+    public function shouldOpenUrlInNewTab(Context $context, Record $record): bool
+    {
+        return (bool) $context->evaluate($this->shouldOpenUrlInNewTab, parameters: ['column' => $this, 'record' => $record]);
+    }
+
+    public function getAction(): ?Action
+    {
+        return $this->action;
+    }
+
+    /** @internal */
+    public function isClickDisabled(Context $context, Record $record): bool
+    {
+        return (bool) $context->evaluate($this->isClickDisabled, parameters: ['column' => $this, 'record' => $record]);
     }
 
     /** @return array<string, mixed> */

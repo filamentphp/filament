@@ -36,11 +36,11 @@ use serde_json::{Map, Value, json};
 #[cfg(feature = "database")]
 use url::form_urlencoded;
 
-use super::column::Cell;
+use super::column::{Cell, CellTarget};
 use super::editable_column::{EditableColumn, Row, after_save_error};
 use super::header::Header;
 use super::layout::{Hidden, Layout, LayoutRow, RowLoop};
-use super::record_actions::{RecordActionSchema, RecordActions};
+use super::record_actions::{ActionRow, RecordActionSchema, RecordActions, render_cell_actions};
 use super::search::TableSearch;
 use super::{Column, Direction, FiltersLayout, IntoColumns, PaginationMode};
 use crate::actions::Action;
@@ -70,7 +70,7 @@ use crate::schemas::{
     Component, CustomComponent, EmptyState, EmptyStateContent, EmptyStateSource as Content, Method,
     MethodMode, Node, Responsive,
 };
-use crate::{Color, Context, Subject};
+use crate::{Color, Context};
 use column_manager::ColumnManager;
 use grouping::GroupingSettings;
 #[cfg(feature = "database")]
@@ -1404,13 +1404,26 @@ impl<A> Table<A> {
     where
         A: Send + Sync + 'static,
     {
-        if self.record_actions.is_empty() {
+        let (cell_columns, cell_actions): (Vec<_>, Vec<_>) = self
+            .columns
+            .iter()
+            .enumerate()
+            .filter_map(|(index, column)| {
+                Some((index, column.cell.click.as_ref()?.action.clone()?))
+            })
+            .unzip();
+        if self.record_actions.is_empty() && cell_actions.is_empty() {
             return None;
         }
+        let mut schema = self.record_actions.schema.clone();
+        let record_actions = schema.components.len();
+        Arc::make_mut(&mut schema.components).extend(cell_actions);
         let source = Arc::clone(self);
         Some(Arc::new(RecordActionSchema {
-            schema: self.record_actions.schema.clone(),
-            subject: Prop::from(move |context: Context| {
+            schema,
+            record_actions,
+            cell_columns,
+            row: Prop::from(move |context: Context| {
                 let table = Arc::clone(&source);
                 async move {
                     let request = context.record_action.as_ref().expect("row action request");
@@ -1418,12 +1431,37 @@ impl<A> Table<A> {
                         .map_err(|_| invalid_selection_input("arguments"))?;
                     arguments.direction().map_err(selection_error)?;
                     table
-                        .resolve_record(&context, arguments)
+                        .resolve_row(context, arguments)
                         .await
                         .map_err(selection_error)
                 }
             }),
         }))
+    }
+
+    fn has_cell_actions(&self) -> bool {
+        self.columns.iter().any(|column| {
+            column
+                .cell
+                .click
+                .as_ref()
+                .is_some_and(|click| click.action.is_some())
+        })
+    }
+
+    /// Whether a cell URL needs its row's subject, as a relationship table's row URLs do.
+    fn cell_urls_need_subjects(&self) -> bool {
+        #[cfg(feature = "database")]
+        if self.relationship.is_some() {
+            return self.columns.iter().any(|column| {
+                column
+                    .cell
+                    .click
+                    .as_ref()
+                    .is_some_and(|click| click.url.is_some())
+            });
+        }
+        false
     }
 
     async fn initial_read(&self, context: Context) -> laravel::Result<Props>
@@ -1526,6 +1564,9 @@ impl<A> Table<A> {
             return Err(laravel::abort(404));
         }
         arguments.direction()?;
+        if arguments.column.is_some() {
+            return self.open_cell_url(context, arguments).await;
+        }
         arguments.opening_url = true;
         #[cfg(feature = "database")]
         {
@@ -1544,6 +1585,67 @@ impl<A> Table<A> {
         Display::new(self, false)
             .open(context, selection.records.rows.swap_remove(index))
             .await
+    }
+
+    /// Resolves a cell's URL when it is clicked, after checking that the row and column are
+    /// still shown.
+    async fn open_cell_url(
+        &self,
+        context: &Context,
+        mut arguments: Arguments,
+    ) -> laravel::Result<Value>
+    where
+        A: Send + Sync + 'static,
+    {
+        let name = arguments.column.as_ref().and_then(Value::as_str);
+        let column = self
+            .columns
+            .iter()
+            .position(|column| {
+                Some(column.cell.name.name) == name
+                    && column
+                        .cell
+                        .click
+                        .as_ref()
+                        .is_some_and(|click| click.url.is_some())
+            })
+            .or_abort(404)?;
+        if arguments.reordering {
+            return Err(laravel::abort(404));
+        }
+        arguments.opening_url = true;
+        #[cfg(feature = "database")]
+        {
+            arguments.opening = true;
+        }
+        // The read uses the current layout. Only getRecords may apply new preferences.
+        arguments.rendering = true;
+        arguments.column_manager = None;
+
+        let mut context = context.clone();
+        context.columns_layout = Some(self.has_columns_layout());
+        let context = &context;
+        let caller = self.caller(context).await?;
+        let selection = self.select(context, &caller, &mut arguments).await?;
+        let index = arguments.selected(&selection)?.or_abort(404)?;
+        let display = Display::new(self, false);
+        if !selection.manager.visible.contains(&column)
+            || display
+                .hidden_columns(context, &selection, index)
+                .await?
+                .contains_key(&column)
+            || (self.cell_urls_need_subjects() && !selection.has_subject(index))
+        {
+            return Err(laravel::abort(404));
+        }
+        match display
+            .cell_targets(context, &selection, index, &[column])
+            .await?
+            .pop()
+        {
+            Some((_, CellTarget::Url { url, .. })) => Ok(Value::String(url)),
+            _ => Err(laravel::abort(404)),
+        }
     }
 
     /// Renders one row, even from another page, so a dialog link can open its action.
@@ -1583,11 +1685,12 @@ impl<A> Table<A> {
         Ok(json!({"record": null}))
     }
 
-    async fn resolve_record(
+    /// Resolves a row for an action, with the columns whose cell actions the row shows.
+    async fn resolve_row(
         &self,
-        context: &Context,
+        mut context: Context,
         mut arguments: Arguments,
-    ) -> laravel::Result<Option<Subject>>
+    ) -> laravel::Result<ActionRow>
     where
         A: Send + Sync + 'static,
     {
@@ -1595,12 +1698,50 @@ impl<A> Table<A> {
         {
             arguments.opening = true;
         }
+        let cell_actions = !arguments.reordering && self.has_cell_actions();
+        if cell_actions {
+            // The read uses the current layout. Only getRecords may apply new preferences.
+            arguments.rendering = true;
+            arguments.column_manager = None;
+            context.columns_layout = Some(self.has_columns_layout());
+        }
+        let context = &context;
         let caller = self.caller(context).await?;
         let selection = self.select(context, &caller, &mut arguments).await?;
-        let Some(index) = arguments.selected(&selection)? else {
-            return Ok(None);
+        let index = arguments.selected(&selection)?;
+        let visible = selection.manager.visible.iter().copied().filter(|&column| {
+            self.columns[column]
+                .cell
+                .click
+                .as_ref()
+                .is_some_and(|click| click.action.is_some())
+        });
+        let cell_columns = match index {
+            Some(index) if cell_actions => {
+                let display = Display::new(self, false);
+                let hidden = display.hidden_columns(context, &selection, index).await?;
+                let shown: Vec<_> = visible
+                    .filter(|column| !hidden.contains_key(column))
+                    .collect();
+                display
+                    .cell_targets(context, &selection, index, &shown)
+                    .await?
+                    .into_iter()
+                    .filter_map(|(column, target)| {
+                        matches!(target, CellTarget::Action).then_some(column)
+                    })
+                    .collect()
+            }
+            // A removed row can still report its action's result, so its cells keep their actions.
+            None if cell_actions => visible.collect(),
+            _ => Vec::new(),
         };
-        Ok(selection.row(index).map(|row| row.subject))
+        Ok(ActionRow {
+            subject: index
+                .and_then(|index| selection.row(index))
+                .map(|row| row.subject),
+            cell_columns,
+        })
     }
 
     fn has_editable_columns(&self) -> bool {
@@ -1611,7 +1752,7 @@ impl<A> Table<A> {
     where
         A: Send + Sync + 'static,
     {
-        if self.record_actions.is_empty() {
+        if self.record_actions.is_empty() && !self.has_cell_actions() {
             return;
         }
         let source = Arc::clone(self);
@@ -2343,6 +2484,8 @@ impl<A> Table<A> {
             && self.url.is_none()
             && self.record_actions.target.is_none()
             && (arguments.rendering || arguments.opening_url)
+            // A cell's URL replaces the row's view link.
+            && !(arguments.opening_url && arguments.column.is_some())
             && let Some(resource) = registered
             && let Some(page) = context.panel.resource_page(&resource.slug, "view")
             && matches!(page.route_kind, Some(Kind::View(_)))
@@ -2360,7 +2503,13 @@ impl<A> Table<A> {
             && self.relationship.is_some()
             && registered.is_some()
             && matches!(self.url, Some(RecordUrl::Fixed(_) | RecordUrl::Using(_)));
-        let subjects = if editing || actions || view.is_some() || scoped_record_url {
+        // Cell actions render in the row's action tree, and cell URLs keep the related record's
+        // view policy.
+        let cell_subjects = interactive
+            && ((!arguments.opening_url && self.has_cell_actions())
+                || self.cell_urls_need_subjects());
+        let subjects = if editing || actions || view.is_some() || scoped_record_url || cell_subjects
+        {
             Some(
                 Row::models(
                     context,
@@ -2721,6 +2870,9 @@ struct Arguments {
     cursor: Option<String>,
     per_page: Option<u64>,
     key: Option<String>,
+    /// The column whose cell URL `openRecord` opens instead of the row's.
+    #[serde(deserialize_with = "explicit_value")]
+    column: Option<Value>,
     reordering: bool,
     #[serde(skip)]
     reorder: Option<Reordering>,
@@ -2900,6 +3052,7 @@ impl Default for Arguments {
             cursor: None,
             per_page: None,
             key: None,
+            column: None,
             reordering: false,
             reorder: None,
             position_attributes: Vec::new(),
@@ -3076,12 +3229,29 @@ impl<A> Selection<A> {
         index: usize,
         position: Option<RowLoop>,
     ) -> Context {
+        self.row_context(context, index, position, None)
+    }
+
+    /// The layout context with the cell's own extra inputs, for its click settings.
+    fn cell_context(&self, context: &Context, index: usize, cell: &Cell) -> Context {
+        let inputs = self.inputs.get(cell.name.name).map(Vec::as_slice);
+        self.row_context(context, index, None, inputs)
+    }
+
+    fn row_context(
+        &self,
+        context: &Context,
+        index: usize,
+        position: Option<RowLoop>,
+        inputs: Option<&[AttributeName]>,
+    ) -> Context {
         let mut record = self.records.rows[index].clone();
         // Extra inputs belong only to the cell that requested them.
         if let Some(fields) = &self.list.fields {
-            record
-                .attributes
-                .retain(|name, _| fields.contains(name.as_str()));
+            record.attributes.retain(|name, _| {
+                fields.contains(name.as_str())
+                    || inputs.is_some_and(|inputs| inputs.iter().any(|input| input.name == name))
+            });
         }
         let mut here = context.clone();
         here.layout_row = Some(Arc::new(LayoutRow {
@@ -3089,6 +3259,13 @@ impl<A> Selection<A> {
             position: position.map(Arc::new),
         }));
         here
+    }
+
+    /// Whether the row has a subject, when the read loaded them.
+    fn has_subject(&self, index: usize) -> bool {
+        self.models
+            .as_ref()
+            .is_none_or(|models| models[index].is_some())
     }
 
     fn row(&self, index: usize) -> Option<Row> {
@@ -3167,6 +3344,112 @@ impl<'a, A> Display<'a, A> {
         Ok(Value::String(url))
     }
 
+    /// The columns that a row's layout hides, such as with a `hidden()` callback.
+    async fn hidden_columns(
+        &self,
+        context: &Context,
+        selection: &Selection<A>,
+        index: usize,
+    ) -> laravel::Result<BTreeMap<usize, Hidden>> {
+        if self.layout.is_empty() {
+            return Ok(BTreeMap::new());
+        }
+        let here = selection.layout_context(context, index, None);
+        Layout::hidden_columns(self.layout, &self.cells, &here).await
+    }
+
+    /// What clicking each of the row's shown `columns` does instead of the row's URL or action.
+    /// Editable cells keep their own click.
+    async fn cell_targets(
+        &self,
+        context: &Context,
+        selection: &Selection<A>,
+        index: usize,
+        columns: &[usize],
+    ) -> laravel::Result<Vec<(usize, CellTarget)>> {
+        let mut targets = Vec::new();
+        for &column in columns {
+            let cell = self.cells[column];
+            if cell.is_editable() {
+                continue;
+            }
+            if let Some(click) = &cell.click
+                && let Some(target) = click
+                    .target(&selection.cell_context(context, index, cell))
+                    .await?
+            {
+                targets.push((column, target));
+            }
+        }
+        Ok(targets)
+    }
+
+    /// Adds the `cellTargets` of a row's shown cells, with their actions rendered in the row's
+    /// action tree. Cells have no targets while records are reordered.
+    async fn render_cell_targets(
+        &self,
+        context: &Context,
+        selection: &Selection<A>,
+        index: usize,
+        row: Option<&Row>,
+        hidden: &BTreeMap<usize, Hidden>,
+        result: &mut Value,
+    ) -> laravel::Result<()> {
+        if self.reordering {
+            return Ok(());
+        }
+        let shown: Vec<_> = selection
+            .manager
+            .visible
+            .iter()
+            .copied()
+            .filter(|column| !hidden.contains_key(column))
+            .collect();
+        let mut targets = Map::new();
+        let mut actions = Vec::new();
+        for (column, target) in self.cell_targets(context, selection, index, &shown).await? {
+            let cell = self.cells[column];
+            let name = cell.name.name.to_owned();
+            match target {
+                CellTarget::Disabled => {
+                    targets.insert(name, json!({"clickDisabled": true}));
+                }
+                // A relationship table links only the rows the user may view, as its row URLs do.
+                CellTarget::Url { new_tab, .. }
+                    if !self.table.cell_urls_need_subjects() || selection.has_subject(index) =>
+                {
+                    let mut target = json!({"url": true});
+                    if new_tab {
+                        target["openUrlInNewTab"] = true.into();
+                    }
+                    targets.insert(name, target);
+                }
+                CellTarget::Url { .. } => {}
+                CellTarget::Action => {
+                    if row.is_some()
+                        && let Some(action) =
+                            cell.click.as_ref().and_then(|click| click.action.clone())
+                    {
+                        actions.push((name, action));
+                    }
+                }
+            }
+        }
+        if let Some(row) = row
+            && !actions.is_empty()
+        {
+            let key = selection.row_key(index);
+            let nodes = render_cell_actions(context, key, row.subject.clone(), actions).await?;
+            for (name, node) in nodes {
+                targets.insert(name, json!({"action": node}));
+            }
+        }
+        if !targets.is_empty() {
+            result["cellTargets"] = Value::Object(targets);
+        }
+        Ok(())
+    }
+
     async fn render_rows(
         &self,
         context: &Context,
@@ -3175,7 +3458,8 @@ impl<'a, A> Display<'a, A> {
         if self.cells.is_empty() {
             return Err(laravel::Error::msg("a table needs columns"));
         }
-        let needs_row = (!self.reordering && !self.actions.is_empty())
+        let needs_row = (!self.reordering
+            && (!self.actions.is_empty() || self.table.has_cell_actions()))
             || selection.manager.has_visible_editable_columns;
         let mut rows = Vec::with_capacity(selection.records.rows.len());
         for index in 0..selection.records.rows.len() {
@@ -3197,6 +3481,10 @@ impl<'a, A> Display<'a, A> {
         Ok(rows)
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "a row renders its cells, layout, click targets and actions in order"
+    )]
     async fn render_record(
         &self,
         context: &Context,
@@ -3275,6 +3563,15 @@ impl<'a, A> Display<'a, A> {
                 }
             }
         }
+        self.render_cell_targets(
+            context,
+            selection,
+            index,
+            row.as_ref(),
+            &hidden,
+            &mut result,
+        )
+        .await?;
         #[cfg(feature = "database")]
         if let Some(selectable) = row.as_ref().and_then(|row| row.selectable) {
             result["selectable"] = selectable.into();

@@ -989,6 +989,16 @@ tr.fi-ta-record:not([hidden]) {
     @apply relative z-1 w-fit;
 }
 
+/* A cell's own link or action, or content whose click must not reach the row. */
+.fi-ta-cell-target {
+    @apply relative z-1 block w-fit max-w-full;
+
+    /* An empty cell has nothing to name its button, so it leaves the click to the row. */
+    &:empty {
+        @apply hidden;
+    }
+}
+
 .fi-ta-text-has-badges {
     @apply flex flex-wrap items-center gap-1.5;
 }
@@ -1001,6 +1011,7 @@ tr.fi-ta-record:not([hidden]) {
 .fi-ta-header-cell-sort-btn,
 .fi-ta-record-collapse-btn,
 button.fi-ta-col,
+button.fi-ta-cell-target,
 .fi-pagination-item-btn {
     @apply rounded-fi p-0 text-start;
 
@@ -1020,6 +1031,11 @@ button.fi-ta-col,
     &[aria-disabled='true'] {
         cursor: default;
     }
+}
+
+/* As tall as its content, so it lines up with the other values in the row. */
+button.fi-ta-cell-target {
+    @apply min-h-0;
 }
 
 .fi-ta-selection-indicator {

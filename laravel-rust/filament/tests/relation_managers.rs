@@ -672,6 +672,59 @@ async fn view_pages_can_restore_inherited_managers_and_the_owner_specific_read_o
 }
 
 #[laravel::test]
+async fn view_pages_leave_out_writing_cell_actions_without_shifting_the_others()
+-> laravel::Result<()> {
+    let tasks = tasks();
+    let manager = RelationManager::new(Project::tasks)
+        .related_resource(&tasks)
+        .lazy_loaded(false)
+        .table(|table| {
+            table.columns([
+                TextColumn::new(Task::name).action(
+                    Action::new("rename").action(Method::write(|_, _: Value| async { Ok(()) })),
+                ),
+                TextColumn::new("summary")
+                    .state("Summary")
+                    .action(Action::new("peek").action(Method::new(
+                        |context: Context, _: Value| async move {
+                            Ok(format!("Peek {}", context.subject::<Task>()?.unwrap().name))
+                        },
+                    ))),
+            ])
+        });
+    let projects = projects()
+        .relations([("tasks", manager)])
+        .pages([("view", ViewRecord::route("/{record}"))]);
+    let app = app(projects, tasks);
+    app.scope(seed).await?;
+    let table = "relation-tasks.tasks";
+    let records = app
+        .post(PAGE)
+        .acting_as(&editor())
+        .json(common::call(table, "getRecords", json!({}), json!({})))
+        .await
+        .assert_ok()
+        .json();
+    let targets = &records["result"]["records"][0]["cellTargets"];
+    assert!(targets.get("name").is_none(), "{targets}");
+    assert_eq!(
+        targets["summary"]["action"]["key"],
+        common::record_action_component(table, "11", "peek")
+    );
+    let run = |action| {
+        app.post(PAGE)
+            .acting_as(&editor())
+            .json(row_action(table, "11", action))
+    };
+    run("peek")
+        .await
+        .assert_ok()
+        .assert_json_path("result", "Peek Review");
+    run("rename").await.assert_not_found();
+    Ok(())
+}
+
+#[laravel::test]
 #[expect(
     clippy::too_many_lines,
     reason = "the test pages through the duplicate links in both directions"
@@ -1223,10 +1276,14 @@ async fn a_polymorphic_owner_shows_sorts_and_searches_only_its_own_links() -> la
     let app = panel_app(Panel::new("admin").resources([posts]).resources([tags]));
     app.scope(async || {
         for owners in ["posts", "videos"] {
-            db::table(owners).insert(values! {id: 1, name: owners}).await?;
+            db::table(owners)
+                .insert(values! {id: 1, name: owners})
+                .await?;
         }
         for (id, name) in [(5, "Five"), (6, "Six")] {
-            db::table("tags").insert(values! {id: id, name: name}).await?;
+            db::table("tags")
+                .insert(values! {id: id, name: name})
+                .await?;
         }
         // Video #1's links come first, so a query that ignored the owner type would read them.
         for (taggable_type, tag_id, note) in [

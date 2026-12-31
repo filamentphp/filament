@@ -166,6 +166,51 @@ func recordActionsConformancePage() *filament.Page {
 	))
 }
 
+func cellTargetsConformancePage() *filament.Page {
+	changeStatus := actions.NewAction("changeStatus").RequiresConfirmation(true).
+		Action(filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (any, error) {
+			record, err := ctx.Subject[filament.Record]()
+			if err != nil {
+				return nil, err
+			}
+
+			return "Changed " + record.Attributes["number"].(string), nil
+		}))
+
+	return filament.NewPage("cell-targets").Content(filament.NewSchema(
+		tables.NewTable().Key("orders").
+			Columns(
+				tables.NewTextColumn("number"),
+				tables.NewTextColumn("customer").
+					URL(func(_ *filament.Context, record filament.Record) (string, error) {
+						customer, _ := record.Attributes["customer"].(string)
+						if customer == "" {
+							return "", nil
+						}
+
+						return "/customers/" + customer, nil
+					}).
+					OpenURLInNewTab(true),
+				tables.NewTextColumn("status").
+					Hidden(func(_ *filament.Context, record *filament.Record) (bool, error) {
+						return record != nil && record.Key == "o2", nil
+					}).
+					Action(changeStatus),
+				tables.NewTextColumn("notes").URL("/notes").DisabledClick(true),
+				tables.NewTextColumn("secret").URL("/secret").Toggleable(true).ToggledHiddenByDefault(true),
+			).
+			Records(func(*filament.Context, filament.ListOptions) ([]filament.Record, error) {
+				return []filament.Record{
+					{Key: "o1", Attributes: map[string]any{"number": "1001", "customer": "Ada", "status": "Open", "notes": "Rush", "secret": "x"}},
+					{Key: "o2", Attributes: map[string]any{"number": "1002", "customer": nil, "status": "Paid", "notes": "None", "secret": "y"}},
+				}, nil
+			}).
+			RecordURL(func(_ *filament.Context, record filament.Record) (string, error) {
+				return "/orders/" + record.Key.(string), nil
+			}),
+	))
+}
+
 func tableLayoutConformancePage() *filament.Page {
 	return filament.NewPage("table-layout").Content(filament.NewSchema(
 		tables.NewTable().Key("projects").ColumnManager(true).Columns(

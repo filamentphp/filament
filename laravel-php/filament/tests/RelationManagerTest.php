@@ -277,6 +277,26 @@ it('resolves read actions against current links and rejects writes on the view p
     $run('11')->assertNotFound();
 });
 
+it('leaves out writing cell actions on a view manager without shifting the others', function (): void {
+    $this->projects->relations(['tasks' => RelationManager::make('tasks')->relatedResource($this->tasks)->lazyLoaded(false)
+        ->table(static fn (Table $table): Table => $table->columns([
+            TextColumn::make('name')->action(Action::make('rename')->action(static fn (): string => 'Renamed')),
+            TextColumn::make('summary')->state(static fn (): string => 'Summary')->action(Action::make('peek')->action(Method::make(static fn (Task $record): string => "Peek {$record->name}"))),
+        ]))]);
+    $this->panel->register();
+    $key = 'relation-tasks.tasks.recordActions-' . bin2hex('11');
+    $this->postJson('/app/projects/1', ['component' => 'relation-tasks.tasks', 'method' => 'getRecords'])->assertOk()
+        ->assertJsonMissingPath('result.records.0.cellTargets.name')
+        ->assertJsonPath('result.records.0.cellTargets.summary.action.key', "{$key}.peek");
+    $run = fn (string $action) => $this->postJson('/app/projects/1', [
+        'component' => "{$key}.{$action}",
+        'method' => 'action',
+        'table' => ['component' => 'relation-tasks.tasks', 'key' => '11'],
+    ]);
+    $run('peek')->assertOk()->assertJsonPath('result', 'Peek Review');
+    $run('rename')->assertNotFound();
+});
+
 it('limits nested modal actions to reads on a view manager', function (): void {
     $this->projects->relations(['tasks' => RelationManager::make('tasks')->relatedResource($this->tasks)
         ->table(static fn (Table $table): Table => $table->recordActions([

@@ -55,7 +55,7 @@ func (f *fieldSettings) fromPivotAttribute(attributeCase HasAttribute, attribute
 	f.fromAttribute(attributeCase, attribute)
 }
 
-func (c *ColumnBase[Self]) fromPivotAttribute(attributeCase HasAttribute, attribute *Attribute) {
+func (c *columnCore[Self]) fromPivotAttribute(attributeCase HasAttribute, attribute *Attribute) {
 	if _, editable := any(c.self).(editableColumn); editable {
 		panic("filament: edit pivot attributes with an edit action that allows them")
 	}

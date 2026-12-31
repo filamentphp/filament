@@ -667,6 +667,32 @@ func TestRelationManagersKeepNestedModalWritesOutOfReadOnlyViewPages(t *testing.
 	client.PostJSON(path, request).AssertOK().AssertJSONPath("result.result", 1)
 }
 
+func TestRelationManagersLeaveWritingCellActionsOutOfReadOnlyViewPagesWithoutShiftingOthers(t *testing.T) {
+	projects, tasks := relationResources()
+	rename := actions.NewAction("rename").Action(filament.NewWriteMethod(func(*filament.Context, struct{}) (string, error) {
+		return "Renamed", nil
+	}))
+	peek := actions.NewAction("peek").Action(filament.NewMethod(func(ctx *filament.Context, _ struct{}) (string, error) {
+		task, err := ctx.Subject[relationTask]()
+		if err != nil {
+			return "", err
+		}
+		return "Peek " + task.Name, nil
+	}))
+	manager := filament.NewRelationManager[relationProject, relationTask]("tasks").Key("work").RelatedResource(tasks).
+		Table(func(table *tables.Table) *tables.Table {
+			return table.Columns(tables.NewTextColumn("name").Action(rename), tables.NewTextColumn("project_id").Action(peek))
+		})
+	projects.Relations(manager).Pages(map[string]*filament.Page{"view": filament.NewViewRecord("/{record}")})
+	client, _ := relationClient(t, filament.NewPanel("app").Resources(projects, tasks))
+	const path = "/app/projects/1"
+	client.PostJSON(path, call("relation-work.tasks", "getRecords", nil, nil)).AssertOK().
+		AssertJSONMissingPath("result.records.0.cellTargets.name").
+		AssertJSONPath("result.records.0.cellTargets.project_id.action.key", fmt.Sprintf("relation-work.tasks.recordActions-%x.peek", "11"))
+	client.PostJSON(path, relationAction("relation-work.tasks", "11", "peek")).AssertOK().AssertJSONPath("result", "Peek Review")
+	client.PostJSON(path, relationAction("relation-work.tasks", "11", "rename")).AssertNotFound()
+}
+
 func TestRelationManagersDisableBulkActionsAndReorderingOnlyForLinkKeys(t *testing.T) {
 	projects, tasks := relationResources()
 	archive := actions.NewAction("archive").RecordHandler(func(_ context.Context, task *relationTask) (int64, error) {

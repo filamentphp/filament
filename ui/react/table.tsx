@@ -1463,7 +1463,8 @@ function TableRow({
     loading: boolean
     before: boolean
     showActions: boolean
-    open: () => void
+    /** Opens the row's URL, or a cell's when given its column name. */
+    open: (column?: string, newTab?: boolean) => void
     beginSave: () => () => void
     replace: (
         row: TableProps['records'][number] | null,
@@ -1574,6 +1575,11 @@ function TableRow({
         cells[first].type !== 'checkbox-column'
             ? `${id}-cell`
             : undefined
+    const activateRow = clickable
+        ? (element: HTMLElement) =>
+              hasRecordUrl ? open() : trigger.current?.(element)
+        : undefined
+
     const link = clickable && (
         <ButtonRoot
             className="fi-ta-col"
@@ -1582,9 +1588,7 @@ function TableRow({
                 .join(' ')}
             disabled={loading}
             focusableWhenDisabled
-            onClick={(event) =>
-                hasRecordUrl ? open() : trigger.current?.(event.currentTarget)
-            }
+            onClick={(event) => activateRow?.(event.currentTarget)}
         >
             <span id={`${id}-open`} className="fi-sr-only">
                 {label}:
@@ -1599,6 +1603,64 @@ function TableRow({
         const { name, label: heading } = table.columns[index]
         const cell = cells[index]
         if (layout.isList && !isVisible(cell)) return null
+        const listed = reordering ? undefined : record.cellTargets?.[name]
+        // An action hidden for this record leaves the cell to the row.
+        const target =
+            listed && 'action' in listed && !isVisible(listed.action)
+                ? undefined
+                : listed
+        const action = target && 'action' in target ? target.action : undefined
+        const url = target && 'url' in target ? target : undefined
+        const content = (
+            <CellContext
+                value={{
+                    name,
+                    save,
+                    edit,
+                    busy: busy || loading,
+                    label: t('filament-tables::table.columns.editable.label', {
+                        column: heading || name,
+                        record: labelSuffix,
+                    }),
+                    target: !!(url || action),
+                    activateRow: target ? undefined : activateRow,
+                }}
+            >
+                <Schema schema={[cell]} unwrapped />
+            </CellContext>
+        )
+        // One button per cell, raised above the row's, so the two are never nested.
+        const control = url ? (
+            <ButtonRoot
+                className="fi-ta-cell-target"
+                disabled={loading}
+                focusableWhenDisabled
+                onClick={() => open(name, url.openUrlInNewTab)}
+            >
+                {content}
+            </ButtonRoot>
+        ) : action ? (
+            <TableActionScope
+                table={{ component: componentKey, key, ...selection }}
+                refresh={refresh}
+            >
+                <ButtonScope
+                    value={{
+                        componentKey: action.key,
+                        content,
+                        className: 'fi-ta-cell-target',
+                        shortcutsDisabled: !focused,
+                        busy: loading,
+                    }}
+                >
+                    <Schema schema={[action]} unwrapped />
+                </ButtonScope>
+            </TableActionScope>
+        ) : target ? (
+            <span className="fi-ta-cell-target">{content}</span>
+        ) : (
+            content
+        )
         return (
             <>
                 {layout.isList && heading && (
@@ -1614,23 +1676,7 @@ function TableRow({
                     className="fi-ta-col"
                     id={index === first ? cellId : undefined}
                 >
-                    <CellContext
-                        value={{
-                            name,
-                            save,
-                            edit,
-                            busy: busy || loading,
-                            label: t(
-                                'filament-tables::table.columns.editable.label',
-                                {
-                                    column: heading || name,
-                                    record: labelSuffix,
-                                },
-                            ),
-                        }}
-                    >
-                        <Schema schema={[cell]} unwrapped />
-                    </CellContext>
+                    {control}
                 </div>
             </>
         )
@@ -2504,6 +2550,8 @@ export function Table({
         next: Selection,
         {
             key,
+            column,
+            newTab = false,
             reloading = false,
             change,
             activeTab = table.activeTab,
@@ -2511,6 +2559,9 @@ export function Table({
             debounce,
         }: {
             key?: string
+            /** Opens this column's cell URL instead of the row's. */
+            column?: string
+            newTab?: boolean
             reloading?: boolean
             change?: SelectionChange | { columnManager: ColumnState | null }
             activeTab?: string
@@ -2556,6 +2607,10 @@ export function Table({
         }
         const controller = new AbortController()
         request.current = controller
+        // A tab opened after the URL arrives would no longer count as the user's click.
+        const tab =
+            key !== undefined && newTab ? window.open('', '_blank') : null
+        if (tab) tab.opener = null
         automaticRead.current = reloading
         // A refresh must not interrupt a selection change or a server update to the draft.
         const protectRead =
@@ -2583,7 +2638,11 @@ export function Table({
         async function readPage() {
             signal.throwIfAborted()
             if (key !== undefined)
-                return read('openRecord', { ...next, key }, signal)
+                return read(
+                    'openRecord',
+                    { ...next, key, ...(column !== undefined && { column }) },
+                    signal,
+                )
             const readSignal = refreshing.current
                 ? AbortSignal.any([signal, AbortSignal.timeout(15000)])
                 : signal
@@ -2797,10 +2856,12 @@ export function Table({
             } else {
                 if (typeof result !== 'string' || !isSafeUrl(result))
                     throw new Error()
-                window.location.assign(result)
+                if (tab) tab.location.replace(new URL(result, document.baseURI))
+                else window.location.assign(result)
             }
             return true
         } catch (error) {
+            tab?.close()
             if (signal.aborted) return
             if (
                 (reloading || interrupted) &&
@@ -3352,7 +3413,13 @@ export function Table({
             selectionCell={selectionCell(record)}
             before={before}
             showActions={showActions}
-            open={() => void requestRecords(selection, { key: record.key })}
+            open={(column, newTab) =>
+                void requestRecords(selection, {
+                    key: record.key,
+                    column,
+                    newTab,
+                })
+            }
             beginSave={() => holdRefresh('save')}
             replace={(row, label, reload) => {
                 const moved =

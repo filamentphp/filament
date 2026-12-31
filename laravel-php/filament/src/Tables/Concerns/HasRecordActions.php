@@ -15,6 +15,7 @@ use Filament\Schemas\ResolvedComponent;
 use Filament\Schemas\Tree;
 use Filament\Size;
 use Filament\Subject\SubjectScope;
+use Filament\Tables\Columns\Column;
 use Filament\Tables\Enums\RecordActionsPosition;
 use Illuminate\Contracts\Support\Htmlable;
 use LogicException;
@@ -151,8 +152,7 @@ trait HasRecordActions
     {
         $here = $context->withSubjectScope($subject);
         $owner = $context->getResolvedComponent();
-        $root = ($owner->key ?? $this->getKey()) . '.recordActions-' . bin2hex($key);
-        $tree = new Tree($schema, $here, $here->state, $root, parent: $owner);
+        $tree = new Tree($schema, $here, $here->state, $this->getRowActionsRoot($context, $key), parent: $owner);
         $actions = $tree->render($here, $here->state, $owner);
         $isDefault = ! $this->hasRecordAction;
         $names = [];
@@ -191,9 +191,56 @@ trait HasRecordActions
         return $props;
     }
 
+    /**
+     * Renders the actions that a row's cells run, by column name, in the row's action tree.
+     *
+     * @param  array<string, Action>  $actions
+     * @return array<string, array<string, mixed>>
+     */
+    private function renderCellActions(Context $context, string $key, SubjectScope $subject, array $actions): array
+    {
+        $here = $context->withSubjectScope($subject);
+        $owner = $context->getResolvedComponent();
+        $root = $this->getRowActionsRoot($context, $key);
+        $tree = new Tree(array_values($actions), $here, $here->state, $root, parent: $owner);
+        // The tree leaves out actions that can't run here, such as writing actions in read-only relationships.
+        $nodes = array_column($tree->render($here, $here->state, $owner), null, 'key');
+
+        return array_filter(array_map(static fn (Action $action): ?array => $nodes["{$root}.{$action->getKey()}"] ?? null, $actions));
+    }
+
+    private function getRowActionsRoot(Context $context, string $key): string
+    {
+        return ($context->getResolvedComponent()->key ?? $this->getKey()) . '.recordActions-' . bin2hex($key);
+    }
+
     /** @return list<Action | ActionGroup> */
     public function getRecordActions(): array
     {
         return $this->recordActions;
+    }
+
+    /**
+     * The actions that columns run when their cells are clicked, by column name.
+     *
+     * @return array<string, Action>
+     *
+     * @internal
+     */
+    public function getCellActions(): array
+    {
+        return array_filter(array_map(static fn (Column $column): ?Action => $column->getAction(), $this->getColumns() ?? []));
+    }
+
+    /**
+     * The record actions and cell actions that share each row's action keys.
+     *
+     * @return list<Action | ActionGroup>
+     *
+     * @internal
+     */
+    public function getRowActions(): array
+    {
+        return [...$this->recordActions, ...array_values($this->getCellActions())];
     }
 }

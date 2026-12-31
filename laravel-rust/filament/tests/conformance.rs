@@ -511,6 +511,7 @@ fn fixture() -> Panel {
         tables::header(),
         tables::layout(),
         tables::record_actions(),
+        tables::cell_targets(),
         tables::approvals(),
         tables::filters(),
         tables::dates(),

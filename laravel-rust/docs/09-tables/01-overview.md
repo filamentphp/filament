@@ -948,6 +948,118 @@ The key is a string, including for numeric model keys. Validate untrusted destin
 
 Use `without_record_url()` on a page's table to disable a link inherited from the resource.
 
+## Making cells clickable
+
+When a cell is clicked, you may open a URL or run an action for its record. A cell's URL or action replaces the row's for that cell only.
+
+### Opening a URL from a cell
+
+To open a URL, use the `url()` method. Filament resolves the URL again when the user clicks the cell, after checking that the record is still in the table and the column is still shown. Return `None` to leave a record's cell without a link:
+
+```rust
+use filament::resources::Record;
+use filament::tables::TextColumn;
+
+use crate::models::Project;
+
+fn organization<A>() -> TextColumn<A> {
+    TextColumn::new("organization.slug")
+        .requires([Project::organization_id])
+        .url(|_, record: Record<String>| async move {
+            Ok(record
+                .attributes
+                .get("organization_id")
+                .and_then(|value| value.as_u64())
+                .map(|organization| format!("/admin/organizations/{organization}/edit")))
+        })
+}
+```
+
+Authorize the destination independently. Filament only opens relative and HTTP(S) URLs, but validate destinations that come from user input.
+
+<DynamicSetting language="rust" methods="url() open_url_in_new_tab()" expressions="none" />
+
+You may also open the URL in a new tab:
+
+```rust
+use filament::resources::Record;
+use filament::tables::TextColumn;
+
+fn website<A>() -> TextColumn<A> {
+    TextColumn::new("website")
+        .url(|_, record: Record<String>| async move {
+            Ok(record
+                .attributes
+                .get("website")
+                .and_then(|value| value.as_str())
+                .map(ToOwned::to_owned))
+        })
+        .open_url_in_new_tab(true)
+}
+```
+
+### Running an action from a cell
+
+To run an [action](../actions/overview) when a cell is clicked, pass it to the `action()` method. It runs for the cell's record, with the same authorization and modals as [record actions](actions). A `url()` takes precedence:
+
+```rust
+use filament::Context;
+use filament::actions::Action;
+use filament::forms::Select;
+use filament::schemas::Method;
+use filament::tables::TextColumn;
+use laravel::OrAbort;
+use serde::Deserialize;
+use serde_json::json;
+
+use crate::models::Project;
+
+#[derive(Deserialize)]
+struct StatusChange {
+    status: String,
+}
+
+fn status<A>() -> TextColumn<A> {
+    TextColumn::new(Project::status)
+        .action(Action::new("changeStatus")
+            .fill_form(|context: Context| async move {
+                let project = context.subject::<Project>()?.or_abort(404)?;
+
+                Ok(json!({ "status": project.status }))
+            })
+            .schema([Select::new("status")
+                .options([("open", "Open"), ("closed", "Closed")])
+                .required(true)])
+            .action(Method::write(|context, data: StatusChange| async move {
+                let mut project = (*context.subject::<Project>()?.or_abort(404)?).clone();
+
+                project.update().status(data.status).await?;
+
+                Ok(())
+            }))
+            .success_notification_title("Status updated"))
+}
+```
+
+Give each cell action a name that differs from the table's other actions.
+
+### Preventing cells from being clicked
+
+You may prevent a cell from being clicked by using the `disabled_click()` method. The cell then opens neither its own URL or action nor the row's:
+
+```rust
+use filament::tables::TextColumn;
+
+fn notes<A>() -> TextColumn<A> {
+    TextColumn::new("notes")
+        .disabled_click(true)
+}
+```
+
+<DynamicSetting language="rust" methods="disabled_click()" expressions="none" />
+
+Editable columns, such as the [checkbox column](checkbox-column), keep their own click and don't accept `url()`, `action()` or `disabled_click()`.
+
 ## Displaying records from a query
 
 With the `database` feature and a Laravel database driver, pass a model builder to `query()` to display records without registering a resource. Restrict the query to records the caller may see. Filament applies the table's searches, filters, sorting and pagination to that selection:

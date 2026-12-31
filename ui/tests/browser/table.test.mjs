@@ -5540,3 +5540,127 @@ test('table summaries read right to left in the table and in the stacked list', 
     expect(summaryBox.x + summaryBox.width).toBeLessThanOrEqual(390)
     await checkAccessibility(page)
 })
+
+test('a cell link or action replaces the row target for that cell and keeps both buttons reachable', async (context) => {
+    const action = 'orders.recordActions-6f31.changeStatus'
+    const text = (state) => ({ type: 'text-column', props: { state } })
+    const props = {
+        ...table.props,
+        columns: [
+            { name: 'customer', label: 'Customer', sortable: false },
+            { name: 'number', label: 'Number', sortable: false },
+            { name: 'status', label: 'Status', sortable: false },
+            { name: 'notes', label: 'Notes', sortable: false },
+            { name: 'priority', label: 'Priority', sortable: false },
+        ],
+        records: [
+            {
+                key: 'o1',
+                cells: [
+                    text('Ada'),
+                    text('1001'),
+                    text('Open'),
+                    text('Rush'),
+                    text('High'),
+                ],
+                cellTargets: {
+                    customer: { url: true, openUrlInNewTab: true },
+                    status: {
+                        action: {
+                            type: 'button',
+                            key: action,
+                            props: {
+                                label: 'Change status',
+                                action: { method: 'action', writing: true },
+                            },
+                        },
+                    },
+                    notes: { clickDisabled: true },
+                    priority: {
+                        action: {
+                            type: 'button',
+                            key: 'orders.recordActions-6f31.escalate',
+                            hidden: true,
+                        },
+                    },
+                },
+            },
+            {
+                key: 'o2',
+                cells: [
+                    text(null),
+                    text('1002'),
+                    text('Paid'),
+                    text('None'),
+                    text('Low'),
+                ],
+                cellTargets: { customer: { url: true } },
+            },
+        ],
+        filters: [],
+        total: 2,
+        paginationPageOptions: [],
+    }
+    const calls = []
+    const page = await schemaPage(
+        context,
+        [{ ...table, key: 'orders', props }],
+        (request) => {
+            calls.push([
+                request.method,
+                request.component,
+                request.arguments?.column ?? request.table?.key,
+            ])
+            if (request.method === 'openRecord')
+                return {
+                    result: request.arguments.column ? '#customer' : '#order',
+                }
+            if (request.method === 'getRecords') return { result: props }
+            return { result: 'Changed' }
+        },
+    )
+    const row = page.getByRole('button', {
+        name: 'Open record: Ada (o1)',
+        exact: true,
+    })
+    const customer = page.getByRole('button', { name: 'Ada', exact: true })
+    const status = page.getByRole('button', { name: 'Open', exact: true })
+    await expect(row).toBeEnabled()
+    await row.focus()
+    await page.keyboard.press('Tab')
+    await expect(customer).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(status).toBeFocused()
+
+    await page.context().route('http://filament.test/', (route) =>
+        route.fulfill({
+            contentType: 'text/html',
+            body: '<!doctype html><title>Customer</title>',
+        }),
+    )
+    const [tab] = await Promise.all([
+        page.waitForEvent('popup'),
+        customer.click(),
+    ])
+    await expect.poll(() => tab.url()).toMatch(/#customer$/)
+    expect(await tab.evaluate(() => window.opener)).toBeNull()
+    await expect(page).not.toHaveURL(/#/)
+
+    await status.click()
+    await expect.poll(() => calls.length).toBe(3)
+    await page.getByText('Rush').click()
+    // A cell whose action is hidden for the record is plain text under the row's button.
+    const plain = await page.getByText('High').boundingBox()
+    await page.mouse.click(
+        plain.x + plain.width / 2,
+        plain.y + plain.height / 2,
+    )
+    await expect(page).toHaveURL(/#order$/)
+    expect(calls).toEqual([
+        ['openRecord', 'orders', 'customer'],
+        ['action', action, 'o1'],
+        ['getRecords', 'orders', undefined],
+        ['openRecord', 'orders', undefined],
+    ])
+    await checkAccessibility(page)
+})
