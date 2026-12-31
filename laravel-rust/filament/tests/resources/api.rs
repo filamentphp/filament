@@ -268,7 +268,7 @@ fn project_api_panels() -> ApplicationBuilder {
             })
             .api(Api::new().only([Project::name]));
         providers.add(
-            panel("staff").path("work").resources([
+            panel("staff").path("work").resources(vec![
                 projects().api(|api: Api<Caller>| {
                     api.lists(["active"])
                         .only([Project::name, Project::status])
@@ -1993,7 +1993,7 @@ async fn api_requests_enforce_verification_and_preserve_policy_denials_and_failu
                     .can_access_panel(true)
                     .email_verification()
                     .api_middleware(Authenticate::via::<Tokens>())
-                    .resources([
+                    .resources(vec![
                         projects()
                             .api(Api::new().record(false))
                             .api(Api::new().only([]).without_only()),

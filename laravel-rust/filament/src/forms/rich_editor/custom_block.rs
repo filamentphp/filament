@@ -389,7 +389,7 @@ impl Registrations {
         &self,
         context: &Context,
         field: &ResolvedField,
-        content: &RichContent,
+        rich_content: &RichContent,
         document: &Value,
     ) -> laravel::Result<bool> {
         let mut submitted = settings(document).peekable();
@@ -414,7 +414,7 @@ impl Registrations {
             return Ok(true);
         }
 
-        let original = content.renderer(initial.await?).storage_array();
+        let original = rich_content.renderer(initial.await?).storage_array();
         for (id, config) in settings(&original) {
             if let Some(count) = unavailable.get_mut(&(id, comparison_value(config))) {
                 *count = count.saturating_sub(1);

@@ -3828,8 +3828,8 @@ impl InitialValues {
         let entry = &self.tree.entries[index];
         let field = entry.field().expect("validated field");
         let base = field.base();
-        if !(self.context.is_mounted() && self.context.from_dynamic_schema)
-            && !entry.from_dynamic_schema
+        if !(entry.from_dynamic_schema
+            || self.context.is_mounted() && self.context.from_dynamic_schema)
             && base.fill_using.is_none()
             && base.default.as_deref().and_then(Prop::value).is_some()
         {

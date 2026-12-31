@@ -1051,6 +1051,10 @@ pub struct CustomComponent {
 
 /// The settings of an action or action group node.
 #[derive(Clone, Debug, Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "the node's settings are independent"
+)]
 pub(crate) struct ActionNode {
     pub(crate) writes: bool,
     pub(crate) default_subject: Option<Subject>,

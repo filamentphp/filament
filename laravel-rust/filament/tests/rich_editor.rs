@@ -3,6 +3,7 @@
 mod common;
 
 use std::collections::BTreeMap;
+use std::fmt::Write;
 use std::io::Cursor;
 use std::iter::repeat_n;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -44,6 +45,10 @@ fn raw(html: &str) -> Value {
 }
 
 #[laravel::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "the test checks each label and attribute an editor receives"
+)]
 async fn editors_receive_ordered_labels_and_safe_attributes_but_not_render_values() {
     let provider = MentionProvider::new("@")
         .items(|_: Context| async { Ok([("8", "Ali"), ("0", "Ada"), ("00", "Salma")]) })
@@ -544,9 +549,11 @@ async fn contextual_rendering_only_links_resolved_mentions_once_per_exact_id() {
         ("@", "1"),
         ("!", "0"),
     ] {
-        html.push_str(&format!(
+        write!(
+            html,
             r#"<a href="/fake" data-type="mention" data-id="{id}" data-char="{trigger}">Fake</a>"#
-        ));
+        )
+        .unwrap();
     }
     let renderer = content.renderer(html);
     assert_eq!(renderer.to_text(), "@0#News@01@0@1!0");
@@ -735,7 +742,7 @@ async fn repeated_temporary_images_are_saved_once_after_validation_in_both_stora
             let request = common::submit(json!({"body":body,"title":"Forest"}));
             app.post(METHODS).header("x-member", "2").json(&request).await.assert_errors(&["body"]);
             app.post(METHODS).header("x-member", "1").json(common::submit(json!({"body":body}))).await.assert_errors(&["title"]);
-            assert!(disk.all_files("images").try_collect::<Vec<_>>().await.unwrap().is_empty());
+            assert!(disk.all_files("images").try_next().await.unwrap().is_none());
             for invalid in ["tmp:bad", "stage:bad", "bad id "] {
                 app.post(METHODS).header("x-member", "1").header("x-invalid", invalid).json(&request).await.assert_status(500);
             }
@@ -880,7 +887,7 @@ async fn modal_drafts_preview_each_distinct_permitted_permanent_image_once() {
 struct HeroBlock;
 
 impl RichContentCustomBlock for HeroBlock {
-    fn id(&self) -> &str {
+    fn id(&self) -> &'static str {
         "hero"
     }
 
@@ -912,7 +919,7 @@ impl RichContentCustomBlock for HeroBlock {
 struct PageBreak;
 
 impl RichContentCustomBlock for PageBreak {
-    fn id(&self) -> &str {
+    fn id(&self) -> &'static str {
         "page-break"
     }
 
@@ -930,7 +937,7 @@ async fn only_confirmation_dialogs_suppress_editing_and_the_condition_is_recheck
     struct EmptyForm;
 
     impl RichContentCustomBlock for EmptyForm {
-        fn id(&self) -> &str {
+        fn id(&self) -> &'static str {
             "empty"
         }
 
@@ -1239,7 +1246,7 @@ async fn submitting_repeated_blocks_checks_their_action_once_per_id() {
     struct QuoteBlock(Arc<AtomicUsize>);
 
     impl RichContentCustomBlock for QuoteBlock {
-        fn id(&self) -> &str {
+        fn id(&self) -> &'static str {
             "quote_block"
         }
 
@@ -1378,6 +1385,10 @@ async fn action_forms_trust_server_fills_and_defaults_but_not_mount_arguments() 
 }
 
 #[laravel::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "the test tries each kind of opening argument"
+)]
 async fn opening_arguments_cannot_select_existing_blocks_or_mentions_in_an_action_form() {
     for html in [
         r#"<div data-type="customBlock" data-id="archived"></div>"#,
@@ -1626,12 +1637,12 @@ async fn blocks_store_only_settings_and_render_only_registered_application_marku
         assert_eq!(renderer.to_array(), document);
         assert_eq!(renderer.to_text(), "");
         assert_eq!(calls.load(Ordering::Relaxed), 0);
-        let rendered = r#"<section class="hero"><h2>Offer: &quot;&lt;em&gt;Sale&lt;/em&gt; &amp; 夏</h2></section>"#;
-        assert_eq!(renderer.to_html(), rendered);
+        let expected = r#"<section class="hero"><h2>Offer: &quot;&lt;em&gt;Sale&lt;/em&gt; &amp; 夏</h2></section>"#;
+        assert_eq!(renderer.to_html(), expected);
         assert_eq!(calls.load(Ordering::Relaxed), 1);
         let disabled = renderer.custom_blocks(Vec::<HeroBlock>::new());
         assert_eq!(disabled.to_html(), "");
-        assert_eq!(disabled.without_custom_blocks().to_html(), rendered);
+        assert_eq!(disabled.without_custom_blocks().to_html(), expected);
         let unknown = RichContentRenderer::new(html);
         assert_eq!(unknown.to_array(), document);
         assert_eq!(unknown.to_html(), "");
@@ -1639,7 +1650,7 @@ async fn blocks_store_only_settings_and_render_only_registered_application_marku
             unknown
                 .custom_blocks([HeroBlock.data(json!({"prefix":"Offer: "}))])
                 .to_html(),
-            rendered
+            expected
         );
     }
 }
@@ -1656,7 +1667,7 @@ fn standalone_renderers_reject_invalid_block_registrations() {
     struct InvalidBlock;
 
     impl RichContentCustomBlock for InvalidBlock {
-        fn id(&self) -> &str {
+        fn id(&self) -> &'static str {
             " \n"
         }
     }
@@ -1845,7 +1856,7 @@ async fn the_default_image_tool_follows_the_policy_and_resolves_upload_permissio
             .save_uploaded_file_attachment_using(|_, _| async { Ok("7".to_owned()) })
     };
     let app = common::form_app(
-        Form::new("settings").schema([
+        Form::new("settings").schema(vec![
             editor("existing").without_save_uploaded_file_attachment_using(),
             editor("disabled").file_attachments(move |_: Context| {
                 count.fetch_add(1, Ordering::Relaxed);
@@ -3005,7 +3016,7 @@ async fn one_field_can_override_shared_storage_without_changing_its_siblings() {
     let content = RichContent::new().json(true).link_protocols(["https"]);
     let submitted = Submitted::default();
     let app = common::form_app(
-        submitted.form().schema([
+        submitted.form().schema(vec![
             RichEditor::new("html").json(false).rich_content(&content),
             RichEditor::new("html").key("alternate").hidden(true),
             RichEditor::new("document")

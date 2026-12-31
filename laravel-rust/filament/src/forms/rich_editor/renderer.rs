@@ -434,6 +434,10 @@ impl<'a> Format<'a> {
     }
 
     // Both storage formats pass through the same schema. Never pass through a node's attributes.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the schema handles each allowed child node in one place"
+    )]
     fn children(&self, kind: &str, source: &[Value], depth: usize) -> Vec<Value> {
         let mut nodes = Vec::new();
         if depth >= MAX_DEPTH {
@@ -556,6 +560,10 @@ impl<'a> Format<'a> {
         nodes
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the schema handles each allowed block in one place"
+    )]
     fn block(&self, name: &str, attrs: &Value, source: &[Value], depth: usize) -> Option<Value> {
         let mut node = json!({"type":name});
         match name {
@@ -742,6 +750,10 @@ impl<'a> Format<'a> {
         }
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the renderer writes each node type in one place"
+    )]
     fn render(
         &self,
         node: &Value,

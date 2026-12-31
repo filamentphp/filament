@@ -221,7 +221,7 @@ impl<M: Model> CreateAction<M> {
         resource
             .with_explicit_parent(
                 self.parent_key.is_some(),
-                self.execute(Some(resource), context, input),
+                Box::pin(self.execute(Some(resource), context, input)),
             )
             .await
     }

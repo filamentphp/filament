@@ -2083,6 +2083,11 @@ impl Action {
 
     /// Resolves an embedded writing action for a field's default actions. Call this with
     /// the current context on every request so an unavailable action can't be opened or applied.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the action validates its parent form, doesn't write, has no modal
+    /// or can't be configured, or when its availability or confirmation can't be resolved.
     pub async fn action_form_modal(&self, context: &Context) -> laravel::Result<ActionFormModal> {
         if self.lifecycle.validate_parent {
             return Err(laravel::Error::msg(
@@ -3051,6 +3056,10 @@ impl fmt::Debug for ActionHost {
 }
 
 impl From<Action> for Component {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the conversion moves each of the action's settings onto its node"
+    )]
     fn from(mut action: Action) -> Self {
         action.component.action_node().writes = matches!(&action.operation, Some(Operation::Call(method, _)) if method.mode.writes())
             || matches!(action.operation, Some(Operation::Submit(_)))

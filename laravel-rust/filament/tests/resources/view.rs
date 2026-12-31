@@ -348,7 +348,7 @@ async fn view_pages_recheck_access_for_every_action() -> laravel::Result<()> {
 #[laravel::test]
 async fn view_pages_respect_explicit_row_urls_actions_and_opt_out() -> laravel::Result<()> {
     let projects = projects().pages([("view", ViewRecord::route("/{record}"))]);
-    let page = Page::new("details").content([
+    let page = Page::new("details").content(vec![
         projects.get_table().key("linked").record_url("/elsewhere"),
         projects.get_table().key("disabled").without_record_url(),
         projects

@@ -160,6 +160,10 @@ fn picker_app(panel: Panel, form: Form) -> Application {
 }
 
 #[laravel::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "the test follows one picker through its pages, searches and filters"
+)]
 async fn a_picker_keeps_choices_across_pages_searches_and_filters_and_rechecks_each_link() {
     let case = fixture();
     let picker = &case["picker"];
@@ -290,6 +294,10 @@ async fn a_picker_keeps_choices_across_pages_searches_and_filters_and_rechecks_e
 }
 
 #[laravel::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "the test follows one picker through each of its choices"
+)]
 async fn a_resource_picker_replaces_one_choice_without_enabling_the_tables_actions() {
     let users = Resource::<User, Viewer>::new(User::query)
         .authorize_edit_using(|_: &Viewer, _: &User| -> bool { panic!("read-only table") })
@@ -404,6 +412,10 @@ async fn a_resource_picker_replaces_one_choice_without_enabling_the_tables_actio
 }
 
 #[laravel::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "the test checks each picker against the same choices"
+)]
 async fn pickers_using_ordinary_options_reject_disabled_choices_and_another_fields_token() {
     let allowed = Arc::new(AtomicBool::new(true));
     let current = allowed.clone();
@@ -429,7 +441,7 @@ async fn pickers_using_ordinary_options_reject_disabled_choices_and_another_fiel
     };
     let app = picker_app(
         Panel::new("admin"),
-        Form::new("settings").schema([
+        Form::new("settings").schema(vec![
             field("first"),
             field("second"),
             field("third").disabled(true),

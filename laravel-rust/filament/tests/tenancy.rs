@@ -5737,7 +5737,7 @@ async fn scopes_resource_tables_to_the_current_tenant_unless_the_resource_opts_o
         .slug("catalogue")
         .scope_to_tenant(false)
         .table(table);
-    let page = Page::new("projects").content([
+    let page = Page::new("projects").content(vec![
         projects.get_table(),
         sponsored.get_table(),
         shared.get_table(),

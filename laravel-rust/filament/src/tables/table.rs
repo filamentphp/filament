@@ -2243,6 +2243,10 @@ impl<A> Table<A> {
     }
 
     #[cfg(feature = "database")]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the load queries, filters, groups and paginates the records in order"
+    )]
     async fn load<M: Model + Serialize>(
         &self,
         context: &Context,

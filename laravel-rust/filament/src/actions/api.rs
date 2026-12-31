@@ -636,8 +636,8 @@ impl<F, A: Send + Sync + 'static, M: Model + Serialize, Args, R: Send + 'static>
                                     let Some(rules) = &required else {
                                         return Ok(None);
                                     };
-                                    if !rules.has_input_condition()
-                                        && !(rules.reviewer_applies()
+                                    if !(rules.has_input_condition()
+                                        || rules.reviewer_applies()
                                             && approved.is_none()
                                             && record.is_some())
                                     {

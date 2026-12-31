@@ -2455,7 +2455,7 @@ fn rich_editor_attachments() -> Page {
 struct HeroBlock;
 
 impl RichContentCustomBlock for HeroBlock {
-    fn id(&self) -> &str {
+    fn id(&self) -> &'static str {
         "hero"
     }
 
@@ -2486,7 +2486,7 @@ impl RichContentCustomBlock for HeroBlock {
 struct DividerBlock;
 
 impl RichContentCustomBlock for DividerBlock {
-    fn id(&self) -> &str {
+    fn id(&self) -> &'static str {
         "divider"
     }
 
@@ -6152,7 +6152,7 @@ fn navigation() -> Panel {
             NavigationGroup::new("Settings").icon(Heroicon::OutlinedCog6Tooth),
             NavigationGroup::new("Content"),
         ])
-        .pages([
+        .pages(vec![
             Page::new("site-settings")
                 .navigation_group("Settings")
                 .navigation_icon("heroicon-o-cog-6-tooth")

@@ -103,7 +103,7 @@ impl<A> Table<A> {
         let mut groups = None;
         let mut in_header = false;
         if let Some(group) = summaries.group() {
-            let window = GroupWindow::Page(ordered.summary_page(page));
+            let window = GroupWindow::Page(Box::new(ordered.summary_page(page)));
             let (calculated, _) = summaries.groups(&which, window).await?;
             let records: Vec<_> = page
                 .records

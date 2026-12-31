@@ -2948,6 +2948,10 @@ async fn reads_recheck_the_additional_record_and_return_its_current_value() -> l
 }
 
 #[laravel::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "the test checks each read and its history entry"
+)]
 async fn reads_and_history_distinguish_denied_pages_from_policy_failures() -> laravel::Result<()> {
     let advisor = Advisor::default();
     let access = Arc::new(AtomicU16::new(200));

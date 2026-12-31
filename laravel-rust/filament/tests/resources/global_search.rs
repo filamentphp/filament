@@ -237,7 +237,7 @@ async fn checks_page_and_edit_access_including_custom_links() -> laravel::Result
         Panel::new("staff")
             .global_search_debounce(Duration::ZERO)
             .without_global_search_debounce()
-            .resources([projects(), links, editors, reports])
+            .resources(vec![projects(), links, editors, reports])
             .pages([
                 Page::new("dashboard"),
                 Page::new("reports").authorize_access(|context: Context| async move {

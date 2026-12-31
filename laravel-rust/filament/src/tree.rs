@@ -3202,6 +3202,10 @@ fn push(entries: &mut Vec<Entry>, mut entry: Entry) -> usize {
     index
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "the walk resolves each kind of schema entry in one place"
+)]
 fn walk<'f>(
     entries: &'f mut Vec<Entry>,
     children: &'f Children<'_>,

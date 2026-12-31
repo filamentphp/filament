@@ -1442,7 +1442,7 @@ async fn filter_triggers_start_with_the_default_icon_button_and_skip_unused_call
     let filtered = || table().filters([TextFilter::new("name")]);
     let app = common::app([Panel::new("admin")
         .middleware(common::request_locale)
-        .pages([Page::new("settings").content([
+        .pages([Page::new("settings").content(vec![
             filtered()
                 .key("custom")
                 .filters_trigger_action(|action| action),

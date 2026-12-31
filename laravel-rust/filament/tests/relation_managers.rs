@@ -157,6 +157,10 @@ fn row_action(table: &str, key: &str, action: &str) -> Value {
 }
 
 #[laravel::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "the test checks each policy on each page"
+)]
 async fn lazy_managers_recheck_both_policies_and_only_offer_reads_on_view() -> laravel::Result<()> {
     static OWNER: AtomicBool = AtomicBool::new(true);
     static CHILD: AtomicBool = AtomicBool::new(true);
@@ -288,6 +292,10 @@ async fn lazy_managers_recheck_both_policies_and_only_offer_reads_on_view() -> l
 }
 
 #[laravel::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "the test checks each owner's filters on each page"
+)]
 async fn filters_are_private_to_each_owner_and_related_pages_use_the_same_scope()
 -> laravel::Result<()> {
     let case = fixture();
@@ -664,6 +672,10 @@ async fn view_pages_can_restore_inherited_managers_and_the_owner_specific_read_o
 }
 
 #[laravel::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "the test pages through the duplicate links in both directions"
+)]
 async fn duplicate_links_have_stable_keys_forward_and_backward_and_keep_the_child_subject()
 -> laravel::Result<()> {
     for mode in [
@@ -1015,7 +1027,7 @@ async fn a_task_that_appears_once_shows_its_first_links_role() -> laravel::Resul
         .await
         .assert_ok()
         .assert_inertia();
-    let mut shown = roles(&page.prop("page.schema.0.props.records").unwrap());
+    let mut shown = roles(page.prop("page.schema.0.props.records").unwrap());
     shown.sort_by(|first, second| first.0.cmp(&second.0));
     assert_eq!(
         shown,
@@ -1028,6 +1040,10 @@ async fn a_task_that_appears_once_shows_its_first_links_role() -> laravel::Resul
 }
 
 #[laravel::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "the test edits each duplicate link in turn"
+)]
 async fn a_duplicate_row_edits_its_own_links_role_and_an_ambiguous_link_is_refused()
 -> laravel::Result<()> {
     let edit = EditAction::<Task>::new()
@@ -1246,12 +1262,12 @@ async fn a_polymorphic_owner_shows_sorts_and_searches_only_its_own_links() -> la
         .assert_ok()
         .assert_dont_see("video")
         .assert_inertia();
-    let mut shown = roles(&page.prop("page.schema.0.props.records").unwrap());
+    let mut shown = roles(page.prop("page.schema.0.props.records").unwrap());
     shown.sort_by(|first, second| first.0.cmp(&second.0));
     assert_eq!(shown, [note("5", "b post"), note("6", "a post")]);
     let sorted = read(json!({"sort":"pivot.note", "direction":"asc"})).await;
     assert_eq!(sorted, [note("6", "a post"), note("5", "b post")]);
-    assert!(read(json!({"search":"video"})).await.is_empty());
+    assert_eq!(read(json!({"search":"video"})).await, []);
     assert_eq!(read(json!({"search":"b post"})).await, [note("5", "b post")]);
     Ok(())
 }

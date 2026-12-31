@@ -327,6 +327,10 @@ pub(super) fn sanitize(
     output
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "the sanitizer handles each allowed element in one place"
+)]
 fn sanitize_children(
     parent: NodeRef<'_, Node>,
     settings: &RichContent,

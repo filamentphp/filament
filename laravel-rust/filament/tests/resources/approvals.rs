@@ -3234,6 +3234,10 @@ async fn the_inbox_lists_pending_requests_and_decides_them_with_the_same_checks(
 }
 
 #[laravel::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "the test follows one request through both nested resources"
+)]
 async fn the_inbox_lists_a_nested_resources_requests_only_under_their_parent_record() {
     async fn refund(_: &User, mut order: ShopOrder, input: Value) -> laravel::Result<()> {
         let amount: i64 = input["amount"].as_str().or_abort(422)?.parse()?;

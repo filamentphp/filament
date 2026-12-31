@@ -291,7 +291,7 @@ async fn records_respect_denied_named_sorts_and_the_inherited_allowlist() {
         );
         Ok(vec![Record::new(order, [("budget", json!(30))])])
     };
-    let page = Page::new("settings").content([
+    let page = Page::new("settings").content(vec![
         projects.get_table().without_query().records(records),
         projects
             .get_table_for_list("limited")
@@ -344,7 +344,7 @@ async fn records_respect_denied_named_sorts_and_the_inherited_allowlist() {
 #[laravel::test]
 async fn data_sources_answer_the_shared_data_requests() {
     let fixture = fixture();
-    let panel = Panel::new("admin").pages([]).resources([
+    let panel = Panel::new("admin").pages([]).resources(vec![
         projects(),
         scoped().slug("archive").data_source(true),
         scoped()

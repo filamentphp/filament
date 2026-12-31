@@ -51,9 +51,7 @@ impl<A> RangeSettings<A> {
         // Minimal differences add the prefix and suffix to each end.
         let affix = |ends: Vec<String>| -> Vec<String> {
             let fixed = |rule: &Option<Rule<A, String>>| {
-                rule.as_ref()
-                    .map(|rule| (rule.0)(access))
-                    .unwrap_or_default()
+                rule.as_ref().map_or_default(|rule| (rule.0)(access))
             };
             let (prefix, suffix) = (fixed(&formatting.prefix), fixed(&formatting.suffix));
             ends.into_iter()

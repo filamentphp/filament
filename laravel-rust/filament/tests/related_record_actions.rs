@@ -1021,12 +1021,12 @@ async fn link(team: u64, member: u64, role: &str) -> laravel::Result<()> {
     Ok(())
 }
 
-fn input(values: Value) -> serde_json::Map<String, Value> {
+fn input(values: &Value) -> serde_json::Map<String, Value> {
     values.as_object().unwrap().clone()
 }
 
 fn with_pivot(name: &str, values: &Value) -> serde_json::Map<String, Value> {
-    let mut input = input(json!({"name": name}));
+    let mut input = input(&json!({"name": name}));
     for (key, value) in values.as_object().unwrap() {
         input.insert(format!("pivot.{key}"), value.clone());
     }
@@ -1335,6 +1335,10 @@ async fn a_direct_role_stays_out_when_its_field_is_hidden_or_disabled() {
 }
 
 #[laravel::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "the test checks the role for each caller"
+)]
 async fn a_role_is_hidden_or_locked_for_a_caller_who_may_not_see_or_change_it() {
     for user in [8, 9] {
         let hidden = user == 8;
@@ -1487,7 +1491,7 @@ async fn a_role_field_needs_a_related_action_that_allows_the_role_on_a_many_to_m
                 .relationship(Team::reports, |_| async { Team::find_or_fail(7).await })
                 .allow_pivot_attributes([MembershipAttribute::Role])
                 .schema([TextInput::new(Member::name)])
-                .run_standalone(&context, input(json!({"name":"Bea"})))
+                .run_standalone(&context, input(&json!({"name":"Bea"})))
                 .await;
             assert!(reports.unwrap_err().to_string().contains("many-to-many"));
             Ok(())
@@ -1505,11 +1509,11 @@ async fn a_role_field_needs_a_related_action_that_allows_the_role_on_a_many_to_m
             .json(common::call("run", "action", json!({}), json!({})))
             .await
             .assert_ok();
-        let data = input(json!({"recordId":[member.id.to_string()], "pivot.role":"manager"}));
+        let data = input(&json!({"recordId":[member.id.to_string()], "pivot.role":"manager"}));
         let attached = attach.run(&teams, &editor(1), 7, data).await;
         assert!(attached.unwrap_err().to_string().contains(unlisted));
         assert_eq!(db::table("members").pluck::<String>("name").await?, ["Ada"]);
-        assert!(links().await?.is_empty());
+        assert_eq!(links().await?, []);
         Ok::<_, laravel::Error>(())
     })
     .await

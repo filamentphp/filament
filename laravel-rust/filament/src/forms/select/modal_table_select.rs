@@ -69,7 +69,7 @@ impl ModalTableSelect {
     #[must_use]
     pub fn new(name: impl Into<FieldName>) -> Self {
         let mut select = Select::new(name);
-        select.field.kind = "modalTableSelect".to_owned();
+        "modalTableSelect".clone_into(&mut select.field.kind);
         Self {
             select,
             table: None,
