@@ -10,10 +10,7 @@ use std::panic::catch_unwind;
 use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use std::sync::{Arc, Mutex};
 
-use filament::actions::{
-    Action, ActionReceipts, Approval, ApprovalContext, ApprovalRounds, Approvals, EditAction,
-    ResultContext,
-};
+use filament::actions::{Action, Approval, ApprovalContext, Approvals, EditAction, ResultContext};
 use filament::agents::{Agent, AgentContext, ResourceTools, Tasks, View};
 use filament::collaboration::Discussion;
 use filament::expression::{state, when};
@@ -1078,14 +1075,6 @@ async fn a_task_runs_a_selected_registered_action_once_after_confirmation() -> l
     })
     .await?;
     let case = &fixture.cases["task"];
-    fixture
-        .app
-        .scope(async || {
-            db::default_connection()?
-                .transaction(ActionReceipts::migrate)
-                .await
-        })
-        .await?;
     let _fake = fixture
         .app
         .scope(async || {
@@ -1207,9 +1196,6 @@ async fn a_confirmation_stays_visible_and_stoppable_after_a_record_change_hides_
     let _fake = fixture
         .app
         .scope(async || {
-            db::default_connection()?
-                .transaction(ActionReceipts::migrate)
-                .await?;
             Ok::<_, laravel::Error>(
                 ai::fake()
                     .prevent_stray_prompts()
@@ -1285,9 +1271,6 @@ async fn a_requested_action_is_confirmed_or_declined_from_the_inbox() -> laravel
         let _fake = fixture
             .app
             .scope(async || {
-                db::default_connection()?
-                    .transaction(ActionReceipts::migrate)
-                    .await?;
                 Ok::<_, laravel::Error>(
                     ai::fake()
                         .prevent_stray_prompts()
@@ -1374,9 +1357,6 @@ async fn an_action_disabled_while_claiming_its_receipt_is_recorded_as_a_failure(
     let _fake = fixture
         .app
         .scope(async || {
-            db::default_connection()?
-                .transaction(ActionReceipts::migrate)
-                .await?;
             Ok::<_, laravel::Error>(
                 ai::fake()
                     .prevent_stray_prompts()
@@ -1433,9 +1413,6 @@ async fn a_task_awaiting_review_reaches_the_inbox_only_once_the_round_is_decided
     let _fake = fixture
         .app
         .scope(async || {
-            let connection = db::default_connection()?;
-            connection.transaction(ApprovalRounds::migrate).await?;
-            connection.transaction(ActionReceipts::migrate).await?;
             Ok::<_, laravel::Error>(ai::fake().prevent_stray_prompts().script::<General>([
                 Reply::call("requestAction", fixture.cases["task"]["sync"].clone()),
             ]))
@@ -1541,9 +1518,6 @@ async fn a_task_losing_direct_permission_during_the_receipt_claim_cannot_bypass_
     let _fake = fixture
         .app
         .scope(async || {
-            let connection = db::default_connection()?;
-            connection.transaction(ApprovalRounds::migrate).await?;
-            connection.transaction(ActionReceipts::migrate).await?;
             Ok::<_, laravel::Error>(ai::fake().prevent_stray_prompts().script::<General>([
                 Reply::call("requestAction", fixture.cases["task"]["sync"].clone()),
             ]))
@@ -1647,9 +1621,6 @@ async fn a_task_stores_a_confirmed_proposal_on_the_requesters_behalf_for_someone
     let _fake = fixture
         .app
         .scope(async || {
-            let connection = db::default_connection()?;
-            connection.transaction(ApprovalRounds::migrate).await?;
-            connection.transaction(ActionReceipts::migrate).await?;
             Ok::<_, laravel::Error>(
                 ai::fake()
                     .prevent_stray_prompts()
@@ -1835,9 +1806,6 @@ async fn a_task_runs_a_reviewer_applied_action_directly_when_the_requester_may_s
     let _fake = fixture
         .app
         .scope(async || {
-            let connection = db::default_connection()?;
-            connection.transaction(ApprovalRounds::migrate).await?;
-            connection.transaction(ActionReceipts::migrate).await?;
             Ok::<_, laravel::Error>(
                 ai::fake()
                     .prevent_stray_prompts()
@@ -1911,8 +1879,6 @@ async fn a_task_reports_a_proposal_the_record_already_matches_as_stale() -> lara
     let _fake = fixture
         .app
         .scope(async || {
-            let connection = db::default_connection()?;
-            connection.transaction(ApprovalRounds::migrate).await?;
             Ok::<_, laravel::Error>(
                 ai::fake()
                     .prevent_stray_prompts()
@@ -1997,9 +1963,6 @@ async fn a_task_marks_the_requester_run_approval_request_it_makes() -> laravel::
     let _fake = fixture
         .app
         .scope(async || {
-            let connection = db::default_connection()?;
-            connection.transaction(ApprovalRounds::migrate).await?;
-            connection.transaction(ActionReceipts::migrate).await?;
             Ok::<_, laravel::Error>(ai::fake().prevent_stray_prompts().script::<General>([
                 Reply::call("requestAction", fixture.cases["task"]["sync"].clone()),
             ]))
@@ -2074,9 +2037,6 @@ async fn a_worker_rechecks_result_access_before_resuming_the_sdk() -> laravel::R
     let _fake = fixture
         .app
         .scope(async || {
-            db::default_connection()?
-                .transaction(ActionReceipts::migrate)
-                .await?;
             Ok::<_, laravel::Error>(
                 ai::fake()
                     .prevent_stray_prompts()
@@ -2220,9 +2180,6 @@ async fn a_task_does_not_invoke_a_handler_with_a_twice_transformed_input() -> la
     let _fake = fixture
         .app
         .scope(async || {
-            db::default_connection()?
-                .transaction(ActionReceipts::migrate)
-                .await?;
             Ok::<_, laravel::Error>(ai::fake().prevent_stray_prompts().script::<General>([
                 Reply::call(
                     "requestAction",
