@@ -677,6 +677,7 @@ func TestRelationManagersLeaveWritingCellActionsOutOfReadOnlyViewPagesWithoutShi
 		if err != nil {
 			return "", err
 		}
+
 		return "Peek " + task.Name, nil
 	}))
 	manager := filament.NewRelationManager[relationProject, relationTask]("tasks").Key("work").RelatedResource(tasks).

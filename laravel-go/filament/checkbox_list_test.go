@@ -164,7 +164,11 @@ func addRoles(t *testing.T, client *laraveltest.Client, start, count int, allowe
 
 func memberLinks(t *testing.T, client *laraveltest.Client) map[int64]string {
 	t.Helper()
-	rows, err := db.Table("checkbox_member_roles").WhereEq("member_id", 1).Get[struct {
+	member, err := model.Query[checkboxMember]().OrderBy("id").First(client.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := db.Table("checkbox_member_roles").WhereEq("member_id", member.ID).Get[struct {
 		RoleID int64
 		Source *string
 	}](client.Context())

@@ -224,6 +224,7 @@ func (c *CheckboxList) Relationship[Parent, Related any, V string | func(*filame
 				return errors.New("filament: the relationship modifier must use the related model")
 			}
 		}
+
 		return nil
 	}
 	load := func(ctx *filament.Context, lookup optionLookup) ([]SelectOption, error) {
@@ -261,7 +262,7 @@ func (c *CheckboxList) Relationship[Parent, Related any, V string | func(*filame
 		return options.([]SelectOption), nil
 	}
 	c.optionsError = nil
-	c.optionList.options = filament.NewSelectOptionsProp(func(ctx *filament.Context) ([]SelectOption, error) {
+	c.options = filament.NewSelectOptionsProp(func(ctx *filament.Context) ([]SelectOption, error) {
 		options, err := c.relationshipList(ctx)
 		if options == nil {
 			options = []SelectOption{}

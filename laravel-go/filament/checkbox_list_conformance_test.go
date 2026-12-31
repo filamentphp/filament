@@ -95,9 +95,18 @@ func conformanceMemberRoles() *filament.Page {
 			if err != nil || len(rows) == 0 {
 				return "No links", err
 			}
+			members, err := model.Query[conformanceMember]().OrderBy("id").Get(ctx)
+			if err != nil {
+				return "", err
+			}
+			// Rolled-back inserts can leave gaps, so the fixture displays members in creation order.
+			memberKeys := make(map[int64]int, len(members))
+			for index, member := range members {
+				memberKeys[member.ID] = index + 1
+			}
 			listed := make([]string, len(rows))
 			for index, row := range rows {
-				listed[index] = fmt.Sprintf("%d/%d: %s", row.MemberID, row.RoleID, row.Source)
+				listed[index] = fmt.Sprintf("%d/%d: %s", memberKeys[row.MemberID], row.RoleID, row.Source)
 			}
 
 			return strings.Join(listed, ", "), nil

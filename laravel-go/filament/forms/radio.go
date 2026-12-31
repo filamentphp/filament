@@ -29,7 +29,7 @@ var _ filament.Field = (*Radio)(nil)
 func NewRadio(name string) *Radio {
 	field := &Radio{stateName: name}
 	field.FieldBase = filament.NewFieldBase(field, "radio", name)
-	field.optionList.self = field
+	field.self = field
 	fields.DescribeInputUsing(field, field.jsonSchema, nil, func() bool { return field.defaultFills })
 
 	return field
