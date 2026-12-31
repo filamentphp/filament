@@ -228,6 +228,8 @@ ImportColumn::make('is_visible')
 
 `numeric(decimalPlaces: 0)` rounds to a whole number and returns a float. Use `integer()` to return a PHP integer instead. It rounds decimal values halfway between two integers away from zero. If the value uses scientific notation or the rounded result is outside PHP's integer range, the row fails before `resolveRecord()` runs.
 
+Both `numeric()` and `integer()` keep the sign of negative numbers written in an accounting format, such as `($1,250.50)` or `1,250.50-`.
+
 > [!WARNING]
 > `numeric()` can lose precision for large values. Leave identifiers as strings if you need to preserve leading zeros or values outside PHP's integer range. Neither cast can recover digits already rounded by spreadsheet software.
 
