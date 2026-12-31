@@ -240,7 +240,7 @@ class MethodController
 
             $notifications ??= Notification::pull($request);
 
-            if ($notifications) {
+            if ($notifications !== []) {
                 $response['notifications'] = $notifications;
             }
 

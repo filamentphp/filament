@@ -549,7 +549,7 @@ class Resource
 
                 $declared[$name] = true;
 
-                if ($provider) {
+                if ($provider !== []) {
                     $original = $provider[$name] ?? throw new LogicException("Unknown data source attribute [{$name}].");
                     $case = $original->getAttributeCase();
 
@@ -835,7 +835,7 @@ class Resource
         $related = array_filter($attributes, static fn (Attribute $attribute): bool => str_contains($attribute->getName(), '.')
             && ! array_key_exists(Str::before($attribute->getName(), '.'), $preloaded));
 
-        if (! $related) {
+        if ($related === []) {
             return;
         }
 

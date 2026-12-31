@@ -537,7 +537,7 @@ trait TestsTables
             }
         }
 
-        return $this->requestTableRecords($table, ['columnSearches' => $terms ? (object) $terms : null]);
+        return $this->requestTableRecords($table, ['columnSearches' => $terms !== [] ? (object) $terms : null]);
     }
 
     public function sortTable(?string $name = null, ?string $direction = null): static

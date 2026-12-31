@@ -186,7 +186,7 @@ trait CanSearchRecords
             $callback = $column->getSearchQuery();
             $targets = $callback === null ? array_filter($column->getSearchColumns(), $allowed) : [$this->searchCallback($context, $callback, $column)];
 
-            if (! $targets) {
+            if ($targets === []) {
                 continue;
             }
 

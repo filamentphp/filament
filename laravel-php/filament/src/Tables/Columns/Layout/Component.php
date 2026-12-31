@@ -83,7 +83,7 @@ abstract class Component
         return [
             ...$this->getLayoutProps($context, $table, $record, $rowLoop),
             ...$this->getProps($context, $table, $parameters),
-            ...$attributes ? ['extraAttributes' => $attributes] : [],
+            ...$attributes !== [] ? ['extraAttributes' => $attributes] : [],
             ...$this->isCollapsible ? ['collapsed' => $context->evaluateBoolean($this->isCollapsed, $table, parameters: $parameters)] : [],
         ];
     }

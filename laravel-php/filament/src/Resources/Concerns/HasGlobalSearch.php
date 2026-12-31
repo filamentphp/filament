@@ -389,7 +389,7 @@ trait HasGlobalSearch
             $readable = $this->visibleAttributes($row, $collections);
             $visible = array_filter($matcher->global, static fn (string | Closure $name): bool => is_string($name) && (isset($record->attributes[$name]) || isset($readable[$name])));
 
-            if (! $visible) {
+            if ($visible === []) {
                 continue;
             }
 

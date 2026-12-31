@@ -415,7 +415,7 @@ class Conversations
 
         $origin = $thread['origin'];
         $prompt = $input['question'];
-        $read = $reads ? new ReadContext($reads) : null;
+        $read = $reads !== [] ? new ReadContext($reads) : null;
 
         if (isset($row)) {
             // The SDK can persist even a failed turn. Never resume an unverified extension of the history.
@@ -450,8 +450,8 @@ class Conversations
                 }
             }
 
-            $suggest = $targets ? new SuggestChange($targets) : null;
-            $edit = $editable ? new SuggestChange($editable, edit: true) : null;
+            $suggest = $targets !== [] ? new SuggestChange($targets) : null;
+            $edit = $editable !== [] ? new SuggestChange($editable, edit: true) : null;
             $show = ! $thread['readers'] && $source->views ? new ShowView($source->views) : null;
             $agent = clone app($source->agent->getAgent());
 
@@ -544,7 +544,7 @@ class Conversations
             }
         }
 
-        return $editable ? $result + ['edits' => $editable] : $result;
+        return $editable !== [] ? $result + ['edits' => $editable] : $result;
     }
 
     /** @param ViewRequest $request */

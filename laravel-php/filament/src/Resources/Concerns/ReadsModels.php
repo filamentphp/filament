@@ -885,7 +885,7 @@ trait ReadsModels
             }
         }
 
-        return $values ? [$path => $values] : [];
+        return $values !== [] ? [$path => $values] : [];
     }
 
     private static function modelKey(Model $record, bool $useLinkKey = false): int | string
