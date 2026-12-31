@@ -91,7 +91,8 @@ func (linkMember) PendingEditors(query *model.Builder[linkMember]) *model.Builde
 }
 
 func (m *linkMember) Updating(context.Context, db.Values) error {
-	if m.ID == 5 {
+	// Only the seeded veto fixture rejects updates, not newly created members that reuse its key.
+	if m.ID == 5 && m.Name == "Eva" {
 		return filament.ErrActionFailed
 	}
 

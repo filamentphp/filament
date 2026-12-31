@@ -486,6 +486,12 @@ func TestTenantCreateUsingReceivesTheTenantColumnAndCannotClaimAnotherTenantsRec
 			if err := db.Table("tenant_projects").Insert(client.Context(), cases.Projects...); err != nil {
 				t.Fatal(err)
 			}
+			// Explicit fixture keys do not advance PostgreSQL's sequence for the later create.
+			if db.From(client.Context()).Dialect() == db.Postgres {
+				if _, err := db.Exec(client.Context(), "select setval(pg_get_serial_sequence('tenant_projects', 'id'), (select max(id) from tenant_projects))"); err != nil {
+					t.Fatal(err)
+				}
+			}
 			methods := client.Get("/app/1/projects").AssertOK().Prop[string]("page.methodsUrl")
 			post := client.WithHeader("X-Filament-Form", "project")
 
