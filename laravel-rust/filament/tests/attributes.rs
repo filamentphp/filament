@@ -661,8 +661,8 @@ async fn enum_presentation_overrides_use_each_raw_item_and_can_suppress_the_defa
     assert_eq!(
         cells[1]["props"],
         json!({"state": null, "badge": true, "items": [
-            {"state": 0, "color": "gray", "icon": "check"},
-            {"state": false, "color": "gray", "icon": "check"},
+            {"state": "0", "color": "gray", "icon": "check"},
+            {"state": "false", "color": "gray", "icon": "check"},
             {"state": "sent", "color": "info", "icon": "check"},
         ]})
     );

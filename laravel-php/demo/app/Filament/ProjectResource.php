@@ -3,7 +3,6 @@
 namespace App\Filament;
 
 use App\Actions\RenameProject;
-use DateTimeInterface;
 use Filament\Actions\Action;
 use Filament\Forms\Components\TextInput;
 use Filament\Heroicon;
@@ -35,7 +34,7 @@ class ProjectResource extends Resource
     {
         return $table->columns([
             TextColumn::make('name')->sortable(),
-            TextColumn::make('updated_at')->label('Last updated')->formatStateUsing(static fn (DateTimeInterface $state): string => $state->format('M j, Y')),
+            TextColumn::make('updated_at')->label('Last updated')->since()->dateTimeTooltip(),
         ])->defaultSort('name')->emptyState(static fn (EmptyState $emptyState): EmptyState => $emptyState
             ->heading('No saved project yet')
             ->icon(Heroicon::OutlinedFolderOpen)

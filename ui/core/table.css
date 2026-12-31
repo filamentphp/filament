@@ -999,12 +999,51 @@ tr.fi-ta-record:not([hidden]) {
     }
 }
 
-.fi-ta-text-has-badges {
-    @apply flex flex-wrap items-center gap-1.5;
+.fi-ta-text {
+    /* Digits line up down the column. */
+    font-variant-numeric: tabular-nums;
+
+    /* Text stays under the row's link, so clicking it opens the row. */
+    &,
+    & .fi-ta-text-item {
+        position: static;
+    }
+
+    /* Controls inside the value sit above the row's link, so pressing them never opens the row. */
+    & :is(a, button, [tabindex]) {
+        @apply relative z-1;
+    }
+
+    /* Like the text, badges and the list message stay on one line until the column wraps. */
+    &:not(.fi-wrapped) {
+        & .fi-ta-text-list-limited-message {
+            @apply whitespace-nowrap;
+        }
+
+        &.fi-ta-text-has-badges ul {
+            @apply flex-nowrap;
+        }
+    }
 }
 
-.fi-ta-text-item > .fi-icon-before {
-    @apply me-1.5 inline-block align-middle;
+.fi-ta-text-description {
+    @apply text-fi-tight text-fi-muted block;
+
+    text-wrap: pretty;
+}
+
+.fi-ta-text-description-above {
+    @apply mb-1;
+}
+
+.fi-ta-text-description-below {
+    @apply mt-1;
+}
+
+.fi-ta-placeholder {
+    @apply whitespace-nowrap;
+
+    color: var(--fi-placeholder-color);
 }
 
 .fi-ta-bulk-results > button,

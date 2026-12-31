@@ -10,10 +10,8 @@ use filament::schemas::{EmptyState, Inbox, Timeline};
 use filament::tables::TextColumn;
 use filament::{Heroicon, History, Page, Panel};
 use laravel::session::Session;
-use laravel::time::Timestamp;
 use laravel::validation::InvalidInput;
 use serde::Deserialize;
-use serde_json::json;
 
 use crate::models::{Project, User};
 
@@ -126,10 +124,8 @@ fn projects() -> Resource<Project, Session> {
                     TextColumn::new(Project::name).sortable(true),
                     TextColumn::new(Project::updated_at)
                         .label("Last updated")
-                        .format_state_using(|_, state| async move {
-                            let updated: Timestamp = serde_json::from_value(state)?;
-                            Ok(json!(updated.strftime("%b %-d, %Y").to_string()))
-                        }),
+                        .since()
+                        .date_time_tooltip(),
                 ])
                 .default_sort(Project::name)
                 .empty_state(|_, empty_state: EmptyState| async move {

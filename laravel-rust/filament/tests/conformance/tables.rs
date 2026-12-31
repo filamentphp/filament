@@ -14,8 +14,12 @@ use filament::tables::{
     HeaderActionsPosition, Heading, Pagination, Panel, RecordActionsPosition, Split, Stack, Table,
     TextColumn, Toolbar, ToolbarActions,
 };
-use filament::{Attribute, Attributes, Color, Context, HasLabel, Page};
+use filament::{
+    Attribute, Attributes, Color, Context, FontFamily, FontWeight, HasLabel, IconPosition, Page,
+    TextSize,
+};
 use laravel::pagination::Paginator;
+use laravel::str::Str;
 use laravel::validation::Rule;
 use laravel::{Enum, OrAbort};
 use serde::de::IgnoredAny;
@@ -608,4 +612,107 @@ pub(super) fn page() -> Page {
         .record_url(
             |_, record: Record<String>| async move { Ok(format!("/projects/{}", record.key)) },
         )])
+}
+
+pub(super) fn text_columns() -> Page {
+    Page::new("text-columns").content([Table::new()
+        .key("invoices")
+        .columns([
+            TextColumn::new("number")
+                .copyable(true)
+                .copy_message("Number copied")
+                .font_family(FontFamily::Mono)
+                .weight(FontWeight::Medium),
+            TextColumn::new("customer")
+                .requires(["email"])
+                .description(|context: Context| async move {
+                    let record = context.column_record().expect("the row");
+                    Ok(record.attributes["email"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_owned())
+                })
+                .placeholder("Guest"),
+            TextColumn::new("total").money("eur").money_divide_by(100),
+            TextColumn::new("due_at")
+                .date()
+                .date_time_tooltip()
+                .date_time_tooltip_format("%Y-%m-%d %H:%M")
+                .timezone("America/New_York"),
+            TextColumn::new("notes")
+                .limit(10)
+                .wrap(true)
+                .line_clamp(2)
+                .placeholder("No notes"),
+            TextColumn::new("tags")
+                .separator(",")
+                .badge(true)
+                .list_with_line_breaks(true)
+                .limit_list(1)
+                .expandable_limited_list(true)
+                .color(|context: Context| async move {
+                    Ok(if context.column_state() == "urgent" {
+                        Color::Danger
+                    } else {
+                        Color::Gray
+                    })
+                }),
+            TextColumn::new("lines").bulleted(true).limit_list(1),
+            TextColumn::new("status")
+                .format_state_using(|_, state: Value| async move {
+                    Ok(state.as_str().unwrap_or_default().upper_first())
+                })
+                .copyable(true)
+                .copyable_state(|context: Context| async move {
+                    Ok(format!(
+                        "#{}",
+                        context.column_state().as_str().unwrap_or_default()
+                    ))
+                }),
+            TextColumn::new("summary").markdown(true),
+            TextColumn::new("reference")
+                .state("A42")
+                .icon("heroicon-o-check")
+                .icon_color(Color::Success)
+                .icon_position(IconPosition::After)
+                .size(TextSize::Large)
+                .tooltip("Reference")
+                .description_above("Draft")
+                .description_above("Internal")
+                .description("Reviewed"),
+        ])
+        .records(|_, _| async {
+            Ok(vec![
+                Record::new(
+                    "inv-1".to_owned(),
+                    [
+                        ("number", json!("INV-1")),
+                        ("customer", json!("Northwind")),
+                        ("email", json!("billing@northwind.test")),
+                        ("total", json!(123_456)),
+                        ("due_at", json!("2026-03-04 05:06:07")),
+                        ("notes", json!("The quick brown fox jumps")),
+                        ("tags", json!("urgent,net30")),
+                        ("lines", json!(["Design", "Hosting"])),
+                        ("status", json!("draft")),
+                        ("summary", json!("**Bold**")),
+                    ],
+                ),
+                Record::new(
+                    "inv-2".to_owned(),
+                    [
+                        ("number", json!("INV-2")),
+                        ("customer", Value::Null),
+                        ("email", json!("guest@example.test")),
+                        ("total", json!(0)),
+                        ("due_at", Value::Null),
+                        ("notes", json!("   ")),
+                        ("tags", Value::Null),
+                        ("lines", json!([])),
+                        ("status", json!("paid")),
+                        ("summary", Value::Null),
+                    ],
+                ),
+            ])
+        })])
 }

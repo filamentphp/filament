@@ -59,6 +59,7 @@
 @import './presence.css' layer(filament.components);
 @import './schema-icon.css' layer(filament.components);
 @import './image.css' layer(filament.components);
+@import './text-values.css' layer(filament.components);
 @import './entry.css' layer(filament.components);
 @import './icon-entry.css' layer(filament.components);
 @import './prose.css' layer(filament.components);

@@ -12,7 +12,7 @@ use filament::resources::filters::{Filter, QueryBuilder};
 use filament::resources::{Record, Resource};
 use filament::schemas::{Section, Timeline};
 use filament::tables::TextColumn;
-use filament::{Attribute, Attributes, Context, Page, Subject};
+use filament::{Attribute, Attributes, Context, FontWeight, Page, Subject};
 use laravel::db::Builder;
 use laravel::numeric::Decimal;
 use laravel::time::civil::Date;
@@ -187,14 +187,11 @@ pub fn resource_and_page() -> (Arc<Resource<Product, User>>, Page) {
                     .heading("Product inventory")
                     .description("Review prices and stock levels.")
                     .columns([
-                        TextColumn::new(Product::name).sortable(true),
-                        TextColumn::from_attribute(ProductAttribute::Price).format_state_using(
-                            |_, state| async move {
-                                let price: Decimal = serde_json::from_value(state)?;
-                                Ok(json!(format!("£{price:.2}")))
-                            },
-                        ),
-                        TextColumn::from_attribute(ProductAttribute::Stock),
+                        TextColumn::new(Product::name)
+                            .sortable(true)
+                            .weight(FontWeight::Medium),
+                        TextColumn::from_attribute(ProductAttribute::Price).money("GBP"),
+                        TextColumn::from_attribute(ProductAttribute::Stock).numeric(),
                         TextColumn::new(Product::published_at)
                             .label("Publishing date")
                             .format_state_using(|_, state| async move {

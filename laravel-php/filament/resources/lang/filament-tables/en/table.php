@@ -99,6 +99,14 @@ return [
             'saving' => 'Saving…',
             'unavailable' => 'This record has changed or is no longer available. Refresh the page to continue.',
         ],
+        'text' => [
+            'actions' => [
+                'collapse_list' => 'Show :count less',
+                'expand_list' => 'Show :count more',
+            ],
+            'more_list_items' => 'and :count more',
+            'remaining_list_items' => ':count more',
+        ],
     ],
     'default_model_label' => 'record',
     'default_plural_model_label' => 'records',

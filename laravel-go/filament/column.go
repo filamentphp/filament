@@ -21,8 +21,10 @@ type Column interface {
 	Props(ctx *Context, state any) (map[string]any, error)
 }
 
+// itemColumn builds its own cell from the state, such as a text column that
+// formats each item of a list. The table checks every displayed state.
 type itemColumn interface {
-	ItemProps(ctx *Context, state any, formatted bool, options []SelectOption) (map[string]any, error)
+	CellProps(ctx *Context, state any, options []SelectOption) (map[string]any, error)
 }
 
 // ColumnState returns the unformatted value in a column callback, or the
@@ -30,6 +32,20 @@ type itemColumn interface {
 // value for Disabled, Authorize, tooltips and attributes, and the submitted
 // value for update hooks.
 func (c *Context) ColumnState() any { return cloneValue(c.where.columnState) }
+
+// ColumnRecord returns the row a column's cell displays in its presentation
+// callbacks, with the attributes the column reads, or a zero Record
+// elsewhere. Use [ColumnBase.Requires] to read other attributes of a
+// resource's model.
+func (c *Context) ColumnRecord() Record {
+	if c.where.columnRecord == nil {
+		return Record{}
+	}
+	record := *c.where.columnRecord
+	record.Attributes, _ = cloneValue(record.Attributes).(map[string]any)
+
+	return record
+}
 
 type columnSettings struct {
 	*Attribute
@@ -39,6 +55,9 @@ type columnSettings struct {
 	toggledHiddenByDefault Prop[bool]
 	state                  func(*Context, Record) (any, error)
 	stateCallback          bool
+	fallback               func(*Context, Record) (any, error)
+	fallbackCallback       bool
+	placeholder            Prop[string]
 	format                 func(*Context, any) (any, error)
 	requires               Prop[[]string]
 	aggregate              *columnAggregate
@@ -264,21 +283,50 @@ func (c *columnCore[Self]) WithoutSplitIndividualSearchTerms() Self {
 // State replaces the binding with a fixed value or a callback on the projected record.
 func (c *columnCore[Self]) State(state any) Self {
 	c.settings.aggregate = nil
-	callback, ok := state.(func(*Context, Record) (any, error))
-	c.settings.stateCallback = ok
-	if ok {
-		if callback == nil {
-			panic("filament: expected a column state callback, not nil")
-		}
-		c.settings.state = callback
-	} else {
-		if !validColumnState(c.self, state) {
-			panic("filament: column state must be scalar, nil or a record callback")
-		}
-		c.settings.state = func(*Context, Record) (any, error) { return state, nil }
-	}
+	c.settings.state, c.settings.stateCallback = columnStateSetting(c.self, state, "state")
 
 	return c.self
+}
+
+// Default displays a fixed value, or a callback's value for the projected
+// record, when the record's value is nil, blank text or an empty list.
+// Sorting, searching and filtering still use the record's value.
+func (c *columnCore[Self]) Default(state any) Self {
+	c.settings.fallback, c.settings.fallbackCallback = columnStateSetting(c.self, state, "default")
+
+	return c.self
+}
+
+// Placeholder sets the text shown while the cell has no value, without
+// changing it. Blank text shows none.
+func (c *columnCore[Self]) Placeholder[V string | func(ctx *Context) (string, error) | Expression[string]](placeholder V) Self {
+	c.settings.placeholder = NewProp[string](placeholder)
+
+	return c.self
+}
+
+// ColumnValueContext returns a copy of ctx whose [Context.ColumnState]
+// returns value, for presentation callbacks that run for one item of a list.
+func (c *columnCore[Self]) ColumnValueContext(ctx *Context, value any) *Context {
+	scope := *ctx
+	scope.where.columnState = value
+
+	return &scope
+}
+
+func columnStateSetting(column, state any, name string) (func(*Context, Record) (any, error), bool) {
+	if callback, ok := state.(func(*Context, Record) (any, error)); ok {
+		if callback == nil {
+			panic("filament: expected a column " + name + " callback, not nil")
+		}
+
+		return callback, true
+	}
+	if !validColumnState(column, state) {
+		panic("filament: column " + name + " must be scalar, nil or a record callback")
+	}
+
+	return func(*Context, Record) (any, error) { return state, nil }, false
 }
 
 // Requires adds readable inputs to this column's record only.
@@ -447,80 +495,82 @@ func (c *columnSettings) cell(ctx *Context, column Column, record Record, option
 			return wireNode{}, err
 		}
 	}
-	here := *ctx
-	here.where.columnState = state
-	if presenter, ok := column.(itemColumn); ok {
-		props, err := column.Props(here.Clone(), state)
-		if err != nil {
+	if c.fallback != nil && blank(state) {
+		if state, err = c.fallback(ctx.Clone(), record); err != nil {
 			return wireNode{}, err
 		}
-		list := reflect.ValueOf(state)
-		if list.Kind() == reflect.Slice || list.Kind() == reflect.Array {
-			items := make([]map[string]any, 0, list.Len())
-			for index := range list.Len() {
-				value := list.Index(index).Interface()
-				if blank(value) {
-					continue
-				}
-				item, err := c.item(&here, presenter, value, options)
-				if err != nil {
-					return wireNode{}, err
-				}
-				items = append(items, item)
-			}
-			props["state"], props["items"] = nil, items
-		} else {
-			item, err := c.item(&here, presenter, state, options)
+	}
+	here := *ctx
+	here.where.columnState = state
+	here.where.columnRecord = &record
+	var props map[string]any
+	presenter, presents := column.(itemColumn)
+	if presents {
+		if props, err = presenter.CellProps(here.Clone(), state, options); err != nil {
+			return wireNode{}, err
+		}
+		if err := checkCellStates(column, props); err != nil {
+			return wireNode{}, err
+		}
+	} else {
+		if c.format != nil {
+			state, err = c.format(here.Clone(), cloneValue(state))
 			if err != nil {
 				return wireNode{}, err
 			}
-			maps.Copy(props, item)
 		}
-
-		return wireNode{Type: c.kind, Props: props}, nil
-	}
-	if c.format != nil {
-		state, err = c.format(here.Clone(), cloneValue(state))
+		state = columnDisplayValue(state)
+		wireState, ok := columnWireState(column, state)
+		if !ok {
+			return wireNode{}, errors.New("filament: table cells must display a scalar or nil")
+		}
+		extra, err := column.Props(here.Clone(), state)
 		if err != nil {
 			return wireNode{}, err
 		}
+		props = make(map[string]any, len(extra)+2)
+		maps.Copy(props, extra)
+		props["state"] = wireState
 	}
-	state = columnDisplayValue(state)
-	wireState, ok := columnWireState(column, state)
-	if !ok {
-		return wireNode{}, errors.New("filament: table cells must display a scalar or nil")
+	// A text column sends nil only for a missing value, not for a value its format empties.
+	_, isList := props["items"]
+	if missing := props["state"] == nil || !presents && blank(props["state"]); missing && !isList {
+		placeholder, err := c.placeholder.Resolve(here.Clone())
+		if err != nil {
+			return wireNode{}, err
+		}
+		if strings.TrimSpace(placeholder) != "" {
+			props["placeholder"] = placeholder
+		}
 	}
-	extra, err := column.Props(here.Clone(), state)
-	if err != nil {
-		return wireNode{}, err
-	}
-	props := make(map[string]any, len(extra)+1)
-	maps.Copy(props, extra)
-	props["state"] = wireState
 
 	return wireNode{Type: c.kind, Props: props}, nil
 }
 
-func (c *columnSettings) item(ctx *Context, column itemColumn, state any, options []SelectOption) (map[string]any, error) {
-	ctx.where.columnState = state
-	if c.format != nil {
-		var err error
-		state, err = c.format(ctx.Clone(), cloneValue(state))
-		if err != nil {
-			return nil, err
+// checkCellStates checks the state of a cell and of each of its items. HTML
+// is the only text that isn't a scalar.
+func checkCellStates(column Column, props map[string]any) error {
+	check := func(item map[string]any) error {
+		if _, isHTML := item["state"].(HTMLString); isHTML {
+			return nil
+		}
+		value, ok := columnWireState(column, columnDisplayValue(item["state"]))
+		if !ok {
+			return errors.New("filament: table cells must display a scalar or nil")
+		}
+		item["state"] = value
+
+		return nil
+	}
+	if items, ok := props["items"].([]map[string]any); ok {
+		for _, item := range items {
+			if err := check(item); err != nil {
+				return err
+			}
 		}
 	}
-	props, err := column.ItemProps(ctx, state, c.format != nil, options)
-	if err != nil {
-		return nil, err
-	}
-	value, ok := columnWireState(column, columnDisplayValue(props["state"]))
-	if !ok {
-		return nil, errors.New("filament: table cells must display a scalar or nil")
-	}
-	props["state"] = value
 
-	return props, nil
+	return check(props)
 }
 
 func columnDisplayValue(state any) any {

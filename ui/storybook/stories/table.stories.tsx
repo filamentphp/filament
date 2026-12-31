@@ -282,9 +282,14 @@ const relatedProjects = component(
 export const RelationManager: Story = {
     parameters: {
         server: ((request) => {
-            if (request.method === 'filament:load') return { result: relatedProjects }
+            if (request.method === 'filament:load')
+                return { result: relatedProjects }
             if (request.method === 'getRecords') {
-                return { result: relatedRows(request.arguments as unknown as Selection) }
+                return {
+                    result: relatedRows(
+                        request.arguments as unknown as Selection,
+                    ),
+                }
             }
             return viewServer(request)
         }) satisfies Server,
@@ -322,13 +327,17 @@ export const RelationManager: Story = {
                                 {
                                     key: 'relationManagerTabs.projects',
                                     schema: [
-                                        component('group', {}, {
-                                            key: relatedProjects.key,
-                                            lazyLoaded: {
-                                                target: 'schema',
-                                                fields: [],
+                                        component(
+                                            'group',
+                                            {},
+                                            {
+                                                key: relatedProjects.key,
+                                                lazyLoaded: {
+                                                    target: 'schema',
+                                                    fields: [],
+                                                },
                                             },
-                                        }),
+                                        ),
                                     ],
                                 },
                             ),
@@ -727,6 +736,118 @@ export const OrderStatuses: Story = {
             />
         )
     },
+}
+
+const invoiceColumns: TableProps['columns'] = [
+    { name: 'number', label: 'Invoice', sortable: true },
+    { name: 'customer', label: 'Customer', sortable: true },
+    { name: 'status', label: 'Status', sortable: false },
+    { name: 'total', label: 'Total', sortable: true },
+    { name: 'due_at', label: 'Due', sortable: true },
+    { name: 'items', label: 'Items', sortable: false },
+    { name: 'notes', label: 'Notes', sortable: false },
+]
+
+const invoiceRows = [
+    {
+        key: 'INV-1042',
+        customer: 'Northwind Traders',
+        email: 'billing@northwind.example',
+        status: ['Paid', 'success', 'heroicon-check-circle'],
+        total: '$4,200.00',
+        due: ['3 days ago', 'Dec 28, 2026'],
+        items: ['Design retainer', 'Hosting', 'Support plan', 'Domains'],
+        notes: 'Paid by bank transfer after the customer confirmed the revised scope for the second phase of the project.',
+    },
+    {
+        key: 'INV-1043',
+        customer: 'Contoso',
+        email: 'accounts@contoso.example',
+        status: ['Overdue', 'danger', 'heroicon-exclamation-triangle'],
+        total: '$980.50',
+        due: ['in 3 days', 'Jan 3, 2027'],
+        items: ['Audit'],
+        notes: null,
+    },
+] as const
+
+function invoices(labels?: { more: string }): TableProps {
+    const records = invoiceRows.map((invoice) => ({
+        key: invoice.key,
+        cells: [
+            component('text-column', {
+                state: invoice.key,
+                fontFamily: 'mono',
+                weight: 'medium',
+                copyable: true,
+                copyMessage: labels
+                    ? 'تم نسخ رقم الفاتورة'
+                    : 'Invoice number copied',
+            }),
+            component('text-column', {
+                state: invoice.customer,
+                descriptionBelow: invoice.email,
+            }),
+            component('text-column', {
+                state: invoice.status[0],
+                color: invoice.status[1],
+                icon: invoice.status[2],
+                badge: true,
+            }),
+            component('text-column', {
+                state: invoice.total,
+                weight: 'semibold',
+            }),
+            component('text-column', {
+                state: invoice.due[0],
+                tooltip: invoice.due[1],
+            }),
+            component('text-column', {
+                state: null,
+                items: invoice.items.map((item) => ({ state: item })),
+                bulleted: true,
+                limitList: 2,
+            }),
+            component('text-column', {
+                state: invoice.notes,
+                placeholder: labels ? 'لا توجد ملاحظات' : 'No notes',
+                wrap: true,
+                lineClamp: 2,
+            }),
+        ],
+    }))
+
+    return {
+        ...firstPage,
+        columns: invoiceColumns,
+        records,
+        filters: [],
+        paginationPageOptions: [],
+        hasRecordUrl: true,
+        total: records.length,
+    }
+}
+
+export const TextFormatting: Story = {
+    render: () => <SchemaStory wide schema={[table(invoices())]} />,
+}
+
+export const TextFormattingArabic: Story = {
+    globals: { direction: 'rtl' },
+    render: () => (
+        <TranslationProvider
+            locale="ar"
+            translations={{
+                'filament-tables::table.columns.text.actions.expand_list':
+                    '{1} عرض عنصر إضافي واحد|{2} عرض عنصرين إضافيين|[3,10] عرض :count عناصر إضافية|[11,*] عرض :count عنصراً إضافياً',
+                'filament-tables::table.columns.text.actions.collapse_list':
+                    '{1} عرض أقل بعنصر واحد|{2} عرض أقل بعنصرين|[3,10] عرض أقل بـ :count عناصر|[11,*] عرض أقل بـ :count عنصراً',
+                'filament::components/copyable.label': 'نسخ :label',
+            }}
+        >
+            <SchemaStory wide schema={[table(invoices({ more: 'ar' }))]} />
+        </TranslationProvider>
+    ),
 }
 
 export const ActionsBeforeColumns: Story = {
@@ -1907,7 +2028,9 @@ function viewRows(selection: Selection) {
         records: result.records.map(({ key, cells }) => ({
             key,
             cells,
-            ...((key === '1000' || key === '1001') && { hasRecordUrl: true as const }),
+            ...((key === '1000' || key === '1001') && {
+                hasRecordUrl: true as const,
+            }),
         })),
     }
 }

@@ -610,8 +610,10 @@ test('`TextEntry` preserves accessible labels, keyboard hints and link destinati
     await expect(profile).toBeFocused()
     await page.keyboard.press('Tab')
     await page.keyboard.press('Tab')
-    await expect(count).toBeFocused()
-    await expect(count).toHaveAccessibleDescription('Unpaid invoices')
+    // The value isolates its text direction, so focus lands on its wrapper.
+    const focusable = invoices.locator('[tabindex="0"]', { hasText: /^0$/ })
+    await expect(focusable).toBeFocused()
+    await expect(focusable).toHaveAccessibleDescription('Unpaid invoices')
 })
 
 test('entries keep all eight slots in reading order and an accessible placeholder link in RTL', async (context) => {

@@ -14,7 +14,6 @@ import {
     PopoverTrigger,
 } from '@ui-sdk/react/popover'
 import {
-    Fragment,
     type ReactNode,
     type Ref,
     type RefObject,
@@ -40,7 +39,10 @@ import type {
     SelectFieldProps,
     TableFiltersProps,
     TableProps,
+    TextColumnItem,
     TextColumnProps,
+    TextContent,
+    TextEntryItem,
 } from '../core/contract'
 import { sameValue } from '../core/expression'
 import { ownValue } from '../core/object'
@@ -63,7 +65,6 @@ import {
 } from './call-method'
 import { CheckboxMark } from './checkbox'
 import { ColumnManager, columnState, type ColumnState } from './column-manager'
-import { useComponentColor } from './colors'
 import { useComponentMethod } from './component-methods'
 import { CellContext, useEditableRow } from './editable-column'
 import { EmptyState } from './empty-state'
@@ -85,7 +86,7 @@ import { Modal, modalFieldSelector } from './modal'
 import { OptionLabel } from './option-label'
 import { Pagination } from './pagination'
 import { denied } from './realtime'
-import { useInlineContent } from './rich-content'
+import { sanitizeRichContent, useInlineContent } from './rich-content'
 import { countRules, type Rule } from './rule-builder'
 import {
     RefuseRefreshContext,
@@ -111,56 +112,146 @@ import {
 } from './table-reordering'
 import { type KeyedSummary, SummaryRow, SummaryTable } from './table-summary'
 import { ListTabs } from './tabs'
-import { textColors } from './text'
+import { localizeNumber, TextValues } from './text-values'
 import { withTooltip } from './tooltip'
 import { useTranslations, type Translate, withDetails } from './translations'
 
+/** Displays a cell's value, or list of values, with the text entry's formatting. */
 export function TextColumn({
-    state,
     items,
-    badge,
-    color,
-    icon,
+    placeholder,
+    wrap = false,
+    descriptionAbove,
+    descriptionBelow,
+    ...props
 }: TextColumnProps) {
-    const reference = useComponentColor(badge ? null : color, textColors)
+    const cell = useContext(CellContext)
+    const values = (items ?? [props]).flatMap((item) => {
+        const value = textColumnItem(item)
 
-    if (items) {
-        return (
-            <span
-                className={
-                    badge ? 'fi-ta-text fi-ta-text-has-badges' : 'fi-ta-text'
-                }
-            >
-                {items
-                    .filter(({ state }) => state !== null && state !== '')
-                    .map((item, index) => (
-                        <Fragment key={index}>
-                            {!badge && index > 0 && ', '}
-                            <TextColumn {...item} badge={badge} />
-                        </Fragment>
-                    ))}
-            </span>
-        )
+        return value ? [value] : []
+    })
+    const content = (
+        <TextValues
+            {...props}
+            hook="ta"
+            items={values}
+            wrap={wrap}
+            phrasing={cell?.target}
+            onActivate={cell?.activateRow}
+            empty={
+                placeholder?.trim() ? (
+                    <span className="fi-ta-placeholder">{placeholder}</span>
+                ) : null
+            }
+        />
+    )
+
+    if (descriptionAbove === undefined && descriptionBelow === undefined) {
+        return content
     }
 
-    if (state === null || state === '') return null
-
-    const content = (
+    return (
         <>
-            {icon && <Icon name={icon} className="fi-icon-before" size="sm" />}
-            <span dir="auto">{String(state)}</span>
+            {descriptionAbove !== undefined && (
+                <TextColumnDescription
+                    description={descriptionAbove}
+                    position="above"
+                />
+            )}
+            {content}
+            {descriptionBelow !== undefined && (
+                <TextColumnDescription
+                    description={descriptionBelow}
+                    position="below"
+                />
+            )}
         </>
     )
+}
 
-    return (
-        <span ref={reference} className="fi-ta-text fi-ta-text-item">
-            {badge ? (
-                <Badge color={color ?? 'primary'}>{content}</Badge>
-            ) : (
-                content
-            )}
+function TextColumnDescription({
+    description,
+    position,
+}: {
+    description: TextContent
+    position: 'above' | 'below'
+}) {
+    const className = `fi-ta-text-description fi-ta-text-description-${position}`
+    const html =
+        typeof description === 'string'
+            ? null
+            : sanitizeRichContent(description.html, {
+                  links: false,
+                  applicationHtml: true,
+              }).html
+
+    return html === null ? (
+        <span className={className} dir="auto">
+            {typeof description === 'string' ? description : description.plain}
         </span>
+    ) : (
+        <span
+            className={className}
+            dir="auto"
+            dangerouslySetInnerHTML={{ __html: html }}
+        />
     )
+}
+
+function textColumnItem({
+    state,
+    prefix,
+    suffix,
+    numberLocale,
+    currency,
+    copyableState,
+    color,
+    icon,
+    iconColor,
+    tooltip,
+}: TextColumnItem): TextEntryItem | null {
+    if (state === null || state === '') return null
+
+    return {
+        prefix: prefix ?? null,
+        text: typeof state === 'object' ? state : String(state),
+        numberLocale,
+        currency,
+        suffix: suffix ?? null,
+        copyableState: copyableState ?? null,
+        color: color ?? null,
+        icon: icon ?? null,
+        iconColor: iconColor ?? null,
+        url: null,
+        tooltip: tooltip ?? null,
+    }
+}
+
+/** A text cell's plain text, without its decorations, for naming its row. */
+function textColumnLabel({ items, html, ...props }: TextColumnProps) {
+    // Markup would need sanitizing first, so the next column names the row instead.
+    if (html) return ''
+
+    return (items ?? [props])
+        .flatMap((item) => {
+            const value = textColumnItem(item)
+            if (!value) return []
+            const text =
+                typeof value.text === 'string'
+                    ? value.numberLocale
+                        ? localizeNumber(
+                              value.text,
+                              value.numberLocale,
+                              value.currency,
+                          )
+                        : value.text
+                    : value.text.plain
+
+            return [[value.prefix, text, value.suffix].join('')]
+        })
+        .join(', ')
+        .trim()
 }
 
 type Filters = Record<string, FormValue>
@@ -1661,6 +1752,23 @@ function TableRow({
         ) : (
             content
         )
+        const text =
+            index === first &&
+            cellId &&
+            cell.type === 'text-column' &&
+            isVisible(cell)
+                ? (componentProps(cell, values) as unknown as TextColumnProps)
+                : null
+        // A text cell with a copy button, list toggle or description names its
+        // row by its plain text alone, without the names of those extras.
+        const rowLabel =
+            text &&
+            (text.copyable ||
+                text.limitList ||
+                text.descriptionAbove ||
+                text.descriptionBelow)
+                ? textColumnLabel(text)
+                : ''
         return (
             <>
                 {layout.isList && heading && (
@@ -1674,9 +1782,14 @@ function TableRow({
                 )}
                 <div
                     className="fi-ta-col"
-                    id={index === first ? cellId : undefined}
+                    id={index === first && !rowLabel ? cellId : undefined}
                 >
                     {control}
+                    {rowLabel && (
+                        <span id={cellId} hidden>
+                            {rowLabel}
+                        </span>
+                    )}
                 </div>
             </>
         )
@@ -2960,8 +3073,10 @@ export function Table({
     function recordLabel(record: TableProps['records'][number]) {
         for (const cell of record.cells) {
             if (cell.type !== 'text-column' || !isVisible(cell)) continue
-            const { state } = componentProps(cell, values)
-            if (typeof state === 'string' && state.trim()) return state.trim()
+            const label = textColumnLabel(
+                componentProps(cell, values) as unknown as TextColumnProps,
+            )
+            if (label) return label
         }
         return record.key
     }

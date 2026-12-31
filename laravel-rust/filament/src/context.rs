@@ -250,6 +250,7 @@ pub struct Context {
     pub(crate) entry_scope: EntryScope,
     pub(crate) entry_state: Option<Arc<Value>>,
     pub(crate) column_state: Option<Arc<Value>>,
+    pub(crate) column_record: Option<Arc<crate::resources::Record<String>>>,
     pub(crate) layout_row: Option<Arc<LayoutRow>>,
     /// The state a lazy-loaded state group worked out for the entry being rendered.
     pub(crate) lazy_loaded_state: Option<Arc<crate::infolists::LoadedState>>,
@@ -403,6 +404,7 @@ impl Context {
             entry_scope: EntryScope::default(),
             entry_state: None,
             column_state: None,
+            column_record: None,
             layout_row: None,
             lazy_loaded_state: None,
             submits_directly: false,
@@ -1103,14 +1105,25 @@ impl Context {
         self.entry_state.as_deref().unwrap_or(&Value::Null)
     }
 
-    /// The raw value in a text column's presentation callbacks. For a list, `badge()` receives
-    /// the list, while `color()`, `icon()` and `format_state_using()` receive each item.
+    /// The raw value in a text column's presentation callbacks. For a list, settings of the
+    /// whole cell, such as `badge()` and `description()`, receive the list, while `color()`,
+    /// `icon()`, `tooltip()`, affixes and `format_state_using()` receive each item.
     /// An editable column's `disabled()`, `authorize()`, tooltip and HTML attribute callbacks
     /// receive its current displayed state, not the submitted value.
     /// Elsewhere this is `null`.
     #[must_use]
     pub fn column_state(&self) -> &Value {
         self.column_state.as_deref().unwrap_or(&Value::Null)
+    }
+
+    /// The row in a text column's callbacks and a column's
+    /// [`placeholder()`](crate::tables::Column::placeholder) callback. Like a
+    /// [`ColumnState`](crate::tables::ColumnState) calculation, it holds the table's column
+    /// values and the fields the column [`requires()`](crate::tables::Column::requires).
+    /// Elsewhere this is `None`.
+    #[must_use]
+    pub fn column_record(&self) -> Option<&crate::resources::Record<String>> {
+        self.column_record.as_deref()
     }
 
     /// The key of the table whose columns are being resolved.

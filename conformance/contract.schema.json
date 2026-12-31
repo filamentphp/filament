@@ -13653,17 +13653,49 @@
             "type": "object",
             "properties": {
                 "state": {
-                    "type": [
-                        "string",
-                        "number",
-                        "boolean",
-                        "null"
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/TextContent"
+                        },
+                        {
+                            "type": "number"
+                        },
+                        {
+                            "type": "boolean"
+                        },
+                        {
+                            "type": "null"
+                        }
                     ]
                 },
-                "color": {
+                "prefix": {
                     "type": "string"
                 },
+                "suffix": {
+                    "type": "string"
+                },
+                "numberLocale": {
+                    "type": "string",
+                    "description": "Localize already rounded, ungrouped decimal text in the browser."
+                },
+                "currency": {
+                    "type": "string",
+                    "description": "ISO 4217 code for a localized monetary amount."
+                },
+                "copyableState": {
+                    "type": "string",
+                    "description": "Copied instead of the displayed plain text and affixes."
+                },
+                "color": {
+                    "$ref": "#/definitions/Color"
+                },
                 "icon": {
+                    "type": "string"
+                },
+                "iconColor": {
+                    "$ref": "#/definitions/Color"
+                },
+                "tooltip": {
                     "type": "string"
                 },
                 "items": {
@@ -13672,37 +13704,145 @@
                         "$ref": "#/definitions/TextColumnItem"
                     }
                 },
+                "placeholder": {
+                    "type": "string",
+                    "description": "Shown while the cell has no value."
+                },
+                "iconPosition": {
+                    "type": "string",
+                    "enum": [
+                        "before",
+                        "after"
+                    ],
+                    "description": "Defaults to `before`."
+                },
                 "badge": {
                     "type": "boolean"
+                },
+                "size": {
+                    "$ref": "#/definitions/TextSize"
+                },
+                "weight": {
+                    "$ref": "#/definitions/FontWeight"
+                },
+                "fontFamily": {
+                    "type": "string",
+                    "enum": [
+                        "sans",
+                        "serif",
+                        "mono"
+                    ]
+                },
+                "lineClamp": {
+                    "type": "number",
+                    "minimum": 1
+                },
+                "wrap": {
+                    "type": "boolean",
+                    "description": "Defaults to `false`."
+                },
+                "html": {
+                    "type": "boolean",
+                    "description": "Sanitizes the text and renders it as HTML."
+                },
+                "markdown": {
+                    "type": "boolean",
+                    "description": "Converts the text from Markdown before sanitizing it. Comes with `html`."
+                },
+                "copyable": {
+                    "type": "boolean"
+                },
+                "copyMessage": {
+                    "type": "string",
+                    "description": "Sent while copying is on."
+                },
+                "listWithLineBreaks": {
+                    "type": "boolean",
+                    "description": "Puts each item on its own line even when bullets are off."
+                },
+                "bulleted": {
+                    "type": "boolean"
+                },
+                "limitList": {
+                    "type": "number",
+                    "description": "Shows only this many items until the user expands the list.",
+                    "minimum": 1
+                },
+                "moreListItemsCount": {
+                    "type": "number",
+                    "description": "How many items the server left out of an already shortened list.",
+                    "minimum": 1
+                },
+                "descriptionAbove": {
+                    "$ref": "#/definitions/TextContent",
+                    "description": "Smaller text above the value."
+                },
+                "descriptionBelow": {
+                    "$ref": "#/definitions/TextContent",
+                    "description": "Smaller text below the value."
                 }
             },
             "additionalProperties": false,
             "required": [
                 "state"
-            ]
+            ],
+            "description": "A cell's value, or with a `null` state, its list of `items`. Text settings are sent only when they differ from their defaults."
         },
         "TextColumnItem": {
             "type": "object",
             "properties": {
                 "state": {
-                    "type": [
-                        "string",
-                        "number",
-                        "boolean",
-                        "null"
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/TextContent"
+                        },
+                        {
+                            "type": "number"
+                        },
+                        {
+                            "type": "boolean"
+                        },
+                        {
+                            "type": "null"
+                        }
                     ]
                 },
-                "color": {
+                "prefix": {
                     "type": "string"
                 },
+                "suffix": {
+                    "type": "string"
+                },
+                "numberLocale": {
+                    "type": "string",
+                    "description": "Localize already rounded, ungrouped decimal text in the browser."
+                },
+                "currency": {
+                    "type": "string",
+                    "description": "ISO 4217 code for a localized monetary amount."
+                },
+                "copyableState": {
+                    "type": "string",
+                    "description": "Copied instead of the displayed plain text and affixes."
+                },
+                "color": {
+                    "$ref": "#/definitions/Color"
+                },
                 "icon": {
+                    "type": "string"
+                },
+                "iconColor": {
+                    "$ref": "#/definitions/Color"
+                },
+                "tooltip": {
                     "type": "string"
                 }
             },
             "required": [
                 "state"
             ],
-            "additionalProperties": false
+            "additionalProperties": false,
+            "description": "One displayed value of a `text-column`. A plain value arrives as it is; a formatted one arrives as its text."
         },
         "CheckboxColumnProps": {
             "type": "object",

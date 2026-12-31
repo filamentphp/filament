@@ -2137,7 +2137,16 @@ impl<A> Table<A> {
             )
             .await?
         };
+        // The provider supplied every field, so `requires()` only keeps its fields for the cell.
+        let mut inputs = BTreeMap::new();
+        for &index in &manager.visible {
+            let cell = &self.columns[index].cell;
+            if let Some(requirements) = &cell.requirements {
+                inputs.insert(cell.name.name, requirements.resolve(context).await?);
+            }
+        }
         Ok(Selection {
+            inputs,
             summaries,
             ..Selection::new(records, list, manager)
         })

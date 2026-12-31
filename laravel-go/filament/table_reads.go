@@ -323,12 +323,12 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 		selection.inputs = map[string][]string{}
 		private := map[string]*Attribute{}
 		fields = map[string]resourceField{}
-		// A user preference must not change the inputs of a visibility or
-		// state callback. Requires still adds inputs only to its own column.
+		// A user preference must not change the inputs of a visibility,
+		// state or default callback. Requires still adds inputs only to its own column.
 		if table.hasColumnsLayout || slices.ContainsFunc(manager.visible, func(column Column) bool {
 			layout := column.layoutBase()
 
-			return column.columnBase().stateCallback || layout.hidden.hasCallback() ||
+			return column.columnBase().stateCallback || column.columnBase().fallbackCallback || layout.hidden.hasCallback() ||
 				layout.visible != nil && layout.visible.hasCallback() || layout.hasDynamicBreakpoints()
 		}) {
 			maps.Copy(fields, public)

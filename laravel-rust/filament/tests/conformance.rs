@@ -515,6 +515,7 @@ fn fixture() -> Panel {
         tables::approvals(),
         tables::filters(),
         tables::dates(),
+        tables::text_columns(),
         timeline::page(),
         Page::new("discussions").content((
             Timeline::new().sources([

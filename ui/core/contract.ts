@@ -1836,15 +1836,68 @@ export interface CheckboxColumnProps extends EditableColumnProps {
     state: boolean
 }
 
+/**
+ * A cell's value, or with a `null` state, its list of `items`. Text settings
+ * are sent only when they differ from their defaults.
+ */
 export interface TextColumnProps extends TextColumnItem {
     items?: TextColumnItem[]
+    /** Shown while the cell has no value. */
+    placeholder?: string
+    /** Defaults to `before`. */
+    iconPosition?: 'before' | 'after'
     badge?: boolean
+    size?: TextSize
+    weight?: FontWeight
+    fontFamily?: 'sans' | 'serif' | 'mono'
+    /** @minimum 1 */
+    lineClamp?: number
+    /** Defaults to `false`. */
+    wrap?: boolean
+    /** Sanitizes the text and renders it as HTML. */
+    html?: boolean
+    /** Converts the text from Markdown before sanitizing it. Comes with `html`. */
+    markdown?: boolean
+    copyable?: boolean
+    /** Sent while copying is on. */
+    copyMessage?: string
+    /** Puts each item on its own line even when bullets are off. */
+    listWithLineBreaks?: boolean
+    bulleted?: boolean
+    /**
+     * Shows only this many items until the user expands the list.
+     * @minimum 1
+     */
+    limitList?: number
+    /**
+     * How many items the server left out of an already shortened list.
+     * @minimum 1
+     */
+    moreListItemsCount?: number
+    /** Smaller text above the value. */
+    descriptionAbove?: TextContent
+    /** Smaller text below the value. */
+    descriptionBelow?: TextContent
 }
 
+/**
+ * One displayed value of a `text-column`. A plain value arrives as it is;
+ * a formatted one arrives as its text.
+ */
 export interface TextColumnItem {
-    state: string | number | boolean | null
-    color?: string
+    state: TextContent | number | boolean | null
+    prefix?: string
+    suffix?: string
+    /** Localize already rounded, ungrouped decimal text in the browser. */
+    numberLocale?: string
+    /** ISO 4217 code for a localized monetary amount. */
+    currency?: string
+    /** Copied instead of the displayed plain text and affixes. */
+    copyableState?: string
+    color?: Color
     icon?: string
+    iconColor?: Color
+    tooltip?: string
 }
 
 export interface InboxProps {

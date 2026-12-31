@@ -47,7 +47,7 @@ func Projects() *filament.Resource[Project] {
 
 This example lets every caller read all projects. [Restrict the resource](../resources/overview#restricting-records) to the records the caller may see.
 
-Use a [checkbox column](checkbox-column) to let users change a boolean value directly in the table.
+Use a [text column](text-column) to format values, and a [checkbox column](checkbox-column) to let users change a boolean value directly in the table.
 
 Use [`RecordActions()`](actions) to add actions to each row, such as editing or deleting a project.
 
@@ -854,43 +854,17 @@ Use `WithoutEmptyState()` to remove a customization and restore the default empt
 
 ## Formatting a column
 
-Use `Badge(true)` to display each value as a badge. Use `Color()` and `Icon()` to style the text with or without a badge:
+A [text column](text-column) formats dates, numbers and money, shows badges, icons, descriptions and placeholders, limits long text and lets users copy values:
 
 ```go
-import (
-	"github.com/filamentphp/filament-laravel-go"
-	"github.com/filamentphp/filament-laravel-go/tables"
-)
+import "github.com/filamentphp/filament-laravel-go/tables"
 
-tables.NewTextColumn("carrier").
-	Badge(true).
-	Color(filament.ColorInfo).
-	Icon(filament.HeroiconTruck)
+tables.NewTextColumn("price").
+	Money("EUR").
+	MoneyDivideBy(100)
 ```
 
-<DynamicSetting language="go" methods="Badge() Color() Icon()" expressions="server" />
-
-Callbacks read the original value with `ctx.ColumnState()`. For a list, `Badge()` receives the whole list, while `Color()`, `Icon()` and `FormatStateUsing()` run for each item.
-
-An [enum](../resources/enums#displaying-enum-values) supplies its own label, color and icon unless you override them. Use `WithoutColor()` or `WithoutIcon()` to hide the enum's color or icon.
-
-By default, `TextColumn` displays `time.Time` values using `time.DateTime` (`2006-01-02 15:04:05`). A `FormatStateUsing()` callback receives the original time value.
-
-`FormatStateUsing()` changes the displayed value without changing the attribute or sort order:
-
-```go
-import (
-	"strings"
-
-	"github.com/filamentphp/filament-laravel-go"
-	"github.com/filamentphp/filament-laravel-go/tables"
-)
-
-tables.NewTextColumn("status").
-	FormatStateUsing(func(ctx *filament.Context, state any) (any, error) {
-		return strings.ToUpper(state.(string)), nil
-	})
-```
+Formatting changes only what the cell displays. Sorting, searching and filtering still use the stored value.
 
 ## Calculating column state
 

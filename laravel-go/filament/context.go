@@ -263,7 +263,9 @@ type where struct {
 	// entryState is local to an entry's render, including its prop callbacks.
 	entryState  any
 	columnState any
-	tableLayout *tableLayoutContext
+	// columnRecord is the row a column's cell displays.
+	columnRecord *Record
+	tableLayout  *tableLayoutContext
 	// loadedState is a lazy-loaded state group's value for the entry rendered.
 	loadedState *loadedEntryState
 	// Only the hidden field's own `ValidateState()` can inspect its uploads.

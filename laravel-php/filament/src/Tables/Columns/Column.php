@@ -7,6 +7,9 @@ use Closure;
 use DateTimeInterface;
 use Filament\Actions\Action;
 use Filament\Concerns\CanAggregateRelatedModels;
+use Filament\Concerns\CanFormatDates;
+use Filament\Concerns\CanFormatNumbers;
+use Filament\Concerns\CanFormatText;
 use Filament\Concerns\HasAttributeCase;
 use Filament\Context;
 use Filament\Contracts\HasAttribute;
@@ -20,7 +23,9 @@ use Filament\Tables\Table;
 use Illuminate\Support\Reflector;
 use Illuminate\Support\Str;
 use LogicException;
+use ReflectionClass;
 use ReflectionFunction;
+use Stringable;
 use UnitEnum;
 
 abstract class Column
@@ -64,6 +69,11 @@ abstract class Column
     protected bool $hasState = false;
 
     protected mixed $state = null;
+
+    protected mixed $default = null;
+
+    /** @var string | Expression<string | null> | Closure(mixed ...): (string | null) | null */
+    protected string | Expression | Closure | null $placeholder = null;
 
     protected ?Closure $formatStateUsing = null;
 
@@ -176,6 +186,8 @@ abstract class Column
     public function needsBoundAttributes(): bool
     {
         return $this->usesRecord($this->state, hasState: false)
+            || $this->usesRecord($this->default, hasState: false)
+            || $this->usesRecord($this->placeholder)
             || $this->usesRecord($this->formatStateUsing)
             || $this->usesRecord($this->isHidden)
             || $this->usesRecord($this->isVisible)
@@ -192,7 +204,16 @@ abstract class Column
             return false;
         }
 
-        foreach (new ReflectionFunction($setting)->getParameters() as $parameter) {
+        $function = new ReflectionFunction($setting);
+
+        // A formatter that `money()`, `date()` and similar methods build passes the record only to the settings it captured.
+        $formatters = array_map(static fn (string $trait): string => (string) new ReflectionClass($trait)->getFileName(), [CanFormatText::class, CanFormatDates::class, CanFormatNumbers::class]);
+
+        if (in_array($function->getFileName(), $formatters, true)) {
+            return array_any($function->getClosureUsedVariables(), fn (mixed $value): bool => $this->usesRecord($value));
+        }
+
+        foreach ($function->getParameters() as $parameter) {
             $name = $parameter->getName();
 
             if ($name === 'record') {
@@ -335,6 +356,22 @@ abstract class Column
         return $this;
     }
 
+    /** Displayed when the record's value is blank. */
+    public function default(mixed $state): static
+    {
+        $this->default = $state;
+
+        return $this;
+    }
+
+    /** @param string | Expression<string | null> | Closure | null $placeholder */
+    public function placeholder(string | Expression | Closure | null $placeholder): static
+    {
+        $this->placeholder = $placeholder;
+
+        return $this;
+    }
+
     public function formatStateUsing(?Closure $callback): static
     {
         $this->formatStateUsing = $callback;
@@ -426,7 +463,31 @@ abstract class Column
 
     protected function getState(Context $context, Record $record): mixed
     {
-        return $this->hasState ? $context->evaluate($this->state, parameters: ['column' => $this, 'record' => $record]) : ($record->attributes[$this->getName()] ?? null);
+        $state = $this->hasState ? $this->evaluate($this->state, $context, ['record' => $record]) : ($record->attributes[$this->getName()] ?? null);
+
+        return blank($state) ? $this->evaluate($this->default, $context, ['record' => $record]) : $state;
+    }
+
+    /**
+     * Evaluates a setting for this column, with `$column` and any `$record` or `$state` in `$parameters`.
+     *
+     * @param  array<string, mixed>  $parameters
+     */
+    protected function evaluate(mixed $value, Context $context, array $parameters = []): mixed
+    {
+        return $context->evaluate($value, parameters: ['column' => $this, ...$parameters]);
+    }
+
+    /** @param array<string, mixed> $parameters */
+    protected function getPlaceholder(Context $context, array $parameters): ?string
+    {
+        $placeholder = $this->evaluate($this->placeholder, $context, $parameters);
+
+        if (($placeholder !== null) && (! is_scalar($placeholder)) && (! $placeholder instanceof Stringable)) {
+            throw new LogicException('A column placeholder must be text.');
+        }
+
+        return filled($placeholder) ? (string) $placeholder : null;
     }
 
     /** @return array<string, mixed> */
@@ -439,6 +500,10 @@ abstract class Column
         $state = $this->normalizeState($state);
         $props = $this->getProps($context, $state);
         $props['state'] = is_int($state) && abs($state) > 9_007_199_254_740_991 ? (string) $state : $state;
+
+        if (blank($state) && (($placeholder = $this->getPlaceholder($context, ['record' => $record, 'state' => $state])) !== null)) {
+            $props['placeholder'] = $placeholder;
+        }
 
         return $props;
     }

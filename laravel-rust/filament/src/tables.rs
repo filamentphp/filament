@@ -20,6 +20,7 @@ use serde::Serialize;
 use crate::props::Prop;
 pub use crate::schemas::EmptyStateContent;
 pub use crate::schemas::flex::Toolbar;
+pub use crate::support::text::FormattedState;
 #[cfg(feature = "database")]
 pub use aggregate::{IntoNumericColumn, IntoOrderedColumn};
 pub use checkbox_column::CheckboxColumn;

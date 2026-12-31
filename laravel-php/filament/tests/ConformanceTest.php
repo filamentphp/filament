@@ -1479,6 +1479,7 @@ class ConformanceFixture
             static::customColors(),
             static::entriesPage(),
             static::textEntriesPage(),
+            static::textColumnsPage(),
             Page::make('date-entries')->content(Schema::make()->subject(['at' => '2026-03-01T01:30:45Z'])->components([
                 TextEntry::make('at')->key('date')->timezone('America/New_York')->date()->dateTimeTooltip('F Y H:i'),
                 TextEntry::make('at')->key('time')->timezone('America/New_York')->time()->dateTooltip('l j F Y'),
@@ -1943,6 +1944,39 @@ class ConformanceFixture
             KeyValueEntry::make('empty')->placeholder('Nothing')->emptyTooltip('None yet'),
             KeyValueEntry::make('meta')->key('override')->state(static fn (): array => ['a' => 'A', 'b' => 'B'])->alignEnd(),
         ]));
+    }
+
+    protected static function textColumnsPage(): Page
+    {
+        return Page::make('text-columns')->content([
+            Table::make()->key('invoices')
+                ->columns([
+                    TextColumn::make('number')->copyable()->copyMessage('Number copied')->fontFamily(FontFamily::Mono)->weight(FontWeight::Medium),
+                    TextColumn::make('customer')->description(static fn (Record $record): string => $record->attributes['email'])->placeholder('Guest'),
+                    TextColumn::make('total')->money('eur', divideBy: 100),
+                    TextColumn::make('due_at')->date()->dateTimeTooltip('Y-m-d H:i', 'America/New_York'),
+                    TextColumn::make('notes')->limit(10)->wrap()->lineClamp(2)->placeholder('No notes'),
+                    TextColumn::make('tags')->separator()->badge()->listWithLineBreaks()->limitList(1)->expandableLimitedList()
+                        ->color(static fn (string $state): string => $state === 'urgent' ? 'danger' : 'gray'),
+                    TextColumn::make('lines')->bulleted()->limitList(1),
+                    TextColumn::make('status')->formatStateUsing(static fn (string $state): string => ucfirst($state))
+                        ->copyable()->copyableState(static fn (string $state): string => "#{$state}"),
+                    TextColumn::make('summary')->markdown(),
+                    TextColumn::make('reference')->state('A42')->icon('heroicon-o-check')->iconColor('success')->iconPosition(IconPosition::After)
+                        ->size(TextSize::Large)->tooltip('Reference')->description('Draft', position: 'above')->description('Internal', position: 'above')->description('Reviewed'),
+                ])
+                ->records(static fn (): array => [
+                    'inv-1' => [
+                        'number' => 'INV-1', 'customer' => 'Northwind', 'email' => 'billing@northwind.test', 'total' => 123456,
+                        'due_at' => '2026-03-04 05:06:07', 'notes' => 'The quick brown fox jumps', 'tags' => 'urgent,net30',
+                        'lines' => ['Design', 'Hosting'], 'status' => 'draft', 'summary' => '**Bold**',
+                    ],
+                    'inv-2' => [
+                        'number' => 'INV-2', 'customer' => null, 'email' => 'guest@example.test', 'total' => 0, 'due_at' => null,
+                        'notes' => '   ', 'tags' => null, 'lines' => [], 'status' => 'paid', 'summary' => null,
+                    ],
+                ]),
+        ]);
     }
 
     protected static function textEntriesPage(): Page

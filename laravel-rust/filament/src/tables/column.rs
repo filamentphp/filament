@@ -25,7 +25,7 @@ use crate::actions::Action;
 use crate::expression::blank;
 use crate::forms::{CallbackFuture, SelectOption};
 use crate::has_label::{TextStyle, option_for};
-use crate::props::{Prop, browser_number, default_label};
+use crate::props::{Prop, browser_number, default_label, non_empty};
 #[cfg(feature = "database")]
 use crate::resources::Aggregate;
 use crate::resources::{AttributeName, IntoAttributeNames, IntoRequirements, Record, Rule, Sort};
@@ -137,6 +137,8 @@ impl<A> Column<A> {
                 toggleable: false.into(),
                 toggled_hidden_by_default: false.into(),
                 state: None,
+                default: None,
+                placeholder: None,
                 requirements: None,
                 #[cfg(feature = "database")]
                 aggregate: None,
@@ -258,6 +260,22 @@ impl<A> Column<A> {
             self.cell.aggregate = None;
         }
         self.cell.state = Some(state.into().0);
+        self
+    }
+
+    /// Displays this scalar, null or calculation on a projected record when the record's value
+    /// is null, blank text or an empty list.
+    #[must_use]
+    pub fn default<Kind>(mut self, state: impl Into<ColumnState<Kind>>) -> Self {
+        self.cell.default = Some(state.into().0);
+        self
+    }
+
+    /// Shows this text while the cell has no value. Empty text shows none. A callback reads
+    /// the record with [`Context::column_record`].
+    #[must_use]
+    pub fn placeholder(mut self, placeholder: impl Into<Prop<String>>) -> Self {
+        self.cell.placeholder = Some(placeholder.into());
         self
     }
 
@@ -408,6 +426,8 @@ pub(crate) struct Cell {
     pub(super) kind: String,
     pub(super) label: Prop<String>,
     state: Option<State>,
+    default: Option<State>,
+    placeholder: Option<Prop<String>>,
     pub format: Option<Transform>,
     props: Option<Transform>,
 }
@@ -466,9 +486,22 @@ impl Cell {
         self.aggregate.is_some() || self.state.is_none() && self.name.name.contains('.')
     }
 
+    /// Whether a callback may read the record, which then holds every bound attribute. Rust
+    /// can't tell whether a text setting's closure reads it, so any closure counts.
     #[cfg(feature = "database")]
     pub fn needs_bound_attributes(&self) -> bool {
         matches!(self.state, Some(State::Using(_)))
+            || matches!(self.default, Some(State::Using(_)))
+            || self.reads_record()
+    }
+
+    /// Whether the text settings or the placeholder have callbacks that may read the record.
+    fn reads_record(&self) -> bool {
+        self.text.as_ref().is_some_and(|text| text.uses_callbacks())
+            || self
+                .placeholder
+                .as_ref()
+                .is_some_and(|placeholder| !placeholder.is_local())
     }
 
     #[cfg(feature = "database")]
@@ -497,31 +530,50 @@ impl Cell {
         visible: Option<&BTreeSet<&str>>,
         options: &[SelectOption],
     ) -> laravel::Result<Node> {
-        let state = match &self.state {
-            Some(State::Fixed(value)) => value.clone(),
-            Some(State::Using(compute)) => {
-                let mut record = record.clone();
-                if let Some(visible) = visible {
-                    record.attributes.retain(|name, _| {
-                        visible.contains(name.as_str())
-                            || inputs
-                                .is_some_and(|inputs| inputs.iter().any(|input| input.name == name))
-                    });
-                }
-                compute(context.clone(), record).await?
+        // Extra inputs belong only to the cell that requested them.
+        let projected = || {
+            let mut record = record.clone();
+            if let Some(visible) = visible {
+                record.attributes.retain(|name, _| {
+                    visible.contains(name.as_str())
+                        || inputs
+                            .is_some_and(|inputs| inputs.iter().any(|input| input.name == name))
+                });
             }
+            record
+        };
+        let mut state = match &self.state {
+            Some(State::Fixed(value)) => value.clone(),
+            Some(State::Using(compute)) => compute(context.clone(), projected()).await?,
             None => record
                 .attributes
                 .get(self.name.name)
                 .cloned()
                 .unwrap_or_default(),
         };
-        let badge = match self.text.as_ref().and_then(|text| text.badge.as_ref()) {
-            Some(condition) if condition.is_local() => condition.resolve(context).await?,
-            Some(condition) => condition.resolve(&column_context(context, &state)).await?,
-            None => false,
+        if blank(&state)
+            && let Some(default) = &self.default
+        {
+            state = match default {
+                State::Fixed(value) => value.clone(),
+                State::Using(compute) => compute(context.clone(), projected()).await?,
+            };
+        }
+        let with_record;
+        let context = if self.reads_record() {
+            let mut here = context.clone();
+            here.column_record = Some(Arc::new(projected()));
+            with_record = here;
+            &with_record
+        } else {
+            context
         };
-        let mut props = if self.kind == "text-column"
+        let mut props = if let Some(text) = &self.text {
+            if text.formatting.format.is_none() {
+                self.normalize_timestamp(&mut state);
+            }
+            text.render(context, state, options).await?
+        } else if self.kind == "text-column"
             && let Value::Array(values) = state
         {
             let mut items = Vec::with_capacity(values.len());
@@ -535,14 +587,45 @@ impl Cell {
         } else {
             self.item(context, state, options).await?
         };
-        if badge {
-            props.insert("badge".to_owned(), Value::Bool(true));
+        // A text cell whose format empties a filled value shows no placeholder.
+        let missing = if self.text.is_some() {
+            props.get("state").is_none_or(Value::is_null)
+        } else {
+            props.get("state").is_none_or(blank)
+        };
+        if missing
+            && !props.contains_key("items")
+            && let Some(placeholder) = &self.placeholder
+            && let Some(placeholder) = non_empty(
+                placeholder
+                    .resolve(&column_context(context, &Value::Null))
+                    .await?,
+            )
+        {
+            props.insert("placeholder".to_owned(), Value::String(placeholder));
         }
         Ok(Node {
             kind: self.kind.clone(),
             props,
             ..Node::default()
         })
+    }
+
+    /// Formats a bound timestamp as Laravel PHP sends a date cast.
+    fn normalize_timestamp(&self, state: &mut Value) {
+        #[cfg(feature = "database")]
+        if self.kind == "text-column"
+            && self.bound()
+            && self.name.value_type.is_some_and(|kind| {
+                kind == TypeId::of::<Timestamp>() || kind == TypeId::of::<Option<Timestamp>>()
+            })
+            && let Some(value) = state.as_str()
+            && let Ok(timestamp) = value.parse::<Timestamp>()
+        {
+            *state = Value::String(timestamp.strftime("%Y-%m-%d %H:%M:%S").to_string());
+        }
+        #[cfg(not(feature = "database"))]
+        let _ = state;
     }
 
     async fn item(
@@ -552,34 +635,21 @@ impl Cell {
         options: &[SelectOption],
     ) -> laravel::Result<Map<String, Value>> {
         let option = option_for(options, &state);
-        let (color, icon) = if self.text.is_some() || option.is_some() {
-            let default = TextStyle::default();
-            let style = self.text.as_ref().map_or(&default, |text| &text.style);
-            let color = style.color(option);
-            let icon = style.icon(option);
-            let scoped =
-                (!color.is_local() || !icon.is_local()).then(|| column_context(context, &state));
-            let context = scoped.as_ref().unwrap_or(context);
-            (color.resolve(context).await?, icon.resolve(context).await?)
-        } else {
-            (None, None)
+        let (color, icon) = match option {
+            Some(option) => {
+                let style = TextStyle::default();
+                let (color, icon) = (style.color(Some(option)), style.icon(Some(option)));
+                (color.resolve(context).await?, icon.resolve(context).await?)
+            }
+            None => (None, None),
         };
         if self.format.is_none()
             && let Some(option) = option
         {
             state = Value::String(option.label().into_owned());
         }
-        #[cfg(feature = "database")]
-        if self.kind == "text-column"
-            && self.bound()
-            && self.format.is_none()
-            && self.name.value_type.is_some_and(|kind| {
-                kind == TypeId::of::<Timestamp>() || kind == TypeId::of::<Option<Timestamp>>()
-            })
-            && let Some(value) = state.as_str()
-            && let Ok(timestamp) = value.parse::<Timestamp>()
-        {
-            state = Value::String(timestamp.strftime("%Y-%m-%d %H:%M:%S").to_string());
+        if self.format.is_none() {
+            self.normalize_timestamp(&mut state);
         }
         if let Some(format) = &self.format {
             state = format(column_context(context, &state), state).await?;
@@ -650,7 +720,7 @@ pub(super) enum CellTarget {
     Disabled,
 }
 
-fn column_context(context: &Context, state: &Value) -> Context {
+pub(super) fn column_context(context: &Context, state: &Value) -> Context {
     let mut context = context.clone();
     context.column_state = Some(Arc::new(state.clone()));
     context
@@ -725,6 +795,31 @@ macro_rules! column_builders {
         }
     };
     (@methods $type:ident) => {
+        $crate::column_builders!(@base $type);
+        impl<A> $type<A> {
+            /// Formats a value for display without changing its binding.
+            #[must_use]
+            pub fn format_state_using<Fut>(
+                mut self,
+                format: impl Fn($crate::Context, $crate::__private::serde_json::Value) -> Fut
+                + Send
+                + Sync
+                + 'static,
+            ) -> Self
+            where
+                Fut: Future<
+                        Output = $crate::__private::laravel::Result<
+                            $crate::__private::serde_json::Value,
+                        >,
+                    > + Send
+                    + 'static,
+            {
+                self.column = self.column.format_state_using(format);
+                self
+            }
+        }
+    };
+    (@base $type:ident) => {
         $crate::column_database_builders!($type);
         impl<A> $type<A> {
             $crate::column_layout_builders!(column);
@@ -838,24 +933,24 @@ macro_rules! column_builders {
                 self
             }
 
-            /// Formats a value for display without changing its binding.
+            /// Displays this scalar, null or calculation on a projected record when the
+            /// record's value is null, blank text or an empty list.
             #[must_use]
-            pub fn format_state_using<Fut>(
+            pub fn default<Kind>(
                 mut self,
-                format: impl Fn($crate::Context, $crate::__private::serde_json::Value) -> Fut
-                + Send
-                + Sync
-                + 'static,
-            ) -> Self
-            where
-                Fut: Future<
-                        Output = $crate::__private::laravel::Result<
-                            $crate::__private::serde_json::Value,
-                        >,
-                    > + Send
-                    + 'static,
-            {
-                self.column = self.column.format_state_using(format);
+                state: impl Into<$crate::tables::ColumnState<Kind>>,
+            ) -> Self {
+                self.column = self.column.default(state);
+                self
+            }
+
+            /// Shows this text while the cell has no value. Empty text shows none.
+            #[must_use]
+            pub fn placeholder(
+                mut self,
+                placeholder: impl Into<$crate::props::Prop<String>>,
+            ) -> Self {
+                self.column = self.column.placeholder(placeholder);
                 self
             }
         }

@@ -22,6 +22,7 @@ use crate::props::{Prop, Props, attributes, default_label, non_empty};
 use crate::schemas::{CustomComponent, Hint};
 use crate::{Attribute, Context};
 
+pub use crate::support::text::FormattedState;
 pub use entry::Entry;
 #[cfg(feature = "database")]
 pub(crate) use entry::{DisplaySubject, OptionFilter, ReadDisplay, RelatedProjection};
@@ -29,7 +30,7 @@ pub(crate) use entry::{LazyLoadedState, LoadedState};
 pub use icon_entry::IconEntry;
 pub use key_value_entry::KeyValueEntry;
 pub use repeatable_entry::{RepeatableEntry, RepeatableState};
-pub use text_entry::{FormattedState, TextEntry};
+pub use text_entry::TextEntry;
 
 /// Settings shared by entries that display one or more individually styled values.
 macro_rules! list_builders {

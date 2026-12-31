@@ -3,6 +3,7 @@ package filament_test
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
@@ -27,6 +28,58 @@ func newStatusColumn(name string) *statusColumn {
 	column.ColumnBase = filament.NewColumnBase(column, "status-column", name)
 
 	return column
+}
+
+func textColumnsConformancePage() *filament.Page {
+	state := func(ctx *filament.Context) string { return fmt.Sprint(ctx.ColumnState()) }
+
+	return filament.NewPage("text-columns").Content(filament.NewSchema(
+		tables.NewTable().Key("invoices").Columns(
+			tables.NewTextColumn("number").Copyable(true).CopyMessage("Number copied").
+				FontFamily(filament.FontFamilyMono).Weight(filament.FontWeightMedium),
+			tables.NewTextColumn("customer").Placeholder("Guest").
+				Description(func(ctx *filament.Context) (string, error) {
+					return fmt.Sprint(ctx.ColumnRecord().Attributes["email"]), nil
+				}),
+			tables.NewTextColumn("total").Money("eur").MoneyDivideBy(100),
+			tables.NewTextColumn("due_at").Date().Timezone("America/New_York").
+				DateTimeTooltip().DateTimeTooltipFormat("2006-01-02 15:04"),
+			tables.NewTextColumn("notes").Limit(10).Wrap(true).LineClamp(2).Placeholder("No notes"),
+			tables.NewTextColumn("tags").Separator(",").Badge(true).ListWithLineBreaks(true).
+				LimitList(1).ExpandableLimitedList(true).
+				Color(func(ctx *filament.Context) (filament.Color, error) {
+					if state(ctx) == "urgent" {
+						return filament.ColorDanger, nil
+					}
+
+					return filament.ColorGray, nil
+				}),
+			tables.NewTextColumn("lines").Bulleted(true).LimitList(1),
+			tables.NewTextColumn("status").
+				FormatStateUsing(func(_ *filament.Context, state any) (any, error) {
+					text := fmt.Sprint(state)
+
+					return strings.ToUpper(text[:1]) + text[1:], nil
+				}).
+				Copyable(true).CopyableState(func(ctx *filament.Context) (string, error) { return "#" + state(ctx), nil }),
+			tables.NewTextColumn("summary").Markdown(true),
+			tables.NewTextColumn("reference").State("A42").Icon("heroicon-o-check").IconColor(filament.ColorSuccess).
+				IconPosition(filament.IconPositionAfter).Size(filament.TextSizeLarge).Tooltip("Reference").
+				DescriptionAbove("Draft").DescriptionAbove("Internal").Description("Reviewed"),
+		).Records(func(*filament.Context, filament.ListOptions) ([]filament.Record, error) {
+			return []filament.Record{
+				{Key: "inv-1", Attributes: map[string]any{
+					"number": "INV-1", "customer": "Northwind", "email": "billing@northwind.test", "total": 123456,
+					"due_at": "2026-03-04 05:06:07", "notes": "The quick brown fox jumps", "tags": "urgent,net30",
+					"lines": []any{"Design", "Hosting"}, "status": "draft", "summary": "**Bold**",
+				}},
+				{Key: "inv-2", Attributes: map[string]any{
+					"number": "INV-2", "customer": nil, "email": "guest@example.test", "total": 0, "due_at": nil,
+					"notes": "   ", "tags": nil, "lines": []any{}, "status": "paid", "summary": nil,
+				}},
+			}, nil
+		}),
+	))
 }
 
 func liveTasksConformancePage() *filament.Page {

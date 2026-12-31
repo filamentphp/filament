@@ -2232,6 +2232,83 @@ async fn only_final_cell_values_outside_the_safe_integer_range_are_sent_as_text(
 }
 
 #[laravel::test]
+async fn text_column_callbacks_read_the_row_and_each_description_position_is_replaced_separately() {
+    let table = Table::new()
+        .columns([
+            TextColumn::new("customer")
+                .requires(["company", "email"])
+                .default(|_: Context, record: Record<String>| async move {
+                    Ok(record.attributes["company"].clone())
+                })
+                .placeholder(|context: Context| async move {
+                    Ok(format!(
+                        "No customer for {}",
+                        context.column_record().unwrap().key
+                    ))
+                })
+                .description(|context: Context| async move {
+                    let email = context.column_record().unwrap().attributes["email"].clone();
+                    Ok(HtmlString::new(format!(
+                        "<em>{}</em>",
+                        email.as_str().unwrap()
+                    )))
+                }),
+            TextColumn::new("notes")
+                .default("Nothing yet")
+                .limit(4)
+                .without_limit()
+                .description_above("Draft")
+                .description("Pending")
+                .description_above("Internal")
+                .description(""),
+        ])
+        .records(|_, _| async {
+            Ok(["a", "b", "c"]
+                .into_iter()
+                .zip([
+                    (json!("Ada"), json!("Acme")),
+                    (Value::Null, json!("Initech")),
+                    (json!(""), Value::Null),
+                ])
+                .map(|(key, (customer, company))| {
+                    Record::new(
+                        key.to_owned(),
+                        [
+                            ("customer", customer),
+                            ("company", company),
+                            ("email", json!(format!("{key}@example.test"))),
+                            ("notes", Value::Null),
+                        ],
+                    )
+                })
+                .collect::<Vec<_>>())
+        });
+    let app = common::app([Panel::new("admin").pages([Page::new("settings").content([table])])]);
+    let response = app
+        .get(common::PAGE)
+        .header("X-Inertia", "true")
+        .await
+        .assert_ok()
+        .json();
+    let records = &response["props"]["page"]["schema"][0]["props"]["records"];
+    let cell = |record: usize, column: usize| records[record]["cells"][column]["props"].clone();
+    assert_eq!(
+        cell(0, 0),
+        json!({"state": "Ada", "descriptionBelow": {"html": "<em>a@example.test</em>", "plain": "a@example.test"}})
+    );
+    assert_eq!(cell(1, 0)["state"], "Initech");
+    assert_eq!(cell(1, 0)["descriptionBelow"]["plain"], "b@example.test");
+    assert_eq!(
+        cell(2, 0),
+        json!({"state": null, "placeholder": "No customer for c"})
+    );
+    assert_eq!(
+        cell(0, 1),
+        json!({"state": "Nothing yet", "descriptionAbove": "Internal"})
+    );
+}
+
+#[laravel::test]
 async fn a_standalone_table_requires_a_paginator_exactly_when_paginated() {
     let tables = [
         Table::new()

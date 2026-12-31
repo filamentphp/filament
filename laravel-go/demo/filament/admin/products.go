@@ -148,11 +148,9 @@ func products() *filament.Resource[models.Product] {
 		}).
 		Attributes([]filament.ResourceAttribute{filament.NewAttribute("name"), ProductPrice.Attribute(), ProductStock.Attribute(), filament.NewAttribute("published_at")}).
 		Table(tables.NewTable().Columns(
-			tables.NewTextColumn("name").Sortable(true),
-			tables.NewTextColumnFromAttribute(ProductPrice).FormatStateUsing(func(_ *filament.Context, state any) (any, error) {
-				return "£" + strconv.FormatFloat(state.(float64), 'f', 2, 64), nil
-			}),
-			tables.NewTextColumnFromAttribute(ProductStock),
+			tables.NewTextColumn("name").Sortable(true).Weight(filament.FontWeightMedium),
+			tables.NewTextColumnFromAttribute(ProductPrice).Money("GBP"),
+			tables.NewTextColumnFromAttribute(ProductStock).Numeric(),
 			tables.NewTextColumn("published_at").Label("Publishing date").FormatStateUsing(func(_ *filament.Context, state any) (any, error) {
 				switch published := state.(type) {
 				case date.Date:

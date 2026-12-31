@@ -3,7 +3,6 @@ package admin
 
 import (
 	"context"
-	"time"
 
 	"github.com/acme/billing"
 	"github.com/filamentphp/filament-laravel-go"
@@ -98,10 +97,7 @@ func ProjectResource() *filament.Resource[models.Project] {
 		Table(tables.NewTable().
 			Columns(
 				tables.NewTextColumn("name").Sortable(true),
-				tables.NewTextColumn("updated_at").Label("Last updated").
-					FormatStateUsing(func(_ *filament.Context, state any) (any, error) {
-						return state.(time.Time).Format("Jan 2, 2006"), nil
-					}),
+				tables.NewTextColumn("updated_at").Label("Last updated").Since().DateTimeTooltip(),
 			).
 			DefaultSort("name").
 			EmptyState(func(ctx *filament.Context, emptyState *schemas.EmptyState) (filament.Component, error) {

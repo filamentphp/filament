@@ -10,6 +10,7 @@ use Filament\Actions\Approval;
 use Filament\Actions\ExportAction;
 use Filament\Actions\ExportBulkAction;
 use Filament\Actions\ImportAction;
+use Filament\FontWeight;
 use Filament\Forms\Components\TextInput;
 use Filament\QueryBuilder\Constraints\DateConstraint;
 use Filament\QueryBuilder\Constraints\TextConstraint;
@@ -42,9 +43,9 @@ class ProductResource extends Resource
     public function configureTable(Table $table): Table
     {
         return $table->heading('Product inventory')->description('Review prices and stock levels.')->columns([
-            TextColumn::make('name')->sortable(),
-            TextColumn::fromAttribute(ProductAttribute::Price)->formatStateUsing(static fn (float $state): string => '£' . number_format($state, 2)),
-            TextColumn::fromAttribute(ProductAttribute::Stock),
+            TextColumn::make('name')->sortable()->weight(FontWeight::Medium),
+            TextColumn::fromAttribute(ProductAttribute::Price)->money('GBP'),
+            TextColumn::fromAttribute(ProductAttribute::Stock)->numeric(),
             TextColumn::make('published_at')->label('Publishing date')->formatStateUsing(static fn (?DateTimeInterface $state): ?string => $state?->format('M j, Y')),
         ])->filters([
             Filter::make('available')->label('In stock')->query(static fn (Builder $query): Builder => $query->where('stock', '>', 0)),

@@ -5543,7 +5543,10 @@ test('table summaries read right to left in the table and in the stacked list', 
 
 test('a cell link or action replaces the row target for that cell and keeps both buttons reachable', async (context) => {
     const action = 'orders.recordActions-6f31.changeStatus'
-    const text = (state) => ({ type: 'text-column', props: { state } })
+    const text = (state, copyable = false) => ({
+        type: 'text-column',
+        props: { state, copyable },
+    })
     const props = {
         ...table.props,
         columns: [
@@ -5557,9 +5560,9 @@ test('a cell link or action replaces the row target for that cell and keeps both
             {
                 key: 'o1',
                 cells: [
-                    text('Ada'),
+                    text('Ada', true),
                     text('1001'),
-                    text('Open'),
+                    text('Open', true),
                     text('Rush'),
                     text('High'),
                 ],
@@ -5625,6 +5628,8 @@ test('a cell link or action replaces the row target for that cell and keeps both
     })
     const customer = page.getByRole('button', { name: 'Ada', exact: true })
     const status = page.getByRole('button', { name: 'Open', exact: true })
+    await expect(customer.getByRole('button')).toHaveCount(0)
+    await expect(status.getByRole('button')).toHaveCount(0)
     await expect(row).toBeEnabled()
     await row.focus()
     await page.keyboard.press('Tab')
@@ -5663,4 +5668,122 @@ test('a cell link or action replaces the row target for that cell and keeps both
         ['openRecord', 'orders', undefined],
     ])
     await checkAccessibility(page)
+})
+
+test('a text column copies, describes and expands its values without opening the row, while its text and tooltips still open the row', async (context) => {
+    const calls = []
+    const invoices = {
+        ...table,
+        props: {
+            ...table.props,
+            columns: [
+                { name: 'number', label: 'Invoice', sortable: false },
+                { name: 'due_at', label: 'Due', sortable: false },
+                { name: 'items', label: 'Items', sortable: false },
+                { name: 'notes', label: 'Notes', sortable: false },
+            ],
+            records: [
+                {
+                    key: '42',
+                    cells: [
+                        {
+                            type: 'text-column',
+                            props: {
+                                state: 'INV-42',
+                                copyable: true,
+                                copyMessage: 'Number copied',
+                                descriptionAbove: 'Customer',
+                                descriptionBelow: 'Northwind Traders',
+                            },
+                        },
+                        {
+                            type: 'text-column',
+                            props: {
+                                state: 'in 3 days',
+                                tooltip: 'Jan 3, 2027',
+                            },
+                        },
+                        {
+                            type: 'text-column',
+                            props: {
+                                state: null,
+                                items: [
+                                    { state: 'Design' },
+                                    { state: 'Hosting' },
+                                    { state: 'Support' },
+                                ],
+                                bulleted: true,
+                                limitList: 1,
+                            },
+                        },
+                        {
+                            type: 'text-column',
+                            props: { state: null, placeholder: 'No notes' },
+                        },
+                    ],
+                },
+            ],
+            total: 1,
+        },
+    }
+    const page = await schemaPage(
+        context,
+        [invoices],
+        (request) => {
+            calls.push(request.method)
+            if (request.method === 'openRecord') return { result: '#invoice' }
+            return { result: invoices.props }
+        },
+        // The page isn't a secure context, so a stand-in clipboard records the copied text.
+        (page) =>
+            page.addInitScript(() => {
+                Object.defineProperty(window, 'isSecureContext', {
+                    value: true,
+                })
+                Object.defineProperty(navigator, 'clipboard', {
+                    value: {
+                        writeText: async (text) => {
+                            window.copiedText = text
+                        },
+                    },
+                })
+            }),
+    )
+    const row = page.getByRole('row', { name: /INV-42/ })
+    await expect(row.getByText('Customer')).toBeVisible()
+    await expect(row.getByText('Northwind Traders')).toBeVisible()
+    const above = await row.getByText('Customer').boundingBox()
+    const value = await row
+        .getByText('INV-42', { exact: true })
+        .first()
+        .boundingBox()
+    expect(above.y).toBeLessThan(value.y)
+    await expect(row.getByText('No notes')).toBeVisible()
+    await expect(row.getByText('Hosting')).toBeHidden()
+
+    await row.getByRole('button', { name: 'Copy INV-42' }).click()
+    await expect(row.getByRole('status')).toHaveText('Number copied')
+    expect(await page.evaluate(() => window.copiedText)).toBe('INV-42')
+    await row.getByRole('button', { name: 'Show 2 more' }).click()
+    await expect(row.getByText('Hosting')).toBeVisible()
+    await row.getByText('in 3 days').hover()
+    await expect(page.getByRole('tooltip')).toHaveText('Jan 3, 2027')
+    expect(calls).not.toContain('openRecord')
+    await checkAccessibility(page)
+
+    // The row's link covers plain text, so a click there opens the row.
+    const description = await row.getByText('Northwind Traders').boundingBox()
+    await page.mouse.click(
+        description.x + description.width / 2,
+        description.y + description.height / 2,
+    )
+    await expect.poll(() => calls).toContain('openRecord')
+    await expect(
+        page.getByRole('button', { name: 'Open record: INV-42 (42)' }),
+    ).toHaveCount(1)
+
+    // A value with a tooltip sits above the row's link and opens the row itself.
+    calls.length = 0
+    await row.getByText('in 3 days').click()
+    await expect.poll(() => calls).toContain('openRecord')
 })
