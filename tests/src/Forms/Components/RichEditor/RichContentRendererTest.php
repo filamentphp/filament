@@ -2486,6 +2486,10 @@ describe('`toArray()` logic', function (): void {
     it('returns empty array when content is `null`', function (): void {
         expect(RichContentRenderer::make(null)->toArray())->toBe([]);
     });
+
+    it('returns empty array when content is whitespace', function (): void {
+        expect(RichContentRenderer::make(' ')->toArray())->toBe([]);
+    });
 });
 
 describe('blank content', function (): void {

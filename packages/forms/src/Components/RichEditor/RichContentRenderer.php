@@ -696,7 +696,7 @@ class RichContentRenderer implements Htmlable
      */
     public function toArray(): array
     {
-        if (empty($this->content)) {
+        if (blank($this->content)) {
             return [];
         }
 
