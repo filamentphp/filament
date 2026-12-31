@@ -17,6 +17,7 @@ use laravel::testing::prelude::*;
 use laravel::validation::{InvalidInput, Rule};
 use serde::Deserialize;
 use serde_json::Value;
+use tracing::instrument::WithSubscriber;
 
 use common::{METHODS, PAGE, Submission, Submitted};
 
@@ -362,12 +363,15 @@ async fn a_methods_invalid_arguments_are_logged_without_their_values() {
     let app =
         common::app([Panel::new("admin").pages([Page::new("settings").content([greeter()])])]);
     let logs = Logs::default();
-    let _default = tracing::subscriber::set_default(logs.clone());
 
-    app.post(METHODS)
-        .json(json!({ "component": "greeter", "method": "greet", "arguments": { "greeting": 987_654_321 } }))
-        .await
-        .assert_status(422);
+    async {
+        app.post(METHODS)
+            .json(json!({ "component": "greeter", "method": "greet", "arguments": { "greeting": 987_654_321 } }))
+            .await
+            .assert_status(422);
+    }
+    .with_subscriber(logs.clone())
+    .await;
 
     let logged = logs.0.lock().expect("lock").clone();
     assert!(
