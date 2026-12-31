@@ -184,11 +184,13 @@ fn keys(result: &Value) -> Value {
     records.map(|record| record["key"].clone()).collect()
 }
 
-/// The key and values of each group summary.
+/// The key and values of each group summary, independent of database NULL ordering.
 fn group_values(result: &Value) -> Value {
     let groups = result["groupSummaries"]
         .as_array()
         .expect("group summaries");
+    let mut groups: Vec<_> = groups.iter().collect();
+    groups.sort_by(|left, right| left["key"].as_str().cmp(&right["key"].as_str()));
     groups
         .iter()
         .map(|group| json!([group["key"], values(group)]))
