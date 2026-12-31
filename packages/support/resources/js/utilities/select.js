@@ -1436,18 +1436,19 @@ export class Select {
         this.hasOptionsError = false
         const dropdownWidth = `${this.selectButton.offsetWidth}px`
 
-        // Make dropdown visible but with position absolute by default, or fixed in containers with .fi-fixed-positioning-context class, and opacity 0 for measurement
+        // Make dropdown visible but with position absolute by default, fixed in containers with .fi-fixed-positioning-context class, or in the top layer in containers with .fi-top-layer-positioning-context class, and opacity 0 for measurement
         this.dropdown.style.display = 'block'
         this.dropdown.style.opacity = '0'
 
-        // The window of a modal with a sticky header or footer scrolls and would clip the dropdown, so render it in the browser's top layer
+        // Containers that would cut off the dropdown, such as the scrolling window of a modal with a sticky header or footer, open it in the browser's top layer. The nearest positioning context wins, so a modal inside another modal's content decides for itself
+        const positioningContext = this.selectButton.closest(
+            '.fi-absolute-positioning-context, .fi-top-layer-positioning-context',
+        )
         this.isInTopLayer =
             typeof this.dropdown.showPopover === 'function' &&
-            (this.selectButton
-                .closest('.fi-modal')
-                ?.matches(
-                    '.fi-modal-has-sticky-header, .fi-modal-has-sticky-footer',
-                ) ??
+            (positioningContext?.classList.contains(
+                'fi-top-layer-positioning-context',
+            ) ??
                 false)
 
         this.dropdown.style.position = this.shouldUseFixedPositioning()
@@ -1469,14 +1470,13 @@ export class Select {
 
         // Position the dropdown using Floating UI
         if (this.isInTopLayer) {
-            // Only scrolling ancestors inside the fixed modal window can clip the button, and they don't change while the dropdown is open
-            const modalWindow = this.selectButton.closest('.fi-modal-window')
+            // Only scrolling ancestors inside the top layer container can clip the button, and they don't change while the dropdown is open
             this.visibilityAncestors = getOverflowAncestors(
                 this.selectButton,
             ).filter(
                 (ancestor) =>
                     ancestor instanceof Element &&
-                    modalWindow.contains(ancestor),
+                    positioningContext.contains(ancestor),
             )
 
             // Also follow the button when the layout around it changes, for example after a Livewire update
@@ -1577,21 +1577,26 @@ export class Select {
         }
     }
 
-    // Check if the select is inside a container that opts in to fixed positioning
+    // Check if the select is inside a container that opts in to fixed positioning. Without top layer support, a top layer container falls back to absolute positioning
     shouldUseFixedPositioning() {
         return (
             this.isInTopLayer ||
             (this.selectButton.closest('.fi-fixed-positioning-context') !==
                 null &&
                 this.selectButton.closest(
-                    '.fi-absolute-positioning-context',
+                    '.fi-absolute-positioning-context, .fi-top-layer-positioning-context',
                 ) === null)
         )
     }
 
-    // The areas that the button can be seen in: its scrolling ancestors inside the modal window, and the part of the window between its sticky header and footer
+    // The areas that the button can be seen in: its scrolling ancestors inside the top layer container, and the part of a modal window between its sticky header and footer
     getVisibilityBoundaries() {
         const modalWindow = this.selectButton.closest('.fi-modal-window')
+
+        if (!modalWindow) {
+            return this.visibilityAncestors
+        }
+
         const windowBounds = modalWindow.getBoundingClientRect()
         let top = windowBounds.top
         let bottom = windowBounds.bottom

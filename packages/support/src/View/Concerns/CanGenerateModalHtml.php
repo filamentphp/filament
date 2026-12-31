@@ -155,7 +155,10 @@ trait CanGenerateModalHtml
             <?php } ?>
             x-bind:class="{ 'fi-modal-open': isOpen, }" x-cloak x-show="isOpen"
             <?= $attributes->class([
-                'fi-modal', 'fi-absolute-positioning-context',
+                'fi-modal',
+                // The window of a modal with a sticky header or footer scrolls, so dropdowns open in the top layer to avoid being cut off
+                'fi-absolute-positioning-context' => ! ($stickyHeader || $stickyFooter),
+                'fi-top-layer-positioning-context' => $stickyHeader || $stickyFooter,
                 'fi-modal-slide-over' => $slideOver,
                 'fi-modal-slide-over-from-start' => $slideOver && $slideOverPosition === SlideOverPosition::Start,
                 'fi-modal-slide-over-from-end' => $slideOver && $slideOverPosition === SlideOverPosition::End,
