@@ -161,6 +161,7 @@ impl ToolPanel {
         // tenant for this call alone.
         let current = LaravelContext::expect("agent resource tools");
         let mut response = current
+            // tenantquery:allow fresh: This creates a request context, not a model query.
             .fresh()
             .with_locale(current.locale())
             .scope(self.router.clone().oneshot(request))

@@ -149,28 +149,31 @@ async fn owned_morph_records_follow_the_shared_cases() -> laravel::Result<()> {
         );
         app.scope(async || {
             let supplier = Supplier::create().name("Acme").await?;
-            Address::create()
+            let supplier_address = Address::create()
                 .street("Supplier Street")
                 .addressable(&supplier)
                 .await?;
-            Contact::create()
+            let supplier_contact = Contact::create()
                 .name("Sam")
                 .position(1)
                 .contactable(&supplier)
                 .await?;
+            let mut contact_ids = vec![supplier_contact.id];
+            let mut address_id = None;
             if editing {
                 let order = Order::create().title("Original").await?;
                 if let Some(street) = case["initial"]["address"].as_str() {
-                    order.address().create().street(street).await?;
+                    address_id = Some(order.address().create().street(street).await?.id);
                 }
                 let names = case["initial"]["contacts"].as_array().into_iter().flatten();
                 for (position, name) in (1..).zip(names) {
-                    order
+                    let contact = order
                         .contacts()
                         .create()
                         .name(name.as_str().unwrap())
                         .position(position)
                         .await?;
+                    contact_ids.push(contact.id);
                 }
             }
 
@@ -197,7 +200,8 @@ async fn owned_morph_records_follow_the_shared_cases() -> laravel::Result<()> {
                 input["contacts"] = (0..contacts.len()).map(|index| index.to_string()).collect();
                 for (index, contact) in contacts.iter().enumerate() {
                     if let Some(record) = contact.get("record") {
-                        input[format!("contacts.{index}._record")] = record.clone();
+                        let index_in_fixture = usize::try_from(record.as_u64().unwrap() - 1).unwrap();
+                        input[format!("contacts.{index}._record")] = json!(contact_ids[index_in_fixture]);
                     }
                     input[format!("contacts.{index}.name")] = contact["name"].clone();
                     if submitted["forgeParent"] == true {
@@ -230,14 +234,15 @@ async fn owned_morph_records_follow_the_shared_cases() -> laravel::Result<()> {
                     .filter(|address| address.addressable_type.is::<Supplier>())
                     .map(|address| (address.id, address.street.as_str()))
                     .collect::<Vec<_>>(),
-                [(1, "Supplier Street")],
+                [(supplier_address.id, "Supplier Street")],
                 "{case}"
             );
             assert!(
                 addresses
                     .iter()
                     .all(|address| address.addressable_type.is::<Supplier>()
-                        || (address.addressable_type.is::<Order>() && address.addressable_id == 1)),
+                        || (address.addressable_type.is::<Order>()
+                            && Some(address.addressable_id) == order.as_ref().map(|order| order.id))),
                 "{case}"
             );
             let contacts = Contact::query().get().await?;
@@ -247,14 +252,15 @@ async fn owned_morph_records_follow_the_shared_cases() -> laravel::Result<()> {
                     .filter(|contact| contact.contactable_type.is::<Supplier>())
                     .map(|contact| (contact.id, contact.name.as_str()))
                     .collect::<Vec<_>>(),
-                [(1, "Sam")],
+                [(supplier_contact.id, "Sam")],
                 "{case}"
             );
             assert!(
                 contacts
                     .iter()
                     .all(|contact| contact.contactable_type.is::<Supplier>()
-                        || (contact.contactable_type.is::<Order>() && contact.contactable_id == 1)),
+                        || (contact.contactable_type.is::<Order>()
+                            && Some(contact.contactable_id) == order.as_ref().map(|order| order.id))),
                 "{case}"
             );
 
@@ -268,8 +274,8 @@ async fn owned_morph_records_follow_the_shared_cases() -> laravel::Result<()> {
                     expected.as_str(),
                     "{case}"
                 );
-                if let Some(record) = case["addressRecord"].as_u64() {
-                    assert_eq!(address.unwrap().id, record, "{case}");
+                if case["addressRecord"].is_u64() {
+                    assert_eq!(Some(address.unwrap().id), address_id, "{case}");
                 }
             }
             if let Some(expected) = case.get("contacts") {

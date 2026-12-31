@@ -759,10 +759,11 @@ async fn links() -> Value {
     )
 }
 
-async fn link_tags(count: u64) -> laravel::Result<()> {
+async fn link_tags(count: u64) -> laravel::Result<Post> {
     seed().await?;
     let post = Post::create().title("Original").await?;
-    add_tags(post.id, 6..6 + count).await
+    add_tags(post.id, 6..6 + count).await?;
+    Ok(post)
 }
 
 async fn add_tags(post_id: u64, ids: impl Iterator<Item = u64>) -> laravel::Result<()> {
@@ -995,7 +996,7 @@ async fn oversized_links_are_withheld_even_when_disabled_fields_are_submitted() 
         }),
     );
     app.scope(async || {
-        link_tags(case["count"].as_u64().unwrap()).await.unwrap();
+        let post = link_tags(case["count"].as_u64().unwrap()).await.unwrap();
         let original = links().await;
         let response = app.get(PAGE).await;
         let page = response.assert_ok().assert_inertia();
@@ -1017,7 +1018,7 @@ async fn oversized_links_are_withheld_even_when_disabled_fields_are_submitted() 
             result.assert_submitted().json()["submitted"]["state"].get("tags"),
             Some(&case["state"])
         );
-        assert_eq!(Post::find_or_fail(1).await.unwrap().title, "Changed");
+        assert_eq!(Post::find_or_fail(post.id).await.unwrap().title, "Changed");
         assert_eq!(links().await, original);
     })
     .await;
@@ -1052,10 +1053,10 @@ async fn exactly_100_distinct_manageable_links_can_be_edited_but_101_cannot_be_s
     });
     let app = edit_app(Form::new("settings").schema((TextInput::new(Post::title), tags)));
     app.scope(async || {
-        link_tags(100).await.unwrap();
+        let post = link_tags(100).await.unwrap();
         for id in [4, 5] {
             Link::create()
-                .post_id(1)
+                .post_id(post.id)
                 .tag_id(id)
                 .role("reader")
                 .await
@@ -1072,7 +1073,7 @@ async fn exactly_100_distinct_manageable_links_can_be_edited_but_101_cannot_be_s
             .json(common::submit(json!({"title":"Changed","tags":tags})))
             .await
             .assert_errors(&["tags"]);
-        assert_eq!(Post::find_or_fail(1).await.unwrap().title, "Original");
+        assert_eq!(Post::find_or_fail(post.id).await.unwrap().title, "Original");
         assert_eq!(links().await, original);
         app.post(METHODS)
             .json(common::submit(json!({"title":"Changed","tags":["6"]})))
@@ -1098,7 +1099,7 @@ async fn partial_updates_refresh_relationship_controls_when_crossing_the_link_li
         )),
     );
     app.scope(async || {
-        link_tags(2).await.unwrap();
+        let post = link_tags(2).await.unwrap();
         let response = app.get(PAGE).await;
         let mut draft = response
             .assert_ok()
@@ -1112,7 +1113,7 @@ async fn partial_updates_refresh_relationship_controls_when_crossing_the_link_li
         let partial = update(&draft).await.assert_ok().json();
         assert_eq!(common::rendered_keys(&partial), ["settings.title"]);
 
-        add_tags(1, 8..107).await.unwrap();
+        add_tags(post.id, 8..107).await.unwrap();
         let mut hidden = draft.clone();
         hidden["title"] = json!("Hidden");
         update(&hidden)
@@ -1142,7 +1143,7 @@ async fn partial_updates_refresh_relationship_controls_when_crossing_the_link_li
             .json(common::submit(draft))
             .await
             .assert_submitted();
-        assert_eq!(Post::find_or_fail(1).await.unwrap().title, "Changed");
+        assert_eq!(Post::find_or_fail(post.id).await.unwrap().title, "Changed");
         assert_eq!(links().await, remaining);
     })
     .await;
@@ -1154,7 +1155,7 @@ async fn a_stale_null_preserves_the_remaining_links_but_an_explicit_empty_list_c
     let [_, tags] = fields();
     let app = edit_app(Form::new("settings").schema((TextInput::new(Post::title), tags)));
     app.scope(async || {
-        link_tags(case["count"].as_u64().unwrap()).await.unwrap();
+        let post = link_tags(case["count"].as_u64().unwrap()).await.unwrap();
         let response = app.get(PAGE).await;
         let mut draft = response
             .assert_ok()
@@ -1194,7 +1195,7 @@ async fn a_stale_null_preserves_the_remaining_links_but_an_explicit_empty_list_c
             ),
             case["remaining"]
         );
-        assert_eq!(Post::find_or_fail(1).await.unwrap().title, "Changed");
+        assert_eq!(Post::find_or_fail(post.id).await.unwrap().title, "Changed");
         assert_eq!(links().await, remaining);
         app.post(METHODS)
             .json(common::submit(json!({"title":"Changed","tags":[]})))
@@ -1211,22 +1212,22 @@ async fn null_cannot_bypass_a_required_relationship_when_no_links_remain() {
     let app =
         edit_app(Form::new("settings").schema((TextInput::new(Post::title), tags.required(true))));
     app.scope(async || {
-        link_tags(0).await.unwrap();
+        let post = link_tags(0).await.unwrap();
         let request = common::submit(json!({"title":"Changed","tags":null}));
         app.post(METHODS)
             .json(request.clone())
             .await
             .assert_errors(&["tags"]);
-        assert_eq!(Post::find_or_fail(1).await.unwrap().title, "Original");
+        assert_eq!(Post::find_or_fail(post.id).await.unwrap().title, "Original");
 
         Link::create()
-            .post_id(1)
+            .post_id(post.id)
             .tag_id(1)
             .role("reader")
             .await
             .unwrap();
         app.post(METHODS).json(request).await.assert_submitted();
-        assert_eq!(Post::find_or_fail(1).await.unwrap().title, "Changed");
+        assert_eq!(Post::find_or_fail(post.id).await.unwrap().title, "Changed");
         assert_eq!(links().await, json!([[1, "reader"]]));
     })
     .await;
@@ -1237,8 +1238,8 @@ async fn the_transaction_rechecks_the_selection_after_the_parent_save() {
     let [_, tags] = fields();
     let app = edit_app_with(
         Form::new("settings").schema((TextInput::new(Post::title), tags)),
-        persistence().save_using(|_, data: Value| async move {
-            let mut post = Post::find_or_fail(1).await?;
+        persistence().save_using(|context: Context, data: Value| async move {
+            let mut post = (*context.subject::<Post>()?.unwrap()).clone();
             post.update().title(data["title"].as_str().unwrap()).await?;
             Link::create()
                 .post_id(post.id)
@@ -1249,7 +1250,7 @@ async fn the_transaction_rechecks_the_selection_after_the_parent_save() {
         }),
     );
     app.scope(async || {
-        link_tags(100).await.unwrap();
+        let post = link_tags(100).await.unwrap();
         let mut expected = links().await;
         expected
             .as_array_mut()
@@ -1263,7 +1264,7 @@ async fn the_transaction_rechecks_the_selection_after_the_parent_save() {
             result.assert_submitted().json()["submitted"]["state"].get("tags"),
             Some(&Value::Null)
         );
-        assert_eq!(Post::find_or_fail(1).await.unwrap().title, "Changed");
+        assert_eq!(Post::find_or_fail(post.id).await.unwrap().title, "Changed");
         assert_eq!(links().await, expected);
     })
     .await;
