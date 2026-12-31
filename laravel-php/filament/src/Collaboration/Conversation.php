@@ -234,7 +234,7 @@ class Conversation
 
         $key = hash('sha256', $this->scope() . $registration['key'] . ComponentOrigin::key($context));
 
-        return compact('key', 'class');
+        return ['key' => $key, 'class' => $class];
     }
 
     private function reauthorize(string $key): ?self

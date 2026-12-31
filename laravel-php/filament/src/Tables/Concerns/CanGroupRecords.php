@@ -103,7 +103,7 @@ trait CanGroupRecords
 
         if ($this->groupRecordsTriggerAction !== null) {
             $action = Action::make('groupRecords')->label(Localization::get('filament-tables::table.actions.group.label'))->iconButton()->icon('tables::actions.group')->color('gray');
-            $action = $context->evaluate($this->groupRecordsTriggerAction, $this, compact('action')) ?? $action;
+            $action = $context->evaluate($this->groupRecordsTriggerAction, $this, ['action' => $action]) ?? $action;
 
             if (! $action instanceof Action) {
                 throw new LogicException('Return the group trigger action or nothing.');

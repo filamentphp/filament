@@ -126,7 +126,7 @@ trait CanReorderRecords
             ->icon($isReordering ? 'tables::actions.disable-reordering' : 'tables::actions.enable-reordering')
             ->color('gray');
 
-        $trigger = $context->evaluate($this->modifyReorderRecordsTriggerActionUsing, $this, compact('action', 'isReordering')) ?? $action;
+        $trigger = $context->evaluate($this->modifyReorderRecordsTriggerActionUsing, $this, ['action' => $action, 'isReordering' => $isReordering]) ?? $action;
 
         return $trigger instanceof Action ? $trigger : throw new LogicException('Expected a reorder trigger action.');
     }
@@ -229,7 +229,7 @@ trait CanReorderRecords
 
         $paginated = ($this->isPaginated || $model !== null) && $this->isPaginatedWhileReordering($context);
 
-        return app(TableReordering::class, compact('source', 'column', 'direction', 'paginated', 'saving', 'attributes'));
+        return app(TableReordering::class, ['source' => $source, 'column' => $column, 'direction' => $direction, 'paginated' => $paginated, 'saving' => $saving, 'attributes' => $attributes]);
     }
 
     /** @param array<array-key, mixed> $arguments */
@@ -314,16 +314,16 @@ trait CanReorderRecords
                 }
             }
 
-            $context->evaluate($this->beforeReorderingCallback, $this, compact('order'));
+            $context->evaluate($this->beforeReorderingCallback, $this, ['order' => $order]);
 
             if ($this->reorderRecordsUsing !== null) {
-                $this->reorderRecordsUsing->run(data: compact('order', 'positions'));
+                $this->reorderRecordsUsing->run(data: ['order' => $order, 'positions' => $positions]);
             } else {
                 Action::make('reorderRecords')->action(SaveRecordOrder::class)->run(data: [
                     'query' => $query, 'records' => $subjects, 'column' => $reordering->column, 'positions' => array_combine($order, $positions),
                 ]);
             }
-            $context->evaluate($this->afterReorderingCallback, $this, compact('order'));
+            $context->evaluate($this->afterReorderingCallback, $this, ['order' => $order]);
         };
 
         $source = $reordering->source;
