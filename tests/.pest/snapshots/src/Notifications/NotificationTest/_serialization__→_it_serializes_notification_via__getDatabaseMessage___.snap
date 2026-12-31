@@ -3,6 +3,8 @@
         {
             "name": "view",
             "alpineClickHandler": null,
+            "badge": null,
+            "badgeColor": null,
             "color": null,
             "event": null,
             "eventData": [],
@@ -14,7 +16,9 @@
             "iconSize": null,
             "isOutlined": false,
             "isDisabled": false,
+            "isLabelHidden": false,
             "label": "View",
+            "labeledFromBreakpoint": null,
             "shouldClose": false,
             "shouldMarkAsRead": false,
             "shouldMarkAsUnread": false,

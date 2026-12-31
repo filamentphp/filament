@@ -993,6 +993,71 @@ describe('serialization', function (): void {
         expect($restoredArray)->toBe($array);
     });
 
+    it('keeps the badge and label visibility of actions via `toArray()` and `fromArray()`', function (): void {
+        $notification = Notification::make('test-id')
+            ->title('Test Title')
+            ->actions([
+                Action::make('view')
+                    ->badge(static fn (): string => '5')
+                    ->badgeColor(static fn (?string $badge): string => $badge === '5' ? 'danger' : 'gray')
+                    ->hiddenLabel()
+                    ->labeledFrom('md'),
+                ActionGroup::make([Action::make('delete')])
+                    ->badge('3')
+                    ->badgeColor('warning')
+                    ->hiddenLabel()
+                    ->labeledFrom('lg'),
+            ]);
+
+        [$action, $actionGroup] = Notification::fromArray($notification->toArray())->getActions();
+
+        expect($action)
+            ->getBadge()->toBe('5')
+            ->getBadgeColor()->toBe('danger')
+            ->isLabelHidden()->toBeTrue()
+            ->getLabeledFromBreakpoint()->toBe('md');
+
+        expect($actionGroup)
+            ->getBadge()->toBe('3')
+            ->getBadgeColor()->toBe('warning')
+            ->isLabelHidden()->toBeTrue()
+            ->getLabeledFromBreakpoint()->toBe('lg');
+    });
+
+    it('does not resolve the badge color of actions without a badge via `toArray()`', function (): void {
+        $notification = Notification::make('test-id')
+            ->actions([
+                Action::make('view')
+                    ->badgeColor(static fn (string $badge): string => $badge),
+                ActionGroup::make([Action::make('delete')])
+                    ->badgeColor(static fn (string $badge): string => $badge),
+            ]);
+
+        [$action, $actionGroup] = $notification->toArray()['actions'];
+
+        expect($action['badgeColor'])->toBeNull();
+        expect($actionGroup['badgeColor'])->toBeNull();
+    });
+
+    it('restores actions stored without badge and label visibility data', function (): void {
+        $payload = Notification::make('test-id')
+            ->actions([Action::make('view')])
+            ->toArray();
+
+        unset(
+            $payload['actions'][0]['badge'],
+            $payload['actions'][0]['badgeColor'],
+            $payload['actions'][0]['isLabelHidden'],
+            $payload['actions'][0]['labeledFromBreakpoint'],
+        );
+
+        expect(Notification::fromArray($payload)->getActions()[0])
+            ->hasBadge()->toBeFalse()
+            ->getBadgeColor()->toBeNull()
+            ->isLabelHidden()->toBeFalse()
+            ->hasLabeledFromBreakpoint()->toBeFalse();
+    });
+
     it('roundtrips notification with `Heroicon` enum via `toArray()` and `fromArray()`', function (): void {
         $notification = Notification::make('test-id')
             ->title('Test Title')
