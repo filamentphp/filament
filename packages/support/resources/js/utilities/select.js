@@ -2,12 +2,12 @@ import {
     autoUpdate,
     computePosition,
     flip,
+    getOverflowAncestors,
     hide,
     shift,
     offset,
 } from '@floating-ui/dom'
 import Sortable from 'sortablejs'
-import getStickyModalInsets from './get-sticky-modal-insets.js'
 import normalizeSearchString from './normalize-search-string.js'
 
 // Helper function to check if a value is null, undefined, or an empty string
@@ -126,6 +126,7 @@ export class Select {
         this.activeSearchId = 0
         this.openId = 0
         this.isInTopLayer = false
+        this.visibilityAncestors = []
         this.isDestroyed = false
 
         // Only configured labels belong here; fallback values must render as text.
@@ -1468,11 +1469,24 @@ export class Select {
 
         // Position the dropdown using Floating UI
         if (this.isInTopLayer) {
+            // Only scrolling ancestors inside the fixed modal window can clip the button, and they don't change while the dropdown is open
+            const modalWindow = this.selectButton.closest('.fi-modal-window')
+            this.visibilityAncestors = getOverflowAncestors(
+                this.selectButton,
+            ).filter(
+                (ancestor) =>
+                    ancestor instanceof Element &&
+                    modalWindow.contains(ancestor),
+            )
+
             // Also follow the button when the layout around it changes, for example after a Livewire update
             this.positioningCleanup = autoUpdate(
                 this.selectButton,
                 this.dropdown,
-                () => this.positionDropdown(),
+                () => {
+                    this.dropdown.style.width = `${this.selectButton.offsetWidth}px`
+                    this.positionDropdown()
+                },
                 { ancestorScroll: false, ancestorResize: false },
             )
         } else {
@@ -1575,6 +1589,34 @@ export class Select {
         )
     }
 
+    // The areas that the button can be seen in: its scrolling ancestors inside the modal window, and the part of the window between its sticky header and footer
+    getVisibilityBoundaries() {
+        const modalWindow = this.selectButton.closest('.fi-modal-window')
+        const windowBounds = modalWindow.getBoundingClientRect()
+        let top = windowBounds.top
+        let bottom = windowBounds.bottom
+
+        const header = modalWindow.querySelector(':scope > .fi-modal-header')
+        if (header && getComputedStyle(header).position === 'sticky') {
+            top = Math.max(top, header.getBoundingClientRect().bottom)
+        }
+
+        const footer = modalWindow.querySelector(':scope > .fi-modal-footer')
+        if (footer && getComputedStyle(footer).position === 'sticky') {
+            bottom = Math.min(bottom, footer.getBoundingClientRect().top)
+        }
+
+        return [
+            ...this.visibilityAncestors,
+            {
+                x: windowBounds.left,
+                y: top,
+                width: windowBounds.width,
+                height: Math.max(0, bottom - top),
+            },
+        ]
+    }
+
     positionDropdown() {
         if (this.isDestroyed || !this.isOpen) return
         const openId = this.openId
@@ -1591,9 +1633,7 @@ export class Select {
 
         if (this.isInTopLayer) {
             // Detect when the button is scrolled out of view, including behind a sticky modal header or footer
-            middleware.push(
-                hide({ padding: getStickyModalInsets(this.selectButton) }),
-            )
+            middleware.push(hide({ boundary: this.getVisibilityBoundaries() }))
         }
 
         computePosition(this.selectButton, this.dropdown, {
@@ -1638,6 +1678,7 @@ export class Select {
 
     closeDropdown() {
         this.dropdown.style.display = 'none'
+        this.dropdown.style.pointerEvents = ''
         this.dropdown.removeAttribute('popover')
         this.selectButton.setAttribute('aria-expanded', 'false')
         this.searchInput?.setAttribute('aria-expanded', 'false')
@@ -1662,6 +1703,7 @@ export class Select {
         // Stop following the button
         this.positioningCleanup?.()
         this.positioningCleanup = null
+        this.visibilityAncestors = []
 
         // Remove resize listener
         if (this.resizeListener) {

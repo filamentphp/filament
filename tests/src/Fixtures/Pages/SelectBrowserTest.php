@@ -7,6 +7,7 @@ use Filament\Actions\Action;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Pages\Page;
+use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
@@ -346,6 +347,12 @@ class SelectBrowserTest extends Page
                     ->searchable()
                     ->extraAttributes(['data-testid' => "{$testId}-select"]),
                 ...array_slice($notes, $leadingNotesCount),
+                Group::make([
+                    Select::make('region')
+                        ->options(array_map(static fn (int $number): string => "Region {$number}", range(0, 30)))
+                        ->native(false)
+                        ->extraAttributes(['data-testid' => "{$testId}-scrolling-container-select"]),
+                ])->extraAttributes(['style' => 'overflow-x: auto']),
             ])
             ->action(static fn () => null)
             ->extraAttributes(['data-testid' => "{$testId}-trigger"])

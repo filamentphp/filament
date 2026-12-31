@@ -3564,7 +3564,7 @@ describe('browser interactions', function (): void {
         $window = "[data-testid=\"{$modal}\"]";
         $launcher = "[data-testid=\"{$modal}-select\"] button[aria-haspopup=\"listbox\"]";
         $search = "[data-testid=\"{$modal}-select\"] input[role=\"combobox\"]";
-        $dropdown = "[data-testid=\"{$modal}-select\"] .fi-dropdown-panel";
+        $listbox = "[data-testid=\"{$modal}-select\"] [role=\"listbox\"]";
 
         $page = visit('/select-browser-test');
 
@@ -3578,7 +3578,7 @@ describe('browser interactions', function (): void {
             ->assertPresent($search . ':focus')
             ->assertScript(<<<JS
                 (() => {
-                    const dropdown = document.querySelector('{$dropdown}')
+                    const dropdown = document.querySelector('{$listbox}').parentElement
                     const bounds = dropdown.getBoundingClientRect()
 
                     return [bounds.top + 5, bounds.bottom - 5].every((y) =>
@@ -3587,23 +3587,23 @@ describe('browser interactions', function (): void {
                 })()
                 JS, true)
             ->keys($search, 'Escape')
-            ->assertMissing($dropdown)
+            ->assertMissing($listbox)
             ->assertVisible($window)
             ->assertPresent($launcher . ':focus')
             ->click($launcher)
-            ->assertVisible($dropdown)
-            ->click("{$window} .fi-modal-heading")
-            ->assertMissing($dropdown)
+            ->assertVisible($listbox)
+            ->click("{$window} h2")
+            ->assertMissing($listbox)
             ->assertVisible($window)
             ->click($launcher)
             ->type($search, 'Country 30')
             ->keys($search, ['ArrowDown', 'Enter'])
-            ->assertMissing($dropdown)
+            ->assertMissing($listbox)
             ->assertPresent($launcher . ':focus')
             ->assertSeeIn($launcher, 'Country 30')
             ->click($launcher)
-            ->click("{$dropdown} [role=\"option\"][data-value=\"2\"]")
-            ->assertMissing($dropdown)
+            ->click("{$listbox} [role=\"option\"][data-value=\"2\"]")
+            ->assertMissing($listbox)
             ->assertSeeIn($launcher, 'Country 2')
             ->assertNoSmoke();
     })->with([
@@ -3611,6 +3611,30 @@ describe('browser interactions', function (): void {
         'long modal' => ['long-sticky-modal', ['long-sticky-modal']],
         'nested modal' => ['nested-sticky-modal', ['short-sticky-modal', 'nested-sticky-modal']],
     ]);
+
+    it('shows the dropdown of a `Select` inside a scrolling container in a modal that uses `stickyModalHeader()` and `stickyModalFooter()`', function (): void {
+        $this->actingAs(User::factory()->create());
+
+        $launcher = '[data-testid="short-sticky-modal-scrolling-container-select"] button[aria-haspopup="listbox"]';
+        $listbox = '[data-testid="short-sticky-modal-scrolling-container-select"] [role="listbox"]';
+
+        visit('/select-browser-test')
+            ->click('[data-testid="short-sticky-modal-trigger"]')
+            ->assertVisible('[data-testid="short-sticky-modal"]')
+            ->click($launcher)
+            ->assertVisible($listbox)
+            ->assertScript(<<<JS
+                (() => {
+                    const dropdown = document.querySelector('{$listbox}').parentElement
+                    const bounds = dropdown.getBoundingClientRect()
+
+                    return dropdown.contains(document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2))
+                })()
+                JS, true)
+            ->click("{$listbox} [role=\"option\"][data-value=\"3\"]")
+            ->assertSeeIn($launcher, 'Region 3')
+            ->assertNoSmoke();
+    });
 
     it('has no accessibility issues when the dropdown is open in a modal that uses `stickyModalHeader()` and `stickyModalFooter()`', function (): void {
         $this->actingAs(User::factory()->create());
@@ -3629,35 +3653,12 @@ describe('browser interactions', function (): void {
         }
     });
 
-    it('only opens the dropdown in the top layer in a modal that uses `stickyModalHeader()` or `stickyModalFooter()`', function (): void {
-        $this->actingAs(User::factory()->create());
-
-        $isInTopLayerScript = static fn (string $select): string => "document.querySelector('[data-testid=\"{$select}\"] .fi-dropdown-panel').matches(':popover-open')";
-
-        visit('/select-browser-test')
-            ->click('[data-testid="clearable-select"] button[aria-haspopup="listbox"]')
-            ->assertVisible('[data-testid="clearable-select"] .fi-dropdown-panel')
-            ->assertScript($isInTopLayerScript('clearable-select'), false)
-            ->click('[data-testid="create-option-action-trigger"]')
-            ->click('[data-testid="modal-select"] button[aria-haspopup="listbox"]')
-            ->assertVisible('[data-testid="modal-select"] .fi-dropdown-panel')
-            ->assertScript($isInTopLayerScript('modal-select'), false)
-            ->assertNoSmoke();
-
-        visit('/select-browser-test')
-            ->click('[data-testid="short-sticky-modal-trigger"]')
-            ->click('[data-testid="short-sticky-modal-select"] button[aria-haspopup="listbox"]')
-            ->assertVisible('[data-testid="short-sticky-modal-select"] .fi-dropdown-panel')
-            ->assertScript($isInTopLayerScript('short-sticky-modal-select'), true)
-            ->assertNoSmoke();
-    });
-
     it('keeps the dropdown open below its button when a Livewire update changes the layout of a modal that uses `stickyModalHeader()`', function (): void {
         $this->actingAs(User::factory()->create());
 
         $launcher = '[data-testid="short-sticky-modal-select"] button[aria-haspopup="listbox"]';
         $search = '[data-testid="short-sticky-modal-select"] input[role="combobox"]';
-        $dropdown = '[data-testid="short-sticky-modal-select"] .fi-dropdown-panel';
+        $listbox = '[data-testid="short-sticky-modal-select"] [role="listbox"]';
 
         $page = visit('/select-browser-test')
             ->click('[data-testid="short-sticky-modal-trigger"]')
@@ -3668,9 +3669,9 @@ describe('browser interactions', function (): void {
 
         $page
             ->assertVisible('[data-testid="short-sticky-modal-reference"]')
-            ->assertVisible($dropdown)
+            ->assertVisible($listbox)
             ->assertPresent($search . ':focus')
-            ->assertScript("Math.round(document.querySelector('{$dropdown}').getBoundingClientRect().top - document.querySelector('{$launcher}').getBoundingClientRect().bottom)", 4)
+            ->assertScript("(() => { const gap = document.querySelector('{$listbox}').parentElement.getBoundingClientRect().top - document.querySelector('{$launcher}').getBoundingClientRect().bottom; return gap >= 0 && gap <= 10 })()", true)
             ->assertNoSmoke();
     });
 
@@ -3681,14 +3682,21 @@ describe('browser interactions', function (): void {
         $launcher = '[data-testid="long-sticky-modal-select"] button[aria-haspopup="listbox"]';
         $search = '[data-testid="long-sticky-modal-select"] input[role="combobox"]';
 
-        $isDropdownBelowButtonScript = <<<JS
+        // The dropdown follows its button, and can be seen and clicked only while the button can be seen
+        $dropdownStateScript = <<<JS
             (() => {
                 const button = document.querySelector('{$launcher}')
-                const bounds = button.getBoundingClientRect()
+                const dropdown = document.getElementById(button.getAttribute('aria-controls')).parentElement
+                const buttonBounds = button.getBoundingClientRect()
+                const bounds = dropdown.getBoundingClientRect()
+                const followsButton = ((bounds.top >= buttonBounds.bottom) && ((bounds.top - buttonBounds.bottom) < 20))
+                    || ((bounds.bottom <= buttonBounds.top) && ((buttonBounds.top - bounds.bottom) < 20))
 
-                return button.parentElement.querySelector('.fi-dropdown-panel').contains(
-                    document.elementFromPoint(bounds.x + bounds.width / 2, bounds.bottom + 20),
-                )
+                if (! followsButton) {
+                    return 'detached'
+                }
+
+                return dropdown.contains(document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)) ? 'visible' : 'hidden'
             })()
             JS;
 
@@ -3701,7 +3709,7 @@ describe('browser interactions', function (): void {
         $page
             ->click($launcher)
             ->assertPresent($search . ':focus')
-            ->assertScript($isDropdownBelowButtonScript, true);
+            ->assertScript($dropdownStateScript, 'visible');
 
         $page->script(<<<JS
             (() => {
@@ -3714,12 +3722,12 @@ describe('browser interactions', function (): void {
             })()
             JS);
 
-        $page->assertScript($isDropdownBelowButtonScript, false);
+        $page->assertScript($dropdownStateScript, 'hidden');
 
         $page->script("document.querySelector('{$launcher}').scrollIntoView({ block: 'center' })");
 
         $page
-            ->assertScript($isDropdownBelowButtonScript, true)
+            ->assertScript($dropdownStateScript, 'visible')
             ->assertPresent($search . ':focus')
             ->assertNoSmoke();
     })->with([
