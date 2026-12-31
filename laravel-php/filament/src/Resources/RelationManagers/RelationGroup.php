@@ -24,7 +24,7 @@ class RelationGroup
     /** @param array<class-string<RelationManager> | RelationManager> | Closure $managers */
     public static function make(string | Closure $label, array | Closure $managers): static
     {
-        return app(static::class, compact('label', 'managers'));
+        return app(static::class, ['label' => $label, 'managers' => $managers]);
     }
 
     public function tab(?Closure $callback): static
@@ -37,7 +37,7 @@ class RelationGroup
     /** @return array<RelationManager> */
     public function getManagers(Model $ownerRecord, string $pageClass): array
     {
-        $managers = app(Context::class)->evaluate($this->managers, parameters: compact('ownerRecord', 'pageClass'));
+        $managers = app(Context::class)->evaluate($this->managers, parameters: ['ownerRecord' => $ownerRecord, 'pageClass' => $pageClass]);
 
         $visible = [];
 
@@ -54,7 +54,7 @@ class RelationGroup
 
     public function getTabComponent(Model $ownerRecord, string $pageClass): Tab
     {
-        $parameters = compact('ownerRecord', 'pageClass');
+        $parameters = ['ownerRecord' => $ownerRecord, 'pageClass' => $pageClass];
         $context = app(Context::class);
         $tab = Tab::make($context->evaluate($this->label, parameters: $parameters));
 

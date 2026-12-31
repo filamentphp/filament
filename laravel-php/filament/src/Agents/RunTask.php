@@ -199,7 +199,7 @@ class RunTask implements ShouldBeEncrypted, ShouldQueue
                 $outcome = Localization::get('filament-panels::agent.task.tools.stale');
             }
 
-            $task->results[$call['id']] = compact('arguments', 'outcome');
+            $task->results[$call['id']] = ['arguments' => $arguments, 'outcome' => $outcome];
             $task->confirmation = $task->decision = $task->approval = null;
             array_shift($task->pending);
         }

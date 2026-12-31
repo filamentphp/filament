@@ -229,7 +229,7 @@ trait CanReorderRecords
 
         $paginated = ($this->isPaginated || $model !== null) && $this->isPaginatedWhileReordering($context);
 
-        return app(TableReordering::class, compact('source', 'column', 'direction', 'paginated', 'saving', 'attributes'));
+        return app(TableReordering::class, ['source' => $source, 'column' => $column, 'direction' => $direction, 'paginated' => $paginated, 'saving' => $saving, 'attributes' => $attributes]);
     }
 
     /** @param array<array-key, mixed> $arguments */

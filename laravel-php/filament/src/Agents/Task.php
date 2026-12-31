@@ -127,7 +127,7 @@ class Task
     private static function query(string $id, string $directory, string $owner): Builder
     {
         // @phpstan-ignore filament.directQuery (Task identity comes from the scoped conversation directory or the encrypted worker job.)
-        return DB::table('filament_agent_conversations')->where(compact('id', 'directory', 'owner'))->useWritePdo();
+        return DB::table('filament_agent_conversations')->where(['id' => $id, 'directory' => $directory, 'owner' => $owner])->useWritePdo();
     }
 
     /** @return array<string, mixed> */
@@ -257,7 +257,7 @@ class Task
                 if ($this->readers && $viewer === $this->owner) {
                     foreach ($names as $key => $name) {
                         if ($key !== $this->assignee) {
-                            $task['assignees'][] = compact('key', 'name');
+                            $task['assignees'][] = ['key' => $key, 'name' => $name];
                         }
                     }
                 }

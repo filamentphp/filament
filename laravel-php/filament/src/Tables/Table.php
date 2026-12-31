@@ -1319,7 +1319,7 @@ class Table extends Component
                 $this->applyListFilters($query, $selection, true);
             }
             $this->applyListOrder($query, $selection, $selection->direction);
-            $manager = $visibleOnly ? app(ColumnManager::class, compact('context', 'selection') + ['table' => $this, 'arguments' => $state, 'forExport' => true]) : null;
+            $manager = $visibleOnly ? app(ColumnManager::class, ['context' => $context, 'selection' => $selection, 'table' => $this, 'arguments' => $state, 'forExport' => true]) : null;
         } catch (InvalidSelection $exception) {
             throw ValidationException::withMessages(['table.' . $exception->field => $exception->getMessage()]);
         }
@@ -1649,7 +1649,7 @@ class Table extends Component
 
         if ($this->query !== null) {
             [$query, $selection, $resource, $registeredList, $registeredTable, $bound, $resolvedAggregates, $list] = $this->resolveQuery($context, $filters, $sort, $direction, $page, $perPage, $arguments, $tab, $reordering);
-            $manager = $rendering ? app(ColumnManager::class, ['context' => $context, 'selection' => $selection, 'arguments' => $arguments] + ['table' => $this]) : null;
+            $manager = $rendering ? app(ColumnManager::class, ['context' => $context, 'selection' => $selection, 'arguments' => $arguments, 'table' => $this]) : null;
 
             if ($controlsOnly) {
                 if ($this->pickerLabels !== null) {
@@ -1895,7 +1895,7 @@ class Table extends Component
             groupAttributes: fn (array $requested): array => $this->viewableAttributes(array_intersect_key($this->getBoundAttributes(), $requested) + $requested),
         );
         $selection->search = $this->resolveSearch($context, $selection, [], $arguments);
-        $manager = $rendering ? app(ColumnManager::class, ['context' => $context, 'selection' => $selection, 'arguments' => $arguments] + ['table' => $this]) : null;
+        $manager = $rendering ? app(ColumnManager::class, ['context' => $context, 'selection' => $selection, 'arguments' => $arguments, 'table' => $this]) : null;
 
         if ($controlsOnly) {
             return [[], [], $selection, [], null, null, $manager];

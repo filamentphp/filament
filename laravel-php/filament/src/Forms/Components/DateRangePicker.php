@@ -95,11 +95,11 @@ class DateRangePicker extends DatePicker
 
             [$start, $end] = array_map(static fn (mixed $date): mixed => $date instanceof DateTimeInterface ? $date->format('Y-m-d') : $date, $dates);
 
-            if (! is_string($start) || ! is_string($end) || ! DateTimeState::parseRange(compact('start', 'end'))) {
+            if (! is_string($start) || ! is_string($end) || ! DateTimeState::parseRange(['start' => $start, 'end' => $end])) {
                 throw new LogicException("The [{$label}] preset needs valid dates in chronological order.");
             }
 
-            $options[] = compact('label', 'start', 'end');
+            $options[] = ['label' => $label, 'start' => $start, 'end' => $end];
         }
 
         return $options;
