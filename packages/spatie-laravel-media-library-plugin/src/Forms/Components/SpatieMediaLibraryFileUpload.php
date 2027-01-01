@@ -164,7 +164,12 @@ class SpatieMediaLibraryFileUpload extends FileUpload
         });
 
         $this->reorderUploadedFilesUsing(static function (SpatieMediaLibraryFileUpload $component, ?Model $record, array $rawState): array {
-            $uuids = array_map(strtolower(...), array_filter(array_keys($rawState)));
+            // New uploads have been replaced with the UUID of their stored media,
+            // but they keep the key that was generated when they were uploaded.
+            $uuids = array_map(strtolower(...), array_filter($rawState, is_string(...)));
+
+            // The loaded relationship does not contain the media of new uploads.
+            $record?->load('media');
 
             $recordMediaUuids = $component->getScopedMedia()
                 ->pluck('uuid')
