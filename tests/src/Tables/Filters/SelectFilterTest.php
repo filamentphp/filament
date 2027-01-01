@@ -199,7 +199,80 @@ describe('indicators', function (): void {
             ->filterTable('author', $author->getKey())
             ->assertSee('Author: Jane Author');
     });
+
+    it('uses `getOptionLabelUsing()` labels in applied indicators without a relationship', function (): void {
+        $matchingPost = Post::factory()->create(['rating' => 5]);
+        $otherPost = Post::factory()->create(['rating' => 1]);
+
+        livewire(TestTableWithCustomSearchSelectFilters::class)
+            ->filterTable('rating', 5)
+            ->assertCanSeeTableRecords([$matchingPost])
+            ->assertCanNotSeeTableRecords([$otherPost])
+            ->assertSee('Rating: 5 out of 5')
+            ->set('tableDeferredFilters.rating.value', 1)
+            ->assertSee('Rating: 5 out of 5')
+            ->assertDontSee('Rating: 1 out of 5')
+            ->call('applyTableFilters')
+            ->assertSee('Rating: 1 out of 5')
+            ->assertDontSee('Rating: 5 out of 5');
+    });
+
+    it('uses `getOptionLabelsUsing()` labels in applied multiple-filter indicators without a relationship', function (): void {
+        $matchingPosts = [
+            Post::factory()->create(['rating' => 1]),
+            Post::factory()->create(['rating' => 5]),
+        ];
+        $otherPost = Post::factory()->create(['rating' => 3]);
+
+        livewire(TestTableWithCustomSearchSelectFilters::class)
+            ->filterTable('ratings', [1, 5])
+            ->assertCanSeeTableRecords($matchingPosts)
+            ->assertCanNotSeeTableRecords([$otherPost])
+            ->assertSee('Ratings: 1 out of 5 & 5 out of 5')
+            ->set('tableDeferredFilters.ratings.values', [3])
+            ->assertSee('Ratings: 1 out of 5 & 5 out of 5')
+            ->assertDontSee('Ratings: 3 out of 5')
+            ->call('applyTableFilters')
+            ->assertSee('Ratings: 3 out of 5')
+            ->assertDontSee('Ratings: 1 out of 5 & 5 out of 5');
+    });
 });
+
+class TestTableWithCustomSearchSelectFilters extends Component implements HasActions, HasSchemas, Tables\Contracts\HasTable
+{
+    use InteractsWithActions;
+    use InteractsWithSchemas;
+    use Tables\Concerns\InteractsWithTable;
+
+    public function table(Table $table): Table
+    {
+        return $table
+            ->query(Post::query())
+            ->columns([
+                Tables\Columns\TextColumn::make('title'),
+            ])
+            ->filters([
+                SelectFilter::make('rating')
+                    ->searchable()
+                    ->getSearchResultsUsing(static fn (string $search): array => [$search => "{$search} out of 5"])
+                    ->getOptionLabelUsing(static fn (mixed $value): string => "{$value} out of 5"),
+                SelectFilter::make('ratings')
+                    ->attribute('rating')
+                    ->multiple()
+                    ->searchable()
+                    ->getSearchResultsUsing(static fn (string $search): array => [$search => "{$search} out of 5"])
+                    ->getOptionLabelsUsing(static fn (array $values): array => array_map(
+                        static fn (mixed $value): string => "{$value} out of 5",
+                        array_combine($values, $values),
+                    )),
+            ]);
+    }
+
+    public function render(): View
+    {
+        return view('livewire.table');
+    }
+}
 
 class TestTableWithRecordLabelSelectFilter extends Component implements HasActions, HasSchemas, Tables\Contracts\HasTable
 {
