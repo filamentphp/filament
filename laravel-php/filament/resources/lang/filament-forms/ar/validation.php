@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
     'builder' => [
         'invalid_block' => 'الوحدة غير صالحة.',

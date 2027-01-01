@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
     'errors' => [
         'depth' => 'The request body is nested more than :max levels deep.',

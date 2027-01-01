@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
     'invalid_cursor' => 'المؤشر غير صالح.',
     'invalid_data_request' => 'طلب البيانات غير صالح.',

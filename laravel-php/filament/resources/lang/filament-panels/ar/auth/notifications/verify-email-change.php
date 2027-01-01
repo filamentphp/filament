@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
     'action' => 'التحقق من عنوان البريد الإلكتروني',
     'lines' => [

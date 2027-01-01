@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
     'filament-actions::action.errors.unknown',
     'filament-actions::approval.actions.approve.label',

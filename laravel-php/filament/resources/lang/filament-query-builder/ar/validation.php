@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
     'date' => [
         'range' => 'اختر تاريخاً بين السنتين 1 و9999.',

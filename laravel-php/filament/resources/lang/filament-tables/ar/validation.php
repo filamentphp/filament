@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
     'choose_by_key' => 'اختر السجلات باستخدام مفاتيحها.',
     'choose_selectable' => 'اختر السجلات المتاحة للتحديد في هذه الصفحة.',

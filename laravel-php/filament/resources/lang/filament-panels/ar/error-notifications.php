@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
     'body' => 'حدث خطأ أثناء محاولة تحميل هذه الصفحة. يرجى المحاولة مرة أخرى لاحقًا.',
     'page_expired' => [

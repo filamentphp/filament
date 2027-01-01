@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
     'builder' => [
         'invalid_block' => 'The block is invalid.',

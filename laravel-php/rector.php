@@ -3,12 +3,16 @@
 use Rector\Config\RectorConfig;
 use Rector\Php71\Rector\FuncCall\RemoveExtraParametersRector;
 use Rector\Php80\Rector\Class_\ClassPropertyAssignToConstructorPromotionRector;
+use Rector\TypeDeclaration\Rector\StmtsAwareInterface\SafeDeclareStrictTypesRector;
 
 return RectorConfig::configure()
     ->withPhpSets()
     ->withConfiguredRule(ClassPropertyAssignToConstructorPromotionRector::class, [
         // Container bindings and named arguments depend on constructor parameter names.
         ClassPropertyAssignToConstructorPromotionRector::RENAME_PROPERTY => false,
+    ])
+    ->withRules([
+        SafeDeclareStrictTypesRector::class,
     ])
     ->withSkip([
         // Laravel macros accept parameters on their returned closures.

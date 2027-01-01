@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
     'invalid_cursor' => 'Invalid cursor.',
     'invalid_data_request' => 'Invalid data request.',

@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Filament\Actions;
 
 /** @internal Keeps a replacement separate from the application's return value. */

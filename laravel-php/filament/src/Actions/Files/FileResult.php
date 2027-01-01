@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Filament\Actions\Files;
 
 /** @internal The job takes ownership of the completed local temporary file. */

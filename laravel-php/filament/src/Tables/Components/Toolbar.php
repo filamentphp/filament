@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Filament\Tables\Components;
 
 use Filament\Schemas\Components\Flex;

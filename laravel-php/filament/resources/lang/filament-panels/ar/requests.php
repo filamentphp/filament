@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
     'errors' => [
         'depth' => 'يتجاوز تداخل محتوى الطلب :max مستويات.',

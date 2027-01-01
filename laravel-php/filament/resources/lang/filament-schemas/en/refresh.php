@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
     'outdated' => 'This content may be out of date.',
     'retry' => 'Try again',

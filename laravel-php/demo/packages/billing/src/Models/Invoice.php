@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Acme\Billing\Models;
 
 use Illuminate\Database\Eloquent\Model;

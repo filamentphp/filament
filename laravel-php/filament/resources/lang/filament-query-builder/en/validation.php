@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
     'date' => [
         'range' => 'Choose a date between the years 1 and 9999.',

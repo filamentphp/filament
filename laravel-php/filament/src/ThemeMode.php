@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Filament;
 
 /** Whether a panel appears light, dark or follows the operating system. */

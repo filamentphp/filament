@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
     'aria_label' => 'Turn off email verification codes',
     'label' => 'Turn off',

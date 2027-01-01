@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Filament\QueryBuilder\Constraints\TextConstraint\Operators;
 
 class ContainsOperator extends TextOperator

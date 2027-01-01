@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
     'disabled' => 'هذا المكوّن معطل.',
     'not_applying' => 'لا يطبّق هذا الطلب الواجهة.',

@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
     'action_changed' => 'This action changed. Close the dialog and try again.',
     'busy' => 'Wait for the current change to finish.',

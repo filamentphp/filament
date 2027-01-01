@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Filament\Schemas\Components;
 
 use Filament\Schemas\Concerns\HasTriggerBadge;

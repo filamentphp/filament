@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
     'choose_by_key' => 'Choose records by key.',
     'choose_selectable' => 'Choose selectable records on this page.',

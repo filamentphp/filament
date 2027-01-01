@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
     'single' => [
         'failure' => 'The record could not be created.',

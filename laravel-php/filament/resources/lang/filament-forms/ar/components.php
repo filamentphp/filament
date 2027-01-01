@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
     'builder' => [
         'between_items' => 'الوحدتين :first و:second من :label',

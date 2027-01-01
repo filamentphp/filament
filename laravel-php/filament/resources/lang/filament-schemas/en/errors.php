@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
     'disabled' => 'This component is disabled.',
     'not_applying' => 'This request does not apply the surface.',

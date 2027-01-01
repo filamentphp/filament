@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
     'errors' => [
         'access_denied' => 'الوصول إلى الرفع مرفوض.',
