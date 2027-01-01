@@ -230,9 +230,13 @@ class Action extends ViewComponent implements Arrayable
             $icon = $icon->value;
         }
 
+        $badge = $this->getBadge();
+
         return [
             'name' => $this->getName(),
             'alpineClickHandler' => $this->getCustomAlpineClickHandler(),
+            'badge' => $badge,
+            'badgeColor' => filled($badge) ? $this->getBadgeColor($badge) : null,
             'color' => $this->getColor(),
             'event' => $this->getEvent(),
             'eventData' => $this->getEventData(),
@@ -244,7 +248,9 @@ class Action extends ViewComponent implements Arrayable
             'iconSize' => $this->getIconSize(),
             'isOutlined' => $this->isOutlined(),
             'isDisabled' => $this->isDisabled(),
+            'isLabelHidden' => $this->isLabelHidden(),
             'label' => $this->getLabel(),
+            'labeledFromBreakpoint' => $this->getLabeledFromBreakpoint(),
             'shouldClose' => $this->shouldClose(),
             'shouldMarkAsRead' => $this->shouldMarkAsRead(),
             'shouldMarkAsUnread' => $this->shouldMarkAsUnread(),
@@ -284,6 +290,8 @@ class Action extends ViewComponent implements Arrayable
             $static->alpineClickHandler($data['alpineClickHandler']);
         }
 
+        $static->badge($data['badge'] ?? null);
+        $static->badgeColor($data['badgeColor'] ?? null);
         $static->close($data['shouldClose'] ?? false);
         $static->color($data['color'] ?? null);
         $static->disabled($data['isDisabled'] ?? false);
@@ -295,10 +303,12 @@ class Action extends ViewComponent implements Arrayable
         };
 
         $static->extraAttributes($data['extraAttributes'] ?? []);
+        $static->hiddenLabel($data['isLabelHidden'] ?? false);
         $static->icon($data['icon'] ?? null);
         $static->iconPosition($data['iconPosition'] ?? null);
         $static->iconSize($data['iconSize'] ?? null);
         $static->label($data['label'] ?? null);
+        $static->labeledFrom($data['labeledFromBreakpoint'] ?? null);
         $static->markAsRead($data['shouldMarkAsRead'] ?? false);
         $static->markAsUnread($data['shouldMarkAsUnread'] ?? false);
         $static->outlined($data['isOutlined'] ?? false);
