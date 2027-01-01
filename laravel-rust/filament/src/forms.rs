@@ -943,10 +943,11 @@ pub use rule_shortcut::RuleShortcut;
 #[cfg(feature = "database")]
 #[doc(hidden)]
 pub use rule_shortcut::{DatabaseRuleSettings, ModifyQuery, ModifyRule};
+pub(crate) use select::ResolveFn;
 #[cfg(feature = "database")]
 pub use select::{Association, ModalTableSelect, TableConfiguration};
 #[cfg(feature = "database")]
-pub(crate) use select::{EMPTY_RELATIONSHIP_OPTION_KEY, RecordSelect, ResolveFn, SelectionKey};
+pub(crate) use select::{EMPTY_RELATIONSHIP_OPTION_KEY, RecordSelect, SelectionKey};
 pub use select::{
     Select, SelectActionCustomizer, SelectDefault, SelectOption, SelectOptionLabel,
     SelectOptionPage, SelectOptions, SelectSearch,
