@@ -876,6 +876,10 @@ class ImportColumn extends Component
         }
 
         if (is_string($state)) {
+            if ($this->isStateWithoutNumber($state)) {
+                throw new RowImportFailedException(__('validation.numeric', ['attribute' => $this->getValidationAttribute() ?? $this->getName()]));
+            }
+
             $state = $this->normalizeNegativeNumber($state);
         }
 
@@ -898,6 +902,20 @@ class ImportColumn extends Component
     /**
      * @internal Never call or override this method. It is not part of the public API and may change in minor and patch releases.
      */
+    protected function isStateWithoutNumber(string $state): bool
+    {
+        if (preg_match('/[0-9]/', $state)) {
+            // The digit in the spreadsheet error `#DIV/0!` is not a value.
+            return (bool) preg_match('/^#.*DIV\/0!$/iu', $state);
+        }
+
+        // Accounting formats write zero as a dash with a currency on one side, such as `R$ -` or `- kr`. Text such as `N-A` or `N - A` is not a dash.
+        return ! preg_match('/^\s*(?:(?:\p{L}*\p{Sc}\s*|\p{L}+\.?\s+)?[\p{Pd}\x{2212}]|[\p{Pd}\x{2212}](?:\s*\p{Sc}\p{L}*|\s+\p{L}+\.?))\s*$/u', $state);
+    }
+
+    /**
+     * @internal Never call or override this method. It is not part of the public API and may change in minor and patch releases.
+     */
     protected function castIntegerStateItem(string | int | float $state): ?int
     {
         if (is_int($state)) {
@@ -910,7 +928,7 @@ class ImportColumn extends Component
             return (($rounded >= PHP_INT_MIN) && ($rounded < (PHP_INT_MAX + 1))) ? (int) $rounded : null;
         }
 
-        if (preg_match('/[0-9.]e[+-]?[0-9]/i', $state)) {
+        if ($this->isStateWithoutNumber($state) || preg_match('/[0-9.]e[+-]?[0-9]/i', $state)) {
             return null;
         }
 
