@@ -5,6 +5,7 @@ namespace Filament\Upgrade\Rector;
 use Closure;
 use Filament\Auth\Pages\EditProfile;
 use Filament\Pages\BasePage;
+use Filament\Pages\Enums\SubNavigationPosition;
 use Filament\Pages\Page;
 use Filament\Pages\SimplePage;
 use Filament\Resources\RelationManagers\RelationManager;
@@ -84,7 +85,7 @@ class SimplePropertyChangesRector extends AbstractRector
                         $node->type = new Name('string | \UnitEnum | null');
                     },
                     'subNavigationPosition' => function (Property $node): void {
-                        $node->type = new Name('?\Filament\Pages\Enums\SubNavigationPosition');
+                        $node->type = new Name('?\\' . SubNavigationPosition::class);
                     },
                 ],
             ],
