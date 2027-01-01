@@ -15,5 +15,5 @@ it('implements `Downloader` interface', function (): void {
 it('is invocable', function (): void {
     $downloader = new XlsxDownloader;
 
-    expect(is_callable($downloader))->toBeTrue();
+    expect($downloader)->toBeCallable();
 });

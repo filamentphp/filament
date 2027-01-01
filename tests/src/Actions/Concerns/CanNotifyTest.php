@@ -46,7 +46,7 @@ describe('failure notifications', function (): void {
     it('will not send a failure notification by default', function (): void {
         $action = CreateAction::make();
 
-        expect($action->getFailureNotificationTitle())->toBe(null);
+        expect($action->getFailureNotificationTitle())->toBeNull();
 
         $action->sendFailureNotification();
 
@@ -111,7 +111,7 @@ describe('rate limited notifications', function (): void {
 
         $exception = new TooManyRequestsException(CreateAction::class, 'call', '127.0.0.1', 60);
 
-        expect($action->getRateLimitedNotificationTitle($exception))->toBe(null);
+        expect($action->getRateLimitedNotificationTitle($exception))->toBeNull();
 
         $action->sendRateLimitedNotification($exception);
 
@@ -124,7 +124,7 @@ describe('rate limited notifications', function (): void {
 
         $exception = new TooManyRequestsException(CreateAction::class, 'call', '127.0.0.1', 60);
 
-        expect($action->getRateLimitedNotificationTitle($exception))->toBe(null);
+        expect($action->getRateLimitedNotificationTitle($exception))->toBeNull();
 
         $action->sendRateLimitedNotification($exception);
 

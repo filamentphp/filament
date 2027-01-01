@@ -147,7 +147,7 @@ describe('key from record', function (): void {
 
         $key = $group->getKey($post);
 
-        expect($key)->toBe(true);
+        expect($key)->toBeTrue();
     });
 
     it('can use custom `getKeyFromRecordUsing()` callback', function (): void {

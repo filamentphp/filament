@@ -1469,7 +1469,7 @@ describe('selectable records query', function (): void {
 
         $results = $records->map(fn (Post $record): bool => $component->getTable()->isRecordSelectable($record))->all();
 
-        expect(count(DB::getQueryLog()))->toBe(1)
+        expect(DB::getQueryLog())->toHaveCount(1)
             ->and(array_values(array_filter($results)))->toHaveCount(3);
 
         DB::disableQueryLog();
