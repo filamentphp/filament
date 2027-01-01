@@ -819,24 +819,24 @@ it('fails the row when a numeric value does not contain a number', function (str
 
     expect(fn () => $column->numeric()->castState($state))->toThrow(RowImportFailedException::class, __('validation.numeric', ['attribute' => 'stock']))
         ->and(fn () => $column->integer()->castState($state))->toThrow(RowImportFailedException::class, __('validation.integer', ['attribute' => 'stock']));
-})->with(['N/A', 'unknown', '#N/A', '#REF!', '#DIV/0!', '€', '?']);
+})->with(['N/A', 'unknown', '#N/A', '#REF!', '#DIV/0!', '€', '?', 'N-A', 'not-available', 'out-of-stock', '--', '$ - -', 'N - A', 'TBD - TBD']);
 
 it('keeps importing a dash in a numeric column as zero', function (string $state): void {
     $column = ImportColumn::make('stock');
 
     expect($column->numeric()->castState($state))->toEqual(0)
         ->and($column->integer()->castState($state))->toBe(0);
-})->with(['-', '$ -', '- kr', "\u{2013}"]);
+})->with(['-', '$ -', '$-', '- kr', 'USD -', 'R$ -', 'kr. -', "\u{00A0}-", "\u{2013}", "\u{2212}"]);
 
-it('does not overwrite an existing number with zero when the cell contains text', function (): void {
+it('does not overwrite an existing number with zero when the cell contains text', function (string $state): void {
     $post = Post::factory()->create(['rating' => 5]);
 
     ImportColumnPostRatingImporter::test()
-        ->import(['id' => $post->getKey(), 'rating' => 'N/A'])
+        ->import(['id' => $post->getKey(), 'rating' => $state])
         ->assertHasRowFailure();
 
     expect($post->fresh()->rating)->toBe(5);
-});
+})->with(['N/A', 'not-available']);
 
 it('rejects scientific notation in `integer()` columns', function (string $state): void {
     expect(fn () => ImportColumn::make('number')->integer()->castState($state))->toThrow(RowImportFailedException::class);

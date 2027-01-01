@@ -904,13 +904,13 @@ class ImportColumn extends Component
      */
     protected function isStateWithoutNumber(string $state): bool
     {
-        // Accounting formats write zero as a dash, such as `$ -`.
-        if (preg_match('/[0-9\p{Pd}]/u', $state) === 0) {
-            return true;
+        if (preg_match('/[0-9]/', $state)) {
+            // The digit in the spreadsheet error `#DIV/0!` is not a value.
+            return (bool) preg_match('/^#.*DIV\/0!$/iu', $state);
         }
 
-        // The digit in the spreadsheet error `#DIV/0!` is not a value.
-        return (bool) preg_match('/^#.*DIV\/0!$/iu', $state);
+        // Accounting formats write zero as a dash with a currency on one side, such as `R$ -` or `- kr`. Text such as `N-A` or `N - A` is not a dash.
+        return ! preg_match('/^\s*(?:(?:\p{L}*\p{Sc}\s*|\p{L}+\.?\s+)?[\p{Pd}\x{2212}]|[\p{Pd}\x{2212}](?:\s*\p{Sc}\p{L}*|\s+\p{L}+\.?))\s*$/u', $state);
     }
 
     /**
