@@ -10,6 +10,7 @@ use Rector\DeadCode\Rector\Concat\RemoveConcatAutocastRector;
 use Rector\Php71\Rector\FuncCall\RemoveExtraParametersRector;
 use Rector\Php80\Rector\Class_\ClassPropertyAssignToConstructorPromotionRector;
 use Rector\TypeDeclaration\Rector\Closure\AddClosureNeverReturnTypeRector;
+use Rector\TypeDeclarationDocblocks\Rector\ClassMethod\AddParamArrayDocblockFromDimFetchAccessRector;
 
 return RectorConfig::configure()
     ->withPhpSets()
@@ -25,6 +26,7 @@ return RectorConfig::configure()
         SimplifyQuoteEscapeRector::class,
         StrictInArrayRector::class,
         AddClosureNeverReturnTypeRector::class,
+        AddParamArrayDocblockFromDimFetchAccessRector::class,
     ])
     ->withSkip([
         // Laravel macros accept parameters on their returned closures.

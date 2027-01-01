@@ -111,6 +111,9 @@ class SettleOrders
 {
     public int $calls = 0;
 
+    /**
+     * @param  array<string, mixed>  $data
+     */
     public function __invoke(Collection $records, array $data): void
     {
         $this->calls++;

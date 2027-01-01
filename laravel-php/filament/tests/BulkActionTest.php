@@ -53,6 +53,9 @@ class SettleProjects
 {
     public array $calls = [];
 
+    /**
+     * @param  array<string, mixed>  $data
+     */
     public function __invoke(Collection $records, array $data, GenericUser $user, Action $action): void
     {
         $this->calls[] = [$records->modelKeys(), $data, $user->getAuthIdentifier(), DB::transactionLevel()];
