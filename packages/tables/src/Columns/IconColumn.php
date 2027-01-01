@@ -266,13 +266,21 @@ class IconColumn extends Column implements HasEmbeddedView
         if (blank($this->isBoolean)) {
             $record = $this->getRecord();
 
-            $this->isBoolean = ($record instanceof Model) && $this->getRecord()->hasCast($this->getName(), ['bool', 'boolean']);
+            $this->isBoolean = ($record instanceof Model) && $this->hasBooleanCast($record);
         }
 
         return (bool) $this->evaluate(
             $this->isBoolean,
             $this->getStateEvaluationParameters($state, $relatedRecord, hasState: func_num_args() > 0),
         );
+    }
+
+    protected function hasBooleanCast(Model $record): bool
+    {
+        // The state of a relationship column, such as `author.is_admin`, is cast by the related model.
+        $castingRecord = $this->getRelationship($record)?->getRelated() ?? $record;
+
+        return $castingRecord->hasCast($this->getFullAttributeName($record), ['bool', 'boolean']);
     }
 
     public function isListWithLineBreaks(): bool

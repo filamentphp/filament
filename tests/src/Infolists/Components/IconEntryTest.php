@@ -10,6 +10,7 @@ use Filament\Schemas\Contracts\HasSchemas;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\IconSize;
 use Filament\Support\Icons\Heroicon;
+use Filament\Tests\Fixtures\Livewire\Livewire;
 use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\TestCase;
@@ -205,6 +206,21 @@ it('preserves a custom string `size()` value', function (): void {
 it('detects boolean state from a model cast', function (): void {
     expect(IconEntry::make('is_published')->model(new Post)->isBoolean())->toBeTrue();
 });
+
+it('detects boolean state from the model cast of a relationship', function (bool $isPublished, Heroicon $icon, string $color): void {
+    $user = User::factory()->create();
+    Post::factory()->for($user, 'author')->create(['is_published' => $isPublished]);
+
+    $entry = IconEntry::make('latestPost.is_published')
+        ->container(Schema::make(Livewire::make())->record($user));
+
+    expect($entry->isBoolean())->toBeTrue()
+        ->and($entry->getIcon($entry->getState()))->toBe($icon)
+        ->and($entry->getColor($entry->getState()))->toBe($color);
+})->with([
+    'true' => [true, Heroicon::OutlinedCheckCircle, 'success'],
+    'false' => [false, Heroicon::OutlinedXCircle, 'danger'],
+]);
 
 it('does not infer boolean state from an array record', function (): void {
     expect(IconEntry::make('is_published')->model(['is_published' => true])->isBoolean())->toBeFalse();
