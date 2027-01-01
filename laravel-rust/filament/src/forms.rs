@@ -880,6 +880,7 @@ mod rich_editor;
 mod rule_shortcut;
 mod select;
 mod state;
+mod tags_input;
 mod text_input;
 mod text_lengths;
 mod textarea;
@@ -950,6 +951,7 @@ pub use select::{
 };
 pub use state::FormState;
 pub(crate) use state::{get_path, item_keys, join, relative, set_path, skeleton};
+pub use tags_input::TagsInput;
 pub use text_input::{InputType, IntoNumericBound, TextInput};
 pub use textarea::Textarea;
 pub use time_picker::TimePicker;

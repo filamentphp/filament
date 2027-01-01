@@ -16,7 +16,7 @@ use laravel::str::Str;
 use laravel::validation::{InvalidInput, Rule, Rules, ValidationError};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value, json, map};
 
 use super::file_upload::RULES_CONTAINER_KEY;
 use super::rule_shortcut::SiblingValues;
@@ -1912,6 +1912,8 @@ impl Form {
         let mut containers: BTreeMap<String, (Rules, Map<String, Value>)> = BTreeMap::new();
         // The paths of the fields that list every failing rule's message.
         let mut listed = HashSet::new();
+        // The paths of the fields whose items have rules, whose items' messages show on them.
+        let mut lists = HashSet::new();
         let shaped = rule_values(tree, &checked);
 
         for (index, field, path, resolved) in fields {
@@ -1959,7 +1961,9 @@ impl Form {
                 outside.insert(key, value);
             }
 
-            if rules_of_field.is_empty() || invalid.contains_key(path) {
+            let item_rules = field.item_rules(&at).await?;
+
+            if (rules_of_field.is_empty() && item_rules.is_empty()) || invalid.contains_key(path) {
                 continue;
             }
 
@@ -1974,17 +1978,23 @@ impl Form {
             let shows_all = &field.base().show_all_validation_messages;
             let bail = if shows_all.resolve_in(&at, state).await? {
                 listed.insert(path.to_owned());
-                None
+                Vec::new()
             } else {
-                Some(Rule::bail())
+                vec![Rule::bail()]
             };
+            let label = resolved.validation_label();
             *rules = mem::take(rules)
-                .field(
-                    name,
-                    bail.into_iter().chain(rules_of_field).collect::<Vec<_>>(),
-                )
-                .label(name, resolved.validation_label())
+                .field(name, [bail.clone(), rules_of_field].concat())
+                .label(name, label.clone())
                 .nullable(name);
+
+            // Each item's messages name the field.
+            if !item_rules.is_empty() {
+                *rules = mem::take(rules)
+                    .each_value(name, [bail, item_rules].concat())
+                    .item_label(name, label);
+                lists.insert(path.to_owned());
+            }
         }
 
         for (container, (rules, outside)) in containers {
@@ -2006,17 +2016,7 @@ impl Form {
             match rules.validate(&input).await {
                 Ok(()) => {}
                 Err(ValidationError::Invalid(errors)) => {
-                    for (name, messages) in errors.errors() {
-                        let path = join(&container, name);
-                        let message = if listed.contains(&path) {
-                            Value::from(messages.clone())
-                        } else if let Some(message) = messages.first() {
-                            Value::String(message.clone())
-                        } else {
-                            continue;
-                        };
-                        invalid.entry(path).or_insert(message);
-                    }
+                    add_rule_errors(invalid, &container, errors.errors(), &listed, &lists);
                 }
                 Err(ValidationError::Failed(error)) => return Err(error),
             }
@@ -4187,6 +4187,55 @@ fn rule_values(tree: &Tree, checked: &Map<String, Value>) -> BTreeMap<String, Va
             (shaped != *value).then(|| (path.to_owned(), shaped))
         })
         .collect()
+}
+
+/// Adds the messages of the rules that failed in `container` to `invalid` by state path: the
+/// first of each field's, or all of them for a field in `listed`. An item's messages show on its
+/// field in `lists`, after the field's own, without repeating one.
+fn add_rule_errors<'a>(
+    invalid: &mut Map<String, Value>,
+    container: &str,
+    errors: impl IntoIterator<Item = (&'a String, &'a Vec<String>)>,
+    listed: &HashSet<String>,
+    lists: &HashSet<String>,
+) {
+    for (name, messages) in errors {
+        let path = join(container, name);
+        let (path, is_item) = match path.rsplit_once('.') {
+            Some((list, index))
+                if !index.is_empty()
+                    && index.bytes().all(|byte| byte.is_ascii_digit())
+                    && lists.contains(list) =>
+            {
+                (list.to_owned(), true)
+            }
+            _ => (path, false),
+        };
+        let message = if listed.contains(&path) {
+            Value::from(messages.clone())
+        } else if let Some(message) = messages.first() {
+            Value::String(message.clone())
+        } else {
+            continue;
+        };
+
+        match invalid.entry(path) {
+            map::Entry::Vacant(entry) => {
+                entry.insert(message);
+            }
+            map::Entry::Occupied(mut entry) => {
+                if is_item
+                    && let (Value::Array(earlier), Value::Array(later)) = (entry.get_mut(), message)
+                {
+                    for message in later {
+                        if !earlier.contains(&message) {
+                            earlier.push(message);
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// Puts the [`rule_values`] of the fields inside `container` into its rules' input, so rules read

@@ -160,7 +160,9 @@ fn validate_state<'a>(
 
 Use `field.validation_message()` with a key named after the Laravel rule it mirrors, such as `between`, and a default message, so applications can replace it with `validation_messages()`. Replace placeholders other than `:attribute` yourself. `field.required_error()` uses the `required` key.
 
-Custom fields inherit [`strip_characters()` and `trim()`](text-input#stripping-characters). They apply to strings before `validate_state()`, including defaults and values set in code. The form runs the field's `rules()` after `validate_state()` passes.
+Custom fields inherit [`strip_characters()` and `trim()`](text-input#stripping-characters). They apply to strings before `validate_state()`, including defaults and values set in code. For a field holding a list, call `self.base().clean_state(context, &mut text).await?` on each string item in `submitted_state()`. The form runs the field's `rules()` after `validate_state()` passes.
+
+If the value is a list, return rules for each of its items from `nested_recursive_validation_rules(&self) -> &[Prop<Vec<Rule>>]` in the `Field` implementation. Filament resolves them with the field's `Context` and shows their first failure on the field, as the [tags input](tags-input#tags-validation) does. Check the items' types in `validate_state()`, since the rules run after it passes.
 
 In `validate_state()`, `field.initial_value()` returns a future you can await to read the server fill or default, not opening arguments or previous browser edits. It returns `None` in a Builder dialog that edits a draft, so defer that comparison until the parent form validates the field.
 

@@ -734,6 +734,22 @@ return [
         'search_prompt' => 'ابدأ الكتابة للبحث',
         'searching_message' => 'جارٍ البحث...',
     ],
+    'tags_input' => [
+        'actions' => [
+            'delete' => [
+                'label' => 'حذف :tag',
+            ],
+        ],
+        'placeholder' => 'كلمة مفتاحية جديدة',
+        'reordering' => [
+            'drag' => 'اسحب لإعادة الترتيب',
+            'instructions' => 'اضغط على مفتاح المسافة للالتقاط، واستخدم مفاتيح الأسهم للتحريك، ثم اضغط على المسافة للإفلات أو Escape للإلغاء.',
+            'position' => ':label، الموضع :position من :count',
+        ],
+        'suggestions' => ':count اقتراح|اقتراح واحد|اقتراحان|:count اقتراحات|:count اقتراحًا|:count اقتراح',
+        'tag_added' => 'تمت الإضافة: :tag',
+        'tag_removed' => 'تمت الإزالة: :tag',
+    ],
     'text_input' => [
         'actions' => [
             'copy' => [

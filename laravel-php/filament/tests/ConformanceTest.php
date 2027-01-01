@@ -42,6 +42,7 @@ use Filament\Forms\Components\RichEditor\RichEditorTool;
 use Filament\Forms\Components\RichEditor\TextColor;
 use Filament\Forms\Components\RichEditor\ToolbarButtonGroup;
 use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TagsInput;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\TextInput\Mask;
@@ -1516,6 +1517,7 @@ class ConformanceFixture
             static::repeatableEntriesPage(),
             static::keyValueEntriesPage(),
             static::keyValuePage(),
+            static::tagsInputPage(),
             Page::make('builder')->content([
                 static::recordingForm('article', [
                     Builder::make('body')->blocks([
@@ -1845,6 +1847,27 @@ class ConformanceFixture
                     RepeatableEntry::make('teams')->schema([TextEntry::make('/contacts.0.name')]),
                 ])),
         ]));
+    }
+
+    protected static function tagsInputPage(): Page
+    {
+        return Page::make('tags-input')->content([
+            static::recordingForm('tags', [
+                TextInput::make('mode')->live(),
+                TagsInput::make('keywords')->separator(',')->stripCharacters('#')->trim()
+                    ->nestedRecursiveRules(['min:3', 'max:8'])
+                    ->nestedRecursiveRule('alpha', static fn (Get $get): bool => $get('mode') === 'strict'),
+                TagsInput::make('labels')->required()->stripCharacters('#')->suggestions(['bug', 'feature', 'docs'])->splitKeys([',', 'Tab'])
+                    ->tagPrefix('#')->tagSuffix('!')->color(Color::Success)->reorderable()->placeholder('Add a label'),
+                TagsInput::make('dynamic')
+                    ->suggestions(static fn (Get $get): array => $get('mode') === 'on' ? ['first', 'second'] : [])
+                    ->color(Expression::when(Expression::state('mode')->is('on'), then: 'danger', otherwise: 'gray'))
+                    ->reorderable(Expression::state('mode')->is('on'))
+                    ->tagPrefix(static fn (Get $get): ?string => $get('mode') === 'on' ? '@' : null),
+                TagsInput::make('locked')->readOnly(),
+                TagsInput::make('off')->disabled()->submittedWhenDisabled(),
+            ], ['mode' => null, 'keywords' => 'red, #blue,, green', 'labels' => ['bug'], 'dynamic' => null, 'locked' => ['kept'], 'off' => ['set']]),
+        ]);
     }
 
     protected static function keyValuePage(): Page

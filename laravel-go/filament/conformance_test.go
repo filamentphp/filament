@@ -817,6 +817,7 @@ func conformanceFixture() *filament.Panel {
 		repeatableEntriesConformancePage(),
 		keyValueEntriesConformancePage(),
 		keyValueConformancePage(),
+		tagsInputConformancePage(),
 		builderConformancePage(),
 		filament.NewPage("date-time-picker").Content(filament.NewSchema(recordingConformanceForm("pickers",
 			forms.NewDatePicker("day").MinDate("2026-03-01T00:30:00+09:00").MaxDate("2026-03-31").Default("2026-03-01"),
@@ -1996,6 +1997,47 @@ func builderConformancePage() *filament.Page {
 				forms.NewBuilderBlock("heading").Preview("heading").Schema([]filament.Component{forms.NewTextInput("title").Required(true)}),
 			}),
 		)),
+	))
+}
+
+func tagsInputConformancePage() *filament.Page {
+	return filament.NewPage("tags-input").Content(filament.NewSchema(
+		recordingConformanceFormWithFill("tags", map[string]any{
+			"mode":     nil,
+			"keywords": "red, #blue,, green",
+			"labels":   []any{"bug"},
+			"dynamic":  nil,
+			"locked":   []any{"kept"},
+			"off":      []any{"set"},
+		},
+			forms.NewTextInput("mode").Live(true),
+			forms.NewTagsInput("keywords").Separator(",").StripCharacters("#").Trim(true).
+				NestedRecursiveRules([]validation.Rule{rule.Min(3), rule.Max(8)}).
+				NestedRecursiveRulesWhen([]validation.Rule{rule.Alpha}, func(ctx *filament.Context) (bool, error) {
+					return ctx.String("mode") == "strict", nil
+				}),
+			forms.NewTagsInput("labels").Required(true).StripCharacters("#").Suggestions([]string{"bug", "feature", "docs"}).SplitKeys([]string{",", "Tab"}).
+				TagPrefix("#").TagSuffix("!").Color(filament.ColorSuccess).Reorderable(true).Placeholder("Add a label"),
+			forms.NewTagsInput("dynamic").
+				Suggestions(func(ctx *filament.Context) ([]string, error) {
+					if ctx.String("mode") == "on" {
+						return []string{"first", "second"}, nil
+					}
+
+					return []string{}, nil
+				}).
+				Color(filament.When(filament.State("mode").Is("on"), filament.ColorDanger, filament.ColorGray)).
+				Reorderable(filament.State("mode").Is("on")).
+				TagPrefix(func(ctx *filament.Context) (string, error) {
+					if ctx.String("mode") == "on" {
+						return "@", nil
+					}
+
+					return "", nil
+				}),
+			forms.NewTagsInput("locked").ReadOnly(true),
+			forms.NewTagsInput("off").Disabled(true).SubmittedWhenDisabled(true),
+		),
 	))
 }
 

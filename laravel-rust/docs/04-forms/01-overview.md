@@ -58,6 +58,7 @@ Filament provides these fields:
 - [Repeater](repeater)
 - [Builder](builder)
 - [Key-value](key-value)
+- [Tags input](tags-input)
 - [Hidden](hidden)
 
 You may also build your own [custom fields](custom-fields).

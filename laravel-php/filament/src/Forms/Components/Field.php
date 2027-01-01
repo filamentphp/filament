@@ -705,17 +705,17 @@ abstract class Field extends Component implements RendersDisabledState
     /** @internal */
     public function normalizeState(Context $context, mixed $value): mixed
     {
-        if (is_string($value)) {
-            if ($this->stripCharacters !== null) {
-                $value = str_replace($this->getStripCharacters($context), '', $value);
-            }
+        return $this->toSubmitted($context, is_string($value) ? $this->cleanState($context, $value) : $value);
+    }
 
-            if ($this->isTrimmed($context)) {
-                $value = Str::trim($value);
-            }
+    /** Strips characters, then trims whitespace, as `stripCharacters()` and `trim()` configure. */
+    protected function cleanState(Context $context, string $value): string
+    {
+        if ($this->stripCharacters !== null) {
+            $value = str_replace($this->getStripCharacters($context), '', $value);
         }
 
-        return $this->toSubmitted($context, $value);
+        return $this->isTrimmed($context) ? Str::trim($value) : $value;
     }
 
     public function toSubmitted(Context $context, mixed $value): mixed
@@ -825,25 +825,37 @@ abstract class Field extends Component implements RendersDisabledState
     /** @return list<mixed> */
     public function getRules(Context $context): array
     {
-        $rules = [$this->isRequired($context) ? 'required' : 'nullable', ...$this->getTypeRules($context), ...$this->getShortcutRules($context)];
+        return [$this->isRequired($context) ? 'required' : 'nullable', ...$this->getTypeRules($context), ...$this->getShortcutRules($context), ...$this->evaluateRules($this->rules, $context)];
+    }
 
-        foreach ($this->rules as [$rule, $condition]) {
+    /**
+     * The rules each item of the field's list must pass, such as each tag of a tags input. Its errors show on the field.
+     *
+     * @return list<mixed>
+     */
+    public function getNestedRecursiveValidationRules(Context $context): array
+    {
+        return [];
+    }
+
+    /**
+     * @param  list<array{mixed, bool | Expression<bool> | Closure}>  $rules
+     * @return list<mixed>
+     */
+    protected function evaluateRules(array $rules, Context $context): array
+    {
+        $evaluated = [];
+
+        foreach ($rules as [$rule, $condition]) {
             if (! $this->evaluateBoolean($condition, $context)) {
                 continue;
             }
 
             $rule = $this->evaluate($rule, $context);
-
-            if (is_array($rule)) {
-                $rules = [...$rules, ...array_values($rule)];
-
-                continue;
-            }
-
-            $rules[] = $rule;
+            $evaluated = is_array($rule) ? [...$evaluated, ...array_values($rule)] : [...$evaluated, $rule];
         }
 
-        return $rules;
+        return $evaluated;
     }
 
     /** @return list<mixed> */

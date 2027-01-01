@@ -1173,6 +1173,9 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 			if err := field.resolveValidation(here, state, &fieldResolved); err != nil {
 				return nil, err
 			}
+			if fieldResolved.nestedRules, err = field.NestedRecursiveValidationRules(here); err != nil {
+				return nil, err
+			}
 
 			if f.schema == nil || !f.schema.editsDraft {
 				fieldResolved.ResolveInitialValue = func() (any, error) { return resolveInitialValue(here, entry) }

@@ -21,6 +21,7 @@
     .fi-fo-field,
     .fi-fo-date-time-picker-panel,
     .fi-fo-file-upload-item[data-drag-preview],
+    .fi-badge[data-drag-preview],
     .fi-fo-table-repeater-row[data-drag-preview],
     .fi-dropdown-panel,
     .fi-modal,

@@ -734,6 +734,22 @@ return [
         'search_prompt' => 'Start typing to search',
         'searching_message' => 'Searching...',
     ],
+    'tags_input' => [
+        'actions' => [
+            'delete' => [
+                'label' => 'Delete :tag',
+            ],
+        ],
+        'placeholder' => 'New tag',
+        'reordering' => [
+            'drag' => 'Drag to reorder',
+            'instructions' => 'Press Space to pick up, use the arrow keys to move, then Space to drop or Escape to cancel.',
+            'position' => ':label, position :position of :count',
+        ],
+        'suggestions' => ':count suggestion|:count suggestions',
+        'tag_added' => 'Added: :tag',
+        'tag_removed' => 'Removed: :tag',
+    ],
     'text_input' => [
         'actions' => [
             'copy' => [

@@ -115,6 +115,7 @@ export type {
     TabBadgeProps,
     TabProps,
     TabsProps,
+    TagsInputFieldProps,
     TenantMenuProps,
     TextColumnProps,
     TextContent,

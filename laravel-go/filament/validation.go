@@ -902,7 +902,7 @@ func (f *fieldSettings) resolveValidation(ctx context.Context, state *FormState,
 // [validation.Field.Other] reads its siblings as [Context.Get] does.
 func (f *formField) checkRules(ctx *Context, state, values *FormState, ruleValues map[string]any, container []string, resolved ResolvedField) (messages []string, err error) {
 	rules := resolved.rules
-	if len(rules) == 0 {
+	if len(rules) == 0 && len(resolved.nestedRules) == 0 {
 		return nil, nil
 	}
 
@@ -972,6 +972,23 @@ func (f *formField) checkRules(ctx *Context, state, values *FormState, ruleValue
 		bound = append(bound, fieldRule)
 	}
 
+	// Each item's messages name the field.
+	if len(resolved.nestedRules) > 0 {
+		nested := make([]validation.Rule, 0, len(resolved.nestedRules)+1)
+		if !resolved.showAll {
+			nested = append(nested, rule.Bail)
+		}
+		nested = append(nested, resolved.nestedRules...)
+		// Only messages keyed with `*.` replace an item's.
+		itemMessages := map[string]string{}
+		for key, message := range resolved.messages {
+			if itemKey, isItemKey := strings.CutPrefix(key, "*."); isItemKey {
+				itemMessages[itemKey] = message
+			}
+		}
+		bound = append(bound, withMessages(rule.Each(nested...).Label(resolved.ValidationLabel()), itemMessages))
+	}
+
 	fields = append(fields, rule.Field(pointer, bound...).Label(resolved.ValidationLabel()))
 
 	// The host panics for rules it can't build, such as rule.Same pointing
@@ -994,14 +1011,38 @@ func (f *formField) checkRules(ctx *Context, state, values *FormState, ruleValue
 		return nil, err
 	}
 
+	// The host orders the items of a value it holds as `any` by their keys'
+	// text, which puts item 10 before item 2.
+	if len(resolved.nestedRules) > 0 {
+		slices.SortStableFunc(failed, func(a, b validation.FieldError) int {
+			return cmp.Compare(itemPosition(f.name, a.Field), itemPosition(f.name, b.Field))
+		})
+	}
+
 	for _, field := range failed {
 		if len(field.Messages) > 0 && !resolved.showAll {
 			return field.Messages[:1], nil
 		}
-		messages = append(messages, field.Messages...)
+		for _, message := range field.Messages {
+			if !slices.Contains(messages, message) {
+				messages = append(messages, message)
+			}
+		}
 	}
 
 	return messages, nil
+}
+
+// itemPosition returns the position of the item at path in the field name's
+// list, or -1 for the field itself.
+func itemPosition(name, path string) int {
+	key, isItem := strings.CutPrefix(path, name+".")
+	if !isItem {
+		return -1
+	}
+	position, _ := strconv.Atoi(key)
+
+	return position
 }
 
 // setRuleValues puts the values of the fields with items inside the object at

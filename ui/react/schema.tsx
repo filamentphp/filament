@@ -106,6 +106,7 @@ import { Stat } from './stat'
 import { MethodTransportContext, RefreshScopeContext } from './surface-context'
 import { Table, TextColumn } from './table'
 import { tableControls } from './table-layout'
+import { TagsInputField } from './tags-input'
 import { Text } from './text'
 import { convertTextInputValue, TextInputField } from './text-input'
 import { TextareaField } from './textarea'
@@ -413,6 +414,9 @@ export const builtInRenderers: {
     textarea: ((props, { slots }) => (
         <TextareaField {...props} slots={slots} />
     )) satisfies ComponentRenderer<SchemaComponentProps['textarea']>,
+    'tags-input': ((props, { slots }) => (
+        <TagsInputField {...props} slots={slots} />
+    )) satisfies ComponentRenderer<SchemaComponentProps['tags-input']>,
     'rich-editor': Object.assign(
         ((props, { key, slots }) => (
             <RichEditorField {...props} componentKey={key} slots={slots} />

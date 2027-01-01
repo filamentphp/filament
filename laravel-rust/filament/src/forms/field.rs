@@ -293,6 +293,14 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
         json!({})
     }
 
+    /// The rules each item of the field's list must pass, such as each tag of a
+    /// [`TagsInput`](super::TagsInput), resolved with the field's [`Context`] when the form
+    /// validates. They run with the field's `rules()`, after `submitted_state()`, and their
+    /// messages name the field and show on it. None by default.
+    fn nested_recursive_validation_rules(&self) -> &[Prop<Vec<Rule>>] {
+        &[]
+    }
+
     /// Whether a fixed setting other than `required()` rejects a missing value. None by default.
     #[doc(hidden)]
     fn requires_value(&self) -> bool {
@@ -1024,11 +1032,14 @@ impl FieldBase {
         self.strip_characters.is_some() || self.trim.value() != Some(&false)
     }
 
-    pub(super) async fn clean_state(
-        &self,
-        context: &Context,
-        text: &mut String,
-    ) -> laravel::Result<()> {
+    /// Strips characters, then trims whitespace, in `text`, as `strip_characters()` and `trim()`
+    /// configure. The form does this to string values itself, so call it for the strings inside a
+    /// list in [`Field::submitted_state`].
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the `strip_characters()` or `trim()` callback fails.
+    pub async fn clean_state(&self, context: &Context, text: &mut String) -> laravel::Result<()> {
         if let Some(characters) = &self.strip_characters {
             for literal in characters.resolve(context).await? {
                 if !literal.is_empty() {
@@ -1496,9 +1507,9 @@ impl dyn Field {
         self.base().validated.resolve_in(context, state).await
     }
 
-    /// Whether the field may have rules from `rules()` or its shortcuts.
+    /// Whether the field may have rules from `rules()`, its shortcuts or its items' rules.
     pub(crate) fn has_rules(&self) -> bool {
-        self.base().has_rules()
+        self.base().has_rules() || !self.nested_recursive_validation_rules().is_empty()
     }
 
     /// The field's rules from `rules()` and its shortcuts, `one_of()`'s and `regex()`'s first,
@@ -1536,6 +1547,17 @@ impl dyn Field {
             }
         }
 
+        Ok(rules)
+    }
+
+    /// The rules of each of the field's items, from its
+    /// [`nested_recursive_validation_rules()`](Field::nested_recursive_validation_rules), for
+    /// its place in `context`.
+    pub(super) async fn item_rules(&self, context: &Context) -> laravel::Result<Vec<Rule>> {
+        let mut rules = Vec::new();
+        for added in self.nested_recursive_validation_rules() {
+            rules.extend(added.resolve(context).await?);
+        }
         Ok(rules)
     }
 

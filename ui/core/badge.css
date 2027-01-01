@@ -50,3 +50,35 @@
         display: none;
     }
 }
+
+/* Removable badges that can be put in order, such as tags. */
+.fi-badge-list {
+    @apply flex flex-wrap gap-1.5;
+
+    & > .fi-badge.fi-reorderable {
+        @apply select-none;
+    }
+}
+
+.fi-badge-list > .fi-badge.fi-reorderable,
+.fi-badge.fi-reorderable[data-drag-preview] {
+    & > .fi-badge-label {
+        cursor: grab;
+        touch-action: none;
+        border-radius: inherit;
+
+        &:focus-visible {
+            outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+            outline-offset: var(--fi-focus-offset);
+        }
+    }
+
+    &[data-moving] {
+        outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+        box-shadow: 0 0 0 var(--fi-focus-halo-width) var(--fi-focus-halo-color);
+    }
+
+    &[data-dragging]:not([data-drag-preview]) {
+        opacity: var(--fi-opacity-disabled);
+    }
+}

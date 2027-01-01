@@ -8,10 +8,11 @@ it('loads defaults and caches settings without the mail secret or inactive field
         ->assertOk()->json('props.page.schema.0');
     $form = $load();
     expect($form['props']['state'])->toMatchArray([
-        'site_name' => 'Filament Demo', 'contact_by' => 'email', 'mail_authentication' => 'password', 'tags' => [], 'members' => [],
+        'site_name' => 'Filament Demo', 'keywords' => ['admin', 'laravel'], 'contact_by' => 'email', 'mail_authentication' => 'password', 'tags' => [], 'members' => [],
     ])->and($form['schema'][0]['type'])->toBe('presence')
-        ->and($form['schema'][1]['schema'][2]['type'])->toBe('rating')
-        ->and($form['schema'][1]['schema'][2]['props']['stars'])->toBe(5);
+        ->and($form['schema'][1]['schema'][2]['type'])->toBe('tags-input')
+        ->and($form['schema'][1]['schema'][3]['type'])->toBe('rating')
+        ->and($form['schema'][1]['schema'][3]['props']['stars'])->toBe(5);
 
     $this->postJson('/admin/settings', [
         'component' => 'settings.owner', 'method' => 'search', 'arguments' => ['search' => 'hamilton'],

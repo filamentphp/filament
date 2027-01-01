@@ -8,6 +8,7 @@ use Filament\Expression;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TagsInput;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Get;
 use Filament\Forms\Set;
@@ -42,6 +43,7 @@ class Settings extends Page
             Form::make('settings')
                 ->fillUsing(static fn () => Cache::get(self::CACHE_KEY, [
                     'site_name' => 'Filament Demo',
+                    'keywords' => 'admin,laravel',
                     'support_email' => null,
                     'contact_by' => 'email',
                     'contact' => null,
@@ -58,6 +60,10 @@ class Settings extends Page
                         TextInput::make('site_name')->required()->maxLength(255),
                         TextInput::make('support_email')->email()
                             ->helperText('Customers reply to this address.'),
+                        TagsInput::make('keywords')->separator(',')->splitKeys([','])->trim()->reorderable()
+                            ->suggestions(['admin', 'dashboard', 'filament', 'laravel', 'php'])
+                            ->nestedRecursiveRules(['max:30'])
+                            ->helperText('Search engines read these. Press Enter or type a comma to add one.'),
                         Rating::make('satisfaction')
                             ->helperText('A custom field, which the demo app defines.'),
                     ]),

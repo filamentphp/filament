@@ -1,0 +1,179 @@
+{
+    "description": "A tags input holds a list of tags. A string filled into a field with a separator splits into its non-blank tags without cleaning them. Each field sends its suggestions, split keys, tag prefix and suffix, color, reorderable and read-only settings, with `primary`, `New tag` and no reordering by default. A disabled or read-only field has no default placeholder. Callbacks and expressions resolve against the other fields.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/tags-input",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "key": "tags",
+                                    "props": {
+                                        "$etc": true,
+                                        "state": {
+                                            "mode": null,
+                                            "keywords": ["red", " #blue", " green"],
+                                            "labels": ["bug"],
+                                            "dynamic": [],
+                                            "locked": ["kept"],
+                                            "off": ["set"]
+                                        }
+                                    },
+                                    "schema": [
+                                        "$any",
+                                        {
+                                            "$etc": true,
+                                            "type": "tags-input",
+                                            "props": {
+                                                "$etc": true,
+                                                "name": "keywords",
+                                                "required": false,
+                                                "placeholder": "New tag",
+                                                "readOnly": false,
+                                                "suggestions": [],
+                                                "splitKeys": [],
+                                                "tagPrefix": null,
+                                                "tagSuffix": null,
+                                                "color": "primary",
+                                                "reorderable": false,
+                                                "loadingPlaceholder": null
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "type": "tags-input",
+                                            "props": {
+                                                "$etc": true,
+                                                "name": "labels",
+                                                "required": true,
+                                                "placeholder": "Add a label",
+                                                "suggestions": ["bug", "feature", "docs"],
+                                                "splitKeys": [",", "Tab"],
+                                                "tagPrefix": "#",
+                                                "tagSuffix": "!",
+                                                "color": "success",
+                                                "reorderable": true
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "type": "tags-input",
+                                            "props": {
+                                                "$etc": true,
+                                                "name": "dynamic",
+                                                "suggestions": [],
+                                                "tagPrefix": null,
+                                                "color": "gray",
+                                                "reorderable": false
+                                            },
+                                            "expressions": {
+                                                "color": {
+                                                    "if": [
+                                                        {
+                                                            "eq": [
+                                                                { "state": "mode" },
+                                                                { "value": "on" }
+                                                            ]
+                                                        },
+                                                        { "value": "danger" },
+                                                        { "value": "gray" }
+                                                    ]
+                                                },
+                                                "reorderable": {
+                                                    "eq": [
+                                                        { "state": "mode" },
+                                                        { "value": "on" }
+                                                    ]
+                                                }
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "type": "tags-input",
+                                            "props": {
+                                                "$etc": true,
+                                                "name": "locked",
+                                                "placeholder": null,
+                                                "readOnly": true,
+                                                "disabled": false
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "type": "tags-input",
+                                            "props": {
+                                                "$etc": true,
+                                                "name": "off",
+                                                "disabled": true,
+                                                "placeholder": null
+                                            }
+                                        },
+                                        "$any"
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/tags-input",
+                "json": {
+                    "component": "tags",
+                    "method": "afterStateUpdated",
+                    "updated": ["mode"],
+                    "old": { "mode": null },
+                    "state": {
+                        "mode": "on",
+                        "keywords": ["red"],
+                        "labels": ["bug"],
+                        "dynamic": ["first"],
+                        "locked": ["kept"],
+                        "off": ["set"]
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": null,
+                    "schema": [
+                        "$any",
+                        "$any",
+                        "$any",
+                        {
+                            "$etc": true,
+                            "type": "tags-input",
+                            "props": {
+                                "$etc": true,
+                                "name": "dynamic",
+                                "suggestions": ["first", "second"],
+                                "tagPrefix": "@",
+                                "color": "danger",
+                                "reorderable": true
+                            }
+                        },
+                        "$any",
+                        "$any",
+                        "$any"
+                    ]
+                }
+            }
+        }
+    ]
+}

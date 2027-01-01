@@ -1,9 +1,12 @@
 use filament::expression::{case, state, switch, when};
-use filament::forms::{Form, InputType, Repeater, Select, SelectOption, SelectOptions, TextInput};
+use filament::forms::{
+    Form, InputType, Repeater, Select, SelectOption, SelectOptions, TagsInput, TextInput,
+};
 use filament::schemas::{Component, Presence, Section};
 use filament::{Context, Page};
 use laravel::cache;
 use laravel::time::ToSpan;
+use laravel::validation::Rule;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -16,6 +19,8 @@ const CACHE_KEY: &str = "admin.settings";
 #[derive(Deserialize, Serialize)]
 struct Settings {
     site_name: String,
+    #[serde(default)]
+    keywords: String,
     support_email: Option<String>,
     country: Option<String>,
     city: Option<String>,
@@ -51,6 +56,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             site_name: "Filament Demo".to_owned(),
+            keywords: "admin,laravel".to_owned(),
             support_email: None,
             country: None,
             city: None,
@@ -140,6 +146,16 @@ pub fn page() -> Page {
                         .trim(true)
                         .email()
                         .helper_text("Customers reply to this address."),
+                    TagsInput::new("keywords")
+                        .separator(",")
+                        .split_keys([","])
+                        .trim(true)
+                        .reorderable(true)
+                        .suggestions(["admin", "dashboard", "filament", "laravel", "php"])
+                        .nested_recursive_rules([Rule::max_length(30)])
+                        .helper_text(
+                            "Search engines read these. Press Enter or type a comma to add one.",
+                        ),
                     Rating::new("satisfaction")
                         .helper_text("A custom field, which the demo app defines."),
                 )),

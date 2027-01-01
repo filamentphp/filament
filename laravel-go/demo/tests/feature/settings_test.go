@@ -32,6 +32,7 @@ func TestTheSettingsSaveAndShowTheirNewValues(t *testing.T) {
 	submit(client, map[string]any{
 		"site_name":               " Acme ",
 		"support_email":           " help@acme.test ",
+		"keywords":                []string{" php ", "admin"},
 		"satisfaction":            4,
 		"contact_by":              "email",
 		"contact":                 "hi@acme.test",
@@ -60,6 +61,7 @@ func TestTheSettingsSaveAndShowTheirNewValues(t *testing.T) {
 		AssertProp("page.schema.0.props.state", map[string]any{
 			"site_name":      "Acme",
 			"support_email":  "help@acme.test",
+			"keywords":       []string{"php", "admin"},
 			"satisfaction":   4,
 			"contact_by":     "email",
 			"contact":        "hi@acme.test",
@@ -158,7 +160,7 @@ func TestChangingTheCountryClearsTheCityAndRendersItsCities(t *testing.T) {
 
 	// The browser sends every field it holds.
 	client.PostJSON(settingsMethods, update(map[string]any{
-		"site_name": "Filament Demo", "support_email": nil, "satisfaction": nil, "country": "us", "city": "Paris", "owner": nil, "tags": []string{},
+		"site_name": "Filament Demo", "support_email": nil, "keywords": []string{}, "satisfaction": nil, "country": "us", "city": "Paris", "owner": nil, "tags": []string{},
 		"members": []string{}, "billing_type": nil, "contact_by": nil, "contact": "", "agency": "", "agency_contact": "",
 		"mail_authentication": "password", "mail_secret": "",
 	})).
@@ -187,7 +189,7 @@ func TestAMemberIsAddedAndTheBillingFieldsFollowTheBillingType(t *testing.T) {
 	client := tests.AsAdmin(t)
 	state := func(billingType any) map[string]any {
 		return map[string]any{
-			"site_name": "Filament Demo", "support_email": nil, "satisfaction": nil, "country": nil, "city": nil, "owner": nil, "tags": []string{},
+			"site_name": "Filament Demo", "support_email": nil, "keywords": []string{}, "satisfaction": nil, "country": nil, "city": nil, "owner": nil, "tags": []string{},
 			"members": []string{}, "billing_type": billingType, "contact_by": nil, "contact": "", "agency": "", "agency_contact": "",
 			"mail_authentication": "password", "mail_secret": "",
 		}

@@ -86,6 +86,13 @@ type Field interface {
 	// StripCharacters and Trim, or "" when it's valid. By default, a required field
 	// needs a value that isn't blank, as [ResolvedField.RequiredError] says.
 	ValidateState(ctx *Context, value any, field ResolvedField) (string, error)
+	// NestedRecursiveValidationRules returns the rules each item of the
+	// field's list must pass, such as each tag of a tags input, which the form
+	// checks with the field's Rules, against the value SubmittedState
+	// returns. The field shows their first failure, or each one with
+	// [FieldBase.ShowAllValidationMessages], and their messages name it. None
+	// by default.
+	NestedRecursiveValidationRules(ctx *Context) ([]validation.Rule, error)
 	// IsNumeric reports whether the field holds a number, so rules that
 	// compare its size with another field's, such as [FieldBase.GT],
 	// compare values that read as numbers as numbers, as Laravel does for a
@@ -195,6 +202,7 @@ type ResolvedField struct {
 	messages         map[string]string
 	showAll          bool
 	rules            []validation.Rule
+	nestedRules      []validation.Rule
 	// viewDenied and updateDenied are whether the field's attribute refuses
 	// viewing or changing the value, which hidden and disabled include.
 	viewDenied, updateDenied bool
@@ -666,6 +674,14 @@ func (f *FieldBase[Self]) HasStateCleanup() bool {
 	return f.stripCharacters.value != nil || f.trim.value || HasCallbacks(f.stripCharacters, f.trim)
 }
 
+// CleanState strips characters from text, then trims it, as StripCharacters
+// and Trim configure. The form cleans a field's value when it's a string, so a
+// field holding a list, such as a tags input, calls it for each string item in
+// its SubmittedState.
+func (f *FieldBase[Self]) CleanState(ctx *Context, text string) (string, error) {
+	return f.cleanState(ctx, text)
+}
+
 // SubmitUsing transforms the field's value before the submit
 // handler receives it, such as to hash a password. submitUsing receives
 // the valid value and can read the raw value with ctx.Get. It also runs when an
@@ -1029,6 +1045,12 @@ func (f *FieldBase[Self]) ValidateState(_ *Context, value any, field ResolvedFie
 	return field.RequiredError(value), nil
 }
 
+// NestedRecursiveValidationRules returns no rules: by default a field's
+// value has no items to check.
+func (f *FieldBase[Self]) NestedRecursiveValidationRules(*Context) ([]validation.Rule, error) {
+	return nil, nil
+}
+
 // IsNumeric returns false: by default a field's rules compare its size.
 func (f *FieldBase[Self]) IsNumeric(*Context) (bool, error) { return false, nil }
 
@@ -1231,9 +1253,13 @@ func (f *fieldSettings) normalizeState(ctx *Context, value any) (any, error) {
 		return value, nil
 	}
 
+	return f.cleanState(ctx, text)
+}
+
+func (f *fieldSettings) cleanState(ctx *Context, text string) (string, error) {
 	characters, err := f.stripCharacters.Resolve(ctx)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	for _, literal := range characters {
 		text = strings.ReplaceAll(text, literal, "")
@@ -1241,7 +1267,7 @@ func (f *fieldSettings) normalizeState(ctx *Context, value any) (any, error) {
 
 	trim, err := f.trim.Resolve(ctx)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	if trim {
 		text = strings.TrimSpace(text)

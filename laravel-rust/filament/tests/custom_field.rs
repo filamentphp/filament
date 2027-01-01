@@ -504,6 +504,59 @@ impl Field for Echo {
     }
 }
 
+/// A list field that cleans each item as `strip_characters()` and `trim()` configure.
+#[derive(Clone, Debug)]
+struct Keywords {
+    field: FieldBase,
+}
+
+filament::field_builders!(Keywords);
+
+impl Field for Keywords {
+    fn base(&self) -> &FieldBase {
+        &self.field
+    }
+
+    fn base_mut(&mut self) -> &mut FieldBase {
+        &mut self.field
+    }
+
+    fn props<'a>(&'a self, _: &'a Context, _: &'a ResolvedField) -> BoxFuture<'a, Props> {
+        Box::pin(async { Ok(Props::new()) })
+    }
+
+    fn submitted_state<'a>(&'a self, context: &'a Context, value: Value) -> BoxFuture<'a, Value> {
+        Box::pin(async move {
+            let Value::Array(mut items) = value else {
+                return Ok(value);
+            };
+            for item in &mut items {
+                if let Value::String(text) = item {
+                    self.base().clean_state(context, text).await?;
+                }
+            }
+            Ok(Value::Array(items))
+        })
+    }
+}
+
+#[laravel::test]
+async fn a_custom_list_field_cleans_each_item_like_a_built_in_field() {
+    let submitted = Submitted::default();
+    let keywords = Keywords {
+        field: FieldBase::new("keywords", "keywords"),
+    }
+    .strip_characters("#")
+    .trim(true);
+
+    common::form_app(submitted.form().schema([keywords]))
+        .post(METHODS)
+        .json(common::submit(json!({"keywords": [" #php ", "go"]})))
+        .await
+        .assert_submitted();
+    assert_eq!(submitted.get(), Some(json!({"keywords": ["php", "go"]})));
+}
+
 #[laravel::test]
 async fn a_required_distinct_boolean_needs_a_selection_only_when_it_has_siblings() {
     let primary = Echo {

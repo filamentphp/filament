@@ -1,0 +1,49 @@
+/* The input for a new tag, then the tags below it. */
+.fi-fo-tags-input {
+    & > .fi-input-wrp-content-ctn {
+        @apply flex-col;
+    }
+
+    & .fi-input {
+        @apply w-full;
+    }
+
+    & .fi-fo-tags-input-tags-ctn {
+        @apply px-fi-control-inline py-fi-control-block w-full;
+
+        border-top: var(--fi-border-width) solid var(--fi-divider-color);
+    }
+
+    /* A disabled input with tags shows only the tags. */
+    &.fi-disabled .fi-fo-tags-input-tags-ctn:first-child {
+        border-top: 0;
+    }
+}
+
+.fi-fo-tags-input-loading {
+    @apply relative flex flex-col;
+
+    cursor: progress;
+
+    & > .fi-loading-indicator {
+        @apply text-fi-muted absolute;
+
+        inset-inline-end: var(--fi-control-padding-inline);
+        top: calc(var(--fi-control-min-height) / 2);
+        translate: 0 -50%;
+    }
+}
+
+.fi-fo-tags-input-placeholder {
+    color: var(--fi-placeholder-color);
+}
+
+.fi-dropdown-panel.fi-fo-tags-input-suggestions {
+    @apply p-fi-option-list;
+}
+
+.fi-fo-tags-input-wrp.fi-fo-field-has-inline-label .fi-fo-field-label-col {
+    @media (width >= 40rem) {
+        @apply pt-fi-control-block;
+    }
+}

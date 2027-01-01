@@ -139,6 +139,8 @@ Use `field.ValidationMessage()` with a key named after the Laravel rule it mirro
 
 The form runs the field's [`Rules()`](validation#other-rules) after `ValidateState()` passes, against the value `SubmittedState()` returns.
 
+If the value is a list, return rules for each of its items from `NestedRecursiveValidationRules(ctx *filament.Context) ([]validation.Rule, error)`, including the items' type rules, such as `rule.String`. Filament shows their first failure on the field, as the [tags input](tags-input#tags-validation) does.
+
 If your field holds a number, return `true` from `IsNumeric()`, so [`GT()`](validation#greater-than), [`LT()`](validation#less-than) and the other size comparisons compare it as a number:
 
 ```go
@@ -179,7 +181,7 @@ Implement `SaveFileAttachments(ctx *filament.Context, value any) (any, error)` t
 
 Handle unvalidated values in `SubmittedState()`. When validating one repeater item, [`Distinct()`](repeater#distinct-state-validation) also calls it on the matching fields in other items without running their `ValidateState()` or `SubmitUsing()`.
 
-Custom fields inherit [`StripCharacters()` and `Trim()`](text-input#stripping-characters). They apply to strings before `ValidateState()`, including defaults and values set in code.
+Custom fields inherit [`StripCharacters()` and `Trim()`](text-input#stripping-characters). They apply to strings before `ValidateState()`, including defaults and values set in code. For a field holding a list, call `CleanState()` on each string item in `SubmittedState()`.
 
 Use `HasStateCleanup()` to check whether either setting is configured without running its callbacks. For example, a numeric field can keep formatted text in `BrowserState()` until the server removes the formatting.
 

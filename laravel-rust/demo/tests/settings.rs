@@ -20,6 +20,10 @@ async fn the_settings_start_with_their_defaults(app: Application) {
         .assert_inertia()
         .equals("page.schema.0.schema.0.type", "presence")
         .equals("page.schema.0.props.state.site_name", "Filament Demo")
+        .equals(
+            "page.schema.0.props.state.keywords",
+            json!(["admin", "laravel"]),
+        )
         .equals("page.schema.0.props.state.contact_by", "email")
         .equals("page.schema.0.props.state.mail_authentication", "password");
 }
@@ -30,6 +34,7 @@ async fn saved_settings_show_when_the_page_reloads(app: Application) {
     app.post(METHODS)
         .json(submit(&json!({
             "site_name": " Acme ",
+            "keywords": [" php ", "laravel"],
             "support_email": " help@acme.test ",
             "satisfaction": 4,
             "contact_by": "email",
@@ -66,6 +71,8 @@ async fn saved_settings_show_when_the_page_reloads(app: Application) {
             "page.schema.0.props.state",
             json!({
                 "site_name": "Acme",
+                // Saved as `php,laravel`, the keywords split into their tags again.
+                "keywords": ["php", "laravel"],
                 "support_email": "help@acme.test",
                 "satisfaction": 4,
                 "contact_by": "email",
@@ -170,6 +177,7 @@ async fn changing_the_country_clears_the_city_and_renders_its_cities(app: Applic
             "state": {
                 "site_name": "Filament Demo",
                 "support_email": "",
+                "keywords": ["admin", "laravel"],
                 "satisfaction": null,
                 "country": "us",
                 "city": "Paris",
@@ -216,6 +224,7 @@ async fn a_member_is_added_and_the_billing_fields_follow_the_billing_type(app: A
     let state = json!({
         "site_name": "Filament Demo",
         "support_email": "",
+        "keywords": ["admin", "laravel"],
         "satisfaction": null,
         "country": null,
         "city": null,

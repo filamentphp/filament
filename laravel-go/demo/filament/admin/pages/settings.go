@@ -10,6 +10,8 @@ import (
 	"github.com/filamentphp/filament-laravel-go/schemas"
 	"go.laravel.com/auth"
 	"go.laravel.com/cache"
+	"go.laravel.com/validation"
+	"go.laravel.com/validation/rule"
 
 	"app/filament/rating"
 	"app/models"
@@ -20,6 +22,7 @@ import (
 type siteSettings struct {
 	SiteName           string   `json:"site_name"`
 	SupportEmail       *string  `json:"support_email"`
+	Keywords           string   `json:"keywords"`
 	Satisfaction       *int     `json:"satisfaction"`
 	Country            *string  `json:"country"`
 	City               *string  `json:"city"`
@@ -62,6 +65,7 @@ func loadSettings(ctx *filament.Context) (siteSettings, error) {
 
 	return siteSettings{
 		SiteName:           "Filament Demo",
+		Keywords:           "admin,laravel",
 		Tags:               []string{},
 		ContactBy:          new("email"),
 		MailAuthentication: new("password"),
@@ -117,6 +121,14 @@ func Settings() *filament.Page {
 						Trim(true).
 						Email().
 						HelperText("Customers reply to this address."),
+					forms.NewTagsInput("keywords").
+						Separator(",").
+						SplitKeys([]string{","}).
+						Trim(true).
+						Reorderable(true).
+						Suggestions([]string{"admin", "dashboard", "filament", "laravel", "php"}).
+						NestedRecursiveRules([]validation.Rule{rule.Max(30)}).
+						HelperText("Search engines read these. Press Enter or type a comma to add one."),
 					rating.New("satisfaction").
 						HelperText("A custom field, which the demo app defines."),
 				}),

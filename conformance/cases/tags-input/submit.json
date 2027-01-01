@@ -1,0 +1,130 @@
+{
+    "description": "Each tag is stripped and trimmed before the field's rules check it, tags that clean to nothing are left out, so a required field holding only those is empty, and a failing tag's message names the field. A conditional tag rule follows the other fields. The value must be a list of strings. Valid tags join with the separator only after validation, duplicates stay, and fields without a separator submit their list.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/tags-input",
+                "json": {
+                    "component": "tags",
+                    "method": "submit",
+                    "state": {
+                        "mode": null,
+                        "keywords": ["fine", " #ab "],
+                        "labels": ["#"],
+                        "dynamic": [],
+                        "locked": ["kept"],
+                        "off": ["set"]
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "errors": {
+                        "keywords": "The keywords field must be at least 3 characters.",
+                        "labels": "The labels field is required."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/tags-input",
+                "json": {
+                    "component": "tags",
+                    "method": "submit",
+                    "state": {
+                        "mode": "strict",
+                        "keywords": ["b4d"],
+                        "labels": [["bug"]],
+                        "dynamic": ["longtagvalue"],
+                        "locked": ["kept"],
+                        "off": ["set"]
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "errors": {
+                        "keywords": "The keywords field must only contain letters.",
+                        "labels": "The labels field must be a string."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/tags-input",
+                "json": {
+                    "component": "tags",
+                    "method": "submit",
+                    "state": {
+                        "mode": null,
+                        "keywords": [" #red ", "toolongvalue"],
+                        "labels": ["bug"],
+                        "dynamic": [],
+                        "locked": ["kept"],
+                        "off": ["set"]
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "errors": {
+                        "keywords": "The keywords field must not be greater than 8 characters."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/tags-input",
+                "json": {
+                    "component": "tags",
+                    "method": "submit",
+                    "state": {
+                        "mode": null,
+                        "keywords": [" #red ", "green", "b4d"],
+                        "labels": ["bug", "bug"],
+                        "dynamic": [],
+                        "locked": ["kept"],
+                        "off": ["set"]
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": {
+                        "state": "$any",
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "$etc": true,
+                                "props": {
+                                    "$etc": true,
+                                    "content": "dynamic: [], keywords: \"red,green,b4d\", labels.0: \"bug\", labels.1: \"bug\", locked.0: \"kept\", mode: null, off.0: \"set\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        }
+    ]
+}

@@ -646,6 +646,7 @@ export interface SchemaComponentProps {
     'date-time-picker': DateTimePickerFieldProps
     'date-range-picker': DateRangePickerFieldProps
     textarea: TextareaFieldProps
+    'tags-input': TagsInputFieldProps
     'rich-editor': RichEditorFieldProps
     hidden: FieldProps
     checkbox: CheckboxFieldProps
@@ -2514,6 +2515,24 @@ export interface TextareaFieldProps extends FieldProps {
     cols: number | null
     autosize: boolean
     grammarlyDisabled: boolean
+}
+
+/** The `props` of a `tags-input` component, whose value is a list of tags. */
+export interface TagsInputFieldProps extends FieldProps, AffixProps {
+    placeholder: string | null
+    readOnly: boolean
+    /** Tags to suggest while typing. Tags already added aren't suggested. */
+    suggestions: string[]
+    /** `KeyboardEvent.key` names that finish a tag besides Enter, such as `,` or `Tab`. */
+    splitKeys: string[]
+    /** Text shown before each tag, which isn't part of the value. */
+    tagPrefix: string | null
+    /** Text shown after each tag, which isn't part of the value. */
+    tagSuffix: string | null
+    color: Color
+    reorderable: boolean
+    /** Trusted HTML shown while the tags input loads, instead of its tags and placeholder. */
+    loadingPlaceholder: string | null
 }
 
 /** The `props` of a `text-input` component. */

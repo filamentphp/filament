@@ -63,7 +63,7 @@ use filament::forms::{
     DateTimePicker, Field, FieldBase, FileUpload, FileUploadPanelLayout, Form, Hidden, InputType,
     KeyValue, Mask, MentionProvider, Radio, Repeater, ResolvedField, RichContent,
     RichContentCustomBlock, RichEditor, RichEditorTool, Select, SelectOption, SelectOptionPage,
-    SelectOptions, TextColor, TextInput, Textarea, TimePicker, Toggle, ToggleButtons,
+    SelectOptions, TagsInput, TextColor, TextInput, Textarea, TimePicker, Toggle, ToggleButtons,
     ToolbarButtonGroup,
 };
 use filament::infolists::{RepeatableEntry, TextEntry};
@@ -320,6 +320,7 @@ fn fixture() -> Panel {
         entries::key_value(),
         entries::lazy(),
         key_value(),
+        tags_input(),
         builder(),
         date_time_picker(),
         form_settings(),
@@ -4440,6 +4441,74 @@ fn rejected_key_value_list() -> Form {
                     .into(),
             )
         })
+}
+
+fn tags_input() -> Page {
+    let on = || state("mode").is("on");
+
+    Page::new("tags-input").content([recording(
+        "tags",
+        vec![
+            TextInput::new("mode").live(true).into(),
+            TagsInput::new("keywords")
+                .separator(",")
+                .strip_characters("#")
+                .trim(true)
+                .nested_recursive_rules([Rule::min_length(3), Rule::max_length(8)])
+                .nested_recursive_rules(|context: Context| async move {
+                    Ok(if context.get_string("mode").as_deref() == Some("strict") {
+                        vec![Rule::alpha()]
+                    } else {
+                        Vec::new()
+                    })
+                })
+                .into(),
+            TagsInput::new("labels")
+                .required(true)
+                .strip_characters("#")
+                .suggestions(["bug", "feature", "docs"])
+                .split_keys([",", "Tab"])
+                .tag_prefix("#")
+                .tag_suffix("!")
+                .color(Color::Success)
+                .reorderable(true)
+                .placeholder("Add a label")
+                .into(),
+            TagsInput::new("dynamic")
+                .suggestions(|context: Context| async move {
+                    Ok(if context.get_string("mode").as_deref() == Some("on") {
+                        vec!["first".to_owned(), "second".to_owned()]
+                    } else {
+                        Vec::new()
+                    })
+                })
+                .color(when(on(), Color::Danger, Color::Gray))
+                .reorderable(on())
+                .tag_prefix(|context: Context| async move {
+                    Ok(if context.get_string("mode").as_deref() == Some("on") {
+                        "@".to_owned()
+                    } else {
+                        String::new()
+                    })
+                })
+                .into(),
+            TagsInput::new("locked").read_only(true).into(),
+            TagsInput::new("off")
+                .disabled(true)
+                .submitted_when_disabled(true)
+                .into(),
+        ],
+    )
+    .fill_using(|_| async {
+        Ok(json!({
+            "mode": null,
+            "keywords": "red, #blue,, green",
+            "labels": ["bug"],
+            "dynamic": null,
+            "locked": ["kept"],
+            "off": ["set"],
+        }))
+    })])
 }
 
 fn recording(key: &str, schema: Vec<Component>) -> Form {

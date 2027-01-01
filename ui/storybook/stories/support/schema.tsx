@@ -181,6 +181,37 @@ export const textInput = (
     extra: Extra = {},
 ) => component('text-input', textInputProps(name, label, props), extra)
 
+export function tagsInputProps(
+    name: string,
+    label: string,
+    props: Partial<Props<'tags-input'>> = {},
+): Props<'tags-input'> {
+    return {
+        ...fieldDefaults,
+        ...affixDefaults,
+        name,
+        label,
+        // The backends' English default, which a disabled or read-only tags input doesn't get.
+        placeholder: props.disabled || props.readOnly ? null : 'New tag',
+        readOnly: false,
+        suggestions: [],
+        splitKeys: [],
+        tagPrefix: null,
+        tagSuffix: null,
+        color: 'primary',
+        reorderable: false,
+        loadingPlaceholder: null,
+        ...props,
+    }
+}
+
+export const tagsInput = (
+    name: string,
+    label: string,
+    props: Partial<Props<'tags-input'>> = {},
+    extra: Extra = {},
+) => component('tags-input', tagsInputProps(name, label, props), extra)
+
 export function selectProps(
     name: string,
     label: string,

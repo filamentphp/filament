@@ -2650,13 +2650,15 @@ class Form extends Component
                 $attributes = [$name => $field->getValidationAttribute($here)];
                 // A field that shows every failing rule's message runs all of them.
                 $showsAllMessages = $field->shouldShowAllValidationMessages($here);
-                $rules = static::resolveRulePaths([...($showsAllMessages ? [] : ['bail']), ...$submissionRules, ...$field->getRules($here)], $entry->container, $validationValues, $data, $attributes, $ruleValues);
-                $validator = Validator::make(
-                    $data,
-                    [$name => $rules],
-                    Arr::prependKeysWith($field->getValidationMessages($here), $name . '.'),
-                    $attributes,
-                );
+                $rules = [$name => static::resolveRulePaths([...($showsAllMessages ? [] : ['bail']), ...$submissionRules, ...$field->getRules($here)], $entry->container, $validationValues, $data, $attributes, $ruleValues)];
+
+                // Each item's messages name the field.
+                if (($nestedRules = $field->getNestedRecursiveValidationRules($here)) !== []) {
+                    $attributes["{$name}.*"] = $attributes[$name];
+                    $rules["{$name}.*"] = static::resolveRulePaths([...($showsAllMessages ? [] : ['bail']), ...$nestedRules], $entry->container, $validationValues, $data, $attributes, $ruleValues);
+                }
+
+                $validator = Validator::make($data, $rules, Arr::prependKeysWith($field->getValidationMessages($here), $name . '.'), $attributes);
 
                 // Let Laravel expand conditional rules before moving exclusions ahead of required/type checks.
                 $exclusions = [];
@@ -2671,11 +2673,14 @@ class Form extends Component
                 }
 
                 if ($exclusions !== []) {
-                    $validator->setRules([$name => [...$exclusions, ...$rules]]);
+                    $validator->setRules([$name => [...$exclusions, ...$rules], ...Arr::except($validator->getRules(), $name)]);
                 }
 
                 if ($validator->fails()) {
-                    $errors[$entry->path] = $showsAllMessages ? $validator->errors()->get($name) : $validator->errors()->first($name);
+                    $failures = $validator->errors();
+                    $errors[$entry->path] = $showsAllMessages
+                        ? collect([...$failures->get($name), ...$failures->get("{$name}.*")])->flatten()->unique()->values()->all()
+                        : (($failures->first($name) !== '') ? $failures->first($name) : $failures->first("{$name}.*"));
 
                     continue;
                 }

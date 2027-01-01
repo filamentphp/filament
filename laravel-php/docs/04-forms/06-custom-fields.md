@@ -112,6 +112,8 @@ If a field must reject malformed browser input before conversion, override `vali
 
 Return the rules for the browser's value from `getTypeRules()`, as in the [first example](#building-a-custom-field). Check the type as well as the range, since the browser can send anything. Applications can replace their messages with [`validationMessages()`](validation#validation-messages).
 
+If the value is a list, return rules for each of its items from `getNestedRecursiveValidationRules(Context $context): array`. Filament shows their first failure on the field, as the [tags input](tags-input#tags-validation) does. Use the `HasNestedRecursiveValidationRules` trait to give your field `nestedRecursiveRules()`, and return the items' type rules from its `getNestedTypeRules()`.
+
 To also validate submitted server-protected values, such as a file reference, return rules from `getSubmissionRules(Context $context, mixed $wireValue): array`. Validate the rule's value, not `$wireValue`, which is `null` unless the browser input is unchanged.
 
 In `getSubmissionRules()`, use `$context->getInitialValue()` to compare the submitted value with the field's server fill or default. If `$context->canResolveInitialValue()` is `false` in a Builder dialog that edits a draft, defer the comparison until the parent form validates the field.

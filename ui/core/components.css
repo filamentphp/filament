@@ -15,6 +15,7 @@
 @import './text-input.css' layer(filament.components);
 @import './date-time-picker.css' layer(filament.components);
 @import './textarea.css' layer(filament.components);
+@import './tags-input.css' layer(filament.components);
 @import './rich-editor.css' layer(filament.components);
 @import './checkbox.css' layer(filament.components);
 @import './toggle.css' layer(filament.components);
