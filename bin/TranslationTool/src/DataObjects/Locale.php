@@ -18,7 +18,7 @@ final class Locale
         $locales = collect();
 
         foreach (scandir(PACKAGES_DIR) as $package) {
-            if (! is_dir(PACKAGES_DIR . $package) || in_array($package, ['.', '..', '.DS_Store'])) {
+            if (! is_dir(PACKAGES_DIR . $package) || in_array($package, ['.', '..', '.DS_Store'], true)) {
                 continue;
             }
 

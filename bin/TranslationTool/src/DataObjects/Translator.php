@@ -49,9 +49,7 @@ final class Translator
 
     public static function setTranslatorForLocale(Locale $locale, self $translator): void
     {
-        if (! isset(self::$translators[$locale->code])) {
-            self::$translators[$locale->code] = [];
-        }
+        self::$translators[$locale->code] ??= [];
 
         self::$translators[$locale->code][] = $translator;
     }

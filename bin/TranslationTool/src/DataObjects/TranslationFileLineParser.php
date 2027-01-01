@@ -26,7 +26,7 @@ final class TranslationFileLineParser
                 [$type, $content, $line] = $token;
 
                 // Skip whitespace and comments
-                if ($type === T_WHITESPACE || $type === T_COMMENT || $type === T_DOC_COMMENT) {
+                if (in_array($type, [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT], true)) {
                     continue;
                 }
 

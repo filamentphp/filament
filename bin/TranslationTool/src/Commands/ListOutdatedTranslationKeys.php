@@ -37,7 +37,7 @@ final class ListOutdatedTranslationKeys
             ->map(function (Collection $fileResults) use ($locale) {
                 return $fileResults
                     ->groupBy(fn (FileResult $result) => $result->file->getFilePath($locale))
-                    ->map(function (Collection $fileGroup, string $file) use ($locale) {
+                    ->map(function (Collection $fileGroup, string $file) use ($locale): array {
                         /**
                          * @var FileResult $result
                          */
