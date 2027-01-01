@@ -87,8 +87,11 @@ return [
         ],
         'heading' => 'الأعمدة',
         'position' => 'الموضع :position من :count.',
+        'position_in_group' => 'الموضع :position من :count في :group.',
         'reordered' => 'تم نقل :column إلى الموضع :position من :count.',
         'reordered_deferred' => 'تم نقل :column إلى الموضع :position من :count. طبّق الأعمدة لحفظ تغييراتك.',
+        'reordered_in_group' => 'تم نقل :column إلى الموضع :position من :count في :group.',
+        'reordered_in_group_deferred' => 'تم نقل :column إلى الموضع :position من :count في :group. طبّق الأعمدة لحفظ تغييراتك.',
     ],
     'columns' => [
         'editable' => [

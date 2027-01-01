@@ -738,6 +738,139 @@ tables.NewTable().
 
 <DynamicSetting language="go" methods="EmptyStateHeading()" expressions="none" />
 
+## Adding a header tooltip
+
+Use `HeaderTooltip()` to explain a column heading on hover and keyboard focus:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/tables"
+
+tables.NewTextColumn("risk").
+	HeaderTooltip("From 0 (safe) to 100 (likely to default)")
+```
+
+<DynamicSetting language="go" methods="HeaderTooltip()" expressions="none" />
+
+## Aligning column content
+
+### Horizontally aligning column content
+
+Use `AlignStart()`, `AlignCenter()` or `AlignEnd()` to align a column's heading and cells. Start and end follow the reading direction, so `AlignEnd()` aligns right in English and left in Arabic:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/tables"
+
+tables.NewTextColumn("total").
+	Money("EUR").
+	AlignEnd()
+```
+
+You may also pass a `filament.Alignment` to `Alignment()`. `AlignLeft()`, `AlignRight()`, `AlignJustify()` and `AlignBetween()` are available too:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/tables"
+)
+
+tables.NewTextColumn("total").
+	Alignment(filament.AlignmentEnd)
+```
+
+<DynamicSetting language="go" methods="Alignment()" expressions="none" />
+
+The alignment applies to the whole column, so a callback can read the table with `ctx.Table()` but not a record.
+
+### Vertically aligning column content
+
+Cells are vertically centered by default. Use `VerticallyAlignStart()` or `VerticallyAlignEnd()` to align them to the top or bottom of their row, or pass a `filament.VerticalAlignment` to `VerticalAlignment()`:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/tables"
+
+tables.NewTextColumn("name").
+	VerticallyAlignStart()
+```
+
+<DynamicSetting language="go" methods="VerticalAlignment()" expressions="none" />
+
+## Allowing column headings to wrap
+
+Headings stay on one line by default. Use `WrapHeader(true)` to let a long heading wrap onto several lines:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/tables"
+
+tables.NewTextColumn("risk").
+	Label("Default risk score").
+	WrapHeader(true)
+```
+
+<DynamicSetting language="go" methods="WrapHeader()" expressions="none" />
+
+## Controlling the width of columns
+
+Columns take as much space as they need by default. Use `Grow(true)` to let a column take the table's spare width:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/tables"
+
+tables.NewTextColumn("notes").
+	Grow(true)
+```
+
+You may also set a column's width with any CSS length. An `int` is in pixels:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/tables"
+
+tables.NewTextColumn("status").
+	Width("1%")
+```
+
+<DynamicSetting language="go" methods="Grow() Width()" expressions="none" />
+
+A column with a width doesn't grow. Like the alignment, `Width()`, `Grow()`, `WrapHeader()` and `HeaderTooltip()` apply to the whole column here, so their callbacks receive no record.
+
+## Grouping columns
+
+Use `tables.NewColumnGroup()` to show several adjacent columns under one heading. The first argument is the group's heading and the rest are its columns:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/tables"
+
+tables.NewTable().
+	Columns(
+		tables.NewTextColumn("number"),
+		tables.NewColumnGroup("Amounts",
+			tables.NewTextColumn("subtotal").Money("EUR"),
+			tables.NewTextColumn("tax").Money("EUR"),
+			tables.NewTextColumn("total").Money("EUR"),
+		),
+		tables.NewTextColumn("status"),
+	)
+```
+
+When users hide some of a group's columns, the heading spans the rest, and it disappears when none are shown.
+
+You may also align the group's heading and let it wrap. To improve the multi-line fluency of the API, you may pass the columns to `Columns()` instead:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/tables"
+
+tables.NewColumnGroup("Amounts").
+	Columns(
+		tables.NewTextColumn("subtotal"),
+		tables.NewTextColumn("total"),
+	).
+	AlignCenter().
+	WrapHeader(true)
+```
+
+<DynamicSetting language="go" methods="Label() Alignment() WrapHeader()" expressions="none" />
+
+A [responsive layout](layout) and a table [stacked on mobile](layout#stacking-columns-on-mobile) have no headings there, so they list a group's columns without the group and ignore column alignment, widths, heading wrapping and header tooltips.
+
 ## Allowing users to manage columns
 
 ### Toggling column visibility
@@ -769,7 +902,7 @@ tables.NewTextColumn("created_at").
 
 ### Reordering columns
 
-Use `ReorderableColumns(true)` to let users drag columns or move them with the up and down buttons. Each column needs a label, including columns users can't hide:
+Use `ReorderableColumns(true)` to let users drag columns or move them with the up and down buttons. A [column group](#grouping-columns) moves as one, and its columns move only within it. Each column needs a label, including columns users can't hide:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/tables"

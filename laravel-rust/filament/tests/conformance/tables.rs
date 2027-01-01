@@ -10,9 +10,9 @@ use filament::resources::{
 };
 use filament::schemas::{Breakpoint, HeadingLevel, Method, Modal, Span, Text};
 use filament::tables::{
-    CheckboxColumn, Column, Direction, Filters, FiltersLayout, Grid, Group, HeaderActions,
-    HeaderActionsPosition, Heading, Pagination, Panel, RecordActionsPosition, Split, Stack, Table,
-    TextColumn, Toolbar, ToolbarActions,
+    CheckboxColumn, Column, ColumnGroup, Direction, Filters, FiltersLayout, Grid, Group,
+    HeaderActions, HeaderActionsPosition, Heading, Pagination, Panel, RecordActionsPosition, Split,
+    Stack, Table, TextColumn, Toolbar, ToolbarActions,
 };
 use filament::{
     Attribute, Attributes, Color, Context, FontFamily, FontWeight, HasLabel, IconPosition, Page,
@@ -714,5 +714,46 @@ pub(super) fn text_columns() -> Page {
                     ],
                 ),
             ])
+        })])
+}
+
+pub(super) fn column_layout() -> Page {
+    Page::new("column-layout").content([Table::new()
+        .key("invoices")
+        .columns((
+            TextColumn::new("number").width(120).wrap_header(true),
+            TextColumn::new("status")
+                .width("1%")
+                .vertically_align_start(),
+            ColumnGroup::new("Amounts")
+                .columns([
+                    TextColumn::new("subtotal").align_end(),
+                    TextColumn::new("tax")
+                        .align_end()
+                        .toggleable(true)
+                        .toggled_hidden_by_default(true),
+                    TextColumn::new("total").align_end().grow(true),
+                ])
+                .align_center()
+                .wrap_header(true),
+            TextColumn::new("risk")
+                .align_center()
+                .header_tooltip("Score from 0 to 100"),
+            ColumnGroup::new("Internal").columns([TextColumn::new("margin").hidden(true)]),
+        ))
+        .reorderable_columns(true)
+        .records(|_, _| async {
+            Ok(vec![Record::new(
+                "inv-1".to_owned(),
+                [
+                    ("number", json!("INV-1")),
+                    ("status", json!("paid")),
+                    ("subtotal", json!(100)),
+                    ("tax", json!(20)),
+                    ("total", json!(120)),
+                    ("risk", json!(7)),
+                    ("margin", json!(30)),
+                ],
+            )])
         })])
 }

@@ -15,6 +15,8 @@ pub(super) struct ColumnManager {
     pub columns: Vec<Value>,
     pub hidden_sort: Option<Value>,
     pub props: Option<Value>,
+    /// The headings of the groups that the shown columns and listed items reference.
+    pub column_groups: Vec<Value>,
     session_key: Option<String>,
     preferences: Option<Value>,
 }
@@ -64,6 +66,7 @@ impl ColumnManager {
                     .get(table.columns[*index].cell.name.name)
                     .map_or(usize::MAX, |item| item.0)
             });
+            cells = keep_groups_together(table, &cells);
         }
 
         let applying = persists
@@ -91,8 +94,8 @@ impl ColumnManager {
                 if list.search.individual.contains_key(name) {
                     column["individuallySearchable"] = true.into();
                 }
-                if plain && let Some(placement) = &cell.placement {
-                    placement.render_bounds(context, &mut column).await?;
+                if plain {
+                    cell.render_header(context, &mut column).await?;
                 }
                 manager.columns.push(column);
                 manager.visible.push(index);
@@ -101,7 +104,8 @@ impl ColumnManager {
                 manager.hidden_sort = Some(json!({"name": name, "label": label}));
             }
             if enabled && !label.trim().is_empty() {
-                items.push(json!({"name": name, "label": label, "toggleable": toggleable, "visible": visible}));
+                let item = json!({"name": name, "label": label, "toggleable": toggleable, "visible": visible});
+                items.push((index, item));
                 if applying {
                     preferences
                         .push(json!({"name": name, "visible": toggleable.then_some(visible)}));
@@ -112,16 +116,48 @@ impl ColumnManager {
                 )));
             }
         }
+        manager.number_groups(context, table, &mut items).await?;
         if !items.is_empty() {
             if applying {
                 manager.preferences = Some(json!({"columns": preferences, "reordered": reordered}));
             }
             manager.props = Some(json!({
-                "columns": items, "reorderable": reorderable, "reordered": reordered,
+                "columns": items.into_iter().map(|(_, item)| item).collect::<Vec<_>>(),
+                "reorderable": reorderable, "reordered": reordered,
                 "deferred": table.defer_column_manager.resolve(context).await?, "persists": persists,
             }));
         }
         Ok(manager)
+    }
+
+    /// Numbers the groups of the listed `items` and shown columns in the order they appear,
+    /// listed items first, and renders only those groups' headings.
+    async fn number_groups<A>(
+        &mut self,
+        context: &Context,
+        table: &Table<A>,
+        items: &mut [(usize, Value)],
+    ) -> laravel::Result<()> {
+        let mut groups = Vec::new();
+        let listed = items.iter_mut().map(|(index, item)| (*index, item));
+        let shown = self.visible.iter().copied().zip(&mut self.columns);
+        for (index, value) in listed.chain(shown) {
+            if let Some(group) = table.column_group(index) {
+                let number = groups
+                    .iter()
+                    .position(|&seen| seen == group)
+                    .unwrap_or_else(|| {
+                        groups.push(group);
+                        groups.len() - 1
+                    });
+                value["group"] = number.into();
+            }
+        }
+        for group in groups {
+            let heading = table.column_groups[group].0.render(context).await?;
+            self.column_groups.push(heading);
+        }
+        Ok(())
     }
 
     pub fn persist(&self, context: &Context) -> laravel::Result<()> {
@@ -135,6 +171,23 @@ impl ColumnManager {
         }
         Ok(())
     }
+}
+
+/// Moves each group's columns to where its first column is, keeping their order.
+fn keep_groups_together<A>(table: &Table<A>, cells: &[(usize, bool)]) -> Vec<(usize, bool)> {
+    let mut result: Vec<(usize, bool)> = Vec::with_capacity(cells.len());
+    for &(index, toggleable) in cells {
+        match table.column_group(index) {
+            None => result.push((index, toggleable)),
+            Some(group) if !result.iter().any(|(placed, _)| *placed == index) => result.extend(
+                cells
+                    .iter()
+                    .filter(|(member, _)| table.column_group(*member) == Some(group)),
+            ),
+            Some(_) => {}
+        }
+    }
+    result
 }
 
 async fn available_cells<A>(

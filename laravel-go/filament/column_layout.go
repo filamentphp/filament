@@ -1,6 +1,7 @@
 package filament
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -79,14 +80,18 @@ func (c *columnLayoutBase[Self]) WithoutHiddenFrom() Self {
 	return c.self
 }
 
-// Grow controls whether this child fills available space in a split.
+// Grow controls whether this child fills available space in a split, and
+// whether a column without a width takes the spare width of a table without
+// a columns layout. A heading has no record, so a callback that takes one
+// fails there.
 func (c *columnLayoutBase[Self]) Grow[V layoutFlag](condition V) Self {
 	c.layout.grow = new(layoutProp[bool](condition))
 
 	return c.self
 }
 
-// WithoutGrow restores the default of growing to fill available space.
+// WithoutGrow restores the default of growing to fill available space in a
+// split, and not in a table's headings.
 func (c *columnLayoutBase[Self]) WithoutGrow() Self {
 	c.layout.grow = nil
 
@@ -190,7 +195,14 @@ func layoutProp[T any](value any) Prop[T] {
 		}
 
 		return NewProp[T](func(ctx *Context) (T, error) {
-			return setting(ctx, cloneValue(*ctx.where.tableLayout.record).(Record))
+			row := ctx.where.tableLayout.record
+			if row == nil {
+				var zero T
+
+				return zero, errors.New("filament: a column heading setting cannot take a record")
+			}
+
+			return setting(ctx, cloneValue(*row).(Record))
 		})
 	case func(*Context, *Record) (T, error):
 		if setting == nil {

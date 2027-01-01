@@ -61,6 +61,9 @@ func (t *Table) registerColumns(components []ColumnLayout, seen map[string]bool,
 		if nilResourceDefinition(component) {
 			panic("filament: a table column cannot be nil")
 		}
+		if _, ok := component.(*ColumnGroup); ok {
+			panic("filament: list a column group directly in the table's columns")
+		}
 		settings := component.layoutBase()
 		layout[index].settings = settings
 		if group := settings.group; group != nil {

@@ -75,15 +75,20 @@ where
 {
     fn into_layout_setting(self) -> Prop<T> {
         Prop::from(move |context: Context| {
-            let record = context
+            // A table heading has no record.
+            let value = context
                 .layout_row
                 .as_ref()
-                .expect("table layout row")
-                .record
-                .as_ref()
-                .clone();
-            let value = self(context, record);
-            async move { value.await.map(Into::into) }
+                .map(|row| row.record.as_ref().clone())
+                .map(|record| self(context, record));
+            async move {
+                match value {
+                    Some(value) => value.await.map(Into::into),
+                    None => Err(laravel::Error::msg(
+                        "a column heading setting cannot take a record",
+                    )),
+                }
+            }
         })
     }
 }

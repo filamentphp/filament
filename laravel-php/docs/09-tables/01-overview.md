@@ -611,6 +611,140 @@ Table::make()
 
 <DynamicSetting language="php" methods="emptyStateHeading()" expressions="none" />
 
+## Adding a header tooltip
+
+Use `headerTooltip()` to explain a column heading on hover and keyboard focus:
+
+```php
+use Filament\Tables\Columns\TextColumn;
+
+TextColumn::make('risk')
+    ->headerTooltip('From 0 (safe) to 100 (likely to default)');
+```
+
+<DynamicSetting language="php" methods="headerTooltip()" expressions="none" />
+
+## Aligning column content
+
+### Horizontally aligning column content
+
+Use `alignStart()`, `alignCenter()` or `alignEnd()` to align a column's heading and cells. Start and end follow the reading direction, so `alignEnd()` aligns right in English and left in Arabic:
+
+```php
+use Filament\Tables\Columns\TextColumn;
+
+TextColumn::make('total')
+    ->money('EUR')
+    ->alignEnd();
+```
+
+You may also pass an `Alignment` to `alignment()`. `alignLeft()`, `alignRight()`, `alignJustify()` and `alignBetween()` are available too:
+
+```php
+use Filament\Alignment;
+use Filament\Tables\Columns\TextColumn;
+
+TextColumn::make('total')
+    ->alignment(Alignment::End);
+```
+
+<DynamicSetting language="php" methods="alignment()" expressions="none" />
+
+### Vertically aligning column content
+
+Cells are vertically centered by default. Use `verticallyAlignStart()` or `verticallyAlignEnd()` to align them to the top or bottom of their row, or pass a `VerticalAlignment` to `verticalAlignment()`:
+
+```php
+use Filament\Tables\Columns\TextColumn;
+
+TextColumn::make('name')
+    ->verticallyAlignStart();
+```
+
+<DynamicSetting language="php" methods="verticalAlignment()" expressions="none" />
+
+Both alignments apply to the whole column, so their callbacks receive the `$column` and `$table` but not a record.
+
+## Allowing column headings to wrap
+
+Headings stay on one line by default. Use `wrapHeader()` to let a long heading wrap onto several lines:
+
+```php
+use Filament\Tables\Columns\TextColumn;
+
+TextColumn::make('risk')
+    ->label('Default risk score')
+    ->wrapHeader();
+```
+
+<DynamicSetting language="php" methods="wrapHeader()" expressions="none" />
+
+## Controlling the width of columns
+
+Columns take as much space as they need by default. Use `grow()` to let a column take the table's spare width:
+
+```php
+use Filament\Tables\Columns\TextColumn;
+
+TextColumn::make('notes')
+    ->grow();
+```
+
+You may also set a column's width with any CSS length. An integer is in pixels:
+
+```php
+use Filament\Tables\Columns\TextColumn;
+
+TextColumn::make('status')
+    ->width('1%');
+```
+
+<DynamicSetting language="php" methods="grow() width()" expressions="none" />
+
+A column with a width doesn't grow. Like the alignment, `width()`, `grow()`, `wrapHeader()` and `headerTooltip()` apply to the whole column here, so their callbacks receive no record.
+
+## Grouping columns
+
+Use a `ColumnGroup` to show several adjacent columns under one heading. The first argument is the group's heading and the second holds its columns:
+
+```php
+use Filament\Tables\Columns\ColumnGroup;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
+
+Table::make()
+    ->columns([
+        TextColumn::make('number'),
+        ColumnGroup::make('Amounts', [
+            TextColumn::make('subtotal')->money('EUR'),
+            TextColumn::make('tax')->money('EUR'),
+            TextColumn::make('total')->money('EUR'),
+        ]),
+        TextColumn::make('status'),
+    ]);
+```
+
+When users hide some of a group's columns, the heading spans the rest, and it disappears when none are shown.
+
+You may also align the group's heading and let it wrap. To improve the multi-line fluency of the API, you may pass the columns to `columns()` instead:
+
+```php
+use Filament\Tables\Columns\ColumnGroup;
+use Filament\Tables\Columns\TextColumn;
+
+ColumnGroup::make('Amounts')
+    ->columns([
+        TextColumn::make('subtotal'),
+        TextColumn::make('total'),
+    ])
+    ->alignCenter()
+    ->wrapHeader();
+```
+
+<DynamicSetting language="php" methods="label() alignment() wrapHeader()" expressions="none" />
+
+A [responsive layout](layout) and a table [stacked on mobile](layout#stacking-columns-on-mobile) have no headings there, so they list a group's columns without the group and ignore column alignment, widths, heading wrapping and header tooltips.
+
 ## Allowing users to manage columns
 
 ### Toggling column visibility
@@ -641,7 +775,7 @@ TextColumn::make('created_at')
 
 ### Reordering columns
 
-Use `reorderableColumns()` to let users drag columns or move them with the up and down buttons. Each column needs a label, including columns users can't hide:
+Use `reorderableColumns()` to let users drag columns or move them with the up and down buttons. A [column group](#grouping-columns) moves as one, and its columns move only within it. Each column needs a label, including columns users can't hide:
 
 ```php
 use Filament\Tables\Table;

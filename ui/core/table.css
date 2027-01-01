@@ -421,6 +421,23 @@
     }
 }
 
+/* A group lists its columns beneath its own heading and moves with them. */
+.fi-ta-col-manager-item.fi-ta-col-manager-group {
+    @apply flex-col items-stretch gap-0;
+}
+
+.fi-ta-col-manager-group-header {
+    @apply gap-fi-control-gap flex items-center justify-between;
+
+    & .fi-ta-col-manager-group-label {
+        font-weight: var(--font-weight-semibold, 600);
+    }
+}
+
+.fi-ta-col-manager-group-items {
+    @apply ps-fi-section flex flex-col;
+}
+
 .fi-ta-col-manager-reorder-controls {
     @apply flex shrink-0 items-center;
 
@@ -585,6 +602,157 @@
 
     & .fi-ta-cell:has(> .fi-ta-actions) {
         @apply w-px whitespace-nowrap;
+    }
+
+    & .fi-ta-header-cell {
+        &.fi-wrapped {
+            @apply whitespace-normal;
+        }
+
+        &.fi-growable {
+            @apply w-full;
+        }
+    }
+
+    /* A group's heading and the headings beneath it share its outline. */
+    & .fi-ta-header-group-cell {
+        border-block-end: var(--fi-border-width) solid var(--fi-divider-color);
+    }
+
+    & .fi-ta-header-group-start {
+        border-inline-start: var(--fi-border-width) solid
+            var(--fi-divider-color);
+    }
+
+    & .fi-ta-header-group-end {
+        border-inline-end: var(--fi-border-width) solid var(--fi-divider-color);
+    }
+
+    /* The grouped row's first and last headings are at the table's edge only when they have no group border there. A border takes its width from the padding, so the heading lines up with the cells below it. */
+    & .fi-ta-header-grouped-row > .fi-ta-header-cell.fi-ta-header-group-start {
+        padding-inline-start: calc(
+            var(--fi-control-padding-inline) - var(--fi-border-width)
+        );
+    }
+
+    & .fi-ta-header-grouped-row > .fi-ta-header-cell.fi-ta-header-group-end {
+        padding-inline-end: calc(
+            var(--fi-control-padding-inline) - var(--fi-border-width)
+        );
+    }
+
+    & .fi-ta-header-cell {
+        &.fi-align-center .fi-ta-header-cell-sort-btn {
+            @apply justify-center;
+        }
+
+        &.fi-align-end .fi-ta-header-cell-sort-btn {
+            @apply justify-end;
+        }
+
+        &.fi-align-left .fi-ta-header-cell-sort-btn {
+            @apply justify-start rtl:flex-row-reverse;
+        }
+
+        &.fi-align-right .fi-ta-header-cell-sort-btn {
+            @apply justify-end rtl:flex-row-reverse;
+        }
+
+        &:is(.fi-align-justify, .fi-align-between) .fi-ta-header-cell-sort-btn {
+            @apply justify-between;
+        }
+    }
+
+    & .fi-ta-cell {
+        &.fi-vertical-align-start {
+            @apply align-top;
+        }
+
+        &.fi-vertical-align-end {
+            @apply align-bottom;
+        }
+    }
+}
+
+/* Cells keep their alignment in the preview of a dragged record. */
+.fi-ta-row[data-drag-preview],
+.fi-ta-table {
+    & :is(.fi-ta-header-cell, .fi-ta-cell) {
+        &.fi-align-start {
+            @apply text-start;
+        }
+
+        &.fi-align-center {
+            @apply text-center;
+        }
+
+        &.fi-align-end {
+            @apply text-end;
+        }
+
+        &.fi-align-left {
+            @apply text-left;
+        }
+
+        &.fi-align-right {
+            @apply text-right;
+        }
+
+        &.fi-align-justify,
+        &.fi-align-between {
+            @apply text-justify;
+        }
+    }
+
+    /* Content narrower than its cell, such as a link, a checkbox or a row of badges, follows the alignment too. */
+    & .fi-ta-cell {
+        &.fi-align-center :is(.fi-ta-cell-target, .fi-ta-editable) {
+            margin-inline: auto;
+        }
+
+        &.fi-align-end :is(.fi-ta-cell-target, .fi-ta-editable) {
+            margin-inline-start: auto;
+        }
+
+        &.fi-align-left :is(.fi-ta-cell-target, .fi-ta-editable) {
+            margin-right: auto;
+            margin-left: 0;
+        }
+
+        &.fi-align-right :is(.fi-ta-cell-target, .fi-ta-editable) {
+            margin-right: 0;
+            margin-left: auto;
+        }
+
+        &.fi-align-center .fi-ta-text-has-badges ul {
+            @apply items-center justify-center;
+        }
+
+        &.fi-align-end .fi-ta-text-has-badges ul {
+            @apply items-end justify-end;
+        }
+
+        &.fi-align-left .fi-ta-text-has-badges ul {
+            @apply items-start rtl:items-end;
+
+            justify-content: left;
+        }
+
+        &.fi-align-right .fi-ta-text-has-badges ul {
+            @apply items-end rtl:items-start;
+
+            justify-content: right;
+        }
+    }
+}
+
+/* One box, so a wrapped heading has no gaps between its lines. */
+.fi-ta-header-cell-tooltip {
+    @apply rounded-fi inline-block;
+
+    &:focus-visible {
+        outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+        outline-offset: var(--fi-focus-offset);
     }
 }
 

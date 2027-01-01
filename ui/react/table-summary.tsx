@@ -5,8 +5,9 @@ import type {
     TableSummary,
     TableSummaryValue,
 } from '../core/contract'
-import { localizeNumber } from './text-values'
 import { sanitizeRichContent } from './rich-content'
+import { cellClassName } from './table-column-layout'
+import { localizeNumber } from './text-values'
 
 type Column = TableProps['columns'][number]
 
@@ -143,7 +144,7 @@ export function SummaryRow({
                 {!!first?.length && <SummaryValues values={first} />}
             </th>
             {columns.slice(span).map((column) => (
-                <td key={column.name} className="fi-ta-cell">
+                <td key={column.name} className={cellClassName(column)}>
                     {hasValues(summary, column) && (
                         <SummaryValues values={summary.columns[column.name]} />
                     )}
@@ -175,7 +176,7 @@ export function SummaryHeaderCells({
             {layout.columns.slice(span).map((column) => (
                 <td
                     key={column.name}
-                    className="fi-ta-cell fi-ta-group-header-summary-cell"
+                    className={`${cellClassName(column)} fi-ta-group-header-summary-cell`}
                 >
                     {hasValues(summary, column) && (
                         <SummaryValues values={summary.columns[column.name]} />

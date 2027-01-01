@@ -39,6 +39,9 @@ type Table struct {
 	columns          []Column
 	columnsLayout    tableLayout
 	hasColumnsLayout bool
+	columnGroups     []*ColumnGroup
+	// groupIndexes maps a grouped column's name to its group in columnGroups.
+	groupIndexes     map[string]int
 	stackedOnMobile  Prop[bool]
 	defaults         RecordList
 	standaloneList   *RecordList
@@ -342,11 +345,39 @@ func (t *Table) validateResourceDefinition() {
 	}
 }
 
-// Columns replaces the columns and layout groups in display order.
+// Columns replaces the columns, column groups and layout groups in display order.
 func (t *Table) Columns(columns ...ColumnLayout) *Table {
 	t.columns = make([]Column, 0, len(columns))
 	t.hasColumnsLayout = false
-	t.columnsLayout = t.registerColumns(columns, map[string]bool{}, map[*columnGroup]bool{})
+	t.columnGroups, t.groupIndexes = nil, nil
+	components := make([]ColumnLayout, 0, len(columns))
+	var groups []*ColumnGroup
+	for _, column := range columns {
+		group, ok := column.(*ColumnGroup)
+		if !ok {
+			components = append(components, column)
+
+			continue
+		}
+		if group == nil {
+			panic("filament: a table column cannot be nil")
+		}
+		groups = append(groups, group)
+		for _, child := range group.columns {
+			components = append(components, child)
+		}
+	}
+	t.columnsLayout = t.registerColumns(components, map[string]bool{}, map[*columnGroup]bool{})
+
+	// A columns layout has no headings, so its groups contribute only their columns.
+	if !t.hasColumnsLayout && len(groups) > 0 {
+		t.columnGroups, t.groupIndexes = groups, map[string]int{}
+		for index, group := range groups {
+			for _, child := range group.columns {
+				t.groupIndexes[child.columnBase().name] = index
+			}
+		}
+	}
 
 	return t
 }
@@ -1448,6 +1479,9 @@ func (s *resolvedList) controlProps(ctx *Context) (map[string]any, error) {
 		return nil, err
 	}
 	props := map[string]any{"columns": s.columns.headers, "filters": filters}
+	if len(s.columns.groups) > 0 {
+		props["columnGroups"] = s.columns.groups
+	}
 	var sorts []map[string]string
 	for _, name := range s.namedSorts {
 		sorts = append(sorts, map[string]string{"name": name, "label": defaultLabel(name)})

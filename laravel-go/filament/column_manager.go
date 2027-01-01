@@ -12,6 +12,7 @@ type columnManager struct {
 	visible     []Column
 	hasEditable bool
 	headers     []map[string]any
+	groups      []map[string]any
 	hiddenSort  map[string]string
 	props       map[string]any
 	sessionKey  string
@@ -120,6 +121,9 @@ func (t *Table) resolveColumns(ctx *Context, selection *resolvedList, arguments 
 				return nil, err
 			}
 			reordered = reorderable && *state.Reordered
+			if reordered {
+				names = t.keepGroupsTogether(names)
+			}
 			if arguments.ColumnManager != nil && manager.sessionKey != "" {
 				manager.preferences = &columnPreferences{Reordered: &reordered}
 			}
@@ -155,7 +159,11 @@ func (t *Table) resolveColumns(ctx *Context, selection *resolvedList, arguments 
 		if visible || controlsOnly {
 			header := map[string]any{"name": name, "label": label, "sortable": selection.sortable[name]}
 			if !t.hasColumnsLayout {
-				if err := column.layoutBase().visibilityProps(t.layoutContext(ctx), header); err != nil {
+				here := t.layoutContext(ctx)
+				if err := column.layoutBase().visibilityProps(here, header); err != nil {
+					return nil, err
+				}
+				if err := headerProps(here, column, header); err != nil {
 					return nil, err
 				}
 			}
@@ -185,6 +193,12 @@ func (t *Table) resolveColumns(ctx *Context, selection *resolvedList, arguments 
 			preferences.Columns = append(preferences.Columns, choice)
 		}
 	}
+	// The menu's items are numbered before the headings.
+	groups, err := t.numberColumnGroups(ctx, items, manager.headers)
+	if err != nil {
+		return nil, err
+	}
+	manager.groups = groups
 	if len(items) > 0 {
 		deferred, err := t.deferColumnManager.Resolve(ctx)
 		if err != nil {
@@ -197,6 +211,64 @@ func (t *Table) resolveColumns(ctx *Context, selection *resolvedList, arguments 
 	}
 
 	return manager, nil
+}
+
+// numberColumnGroups sends only the groups of listed or shown columns,
+// numbered in the order they first appear.
+func (t *Table) numberColumnGroups(ctx *Context, lists ...[]map[string]any) ([]map[string]any, error) {
+	if len(t.columnGroups) == 0 {
+		return nil, nil
+	}
+	here := t.layoutContext(ctx)
+	var groups []map[string]any
+	numbers := map[int]int{}
+	for _, list := range lists {
+		for _, item := range list {
+			index, grouped := t.groupIndexes[item["name"].(string)]
+			if !grouped {
+				continue
+			}
+			number, numbered := numbers[index]
+			if !numbered {
+				props, err := t.columnGroups[index].headerProps(here)
+				if err != nil {
+					return nil, err
+				}
+				number = len(groups)
+				numbers[index] = number
+				groups = append(groups, props)
+			}
+			item["group"] = number
+		}
+	}
+
+	return groups, nil
+}
+
+// keepGroupsTogether moves each group's columns to where its first column
+// is, keeping their order.
+func (t *Table) keepGroupsTogether(names []string) []string {
+	result := make([]string, 0, len(names))
+	placed := map[int]bool{}
+	for _, name := range names {
+		group, grouped := t.groupIndexes[name]
+		if !grouped {
+			result = append(result, name)
+
+			continue
+		}
+		if placed[group] {
+			continue
+		}
+		placed[group] = true
+		for _, member := range names {
+			if index, ok := t.groupIndexes[member]; ok && index == group {
+				result = append(result, member)
+			}
+		}
+	}
+
+	return result
 }
 
 // Repeated names keep their first position and last visibility choice. New

@@ -42,11 +42,17 @@ Use `visibleFrom` or `hiddenFrom` on a group, leaf or ordinary column to change 
 
 For an ordinary table, `record.columnVisibility` maps column names to replacement bounds for that record. An empty object for a column clears both bounds. When `updateTableColumnState` refreshes a record, return its current layout or visibility overrides with its cells.
 
+## Aligning, sizing and grouping columns
+
+Each entry in `TableProps.columns` may set `alignment` for its heading and cells, `verticalAlignment` for its cells, a CSS `width` or `grow: true` for its heading, `wrapHeader: true` and a plain-text `headerTooltip`. Leave each one out for the default: start alignment, vertically centered cells, a heading sized to its content on one line and no tooltip. Custom cells follow the cell's `text-align`, so keep their content inline or justify a flex row from the cell's `fi-align-*` class.
+
+To show adjacent columns under one heading, list each group's `label`, and optionally its `alignment` and `wrapHeader`, in `TableProps.columnGroups`. Give each of its columns the group's index as `group`. Keep a group's columns adjacent. The heading spans the group's visible columns and disappears when none are shown.
+
 ## Managing columns
 
 `TableProps.columnManager.columns` lists the columns users may arrange, including hidden ones. Send each column's `name`, `label`, `toggleable` and `visible` state. Send only visible columns in `TableProps.columns` and each record's `cells`, in the same order.
 
-Set `reorderable` to allow users to move columns and `reordered` to indicate that a custom order is already applied. With `deferred` enabled, the manager waits for **Apply columns** before sending edits.
+Give a grouped column the same `group` as in `TableProps.columns`. The manager lists it under the group's heading, moves the group as one and moves its columns only within it. Set `reorderable` to allow users to move columns and `reordered` to indicate that a custom order is already applied. With `deferred` enabled, the manager waits for **Apply columns** before sending edits.
 
 The manager sends `getRecords()` a `columnManager` argument with the ordered list of `columns` (`name` and `visible`) and the `reordered` flag. For fixed columns, `visible` is `null` so their position doesn't override a future visibility default. **Reset** sends `null` instead of an arrangement.
 

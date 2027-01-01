@@ -96,6 +96,31 @@ export function useTableColumnLayout(
     return { visible, visibleColumns, stacked, isList, indices, firstColumn }
 }
 
+type Column = TableProps['columns'][number]
+
+/** A body or summary cell's classes, lining its content up with the column's heading. */
+export function cellClassName({ alignment, verticalAlignment }: Column) {
+    return [
+        'fi-ta-cell',
+        alignment && `fi-align-${alignment}`,
+        verticalAlignment && `fi-vertical-align-${verticalAlignment}`,
+    ]
+        .filter(Boolean)
+        .join(' ')
+}
+
+/** Adjacent visible columns under one group heading, or one ungrouped column. */
+export function columnRuns(columns: Column[]) {
+    const runs: { group?: number; columns: Column[] }[] = []
+    for (const column of columns) {
+        const last = runs.at(-1)
+        if (last && column.group !== undefined && last.group === column.group)
+            last.columns.push(column)
+        else runs.push({ group: column.group, columns: [column] })
+    }
+    return runs
+}
+
 function groupClass(node: Exclude<TableLayout, { name: string }>) {
     switch (node.type) {
         case 'split':

@@ -103,7 +103,12 @@ import {
     SurfaceActivityContext,
     TableScopeContext,
 } from './surface-context'
-import { RecordLayout, useTableColumnLayout } from './table-column-layout'
+import {
+    cellClassName,
+    columnRuns,
+    RecordLayout,
+    useTableColumnLayout,
+} from './table-column-layout'
 import { TableGrouping, TableRecords } from './table-grouping'
 import { TableArea, type TableControls } from './table-layout'
 import {
@@ -1858,7 +1863,7 @@ function TableRow({
                 layout.visibleColumns.map((column) => {
                     const index = layout.indices.get(column.name)!
                     return (
-                        <td key={column.name} className="fi-ta-cell">
+                        <td key={column.name} className={cellClassName(column)}>
                             {index === linkColumn && link}
                             {index === linkColumn && fallback}
                             {layout.visible(rowColumns[index]) &&
@@ -3371,7 +3376,15 @@ export function Table({
         }
     })
 
-    const headings = visibleColumns.map(({ name, label, sortable }) => {
+    // Grouped headings take a second header row, under their group's heading. The other headings span both rows.
+    const runs = layout.stacked ? [] : columnRuns(visibleColumns)
+    const grouped = runs.some((run) => run.group !== undefined)
+    const rowSpan = grouped ? 2 : undefined
+    function columnHeading(
+        column: (typeof visibleColumns)[number],
+        edge: (string | false | undefined)[] = [],
+    ) {
+        const { name, label, sortable } = column
         const order = !reordering && sort === name ? direction : null
         const nextSort = () =>
             load({
@@ -3382,8 +3395,19 @@ export function Table({
         return (
             <th
                 key={name}
-                className="fi-ta-header-cell"
+                className={[
+                    'fi-ta-header-cell',
+                    column.alignment && `fi-align-${column.alignment}`,
+                    column.grow && 'fi-growable',
+                    column.group !== undefined && 'fi-grouped',
+                    column.wrapHeader && 'fi-wrapped',
+                    ...edge,
+                ]
+                    .filter(Boolean)
+                    .join(' ')}
+                style={column.width ? { width: column.width } : undefined}
                 scope="col"
+                rowSpan={column.group === undefined ? rowSpan : undefined}
                 aria-sort={
                     order === 'asc'
                         ? 'ascending'
@@ -3392,30 +3416,42 @@ export function Table({
                           : undefined
                 }
             >
-                {sortable && !reordering ? (
-                    <ButtonRoot
-                        className="fi-ta-header-cell-sort-btn"
-                        disabled={loading && !searching}
-                        pendingAnnouncement={t('filament::loading.label')}
-                        focusableWhenDisabled
-                        onClick={nextSort}
-                    >
-                        {label}
-                        <Icon
-                            alias={
-                                order
-                                    ? `tables::header-cell.sort-${order}-button`
-                                    : 'tables::header-cell.sort-button'
-                            }
-                            size="sm"
-                        />
-                    </ButtonRoot>
-                ) : (
-                    label
-                )}
+                {/* The tooltip needs a focusable trigger, so a heading without sorting gets one. */}
+                {sortable && !reordering
+                    ? withTooltip(
+                          <ButtonRoot
+                              className="fi-ta-header-cell-sort-btn"
+                              disabled={loading && !searching}
+                              pendingAnnouncement={t('filament::loading.label')}
+                              focusableWhenDisabled
+                              onClick={nextSort}
+                          >
+                              {label}
+                              <Icon
+                                  alias={
+                                      order
+                                          ? `tables::header-cell.sort-${order}-button`
+                                          : 'tables::header-cell.sort-button'
+                                  }
+                                  size="sm"
+                              />
+                          </ButtonRoot>,
+                          column.headerTooltip,
+                      )
+                    : column.headerTooltip?.trim()
+                      ? withTooltip(
+                            <span
+                                className="fi-ta-header-cell-tooltip"
+                                tabIndex={0}
+                            >
+                                {label}
+                            </span>,
+                            column.headerTooltip,
+                        )
+                      : label}
             </th>
         )
-    })
+    }
 
     function choose(keys: string[], checked: boolean) {
         if (loading) return
@@ -3545,7 +3581,7 @@ export function Table({
         records.some((record) => record.recordActions?.some(hasTrigger))
     const before = table.recordActionsPosition?.startsWith('before_') ?? false
     const actionsHeading = showActions && (
-        <th className="fi-ta-header-cell" scope="col">
+        <th className="fi-ta-header-cell" scope="col" rowSpan={rowSpan}>
             {table.recordActionsColumnLabel ? (
                 <OptionLabel label={table.recordActionsColumnLabel} />
             ) : (
@@ -3555,6 +3591,47 @@ export function Table({
             )}
         </th>
     )
+    // A group is outlined at its sides, except at the table's edge and after another group, whose end border it shares.
+    const edges = (index: number) => [
+        (index > 0 || reordering || selectable || (showActions && before)) &&
+            runs[index - 1]?.group === undefined &&
+            'fi-ta-header-group-start',
+        (index < runs.length - 1 || (showActions && !before)) &&
+            'fi-ta-header-group-end',
+    ]
+
+    const headings = runs.map((run, index) =>
+        run.group === undefined ? (
+            columnHeading(run.columns[0])
+        ) : (
+            <th
+                key={`group-${run.columns[0].name}`}
+                className={[
+                    'fi-ta-header-cell fi-ta-header-group-cell',
+                    ...edges(index),
+                    table.columnGroups?.[run.group]?.alignment &&
+                        `fi-align-${table.columnGroups[run.group].alignment}`,
+                    table.columnGroups?.[run.group]?.wrapHeader && 'fi-wrapped',
+                ]
+                    .filter(Boolean)
+                    .join(' ')}
+                scope="colgroup"
+                colSpan={run.columns.length}
+            >
+                {table.columnGroups?.[run.group]?.label}
+            </th>
+        ),
+    )
+    const groupedHeadings = runs.flatMap((run, index) => {
+        if (run.group === undefined) return []
+        const [start, end] = edges(index)
+        return run.columns.map((column, position) =>
+            columnHeading(column, [
+                position === 0 && start,
+                position === run.columns.length - 1 && end,
+            ]),
+        )
+    })
     const renderRow = (
         record: TableProps['records'][number],
         hidden = false,
@@ -3933,6 +4010,7 @@ export function Table({
                         <ColumnManager
                             key={`columns:${componentKey}:${table.columnManager.deferred}`}
                             manager={table.columnManager}
+                            groups={table.columnGroups}
                             heading={nestedHeading}
                             loading={loading || saves > 0}
                             apply={(columnManager) =>
@@ -4171,6 +4249,33 @@ export function Table({
                                     : undefined
                             }
                         >
+                            {grouped && (
+                                // Column groups let `scope="colgroup"` reach every cell under a group heading.
+                                <>
+                                    {Array.from(
+                                        {
+                                            length:
+                                                Number(!!reordering) +
+                                                Number(!!selectable) +
+                                                Number(!!showActions && before),
+                                        },
+                                        (_, index) => (
+                                            <colgroup key={`before-${index}`} />
+                                        ),
+                                    )}
+                                    {runs.map((run) => (
+                                        <colgroup
+                                            key={run.columns[0].name}
+                                            span={
+                                                run.columns.length > 1
+                                                    ? run.columns.length
+                                                    : undefined
+                                            }
+                                        />
+                                    ))}
+                                    {showActions && !before && <colgroup />}
+                                </>
+                            )}
                             <thead>
                                 {!layout.stacked && (
                                     <tr>
@@ -4178,6 +4283,7 @@ export function Table({
                                             <th
                                                 className="fi-ta-header-cell fi-ta-selection-cell"
                                                 scope="col"
+                                                rowSpan={rowSpan}
                                             >
                                                 <span className="fi-sr-only">
                                                     {t(
@@ -4192,6 +4298,7 @@ export function Table({
                                             <th
                                                 className="fi-ta-header-cell fi-ta-selection-cell"
                                                 scope="col"
+                                                rowSpan={rowSpan}
                                             >
                                                 {selectPage || (
                                                     <span className="fi-sr-only">
@@ -4214,6 +4321,11 @@ export function Table({
                                             </th>
                                         )}
                                         {!before && actionsHeading}
+                                    </tr>
+                                )}
+                                {grouped && (
+                                    <tr className="fi-ta-header-grouped-row">
+                                        {groupedHeadings}
                                     </tr>
                                 )}
                                 {columns.some(

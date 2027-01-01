@@ -42,6 +42,7 @@ use Filament\Schemas\Slot;
 use Filament\Schemas\Tree;
 use Filament\Subject\SubjectScope;
 use Filament\Tables\Columns\Column;
+use Filament\Tables\Columns\ColumnGroup;
 use Filament\Tables\Columns\EditableColumn;
 use Filament\Tables\Columns\Layout\Component as Layout;
 use Filament\Tables\Concerns\CanGroupRecords;
@@ -99,6 +100,12 @@ class Table extends Component
 
     /** @var array<string, Column> | null */
     protected ?array $tableColumns = null;
+
+    /** @var list<ColumnGroup> */
+    protected array $columnGroups = [];
+
+    /** @var array<string, int> */
+    protected array $columnGroupIndexes = [];
 
     protected ?RecordList $defaults = null;
 
@@ -171,6 +178,7 @@ class Table extends Component
             $this->columns(array_map(static fn (Column | Layout $component) => clone $component, $this->columnsLayout));
         } elseif ($this->tableColumns !== null) {
             $this->tableColumns = array_map(static fn (Column $column): Column => clone $column, $this->tableColumns);
+            $this->columnGroups = array_map(fn (ColumnGroup $group): ColumnGroup => (clone $group)->columns(array_map(fn (Column $column): Column => $this->tableColumns[$column->getName()], $group->getColumns())), $this->columnGroups);
         }
 
         if ($this->defaults !== null) {
@@ -368,7 +376,7 @@ class Table extends Component
         return $this;
     }
 
-    /** @param list<Column | Layout> | array<string, int | Closure | null> | int | Expression<mixed> | Closure | null $columns */
+    /** @param list<Column | ColumnGroup | Layout> | array<string, int | Closure | null> | int | Expression<mixed> | Closure | null $columns */
     public function columns(array | int | Expression | Closure | null $columns = 2): static
     {
         if (! is_array($columns)) {
@@ -377,9 +385,35 @@ class Table extends Component
 
         $this->tableColumns = [];
         $this->columnsLayout = [];
+        $this->columnGroups = [];
+        $this->columnGroupIndexes = [];
+        // A columns layout has no headings, so its groups contribute only their columns.
+        $hasLayout = array_any($columns, static fn (mixed $column): bool => $column instanceof Layout);
         $components = [];
 
         foreach ($columns as $column) {
+            if ($column instanceof ColumnGroup) {
+                foreach ($column->getColumns() as $child) {
+                    // @phpstan-ignore instanceof.alwaysTrue (PHPDoc types aren't enforced at runtime, and a layout component here has no heading to join.)
+                    if (! $child instanceof Column) {
+                        throw new LogicException('A column group holds only columns.');
+                    }
+
+                    $components[] = $child;
+                    $this->registerColumn($child);
+
+                    if (! $hasLayout) {
+                        $this->columnGroupIndexes[$child->getName()] = count($this->columnGroups);
+                    }
+                }
+
+                if (! $hasLayout) {
+                    $this->columnGroups[] = $column;
+                }
+
+                continue;
+            }
+
             if (! $column instanceof Column && ! $column instanceof Layout) {
                 throw new LogicException('Expected a list of table columns.');
             }
@@ -388,7 +422,7 @@ class Table extends Component
             $this->registerColumn($column);
         }
 
-        if (array_any($components, static fn ($column): bool => $column instanceof Layout)) {
+        if ($hasLayout) {
             $this->columnsLayout = $components;
         }
 
@@ -399,6 +433,12 @@ class Table extends Component
     public function getColumns(): ?array
     {
         return $this->tableColumns;
+    }
+
+    /** @internal */
+    public function getColumnGroupIndex(string $column): ?int
+    {
+        return $this->columnGroupIndexes[$column] ?? null;
     }
 
     public function columnManager(bool | Closure | null $condition = true): static
@@ -1292,6 +1332,24 @@ class Table extends Component
             $trigger = $tree->render($context, $context->state, $owner)[0];
         }
 
+        // Only groups with a shown or listed column reach the browser, numbered in the order they appear.
+        $groups = [];
+        $groupNumbers = [];
+        $group = function (string $name) use ($context, &$groups, &$groupNumbers): array {
+            $index = $this->getColumnGroupIndex($name);
+
+            if ($index === null) {
+                return [];
+            }
+
+            if (! isset($groupNumbers[$index])) {
+                $groupNumbers[$index] = count($groups);
+                $groups[] = $this->columnGroups[$index]->getHeaderProps($context, $this);
+            }
+
+            return ['group' => $groupNumbers[$index]];
+        };
+
         $rows = [];
 
         foreach (array_values($records) as $index => $record) {
@@ -1307,13 +1365,14 @@ class Table extends Component
             ...isset($trigger) && ! ($trigger['hidden'] ?? false) ? ['reorderRecordsTriggerAction' => $trigger] : [],
             ...$reordering ? ['reordering' => true, 'reorderToken' => $reordering->token] : [],
             ...$controls,
-            ...$manager->props === null ? [] : ['columnManager' => $manager->props],
+            ...$manager->props === null ? [] : ['columnManager' => [...$manager->props, 'columns' => array_map(static fn (array $item): array => [...$item, ...$group($item['name'])], $manager->props['columns'])]],
             ...$this->hasColumnsLayout() ? ['hasColumnsLayout' => true] : ($context->evaluateBoolean($this->isStackedOnMobile, $this, parameters: ['table' => $this]) ? ['stackedOnMobile' => true] : []),
             'columns' => array_map(fn (Column $column): array => [
                 'name' => $column->getName(), 'label' => $manager->labels[$column->getName()], 'sortable' => in_array($column->getName(), $selection->sorts, true),
-                ...$this->hasColumnsLayout() ? [] : $column->getLayoutProps($context, $this),
+                ...$this->hasColumnsLayout() ? [] : [...$column->getLayoutProps($context, $this), ...$column->getColumnProps($context, $this), ...$group($column->getName())],
                 ...isset($search->individual[$column->getName()]) ? ['individuallySearchable' => true] : [],
             ], $columns),
+            ...$groups !== [] ? ['columnGroups' => $groups] : [],
             ...($schema !== null ? $this->recordActionsProps($context) : []),
             ...$search?->enabled ? ['searchable' => true, 'searchPlaceholder' => $this->getSearchPlaceholder($context)] : [],
             ...($search?->enabled || $search?->individual) ? ['searchDebounce' => $this->getSearchDebounce($context), 'searchOnBlur' => $this->isSearchOnBlur($context)] : [],

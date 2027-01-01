@@ -81,6 +81,28 @@ func Tables(projectResource *filament.Resource[models.Project]) *filament.Page {
 			RecordURL(func(_ *filament.Context, record filament.Record) (string, error) {
 				return "/admin/tables?project=" + url.QueryEscape(record.Key.(string)), nil
 			}),
+		schemas.NewSection("Invoices").Contained(false).Schema([]filament.Component{
+			tables.NewTable().Key("invoices").
+				Columns(
+					tables.NewTextColumn("number"),
+					tables.NewTextColumn("status").Badge(true).Width("1%"),
+					tables.NewColumnGroup("Amounts",
+						tables.NewTextColumn("subtotal").Money("EUR").AlignEnd(),
+						tables.NewTextColumn("tax").Money("EUR").AlignEnd().Toggleable(true),
+						tables.NewTextColumn("total").Money("EUR").AlignEnd(),
+					).AlignCenter(),
+					tables.NewTextColumn("risk").Label("Risk score").AlignCenter().WrapHeader(true).HeaderTooltip("From 0 (safe) to 100 (likely to default)"),
+					tables.NewTextColumn("notes").Grow(true).Wrap(true),
+				).
+				ReorderableColumns(true).
+				Records(func(*filament.Context, filament.ListOptions) ([]filament.Record, error) {
+					return []filament.Record{
+						{Key: "inv-1", Attributes: map[string]any{"number": "INV-1001", "status": "Paid", "subtotal": 1200, "tax": 240, "total": 1440, "risk": 4, "notes": "Annual licence renewal"}},
+						{Key: "inv-2", Attributes: map[string]any{"number": "INV-1002", "status": "Overdue", "subtotal": 80.5, "tax": 16.1, "total": 96.6, "risk": 71, "notes": "Second reminder sent; the customer asked to pay in two instalments"}},
+						{Key: "inv-3", Attributes: map[string]any{"number": "INV-1003", "status": "Draft", "subtotal": 15000, "tax": 3000, "total": 18000, "risk": 22, "notes": nil}},
+					}, nil
+				}),
+		}),
 		schemas.NewSection("Your saved project").Contained(false).Schema([]filament.Component{
 			projectResource.GetTableForList("saved"),
 		}),

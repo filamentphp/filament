@@ -21,6 +21,9 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Method;
 use Filament\Tables\Columns\CheckboxColumn;
+use Filament\Tables\Columns\Column;
+use Filament\Tables\Columns\ColumnGroup;
+use Filament\Tables\Columns\Layout\Stack;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Enums\FiltersLayout;
 use Filament\Tables\Enums\PaginationMode;
@@ -441,3 +444,60 @@ it('rejects click settings on editable columns, which keep their own click', fun
     'action' => [static fn (CheckboxColumn $column): CheckboxColumn => $column->action(Action::make('review'))],
     'disabledClick' => [static fn (CheckboxColumn $column): CheckboxColumn => $column->disabledClick()],
 ]);
+
+it('resolves column layout settings once per table, with the column, group and table', function (): void {
+    $table = Table::make()
+        ->columns([
+            TextColumn::make('total')
+                ->alignment(static fn (Column $column, Table $table): string => $table->getKey() === 'table' ? 'end' : 'start')
+                ->verticalAlignment(static fn (Column $column): string => $column->getName() === 'total' ? 'end' : 'start')
+                ->width(static fn (): int => 80)
+                ->grow()
+                ->headerTooltip(static fn (Column $column): string => "About {$column->getName()}"),
+            TextColumn::make('status')->alignCenter(false)->verticallyAlignEnd()->verticalAlignment(null)->width('')->grow(),
+            ColumnGroup::make(static fn (ColumnGroup $group): string => count($group->getColumns()) . ' amounts', [
+                TextColumn::make('tax')->alignEnd()->alignment(null),
+            ])->alignEnd(static fn (Table $table): bool => $table->getKey() === 'table'),
+        ])
+        ->records(static fn (): array => []);
+
+    Panel::make('admin')->pages([Page::make('overview')->content([$table])])->register();
+    $this->postJson('/admin/overview', ['component' => 'table', 'method' => 'getRecords'])->assertOk()
+        ->assertJsonPath('result.columns', [
+            ['name' => 'total', 'label' => 'Total', 'sortable' => false, 'alignment' => 'end', 'verticalAlignment' => 'end', 'width' => '80px', 'headerTooltip' => 'About total'],
+            ['name' => 'status', 'label' => 'Status', 'sortable' => false, 'grow' => true],
+            ['name' => 'tax', 'label' => 'Tax', 'sortable' => false, 'group' => 0],
+        ])
+        ->assertJsonPath('result.columnGroups', [['label' => '1 amounts', 'alignment' => 'end']]);
+});
+
+it('passes no record to column heading settings inside a record form', function (): void {
+    $table = Table::make()
+        ->columns([
+            TextColumn::make('total')->alignment(static fn (?Record $record): string => $record === null ? 'end' : 'start'),
+            ColumnGroup::make(static fn (?Record $record): string => $record === null ? 'Amounts' : 'Pine', [TextColumn::make('tax')]),
+        ])
+        ->records(static fn (): array => []);
+
+    Panel::make('admin')->pages([Page::make('overview')->content([
+        Form::make('edit')->subject(static fn (): Record => new Record('p8', ['name' => 'Pine']))->schema([$table]),
+    ])])->register();
+    $this->postJson('/admin/overview', ['component' => 'edit.table', 'form' => 'edit', 'method' => 'getRecords'])->assertOk()
+        ->assertJsonPath('result.columns.0.alignment', 'end')
+        ->assertJsonPath('result.columnGroups', [['label' => 'Amounts']]);
+});
+
+it('lists the columns of a group without its heading in a columns layout', function (): void {
+    $table = Table::make()
+        ->columns([
+            Stack::make([TextColumn::make('number')]),
+            ColumnGroup::make('Amounts', [TextColumn::make('total')->alignEnd()]),
+        ])
+        ->records(static fn (): array => ['a' => ['number' => 'A-1', 'total' => 5]]);
+
+    Panel::make('admin')->pages([Page::make('overview')->content([$table])])->register();
+    $this->postJson('/admin/overview', ['component' => 'table', 'method' => 'getRecords'])->assertOk()
+        ->assertJsonPath('result.columns.1', ['name' => 'total', 'label' => 'Total', 'sortable' => false])
+        ->assertJsonMissingPath('result.columnGroups')
+        ->assertJsonPath('result.records.0.layout.1', ['name' => 'total']);
+});

@@ -20,7 +20,7 @@ class ColumnManager
     /** @var array<string, string> */
     public array $labels = [];
 
-    /** @var array<string, mixed> | null */
+    /** @var array{columns: list<array{name: string, label: string, toggleable: bool, visible: bool}>, reorderable: bool, reordered: bool, deferred: bool, persists: bool} | null */
     public ?array $props = null;
 
     private ?string $sessionKey = null;
@@ -83,7 +83,7 @@ class ColumnManager
                 }
 
                 if ($reordered) {
-                    $columns = $ordered + $columns;
+                    $columns = self::keepGroupsTogether($table, $ordered + $columns);
                 }
             }
         }
@@ -128,6 +128,35 @@ class ColumnManager
                 ];
             }
         }
+    }
+
+    /**
+     * Moves each group's columns to where its first column is, keeping their order.
+     *
+     * @param  array<string, Column>  $columns
+     * @return array<string, Column>
+     */
+    private static function keepGroupsTogether(Table $table, array $columns): array
+    {
+        $result = [];
+
+        foreach ($columns as $name => $column) {
+            $group = $table->getColumnGroupIndex($name);
+
+            if ($group === null) {
+                $result[$name] = $column;
+
+                continue;
+            }
+
+            foreach ($columns as $memberName => $member) {
+                if (! isset($result[$memberName]) && ($table->getColumnGroupIndex($memberName) === $group)) {
+                    $result[$memberName] = $member;
+                }
+            }
+        }
+
+        return $result;
     }
 
     public function persist(): void

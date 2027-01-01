@@ -16,10 +16,11 @@ pub struct TableColumn {
     width: Prop<String>,
 }
 
-/// A [`TableColumn::width`]: a CSS width such as `"12rem"`, a number of pixels such as `120`,
-/// a closure or an expression, or `""` for automatic sizing.
+/// A [`TableColumn::width`] or a table [`Column`](crate::tables::Column)'s width: a CSS width
+/// such as `"12rem"`, a number of pixels such as `120`, a closure or an expression, or `""` for
+/// automatic sizing.
 #[derive(Clone, Debug)]
-pub struct TableColumnWidth(Prop<String>);
+pub struct TableColumnWidth(#[doc(hidden)] pub Prop<String>);
 
 impl<T: Into<Prop<String>>> From<T> for TableColumnWidth {
     fn from(width: T) -> Self {

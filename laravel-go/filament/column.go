@@ -3,9 +3,11 @@ package filament
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 
 	"go.laravel.com/db"
@@ -18,6 +20,7 @@ import (
 type Column interface {
 	ColumnLayout
 	columnBase() *columnSettings
+	headingBase() *headingSettings
 	Props(ctx *Context, state any) (map[string]any, error)
 }
 
@@ -68,6 +71,9 @@ type columnSettings struct {
 	openURLInNewTab        func(*Context, Record) (bool, error)
 	action                 actionComponent
 	clickDisabled          func(*Context, Record) (bool, error)
+	verticalAlignment      Prop[VerticalAlignment]
+	width                  Prop[string]
+	headerTooltip          Prop[string]
 
 	attributeCase HasAttribute
 }
@@ -102,6 +108,7 @@ type ColumnBase[Self any] struct {
 // control's own click.
 type columnCore[Self any] struct {
 	columnLayoutBase[Self]
+	columnHeading[Self]
 	settings columnSettings
 }
 
@@ -118,6 +125,7 @@ func NewColumnBase[Self any](self Self, kind, name string) ColumnBase[Self] {
 
 	return ColumnBase[Self]{columnCore[Self]{
 		columnLayoutBase: columnLayoutBase[Self]{self: self},
+		columnHeading:    columnHeading[Self]{owner: self},
 		settings:         columnSettings{kind: kind, Attribute: NewAttribute(name), label: fixed(label)},
 	}}
 }
@@ -305,6 +313,57 @@ func (c *columnCore[Self]) Placeholder[V string | func(ctx *Context) (string, er
 	return c.self
 }
 
+// VerticalAlignment aligns every cell of the column within its row, once for
+// the whole table. Cells are centered by default.
+func (c *columnCore[Self]) VerticalAlignment[V VerticalAlignment | func(ctx *Context) (VerticalAlignment, error)](alignment V) Self {
+	c.settings.verticalAlignment = NewProp[VerticalAlignment](alignment)
+
+	return c.self
+}
+
+// VerticallyAlignStart aligns the cells to the top of their row.
+func (c *columnCore[Self]) VerticallyAlignStart() Self {
+	return c.VerticalAlignment(VerticalAlignmentStart)
+}
+
+// VerticallyAlignCenter centers the cells in their row, as by default.
+func (c *columnCore[Self]) VerticallyAlignCenter() Self {
+	return c.VerticalAlignment(VerticalAlignmentCenter)
+}
+
+// VerticallyAlignEnd aligns the cells to the bottom of their row.
+func (c *columnCore[Self]) VerticallyAlignEnd() Self {
+	return c.VerticalAlignment(VerticalAlignmentEnd)
+}
+
+// Width sets the heading's width as a CSS length such as "6rem", or in
+// pixels for an int. Blank text removes it. A column with a width doesn't grow.
+func (c *columnCore[Self]) Width[V int | string | func(ctx *Context) (int, error) | func(ctx *Context) (string, error)](width V) Self {
+	switch width := any(width).(type) {
+	case int:
+		c.settings.width = fixed(strconv.Itoa(width) + "px")
+	case func(*Context) (int, error):
+		pixels := NewProp[int](width)
+		c.settings.width = NewProp[string](func(ctx *Context) (string, error) {
+			value, err := pixels.Resolve(ctx)
+
+			return strconv.Itoa(value) + "px", err
+		})
+	default:
+		c.settings.width = NewProp[string](width)
+	}
+
+	return c.self
+}
+
+// HeaderTooltip sets plain text shown when the user hovers over or focuses
+// the heading. Blank text removes it.
+func (c *columnCore[Self]) HeaderTooltip[V string | func(ctx *Context) (string, error)](tooltip V) Self {
+	c.settings.headerTooltip = NewProp[string](tooltip)
+
+	return c.self
+}
+
 // ColumnValueContext returns a copy of ctx whose [Context.ColumnState]
 // returns value, for presentation callbacks that run for one item of a list.
 func (c *columnCore[Self]) ColumnValueContext(ctx *Context, value any) *Context {
@@ -434,6 +493,50 @@ func (c *columnCore[Self]) aggregate[R, C aggregateName](operation string, relat
 	c.settings.aggregate = &columnAggregate{operation: operation, relationship: NewProp[string](relationship), column: NewProp[string](column)}
 
 	return c.self
+}
+
+// headerProps adds the heading and cell settings shared by every record,
+// leaving defaults out.
+func headerProps(ctx *Context, column Column, props map[string]any) error {
+	settings := column.columnBase()
+	if err := column.headingBase().props(ctx, props); err != nil {
+		return err
+	}
+	verticalAlignment, err := settings.verticalAlignment.Resolve(ctx)
+	if err != nil {
+		return err
+	}
+	switch verticalAlignment {
+	case "", VerticalAlignmentCenter:
+	case VerticalAlignmentStart, VerticalAlignmentEnd:
+		props["verticalAlignment"] = verticalAlignment
+	default:
+		return fmt.Errorf("filament: unsupported column vertical alignment %q", verticalAlignment)
+	}
+	width, err := settings.width.Resolve(ctx)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(width) != "" {
+		props["width"] = width
+	} else if grow := column.layoutBase().grow; grow != nil {
+		growing, err := grow.Resolve(ctx)
+		if err != nil {
+			return err
+		}
+		if growing {
+			props["grow"] = true
+		}
+	}
+	tooltip, err := settings.headerTooltip.Resolve(ctx)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(tooltip) != "" {
+		props["headerTooltip"] = tooltip
+	}
+
+	return nil
 }
 
 func (c *columnSettings) bound() bool {

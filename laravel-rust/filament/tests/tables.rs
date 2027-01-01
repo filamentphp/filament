@@ -17,12 +17,14 @@ use filament::resources::Record;
 use filament::resources::filters::{Filter, Indicator, QueryBuilder, SelectFilter, TextFilter};
 use filament::schemas::{Breakpoint, EmptyState, HeadingLevel, Method, Modal, Section, Span, Text};
 use filament::tables::{
-    CheckboxColumn, Column, ColumnManager, Direction, FilterIndicators, Filters, FiltersLayout,
-    Grid, Grouping, HeaderActionsPosition, IntoColumns, Layout, RecordActionsPosition, Search,
-    SelectionIndicator, Sorting, Split, Stack, Table, TextColumn, Toolbar,
+    CheckboxColumn, Column, ColumnGroup, ColumnManager, Direction, FilterIndicators, Filters,
+    FiltersLayout, Grid, Grouping, HeaderActionsPosition, IntoColumns, Layout,
+    RecordActionsPosition, Search, SelectionIndicator, Sorting, Split, Stack, Table, TextColumn,
+    Toolbar,
 };
 use filament::{
     Alignment, Attribute, Attributes, Color, Context, HtmlString, Page, Panel, Schema, Subject,
+    VerticalAlignment,
 };
 use laravel::Enum;
 use laravel::auth::Access;
@@ -2361,4 +2363,99 @@ async fn mounted_tables_use_shared_display_settings_and_hidden_tables_cannot_loa
         .json(common::call("private", "getRecords", json!({}), json!({})))
         .await
         .assert_not_found();
+}
+
+#[laravel::test]
+async fn column_layout_settings_resolve_once_per_table_without_a_record() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&calls);
+    let table = Table::new()
+        .columns((
+            TextColumn::new("total")
+                .alignment(move |context: Context| {
+                    let counted = Arc::clone(&counted);
+                    async move {
+                        assert!(context.column_record().is_none() && context.row_loop().is_none());
+                        counted.fetch_add(1, Ordering::SeqCst);
+                        Ok(Alignment::End)
+                    }
+                })
+                .vertical_alignment(|_: Context| async { Ok(VerticalAlignment::End) })
+                .width(|_: Context| async { Ok("80px".to_owned()) })
+                .grow(true)
+                .header_tooltip(|_: Context| async { Ok("About total".to_owned()) }),
+            TextColumn::new("status")
+                .align_center()
+                .align_start()
+                .vertically_align_end()
+                .vertically_align_center()
+                .width(120)
+                .width("")
+                .header_tooltip("")
+                .grow(true),
+            ColumnGroup::new("Amounts")
+                .label(|_: Context| async { Ok("1 amounts".to_owned()) })
+                .columns([TextColumn::new("tax")
+                    .align_end()
+                    .alignment(Alignment::Start)])
+                .alignment(|_: Context| async { Ok(Alignment::End) }),
+        ))
+        .records(|_, _| async {
+            Ok(vec![
+                Record::new("a".to_owned(), [("total", json!(5))]),
+                Record::new("b".to_owned(), [("total", json!(6))]),
+            ])
+        });
+    let app = common::app([Panel::new("admin").pages([Page::new("settings").content([table])])]);
+    let response = app
+        .post(common::PAGE)
+        .json(common::call("table", "getRecords", json!({}), json!({})))
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(
+        response["result"]["columns"],
+        json!([
+            {"name":"total", "label":"Total", "sortable":false, "alignment":"end",
+                "verticalAlignment":"end", "width":"80px", "headerTooltip":"About total"},
+            {"name":"status", "label":"Status", "sortable":false, "grow":true},
+            {"name":"tax", "label":"Tax", "sortable":false, "group":0},
+        ])
+    );
+    assert_eq!(
+        response["result"]["columnGroups"],
+        json!([{"label":"1 amounts", "alignment":"end"}])
+    );
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+}
+
+#[laravel::test]
+async fn a_columns_layout_lists_the_columns_of_a_group_without_its_heading() {
+    let table = Table::new()
+        .columns((
+            Stack::new([TextColumn::new("number")]),
+            ColumnGroup::new("Amounts").columns([TextColumn::new("total").align_end()]),
+        ))
+        .records(|_, _| async {
+            Ok(vec![Record::new(
+                "a".to_owned(),
+                [("number", json!("A-1")), ("total", json!(5))],
+            )])
+        });
+    let app = common::app([Panel::new("admin").pages([Page::new("settings").content([table])])]);
+    let response = app
+        .post(common::PAGE)
+        .json(common::call("table", "getRecords", json!({}), json!({})))
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(
+        response["result"]["columns"][1],
+        json!({"name":"total", "label":"Total", "sortable":false})
+    );
+    assert!(response["result"].get("columnGroups").is_none());
+    assert_eq!(
+        response["result"]["records"][0]["layout"][1],
+        json!({"name":"total"})
+    );
 }

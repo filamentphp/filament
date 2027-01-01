@@ -3,6 +3,7 @@
 mod aggregate;
 mod checkbox_column;
 mod column;
+mod column_group;
 mod controls;
 mod editable_column;
 mod filters;
@@ -26,7 +27,10 @@ pub use aggregate::{IntoNumericColumn, IntoOrderedColumn};
 pub use checkbox_column::CheckboxColumn;
 #[cfg(feature = "database")]
 pub(crate) use column::Cell;
+#[doc(hidden)]
+pub use column::ColumnHeader;
 pub use column::{Column, ColumnState, IntoColumns, IntoSortable};
+pub use column_group::ColumnGroup;
 pub use controls::{
     ColumnManager, FilterIndicators, Grouping, HeaderActions, Heading, Pagination,
     ReorderRecordsTrigger, ReorderingIndicator, Search, SelectionIndicator, Sorting,

@@ -82,6 +82,26 @@ func textColumnsConformancePage() *filament.Page {
 	))
 }
 
+func columnLayoutConformancePage() *filament.Page {
+	return filament.NewPage("column-layout").Content(filament.NewSchema(
+		tables.NewTable().Key("invoices").Columns(
+			tables.NewTextColumn("number").Width(120).WrapHeader(true),
+			tables.NewTextColumn("status").Width("1%").VerticallyAlignStart(),
+			tables.NewColumnGroup("Amounts",
+				tables.NewTextColumn("subtotal").AlignEnd(),
+				tables.NewTextColumn("tax").AlignEnd().Toggleable(true).ToggledHiddenByDefault(true),
+				tables.NewTextColumn("total").AlignEnd().Grow(true),
+			).AlignCenter().WrapHeader(true),
+			tables.NewTextColumn("risk").AlignCenter().HeaderTooltip("Score from 0 to 100"),
+			tables.NewColumnGroup("Internal", tables.NewTextColumn("margin").Hidden(true)),
+		).ReorderableColumns(true).Records(func(*filament.Context, filament.ListOptions) ([]filament.Record, error) {
+			return []filament.Record{{Key: "inv-1", Attributes: map[string]any{
+				"number": "INV-1", "status": "paid", "subtotal": 100, "tax": 20, "total": 120, "risk": 7, "margin": 30,
+			}}}, nil
+		}),
+	))
+}
+
 func liveTasksConformancePage() *filament.Page {
 	return filament.NewPage("live-tasks").Content(filament.NewSchema(
 		tables.NewTable().Key("tasks").SubjectKey("tasks.7").Realtime(true).

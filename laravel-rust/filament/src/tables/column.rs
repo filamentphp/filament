@@ -30,7 +30,7 @@ use crate::props::{Prop, browser_number, default_label, non_empty};
 use crate::resources::Aggregate;
 use crate::resources::{AttributeName, IntoAttributeNames, IntoRequirements, Record, Rule, Sort};
 use crate::schemas::{Component, Node};
-use crate::{Attribute, Attributes, Context};
+use crate::{Alignment, Attribute, Attributes, Context, VerticalAlignment};
 
 type Compute = Box<dyn Fn(Context, Record<String>) -> CallbackFuture<Value> + Send + Sync>;
 type Transform = Box<dyn Fn(Context, Value) -> CallbackFuture<Value> + Send + Sync>;
@@ -109,10 +109,16 @@ pub struct Column<A = Context> {
 
 impl<A> Column<A> {
     crate::column_layout_builders!();
+    crate::column_header_builders!();
 
     #[doc(hidden)]
     pub fn placement(&mut self) -> &mut Placement {
         self.cell.placement.get_or_insert_default()
+    }
+
+    #[doc(hidden)]
+    pub fn header(&mut self) -> &mut ColumnHeader {
+        self.cell.header.get_or_insert_default()
     }
 
     /// Binds a field to the registered React component `kind`.
@@ -134,6 +140,7 @@ impl<A> Column<A> {
                 kind,
                 label: label.into(),
                 placement: None,
+                header: None,
                 toggleable: false.into(),
                 toggled_hidden_by_default: false.into(),
                 state: None,
@@ -418,6 +425,7 @@ pub(crate) struct Cell {
     pub(super) editable: Option<Box<EditableColumn>>,
     pub(super) click: Option<Box<CellClick>>,
     pub(super) placement: Option<Box<Placement>>,
+    header: Option<Box<ColumnHeader>>,
     pub(super) toggleable: Prop<bool>,
     pub(super) toggled_hidden_by_default: Prop<bool>,
     pub requirements: Option<Prop<Vec<AttributeName>>>,
@@ -512,6 +520,40 @@ impl Cell {
 
     pub async fn label(&self, context: &Context) -> laravel::Result<String> {
         self.label.resolve(context).await
+    }
+
+    /// Adds the heading and cell settings that every record shares, leaving defaults out.
+    pub(super) async fn render_header(
+        &self,
+        context: &Context,
+        result: &mut Value,
+    ) -> laravel::Result<()> {
+        if let Some(placement) = &self.placement {
+            placement.render_bounds(context, result).await?;
+        }
+        let mut width = None;
+        if let Some(header) = &self.header {
+            render_heading(context, &header.alignment, &header.wrap_header, result).await?;
+            let vertical_alignment = header.vertical_alignment.resolve(context).await?;
+            if vertical_alignment != VerticalAlignment::Center {
+                result["verticalAlignment"] = serde_json::to_value(vertical_alignment)?;
+            }
+            width = filled(header.width.resolve(context).await?);
+            if let Some(tooltip) = filled(header.header_tooltip.resolve(context).await?) {
+                result["headerTooltip"] = Value::String(tooltip);
+            }
+        }
+        if let Some(width) = width {
+            result["width"] = Value::String(width);
+        } else if let Some(grow) = self
+            .placement
+            .as_ref()
+            .and_then(|placement| placement.grow.as_ref())
+            && grow.resolve(context).await?
+        {
+            result["grow"] = true.into();
+        }
+        Ok(())
     }
 
     pub(super) fn enum_options(&self) -> &[SelectOption] {
@@ -720,10 +762,166 @@ pub(super) enum CellTarget {
     Disabled,
 }
 
+/// A column's heading and cell settings, which every record shares.
+#[doc(hidden)]
+#[derive(Debug)]
+pub struct ColumnHeader {
+    pub alignment: Prop<Alignment>,
+    pub vertical_alignment: Prop<VerticalAlignment>,
+    pub width: Prop<String>,
+    pub wrap_header: Prop<bool>,
+    pub header_tooltip: Prop<String>,
+}
+
+impl Default for ColumnHeader {
+    fn default() -> Self {
+        Self {
+            alignment: Alignment::Start.into(),
+            vertical_alignment: VerticalAlignment::Center.into(),
+            width: String::new().into(),
+            wrap_header: false.into(),
+            header_tooltip: String::new().into(),
+        }
+    }
+}
+
+/// Adds the heading settings that columns and column groups share, leaving defaults out.
+pub(super) async fn render_heading(
+    context: &Context,
+    alignment: &Prop<Alignment>,
+    wrap_header: &Prop<bool>,
+    result: &mut Value,
+) -> laravel::Result<()> {
+    let alignment = alignment.resolve(context).await?;
+    if alignment != Alignment::Start {
+        result["alignment"] = serde_json::to_value(alignment)?;
+    }
+    if wrap_header.resolve(context).await? {
+        result["wrapHeader"] = true.into();
+    }
+    Ok(())
+}
+
+fn filled(text: String) -> Option<String> {
+    Some(text).filter(|text| !text.trim().is_empty())
+}
+
 pub(super) fn column_context(context: &Context, state: &Value) -> Context {
     let mut context = context.clone();
     context.column_state = Some(Arc::new(state.clone()));
     context
+}
+
+/// Adds the alignment and heading setters of a column, or with `@alignment` those a column
+/// group shares, to a type whose `header()` holds them.
+#[doc(hidden)]
+#[macro_export]
+macro_rules! column_header_builders {
+    (@alignment $($field:ident)*) => {
+        /// Sets the alignment, once for the whole table. Defaults to `Alignment::Start`.
+        #[must_use]
+        pub fn alignment(mut self, alignment: impl Into<$crate::props::Prop<$crate::Alignment>>) -> Self {
+            self.$($field.)*header().alignment = alignment.into();
+            self
+        }
+
+        /// Aligns the content to the start of the line, as by default.
+        #[must_use]
+        pub fn align_start(self) -> Self {
+            self.alignment($crate::Alignment::Start)
+        }
+
+        /// Centers the content.
+        #[must_use]
+        pub fn align_center(self) -> Self {
+            self.alignment($crate::Alignment::Center)
+        }
+
+        /// Aligns the content to the end of the line.
+        #[must_use]
+        pub fn align_end(self) -> Self {
+            self.alignment($crate::Alignment::End)
+        }
+
+        /// Aligns the content to the left, whatever the text direction.
+        #[must_use]
+        pub fn align_left(self) -> Self {
+            self.alignment($crate::Alignment::Left)
+        }
+
+        /// Aligns the content to the right, whatever the text direction.
+        #[must_use]
+        pub fn align_right(self) -> Self {
+            self.alignment($crate::Alignment::Right)
+        }
+
+        /// Justifies the content.
+        #[must_use]
+        pub fn align_justify(self) -> Self {
+            self.alignment($crate::Alignment::Justify)
+        }
+
+        /// Spreads the content across the line.
+        #[must_use]
+        pub fn align_between(self) -> Self {
+            self.alignment($crate::Alignment::Between)
+        }
+
+        /// Allows the heading to wrap onto several lines.
+        #[must_use]
+        pub fn wrap_header(mut self, condition: impl Into<$crate::props::Prop<bool>>) -> Self {
+            self.$($field.)*header().wrap_header = condition.into();
+            self
+        }
+    };
+    ($($field:ident)*) => {
+        $crate::column_header_builders!(@alignment $($field)*);
+
+        /// Sets where every cell sits vertically, once for the whole table. Defaults to
+        /// `VerticalAlignment::Center`.
+        #[must_use]
+        pub fn vertical_alignment(
+            mut self,
+            alignment: impl Into<$crate::props::Prop<$crate::VerticalAlignment>>,
+        ) -> Self {
+            self.$($field.)*header().vertical_alignment = alignment.into();
+            self
+        }
+
+        /// Aligns the cells to the top of their row.
+        #[must_use]
+        pub fn vertically_align_start(self) -> Self {
+            self.vertical_alignment($crate::VerticalAlignment::Start)
+        }
+
+        /// Centers the cells vertically, as by default.
+        #[must_use]
+        pub fn vertically_align_center(self) -> Self {
+            self.vertical_alignment($crate::VerticalAlignment::Center)
+        }
+
+        /// Aligns the cells to the bottom of their row.
+        #[must_use]
+        pub fn vertically_align_end(self) -> Self {
+            self.vertical_alignment($crate::VerticalAlignment::End)
+        }
+
+        /// Sets the heading's width to a CSS length such as `"6rem"`, a number of pixels such as
+        /// `120`, or `""` for automatic sizing. A column with a width doesn't grow.
+        #[must_use]
+        pub fn width(mut self, width: impl Into<$crate::schemas::TableColumnWidth>) -> Self {
+            self.$($field.)*header().width = width.into().0;
+            self
+        }
+
+        /// Explains the heading on hover and keyboard focus with plain text. Empty text shows
+        /// none.
+        #[must_use]
+        pub fn header_tooltip(mut self, tooltip: impl Into<$crate::props::Prop<String>>) -> Self {
+            self.$($field.)*header().header_tooltip = tooltip.into();
+            self
+        }
+    };
 }
 
 /// Adds the shared column setters and conversion to a custom `Column` wrapper.
@@ -825,6 +1023,7 @@ macro_rules! column_builders {
         $crate::column_database_builders!($type);
         impl<A> $type<A> {
             $crate::column_layout_builders!(column);
+            $crate::column_header_builders!(column);
 
             /// Selects extra readable fields for this calculation only.
             #[must_use]
@@ -959,7 +1158,8 @@ macro_rules! column_builders {
     };
 }
 
-/// An array or vector of columns or groups, or a tuple of up to twelve different types.
+/// An array or vector of columns, column groups or layout components, or a tuple of up to twelve
+/// different types.
 pub trait IntoColumns<A, Kind> {
     #[doc(hidden)]
     fn into_columns(self) -> Vec<Layout<Column<A>>>;

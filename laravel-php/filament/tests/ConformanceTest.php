@@ -121,6 +121,7 @@ use Filament\Support\State\LazyLoadedStateGroup;
 use Filament\Tables\Actions\HeaderActionsPosition;
 use Filament\Tables\Columns\CheckboxColumn;
 use Filament\Tables\Columns\Column;
+use Filament\Tables\Columns\ColumnGroup;
 use Filament\Tables\Columns\Layout;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Components\Filters;
@@ -1503,6 +1504,7 @@ class ConformanceFixture
             static::entriesPage(),
             static::textEntriesPage(),
             static::textColumnsPage(),
+            static::columnLayoutPage(),
             Page::make('date-entries')->content(Schema::make()->subject(['at' => '2026-03-01T01:30:45Z'])->components([
                 TextEntry::make('at')->key('date')->timezone('America/New_York')->date()->dateTimeTooltip('F Y H:i'),
                 TextEntry::make('at')->key('time')->timezone('America/New_York')->time()->dateTooltip('l j F Y'),
@@ -2030,6 +2032,28 @@ class ConformanceFixture
                         'number' => 'INV-2', 'customer' => null, 'email' => 'guest@example.test', 'total' => 0, 'due_at' => null,
                         'notes' => '   ', 'tags' => null, 'lines' => [], 'status' => 'paid', 'summary' => null,
                     ],
+                ]),
+        ]);
+    }
+
+    protected static function columnLayoutPage(): Page
+    {
+        return Page::make('column-layout')->content([
+            Table::make()->key('invoices')
+                ->columns([
+                    TextColumn::make('number')->width(120)->wrapHeader(),
+                    TextColumn::make('status')->width('1%')->verticallyAlignStart(),
+                    ColumnGroup::make('Amounts', [
+                        TextColumn::make('subtotal')->alignEnd(),
+                        TextColumn::make('tax')->alignEnd()->toggleable(isToggledHiddenByDefault: true),
+                        TextColumn::make('total')->alignEnd()->grow(),
+                    ])->alignCenter()->wrapHeader(),
+                    TextColumn::make('risk')->alignCenter()->headerTooltip('Score from 0 to 100'),
+                    ColumnGroup::make('Internal', [TextColumn::make('margin')->hidden()]),
+                ])
+                ->reorderableColumns()
+                ->records(static fn (): array => [
+                    'inv-1' => ['number' => 'INV-1', 'status' => 'paid', 'subtotal' => 100, 'tax' => 20, 'total' => 120, 'risk' => 7, 'margin' => 30],
                 ]),
         ]);
     }

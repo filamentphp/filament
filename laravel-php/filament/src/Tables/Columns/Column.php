@@ -18,8 +18,11 @@ use Filament\Resources\Attribute;
 use Filament\Resources\Record;
 use Filament\Schemas\Concerns\HasName;
 use Filament\Subject\HasRequiredAttributes;
+use Filament\Tables\Columns\Concerns\CanWrapHeader;
+use Filament\Tables\Columns\Concerns\HasAlignment;
 use Filament\Tables\Columns\Concerns\HasLayout;
 use Filament\Tables\Table;
+use Filament\VerticalAlignment;
 use Illuminate\Support\Reflector;
 use Illuminate\Support\Str;
 use LogicException;
@@ -31,6 +34,8 @@ use UnitEnum;
 abstract class Column
 {
     use CanAggregateRelatedModels;
+    use CanWrapHeader;
+    use HasAlignment;
     use HasAttributeCase;
     use HasLayout;
     use HasName;
@@ -84,6 +89,15 @@ abstract class Column
     protected ?Action $action = null;
 
     protected bool | Closure $isClickDisabled = false;
+
+    /** @var VerticalAlignment | string | Closure(mixed ...): (VerticalAlignment | string | null) | null */
+    protected VerticalAlignment | string | Closure | null $verticalAlignment = null;
+
+    protected bool | Closure $verticalAlignmentCondition = true;
+
+    protected int | string | Closure | null $width = null;
+
+    protected string | Closure | null $headerTooltip = null;
 
     /** @return array{column: self} */
     private function parameters(): array
@@ -447,6 +461,93 @@ abstract class Column
     public function isClickDisabled(Context $context, Record $record): bool
     {
         return (bool) $context->evaluate($this->isClickDisabled, parameters: ['column' => $this, 'record' => $record]);
+    }
+
+    /** @param VerticalAlignment | string | Closure(mixed ...): (VerticalAlignment | string | null) | null $alignment */
+    public function verticalAlignment(VerticalAlignment | string | Closure | null $alignment): static
+    {
+        $this->verticalAlignment = $alignment;
+        $this->verticalAlignmentCondition = true;
+
+        return $this;
+    }
+
+    public function verticallyAlignStart(bool | Closure $condition = true): static
+    {
+        return $this->verticallyAlign(VerticalAlignment::Start, $condition);
+    }
+
+    public function verticallyAlignCenter(bool | Closure $condition = true): static
+    {
+        return $this->verticallyAlign(VerticalAlignment::Center, $condition);
+    }
+
+    public function verticallyAlignEnd(bool | Closure $condition = true): static
+    {
+        return $this->verticallyAlign(VerticalAlignment::End, $condition);
+    }
+
+    private function verticallyAlign(VerticalAlignment $alignment, bool | Closure $condition): static
+    {
+        $this->verticalAlignment = $alignment;
+        $this->verticalAlignmentCondition = $condition;
+
+        return $this;
+    }
+
+    /** Sets the heading's width as any CSS length. An integer is in pixels. */
+    public function width(int | string | Closure | null $width): static
+    {
+        $this->width = $width;
+
+        return $this;
+    }
+
+    public function headerTooltip(string | Closure | null $tooltip): static
+    {
+        $this->headerTooltip = $tooltip;
+
+        return $this;
+    }
+
+    /**
+     * The heading and cell settings shared by every record, omitting defaults.
+     *
+     * @internal
+     *
+     * @return array<string, string | true>
+     */
+    public function getColumnProps(Context $context, Table $table): array
+    {
+        // A heading has no record, so a record parameter is `null` rather than the page's subject.
+        $parameters = $this->layoutParameters($table, null, null);
+        $verticalAlignment = ($this->verticalAlignment !== null) && $context->evaluateBoolean($this->verticalAlignmentCondition, $table, parameters: $parameters)
+            ? $context->evaluate($this->verticalAlignment, $table, $parameters)
+            : null;
+        $verticalAlignment = is_string($verticalAlignment)
+            ? (VerticalAlignment::tryFrom($verticalAlignment) ?? throw new LogicException('A column vertical alignment must be start, center or end.'))
+            : $verticalAlignment;
+        $width = $context->evaluate($this->width, $table, $parameters);
+        $tooltip = $context->evaluate($this->headerTooltip, $table, $parameters);
+
+        if (($width !== null) && ! is_int($width) && ! is_string($width)) {
+            throw new LogicException('A column width must be an integer or a string.');
+        }
+
+        if (($tooltip !== null) && ! is_string($tooltip)) {
+            throw new LogicException('A column header tooltip must be a string.');
+        }
+
+        $width = is_int($width) ? "{$width}px" : $width;
+
+        return array_filter([
+            'alignment' => $this->resolveAlignment($context, $table, $parameters),
+            'verticalAlignment' => ($verticalAlignment === VerticalAlignment::Center) ? null : $verticalAlignment?->value,
+            'width' => filled($width) ? $width : null,
+            'grow' => (! filled($width)) && ($context->evaluate($this->canGrow, $table, $parameters) === true) ? true : null,
+            'wrapHeader' => $this->canHeaderWrap($context, $table, $parameters) ?: null,
+            'headerTooltip' => filled($tooltip) ? $tooltip : null,
+        ], static fn (mixed $value): bool => $value !== null);
     }
 
     /** @return array<string, mixed> */

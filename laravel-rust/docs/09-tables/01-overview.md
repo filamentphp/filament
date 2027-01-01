@@ -720,6 +720,161 @@ fn projects() -> Table {
 
 <DynamicSetting language="rust" methods="label() empty_state_heading()" expressions="server" />
 
+## Adding a header tooltip
+
+Use `header_tooltip()` to explain a column heading on hover and keyboard focus:
+
+```rust
+use filament::tables::TextColumn;
+
+fn risk<A>() -> TextColumn<A> {
+    TextColumn::new("risk")
+        .header_tooltip("From 0 (safe) to 100 (likely to default)")
+}
+```
+
+<DynamicSetting language="rust" methods="header_tooltip()" expressions="server" />
+
+## Aligning column content
+
+### Horizontally aligning column content
+
+Use `align_start()`, `align_center()` or `align_end()` to align a column's heading and cells. Start and end follow the reading direction, so `align_end()` aligns right in English and left in Arabic:
+
+```rust
+use filament::tables::TextColumn;
+
+fn total<A>() -> TextColumn<A> {
+    TextColumn::new("total")
+        .money("EUR")
+        .align_end()
+}
+```
+
+You may also pass an `Alignment` to `alignment()`. `align_left()`, `align_right()`, `align_justify()` and `align_between()` are available too. The shortcuts take no argument, so use `alignment()` for a callback or expression:
+
+```rust
+use filament::Alignment;
+use filament::tables::TextColumn;
+
+fn total<A>() -> TextColumn<A> {
+    TextColumn::new("total")
+        .alignment(Alignment::End)
+}
+```
+
+<DynamicSetting language="rust" methods="alignment()" expressions="server" />
+
+The alignment applies to the whole column, so a callback receives the table's context but not a record.
+
+### Vertically aligning column content
+
+Cells are vertically centered by default. Use `vertically_align_start()` or `vertically_align_end()` to align them to the top or bottom of their row, or pass a `VerticalAlignment` to `vertical_alignment()`:
+
+```rust
+use filament::tables::TextColumn;
+
+fn name<A>() -> TextColumn<A> {
+    TextColumn::new("name")
+        .vertically_align_start()
+}
+```
+
+<DynamicSetting language="rust" methods="vertical_alignment()" expressions="server" />
+
+## Allowing column headings to wrap
+
+Headings stay on one line by default. Use `wrap_header(true)` to let a long heading wrap onto several lines:
+
+```rust
+use filament::tables::TextColumn;
+
+fn risk<A>() -> TextColumn<A> {
+    TextColumn::new("risk")
+        .label("Default risk score")
+        .wrap_header(true)
+}
+```
+
+<DynamicSetting language="rust" methods="wrap_header()" expressions="server" />
+
+## Controlling the width of columns
+
+Columns take as much space as they need by default. Use `grow(true)` to let a column take the table's spare width:
+
+```rust
+use filament::tables::TextColumn;
+
+fn notes<A>() -> TextColumn<A> {
+    TextColumn::new("notes")
+        .grow(true)
+}
+```
+
+You may also set a column's width with any CSS length. An integer is in pixels:
+
+```rust
+use filament::tables::TextColumn;
+
+fn status<A>() -> TextColumn<A> {
+    TextColumn::new("status")
+        .width("1%")
+}
+```
+
+<DynamicSetting language="rust" methods="width()" expressions="server" />
+
+<DynamicSetting language="rust" methods="grow()" expressions="none" />
+
+A column with a width doesn't grow, and `width("")` removes the width. Like the alignment, `width()`, `grow()`, `wrap_header()` and `header_tooltip()` apply to the whole column here, so their callbacks receive no record.
+
+## Grouping columns
+
+Use a `ColumnGroup` to show several adjacent columns under one heading. Pass the group's heading to `new()` and its columns to `columns()`:
+
+```rust
+use filament::tables::{ColumnGroup, Table, TextColumn};
+
+fn invoices() -> Table {
+    Table::new()
+        .columns((
+            TextColumn::new("number"),
+            ColumnGroup::new("Amounts")
+                .columns([
+                    TextColumn::new("subtotal")
+                        .money("EUR"),
+                    TextColumn::new("tax")
+                        .money("EUR"),
+                    TextColumn::new("total")
+                        .money("EUR"),
+                ]),
+            TextColumn::new("status"),
+        ))
+}
+```
+
+When users hide some of a group's columns, the heading spans the rest, and it disappears when none are shown.
+
+You may also align the group's heading and let it wrap:
+
+```rust
+use filament::tables::{ColumnGroup, TextColumn};
+
+fn amounts<A>() -> ColumnGroup<A> {
+    ColumnGroup::new("Amounts")
+        .columns([
+            TextColumn::new("subtotal"),
+            TextColumn::new("total"),
+        ])
+        .align_center()
+        .wrap_header(true)
+}
+```
+
+<DynamicSetting language="rust" methods="label() alignment() wrap_header()" expressions="server" />
+
+A [responsive layout](layout) and a table [stacked on mobile](layout#stacking-columns-on-mobile) have no headings there, so they list a group's columns without the group and ignore column alignment, widths, heading wrapping and header tooltips.
+
 ## Allowing users to manage columns
 
 ### Toggling column visibility
@@ -757,7 +912,7 @@ Table::new()
 
 ### Reordering columns
 
-Use `reorderable_columns(true)` to let users drag columns or move them with the up and down buttons. Each column needs a label, including columns users can't hide:
+Use `reorderable_columns(true)` to let users drag columns or move them with the up and down buttons. A [column group](#grouping-columns) moves as one, and its columns move only within it. Each column needs a label, including columns users can't hide:
 
 ```rust
 use filament::tables::Table;

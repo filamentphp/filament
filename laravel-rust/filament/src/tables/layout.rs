@@ -5,12 +5,14 @@ mod split;
 mod stack;
 
 use std::collections::BTreeMap;
+use std::ops::Range;
 use std::sync::Arc;
 
 use serde_json::{Value, json};
 
 use super::Column;
 use super::column::Cell;
+use super::column_group::ColumnGroupHeader;
 use crate::Context;
 use crate::props::{self, Prop};
 use crate::resources::Record;
@@ -217,7 +219,8 @@ macro_rules! column_layout_builders {
             self
         }
 
-        /// Allows the content to fill spare space in a split.
+        /// Allows the content to fill spare space in a split, or a table column without a width
+        /// to take the table's spare width. A table heading's callback receives no record.
         #[must_use]
         pub fn grow<Kind>(mut self, condition: impl $crate::tables::IntoLayoutSetting<bool, $crate::resources::Record<String>, Kind>) -> Self {
             self.$($field.)*placement().grow = Some(condition.into_layout_setting());
@@ -372,9 +375,12 @@ fn viewport(from: Breakpoint) -> laravel::Result<Value> {
 enum Item<T> {
     Column(T),
     Group(Box<(Group, Kind)>, Vec<Layout<T>>),
+    /// Registration replaces a column group with its columns.
+    ColumnGroup(Box<ColumnGroupHeader>, Vec<T>),
 }
 
-/// A leaf or nested group. Registration replaces each column with its stable index.
+/// A leaf, a column group or a nested layout component. Registration replaces each column with
+/// its stable index.
 #[derive(Debug)]
 pub struct Layout<T>(Item<T>);
 
@@ -384,29 +390,63 @@ impl<A, C: Into<Column<A>>> From<C> for Layout<Column<A>> {
     }
 }
 
+impl<T> Layout<T> {
+    pub(super) fn is_group(&self) -> bool {
+        matches!(self.0, Item::Group(..))
+    }
+}
+
 impl<A> Layout<Column<A>> {
-    pub(super) fn register(self, columns: &mut Vec<Column<A>>) -> Layout<usize> {
-        Layout(match self.0 {
+    pub(super) fn column_group(header: ColumnGroupHeader, columns: Vec<Column<A>>) -> Self {
+        Self(Item::ColumnGroup(Box::new(header), columns))
+    }
+
+    pub(super) fn into_column(self) -> Option<Column<A>> {
+        match self.0 {
+            Item::Column(column) => Some(column),
+            _ => None,
+        }
+    }
+
+    /// Moves the columns into `columns` and their indexes into `layout`. A column group adds
+    /// only its columns, and its heading and column indexes to `groups` when there is one.
+    pub(super) fn register(
+        self,
+        columns: &mut Vec<Column<A>>,
+        groups: Option<&mut Vec<(ColumnGroupHeader, Range<usize>)>>,
+        layout: &mut Vec<Layout<usize>>,
+    ) {
+        match self.0 {
             Item::Column(column) => {
                 columns.push(column);
-                Item::Column(columns.len() - 1)
+                layout.push(Layout(Item::Column(columns.len() - 1)));
             }
-            Item::Group(group, children) => Item::Group(
-                group,
-                children
-                    .into_iter()
-                    .map(|child| child.register(columns))
-                    .collect(),
-            ),
-        })
+            Item::Group(group, children) => {
+                let mut registered = Vec::with_capacity(children.len());
+                for child in children {
+                    assert!(
+                        !matches!(child.0, Item::ColumnGroup(..)),
+                        "list a column group directly in the table's columns"
+                    );
+                    child.register(columns, None, &mut registered);
+                }
+                layout.push(Layout(Item::Group(group, registered)));
+            }
+            Item::ColumnGroup(header, children) => {
+                let start = columns.len();
+                for column in children {
+                    columns.push(column);
+                    layout.push(Layout(Item::Column(columns.len() - 1)));
+                }
+                if let Some(groups) = groups {
+                    groups.push((*header, start..columns.len()));
+                }
+            }
+        }
     }
 }
 
 impl Layout<usize> {
-    pub(super) fn is_group(&self) -> bool {
-        matches!(self.0, Item::Group(..))
-    }
-
     pub(super) async fn hidden_columns(
         layout: &[Self],
         cells: &[&Cell],
@@ -436,6 +476,7 @@ impl Layout<usize> {
         let placement = match &self.0 {
             Item::Column(index) => cells[*index].placement.as_deref(),
             Item::Group(group, _) => Some(&group.0.placement),
+            Item::ColumnGroup(..) => unreachable!("registration replaces column groups"),
         };
         let visibility = match placement {
             Some(placement) if placement.always_hidden() => Some(Hidden::Always),
@@ -455,6 +496,7 @@ impl Layout<usize> {
                     Box::pin(child.collect_hidden(context, cells, visibility, hidden)).await?;
                 }
             }
+            Item::ColumnGroup(..) => unreachable!("registration replaces column groups"),
         }
         Ok(())
     }
@@ -487,6 +529,7 @@ impl Layout<usize> {
                         result.push(props);
                     }
                 }
+                Item::ColumnGroup(..) => unreachable!("registration replaces column groups"),
             }
         }
         Ok(result)

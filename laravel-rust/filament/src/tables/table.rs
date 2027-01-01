@@ -17,7 +17,7 @@ use std::any::TypeId;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::mem;
-use std::ops::Deref;
+use std::ops::{Deref, Range};
 use std::sync::Arc;
 
 use laravel::OrAbort;
@@ -39,6 +39,7 @@ use serde_json::{Map, Value, json};
 use url::form_urlencoded;
 
 use super::column::{Cell, CellTarget};
+use super::column_group::ColumnGroupHeader;
 use super::editable_column::{EditableColumn, Row, after_save_error};
 use super::header::Header;
 use super::layout::{Hidden, Layout, LayoutRow, RowLoop};
@@ -388,6 +389,7 @@ pub struct Table<A = Context> {
     owner_key: Option<String>,
     pub(crate) columns: Vec<Column<A>>,
     layout: Vec<Layout<usize>>,
+    column_groups: Vec<(ColumnGroupHeader, Range<usize>)>,
     stacked_on_mobile: Prop<bool>,
     pub(super) search: TableSearch<A>,
     grouping: GroupingSettings,
@@ -452,6 +454,7 @@ impl<A> Table<A> {
             owner_key: None,
             columns: Vec::new(),
             layout: Vec::new(),
+            column_groups: Vec::new(),
             stacked_on_mobile: false.into(),
             search: TableSearch::default(),
             grouping: GroupingSettings::default(),
@@ -532,18 +535,25 @@ impl<A> Table<A> {
         self
     }
 
-    /// Replaces the columns in display order.
+    /// Replaces the columns, column groups and layout components in display order.
     ///
     /// # Panics
     /// Panics for an empty list or repeated column names.
     #[must_use]
     pub fn columns<Kind>(mut self, columns: impl IntoColumns<A, Kind>) -> Self {
+        let nodes = columns.into_columns();
+        // A columns layout has no headings, so its groups contribute only their columns.
+        let explicit = nodes.iter().any(Layout::is_group);
         self.columns.clear();
-        self.layout = columns
-            .into_columns()
-            .into_iter()
-            .map(|node| node.register(&mut self.columns))
-            .collect();
+        self.column_groups.clear();
+        self.layout.clear();
+        for node in nodes {
+            node.register(
+                &mut self.columns,
+                (!explicit).then_some(&mut self.column_groups),
+                &mut self.layout,
+            );
+        }
         if !self.has_columns_layout()
             && self
                 .columns
@@ -594,6 +604,13 @@ impl<A> Table<A> {
     #[must_use]
     pub fn has_columns_layout(&self) -> bool {
         self.layout.iter().any(Layout::is_group)
+    }
+
+    /// The position in `column_groups` of the group holding the column at `index`.
+    fn column_group(&self, index: usize) -> Option<usize> {
+        self.column_groups
+            .iter()
+            .position(|(_, columns)| columns.contains(&index))
     }
 
     /// Shows or hides the column manager for ordinary columns.
@@ -3892,6 +3909,9 @@ impl<'a, A> Display<'a, A> {
         }
         if let Some(props) = manager.props {
             result["columnManager"] = props;
+        }
+        if !manager.column_groups.is_empty() {
+            result["columnGroups"] = Value::Array(manager.column_groups);
         }
         Ok(result)
     }

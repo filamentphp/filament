@@ -17,6 +17,7 @@ use Filament\Resources\Record;
 use Filament\Schema;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
+use Filament\Tables\Columns\ColumnGroup;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Http\Request;
@@ -144,6 +145,26 @@ class Tables extends Page
                     ]),
                 ])
                 ->recordAction('edit'),
+            Section::make('Invoices')->contained(false)->schema([
+                Table::make()->key('invoices')
+                    ->columns([
+                        TextColumn::make('number'),
+                        TextColumn::make('status')->badge()->width('1%'),
+                        ColumnGroup::make('Amounts', [
+                            TextColumn::make('subtotal')->money('EUR')->alignEnd(),
+                            TextColumn::make('tax')->money('EUR')->alignEnd()->toggleable(),
+                            TextColumn::make('total')->money('EUR')->alignEnd(),
+                        ])->alignCenter(),
+                        TextColumn::make('risk')->label('Risk score')->alignCenter()->wrapHeader()->headerTooltip('From 0 (safe) to 100 (likely to default)'),
+                        TextColumn::make('notes')->grow()->wrap(),
+                    ])
+                    ->reorderableColumns()
+                    ->records(static fn (): array => [
+                        'inv-1' => ['number' => 'INV-1001', 'status' => 'Paid', 'subtotal' => 1200, 'tax' => 240, 'total' => 1440, 'risk' => 4, 'notes' => 'Annual licence renewal'],
+                        'inv-2' => ['number' => 'INV-1002', 'status' => 'Overdue', 'subtotal' => 80.5, 'tax' => 16.1, 'total' => 96.6, 'risk' => 71, 'notes' => 'Second reminder sent; the customer asked to pay in two instalments'],
+                        'inv-3' => ['number' => 'INV-1003', 'status' => 'Draft', 'subtotal' => 15000, 'tax' => 3000, 'total' => 18000, 'risk' => 22, 'notes' => null],
+                    ]),
+            ]),
             Section::make('Your saved project')->contained(false)->schema([
                 ProjectResource::make()->getTableForList('saved'),
             ]),

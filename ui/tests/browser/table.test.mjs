@@ -5881,3 +5881,168 @@ test('a stat follows the applied query of the page table and its refresh keeps t
     })
     expect(refreshes).toHaveLength(3)
 })
+
+test('a column group heads its visible columns and the column manager moves it as one', async (context) => {
+    const manager = (columns) => ({
+        columns,
+        reorderable: true,
+        reordered: false,
+        deferred: true,
+        persists: true,
+    })
+    const props = {
+        ...table.props,
+        hasRecordUrl: false,
+        filters: [],
+        columns: [
+            { name: 'number', label: 'Number', sortable: false, width: '1%' },
+            {
+                name: 'subtotal',
+                label: 'Subtotal',
+                sortable: false,
+                alignment: 'end',
+                group: 0,
+            },
+            {
+                name: 'total',
+                label: 'Total',
+                sortable: true,
+                alignment: 'end',
+                group: 0,
+            },
+            {
+                name: 'risk',
+                label: 'Risk',
+                sortable: false,
+                verticalAlignment: 'start',
+                headerTooltip: 'From 0 to 100',
+            },
+        ],
+        columnGroups: [{ label: 'Amounts', alignment: 'center' }],
+        columnManager: manager([
+            {
+                name: 'number',
+                label: 'Number',
+                toggleable: false,
+                visible: true,
+            },
+            {
+                name: 'subtotal',
+                label: 'Subtotal',
+                toggleable: false,
+                visible: true,
+                group: 0,
+            },
+            {
+                name: 'tax',
+                label: 'Tax',
+                toggleable: true,
+                visible: false,
+                group: 0,
+            },
+            {
+                name: 'total',
+                label: 'Total',
+                toggleable: false,
+                visible: true,
+                group: 0,
+            },
+            { name: 'risk', label: 'Risk', toggleable: false, visible: true },
+        ]),
+        records: [
+            {
+                key: 'inv-1',
+                cells: ['INV-1', '100.00', '120.00', '7'].map((state) => ({
+                    type: 'text-column',
+                    props: { state },
+                })),
+                cellTargets: { total: { url: true } },
+            },
+        ],
+    }
+    const reads = []
+    const page = await schemaPage(context, [{ ...table, props }], (request) => {
+        reads.push(request.arguments)
+        return { result: props }
+    })
+    const header = page.locator('thead')
+
+    // Ungrouped headings span both header rows, and the group heads only its visible columns.
+    await expect(header.locator('tr').first().locator('th')).toHaveCount(3)
+    await expect(
+        header.getByRole('columnheader', { name: 'Number' }),
+    ).toHaveAttribute('rowspan', '2')
+    const group = header.getByRole('columnheader', { name: 'Amounts' })
+    await expect(group).toHaveAttribute('scope', 'colgroup')
+    await expect(group).toHaveAttribute('colspan', '2')
+    await expect(page.locator('colgroup')).toHaveCount(3)
+    await expect(page.locator('colgroup').nth(1)).toHaveAttribute('span', '2')
+    await expect(
+        header.getByRole('columnheader', { name: 'Subtotal' }),
+    ).toHaveClass(/fi-align-end/)
+    await expect(page.getByRole('cell', { name: '120.00' })).toHaveClass(
+        /fi-align-end/,
+    )
+    await expect(page.getByRole('cell', { name: '7' })).toHaveClass(
+        /fi-vertical-align-start/,
+    )
+    await expect(
+        header.getByRole('columnheader', { name: 'Number' }),
+    ).toHaveAttribute('style', /width: 1%/)
+    // An end-aligned link and its grouped heading both end where the cell's content does.
+    const right = (locator) =>
+        locator.evaluate((element) =>
+            Math.round(element.getBoundingClientRect().right),
+        )
+    const link = page.getByRole('button', { name: '120.00' })
+    expect(await right(link)).toBe(
+        await right(
+            page.getByRole('cell', { name: '120.00' }).locator('.fi-ta-col'),
+        ),
+    )
+    expect(await right(header.getByRole('button', { name: 'Total' }))).toBe(
+        await right(link),
+    )
+
+    // A heading without sorting still reaches its tooltip from the keyboard.
+    await page.getByRole('button', { name: 'Columns' }).focus()
+    await page.keyboard.press('Tab')
+    await expect(page.getByText('Risk', { exact: true })).toBeFocused()
+    await expect(page.getByRole('tooltip')).toHaveText('From 0 to 100')
+    await page.keyboard.press('Escape')
+    await checkAccessibility(page)
+
+    await page.getByRole('button', { name: 'Columns' }).click()
+    const dialog = page.getByRole('dialog')
+    const moveUp = dialog.getByRole('button', { name: 'Move Amounts up' })
+    await expect(moveUp).toHaveAccessibleDescription('Position 2 of 3.')
+    await moveUp.click()
+    await expect(dialog.getByRole('status')).toHaveText(
+        'Amounts moved to position 1 of 3. Apply columns to save your changes.',
+    )
+    // A group's column moves only within its group.
+    await expect(
+        dialog.getByRole('button', { name: 'Move Subtotal up' }),
+    ).toBeDisabled()
+    const moveDown = dialog.getByRole('button', { name: 'Move Subtotal down' })
+    await expect(moveDown).toHaveAccessibleDescription(
+        'Position 1 of 3 in Amounts.',
+    )
+    await moveDown.click()
+    await expect(dialog.getByRole('status')).toHaveText(
+        'Subtotal moved to position 2 of 3 in Amounts. Apply columns to save your changes.',
+    )
+    await dialog.getByRole('checkbox', { name: 'Amounts' }).click()
+    await dialog.getByRole('button', { name: 'Apply columns' }).click()
+    await expect.poll(() => reads.length).toBe(1)
+    expect(reads[0].columnManager).toEqual({
+        reordered: true,
+        columns: [
+            { name: 'tax', visible: true },
+            { name: 'subtotal', visible: null },
+            { name: 'total', visible: null },
+            { name: 'number', visible: null },
+            { name: 'risk', visible: null },
+        ],
+    })
+})

@@ -1155,3 +1155,76 @@ func TestEditableColumnsKeepTheirOwnClickWithoutCellTargets(t *testing.T) {
 		t.Fatal("got a checkbox column with Action, want none")
 	}
 }
+
+func TestTableResolvesColumnLayoutSettingsOncePerTableWithoutARecord(t *testing.T) {
+	calls := 0
+	forTable := func(ctx *filament.Context) bool {
+		calls++
+		if ctx.ColumnRecord().Key != nil {
+			t.Error("got a record in a table-wide column setting, want none")
+		}
+
+		return ctx.Table().GetKey() == "table"
+	}
+	table := tables.NewTable().Columns(
+		tables.NewTextColumn("total").
+			Alignment(func(ctx *filament.Context) (filament.Alignment, error) {
+				if forTable(ctx) {
+					return filament.AlignmentEnd, nil
+				}
+
+				return filament.AlignmentStart, nil
+			}).
+			VerticalAlignment(func(ctx *filament.Context) (filament.VerticalAlignment, error) {
+				forTable(ctx)
+
+				return filament.VerticalAlignmentEnd, nil
+			}).
+			Width(func(ctx *filament.Context) (int, error) { forTable(ctx); return 80, nil }).
+			Grow(true).
+			HeaderTooltip(func(ctx *filament.Context) (string, error) { forTable(ctx); return "About total", nil }),
+		tables.NewTextColumn("status").AlignCenter().AlignStart().VerticallyAlignEnd().VerticallyAlignCenter().
+			Width(120).Width("").
+			Grow(func(ctx *filament.Context) (bool, error) { return forTable(ctx), nil }),
+		tables.NewColumnGroup("Amounts", tables.NewTextColumn("tax").AlignEnd().AlignStart()).
+			Label(func(ctx *filament.Context) (string, error) { forTable(ctx); return "1 amounts", nil }).
+			Alignment(func(ctx *filament.Context) (filament.Alignment, error) {
+				if forTable(ctx) {
+					return filament.AlignmentEnd, nil
+				}
+
+				return filament.AlignmentStart, nil
+			}),
+	).Records(func(*filament.Context, filament.ListOptions) ([]filament.Record, error) {
+		return []filament.Record{
+			{Key: "a", Attributes: map[string]any{"total": 5, "status": "paid", "tax": 1}},
+			{Key: "b", Attributes: map[string]any{"total": 7, "status": "open", "tax": 2}},
+		}, nil
+	})
+
+	newPage(t, table).PostJSON(methodsURL, call("table", "getRecords", nil, nil)).AssertOK().
+		AssertJSONPath("result.columns", []map[string]any{
+			{"name": "total", "label": "Total", "sortable": false, "alignment": "end", "verticalAlignment": "end", "width": "80px", "headerTooltip": "About total"},
+			{"name": "status", "label": "Status", "sortable": false, "grow": true},
+			{"name": "tax", "label": "Tax", "sortable": false, "group": 0},
+		}).
+		AssertJSONPath("result.columnGroups", []map[string]any{{"label": "1 amounts", "alignment": "end"}})
+
+	if calls != 7 {
+		t.Errorf("got %d table-wide column callbacks, want 7", calls)
+	}
+}
+
+func TestTableListsTheColumnsOfAGroupWithoutItsHeadingInAColumnsLayout(t *testing.T) {
+	table := tables.NewTable().Columns(
+		tables.NewStack(tables.NewTextColumn("number")),
+		tables.NewColumnGroup("Amounts", tables.NewTextColumn("total").AlignEnd()),
+	).Records(func(*filament.Context, filament.ListOptions) ([]filament.Record, error) {
+		return []filament.Record{{Key: "a", Attributes: map[string]any{"number": "A-1", "total": 5}}}, nil
+	})
+
+	newPage(t, table).PostJSON(methodsURL, call("table", "getRecords", nil, nil)).AssertOK().
+		AssertJSONPath("result.columns.1", map[string]any{"name": "total", "label": "Total", "sortable": false}).
+		AssertJSONMissingPath("result.columnGroups").
+		AssertJSONPath("result.records.0.layout.1", map[string]any{"name": "total"})
+}

@@ -12289,6 +12289,10 @@
                                             },
                                             "visible": {
                                                 "type": "boolean"
+                                            },
+                                            "group": {
+                                                "type": "integer",
+                                                "description": "The column's index in `columnGroups`."
                                             }
                                         },
                                         "required": [
@@ -12298,7 +12302,8 @@
                                             "visible"
                                         ],
                                         "additionalProperties": false
-                                    }
+                                    },
+                                    "description": "A group's columns are adjacent, in the group's order."
                                 },
                                 "reorderable": {
                                     "type": "boolean"
@@ -12348,6 +12353,34 @@
                                     "individuallySearchable": {
                                         "type": "boolean"
                                     },
+                                    "alignment": {
+                                        "$ref": "#/definitions/Alignment",
+                                        "description": "Applies to the heading and every cell. Omitted for `start`."
+                                    },
+                                    "verticalAlignment": {
+                                        "$ref": "#/definitions/VerticalAlignment",
+                                        "description": "Applies to every cell. Omitted for `center`."
+                                    },
+                                    "width": {
+                                        "type": "string",
+                                        "description": "A CSS length for the heading."
+                                    },
+                                    "grow": {
+                                        "type": "boolean",
+                                        "const": true,
+                                        "description": "Takes the table's spare width. Never sent with `width`."
+                                    },
+                                    "wrapHeader": {
+                                        "type": "boolean",
+                                        "const": true
+                                    },
+                                    "headerTooltip": {
+                                        "type": "string"
+                                    },
+                                    "group": {
+                                        "type": "integer",
+                                        "description": "The column's index in `columnGroups`. A group's shown columns are adjacent."
+                                    },
                                     "visibleFrom": {
                                         "type": "string",
                                         "enum": [
@@ -12377,6 +12410,30 @@
                                     "sortable"
                                 ]
                             }
+                        },
+                        "columnGroups": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "label": {
+                                        "type": "string"
+                                    },
+                                    "alignment": {
+                                        "$ref": "#/definitions/Alignment",
+                                        "description": "Omitted for `start`."
+                                    },
+                                    "wrapHeader": {
+                                        "type": "boolean",
+                                        "const": true
+                                    }
+                                },
+                                "required": [
+                                    "label"
+                                ],
+                                "additionalProperties": false
+                            },
+                            "description": "Headings shared by adjacent columns, referenced by `columns[].group` and `columnManager.columns[].group`."
                         },
                         "searchable": {
                             "type": "boolean"
@@ -12935,6 +12992,10 @@
                                             },
                                             "visible": {
                                                 "type": "boolean"
+                                            },
+                                            "group": {
+                                                "type": "integer",
+                                                "description": "The column's index in `columnGroups`."
                                             }
                                         },
                                         "required": [
@@ -12944,7 +13005,8 @@
                                             "visible"
                                         ],
                                         "additionalProperties": false
-                                    }
+                                    },
+                                    "description": "A group's columns are adjacent, in the group's order."
                                 },
                                 "reorderable": {
                                     "type": "boolean"
@@ -12994,6 +13056,34 @@
                                     "individuallySearchable": {
                                         "type": "boolean"
                                     },
+                                    "alignment": {
+                                        "$ref": "#/definitions/Alignment",
+                                        "description": "Applies to the heading and every cell. Omitted for `start`."
+                                    },
+                                    "verticalAlignment": {
+                                        "$ref": "#/definitions/VerticalAlignment",
+                                        "description": "Applies to every cell. Omitted for `center`."
+                                    },
+                                    "width": {
+                                        "type": "string",
+                                        "description": "A CSS length for the heading."
+                                    },
+                                    "grow": {
+                                        "type": "boolean",
+                                        "const": true,
+                                        "description": "Takes the table's spare width. Never sent with `width`."
+                                    },
+                                    "wrapHeader": {
+                                        "type": "boolean",
+                                        "const": true
+                                    },
+                                    "headerTooltip": {
+                                        "type": "string"
+                                    },
+                                    "group": {
+                                        "type": "integer",
+                                        "description": "The column's index in `columnGroups`. A group's shown columns are adjacent."
+                                    },
                                     "visibleFrom": {
                                         "type": "string",
                                         "enum": [
@@ -13023,6 +13113,30 @@
                                     "sortable"
                                 ]
                             }
+                        },
+                        "columnGroups": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "label": {
+                                        "type": "string"
+                                    },
+                                    "alignment": {
+                                        "$ref": "#/definitions/Alignment",
+                                        "description": "Omitted for `start`."
+                                    },
+                                    "wrapHeader": {
+                                        "type": "boolean",
+                                        "const": true
+                                    }
+                                },
+                                "required": [
+                                    "label"
+                                ],
+                                "additionalProperties": false
+                            },
+                            "description": "Headings shared by adjacent columns, referenced by `columns[].group` and `columnManager.columns[].group`."
                         },
                         "searchable": {
                             "type": "boolean"
@@ -13581,6 +13695,10 @@
                                             },
                                             "visible": {
                                                 "type": "boolean"
+                                            },
+                                            "group": {
+                                                "type": "integer",
+                                                "description": "The column's index in `columnGroups`."
                                             }
                                         },
                                         "required": [
@@ -13590,7 +13708,8 @@
                                             "visible"
                                         ],
                                         "additionalProperties": false
-                                    }
+                                    },
+                                    "description": "A group's columns are adjacent, in the group's order."
                                 },
                                 "reorderable": {
                                     "type": "boolean"
@@ -13640,6 +13759,34 @@
                                     "individuallySearchable": {
                                         "type": "boolean"
                                     },
+                                    "alignment": {
+                                        "$ref": "#/definitions/Alignment",
+                                        "description": "Applies to the heading and every cell. Omitted for `start`."
+                                    },
+                                    "verticalAlignment": {
+                                        "$ref": "#/definitions/VerticalAlignment",
+                                        "description": "Applies to every cell. Omitted for `center`."
+                                    },
+                                    "width": {
+                                        "type": "string",
+                                        "description": "A CSS length for the heading."
+                                    },
+                                    "grow": {
+                                        "type": "boolean",
+                                        "const": true,
+                                        "description": "Takes the table's spare width. Never sent with `width`."
+                                    },
+                                    "wrapHeader": {
+                                        "type": "boolean",
+                                        "const": true
+                                    },
+                                    "headerTooltip": {
+                                        "type": "string"
+                                    },
+                                    "group": {
+                                        "type": "integer",
+                                        "description": "The column's index in `columnGroups`. A group's shown columns are adjacent."
+                                    },
                                     "visibleFrom": {
                                         "type": "string",
                                         "enum": [
@@ -13669,6 +13816,30 @@
                                     "sortable"
                                 ]
                             }
+                        },
+                        "columnGroups": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "label": {
+                                        "type": "string"
+                                    },
+                                    "alignment": {
+                                        "$ref": "#/definitions/Alignment",
+                                        "description": "Omitted for `start`."
+                                    },
+                                    "wrapHeader": {
+                                        "type": "boolean",
+                                        "const": true
+                                    }
+                                },
+                                "required": [
+                                    "label"
+                                ],
+                                "additionalProperties": false
+                            },
+                            "description": "Headings shared by adjacent columns, referenced by `columns[].group` and `columnManager.columns[].group`."
                         },
                         "searchable": {
                             "type": "boolean"

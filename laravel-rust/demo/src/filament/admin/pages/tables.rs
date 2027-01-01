@@ -6,7 +6,7 @@ use filament::query_builder::TextConstraint;
 use filament::resources::filters::{QueryBuilder, SelectFilter};
 use filament::resources::{AttributeName, Record, Resource};
 use filament::schemas::{Method, Section, Text};
-use filament::tables::{Column, Direction, ListOptions, Table, TextColumn};
+use filament::tables::{Column, ColumnGroup, Direction, ListOptions, Table, TextColumn};
 use filament::{Context, Page};
 use laravel::OrAbort;
 use laravel::pagination::Paginator;
@@ -95,6 +95,41 @@ pub fn page(projects: &Resource<Project, Session>) -> Page {
             .record_url(|_, record: Record<String>| async move {
                 Ok(format!("/admin/tables?project={}", record.key))
             }),
+        Section::new("Invoices")
+            .contained(false)
+            .schema([Table::new()
+                .key("invoices")
+                .columns((
+                    TextColumn::new("number"),
+                    TextColumn::new("status").badge(true).width("1%"),
+                    ColumnGroup::new("Amounts")
+                        .columns([
+                            TextColumn::new("subtotal").money("EUR").align_end(),
+                            TextColumn::new("tax")
+                                .money("EUR")
+                                .align_end()
+                                .toggleable(true),
+                            TextColumn::new("total").money("EUR").align_end(),
+                        ])
+                        .align_center(),
+                    TextColumn::new("risk")
+                        .label("Risk score")
+                        .align_center()
+                        .wrap_header(true)
+                        .header_tooltip("From 0 (safe) to 100 (likely to default)"),
+                    TextColumn::new("notes").grow(true).wrap(true),
+                ))
+                .reorderable_columns(true)
+                .records(|_, _| async {
+                    let invoices = [
+                        ("inv-1", json!({"number": "INV-1001", "status": "Paid", "subtotal": 1200, "tax": 240, "total": 1440, "risk": 4, "notes": "Annual licence renewal"})),
+                        ("inv-2", json!({"number": "INV-1002", "status": "Overdue", "subtotal": 80.5, "tax": 16.1, "total": 96.6, "risk": 71, "notes": "Second reminder sent; the customer asked to pay in two instalments"})),
+                        ("inv-3", json!({"number": "INV-1003", "status": "Draft", "subtotal": 15000, "tax": 3000, "total": 18000, "risk": 22, "notes": null})),
+                    ];
+                    Ok(Vec::from(invoices.map(|(key, attributes)| {
+                        Record::new(key.to_owned(), attributes.as_object().cloned().unwrap_or_default())
+                    })))
+                })]),
         Section::new("Your saved project")
             .contained(false)
             .schema([projects.get_table_for_list_from_extension("saved")]),

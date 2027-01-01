@@ -855,6 +855,155 @@ export const TextFormattingArabic: Story = {
     ),
 }
 
+const amounts = [
+    { key: 'INV-1001', status: 'Paid', subtotal: 1200, tax: 240, risk: 4 },
+    { key: 'INV-1002', status: 'Overdue', subtotal: 80.5, tax: 16.1, risk: 71 },
+    { key: 'INV-1003', status: 'Draft', subtotal: 15000, tax: 3000, risk: 22 },
+]
+
+/** Alignment, widths, a wrapped heading with a tooltip, and a column group the column manager moves as one. */
+function amountsTable(arabic = false): TableProps {
+    const money = (value: number) =>
+        component('text-column', {
+            state: value.toFixed(2),
+            numberLocale: arabic ? 'ar' : 'en',
+            currency: 'EUR',
+        })
+    const columns: TableProps['columns'] = [
+        { name: 'number', label: arabic ? 'الرقم' : 'Number', sortable: true },
+        {
+            name: 'status',
+            label: arabic ? 'الحالة' : 'Status',
+            sortable: false,
+            width: '1%',
+        },
+        {
+            name: 'subtotal',
+            label: arabic ? 'المجموع الفرعي' : 'Subtotal',
+            sortable: true,
+            alignment: 'end',
+            group: 0,
+        },
+        {
+            name: 'tax',
+            label: arabic ? 'الضريبة' : 'Tax',
+            sortable: false,
+            alignment: 'end',
+            group: 0,
+        },
+        {
+            name: 'total',
+            label: arabic ? 'الإجمالي' : 'Total',
+            sortable: false,
+            alignment: 'end',
+            group: 0,
+        },
+        {
+            name: 'risk',
+            label: arabic ? 'درجة المخاطر' : 'Risk score',
+            sortable: false,
+            alignment: 'center',
+            verticalAlignment: 'start',
+            wrapHeader: true,
+            headerTooltip: arabic
+                ? 'من 0 (آمن) إلى 100 (تعثر محتمل)'
+                : 'From 0 (safe) to 100 (likely to default)',
+        },
+        {
+            name: 'notes',
+            label: arabic ? 'ملاحظات' : 'Notes',
+            sortable: false,
+            grow: true,
+        },
+    ]
+
+    return {
+        ...firstPage,
+        columns,
+        columnGroups: [
+            { label: arabic ? 'المبالغ' : 'Amounts', alignment: 'center' },
+        ],
+        columnManager: {
+            columns: columns.map(({ name, label, group }) => ({
+                name,
+                label,
+                toggleable: name === 'tax' || name === 'notes',
+                visible: true,
+                ...(group === undefined ? {} : { group }),
+            })),
+            reorderable: true,
+            reordered: false,
+            deferred: true,
+            persists: true,
+        },
+        records: amounts.map((invoice) => ({
+            key: invoice.key,
+            cells: [
+                component('text-column', { state: invoice.key }),
+                component('text-column', {
+                    state: invoice.status,
+                    badge: true,
+                }),
+                money(invoice.subtotal),
+                money(invoice.tax),
+                money(invoice.subtotal + invoice.tax),
+                component('text-column', { state: invoice.risk }),
+                component('text-column', {
+                    state:
+                        invoice.risk > 50
+                            ? arabic
+                                ? 'أُرسل تذكير ثانٍ، وطلب العميل الدفع على قسطين'
+                                : 'Second reminder sent; the customer asked to pay in two instalments'
+                            : null,
+                    wrap: true,
+                }),
+            ],
+        })),
+        filters: [],
+        paginationPageOptions: [],
+        hasRecordUrl: false,
+        total: amounts.length,
+    }
+}
+
+export const ColumnGroups: Story = {
+    parameters: { server: (() => ({ result: amountsTable() })) as Server },
+    render: () => <SchemaStory wide schema={[table(amountsTable())]} />,
+}
+
+export const ColumnGroupsArabic: Story = {
+    globals: { direction: 'rtl' },
+    parameters: { server: (() => ({ result: amountsTable(true) })) as Server },
+    render: () => (
+        <TranslationProvider
+            locale="ar"
+            translations={{
+                'filament-tables::table.actions.column_manager.label':
+                    'الأعمدة',
+                'filament-tables::table.column_manager.heading': 'الأعمدة',
+                'filament-tables::table.column_manager.actions.apply.label':
+                    'تطبيق الأعمدة',
+                'filament-tables::table.column_manager.actions.reset.label':
+                    'إعادة تعيين',
+                'filament-tables::table.column_manager.actions.move_down.label':
+                    'تحريك :column لأسفل',
+                'filament-tables::table.column_manager.actions.move_up.label':
+                    'تحريك :column لأعلى',
+                'filament-tables::table.column_manager.position':
+                    'الموضع :position من :count.',
+                'filament-tables::table.column_manager.position_in_group':
+                    'الموضع :position من :count في :group.',
+                'filament-tables::table.column_manager.reordered_deferred':
+                    'تم نقل :column إلى الموضع :position من :count. طبّق الأعمدة لحفظ تغييراتك.',
+                'filament-tables::table.column_manager.reordered_in_group_deferred':
+                    'تم نقل :column إلى الموضع :position من :count في :group. طبّق الأعمدة لحفظ تغييراتك.',
+            }}
+        >
+            <SchemaStory wide schema={[table(amountsTable(true))]} />
+        </TranslationProvider>
+    ),
+}
+
 export const ActionsBeforeColumns: Story = {
     parameters: {
         server: ((request) => ({

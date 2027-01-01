@@ -1773,11 +1773,17 @@ export type TableProps = Pagination & {
         hasBadge?: boolean
     }[]
     columnManager?: {
+        /** A group's columns are adjacent, in the group's order. */
         columns: {
             name: string
             label: string
             toggleable: boolean
             visible: boolean
+            /**
+             * The column's index in `columnGroups`.
+             * @asType integer
+             */
+            group?: number
         }[]
         reorderable: boolean
         reordered: boolean
@@ -1791,7 +1797,29 @@ export type TableProps = Pagination & {
         label: string
         sortable: boolean
         individuallySearchable?: boolean
+        /** Applies to the heading and every cell. Omitted for `start`. */
+        alignment?: Alignment
+        /** Applies to every cell. Omitted for `center`. */
+        verticalAlignment?: VerticalAlignment
+        /** A CSS length for the heading. */
+        width?: string
+        /** Takes the table's spare width. Never sent with `width`. */
+        grow?: true
+        wrapHeader?: true
+        headerTooltip?: string
+        /**
+         * The column's index in `columnGroups`. A group's shown columns are adjacent.
+         * @asType integer
+         */
+        group?: number
     })[]
+    /** Headings shared by adjacent columns, referenced by `columns[].group` and `columnManager.columns[].group`. */
+    columnGroups?: {
+        label: string
+        /** Omitted for `start`. */
+        alignment?: Alignment
+        wrapHeader?: true
+    }[]
     searchable?: boolean
     searchPlaceholder?: string
     /** @asType integer */
