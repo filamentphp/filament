@@ -23,6 +23,17 @@ function suppliedAtRuntime(file, name) {
     if (name === '--fi-modal-header-height') return file === 'rich-editor.css'
     if (name === '--fi-textarea-rows') return file === 'textarea.css'
     if (name === '--fi-chart-color') return file === 'chart.css'
+    if (
+        [
+            '--color-picker-color',
+            '--color-area-background',
+            '--color-slider-background',
+        ].includes(name)
+    )
+        return file === 'color-picker.css'
+    // The text color dialog's options set their swatch colors inline.
+    if (['--color', '--dark-color'].includes(name))
+        return file === 'rich-editor.css'
     if (name === '--fi-callout-color')
         return ['callout.css', 'tokens.css'].includes(file)
     return /^--(anchor-width|available-height|available-width|transform-origin)$/.test(

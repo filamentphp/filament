@@ -50,7 +50,7 @@
 .fi-fo-color-picker-preview,
 .fi-fo-color-picker-preset-color,
 .fi-fo-color-picker-alpha-slider {
-    --fi-color-picker-checkerboard: repeating-conic-gradient(
+    --checkerboard: repeating-conic-gradient(
             oklch(0.87 0 0) 0 25%,
             oklch(1 0 0) 0 50%
         )
@@ -62,7 +62,7 @@
 
     background:
         linear-gradient(var(--color-picker-color), var(--color-picker-color)),
-        var(--fi-color-picker-checkerboard);
+        var(--checkerboard);
     box-shadow: inset 0 0 0 var(--fi-border-width) var(--fi-surface-ring-color);
 
     &[data-empty] {
@@ -105,7 +105,7 @@
 
     & .fi-fo-color-picker-alpha-slider {
         background:
-            var(--color-slider-background), var(--fi-color-picker-checkerboard);
+            var(--color-slider-background), var(--checkerboard);
     }
 
     & .fi-fo-color-picker-thumb {
@@ -154,7 +154,7 @@
                 var(--color-picker-color),
                 var(--color-picker-color)
             ),
-            var(--fi-color-picker-checkerboard);
+            var(--checkerboard);
         outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
 
         &[data-selected] {
