@@ -299,10 +299,13 @@ func TestWorkspaceProjectsSaveCheckedLabelsAndTemplatesButNeverTheUrgentLabel(t 
 		AssertProp("page.schema.0.schema.0.props.state.labels", []string{"bug", "design"}).
 		AssertProp("page.schema.0.schema.0.props.state.templates", []string{fmt.Sprint(template.ID)})
 	client.AssertDatabaseHas("project_project_template", db.Values{"project_template_id": template.ID})
+}
 
+func TestWorkspaceProjectLabelsAndTemplatesUseArabicTranslations(t *testing.T) {
 	arabic := tests.New(t, laraveltest.Env(map[string]string{"APP_LOCALE": "ar"}))
 	arabic.Seed("admin")
 	arabic.Post("/workspace/login", url.Values{"email": {"admin@example.com"}, "password": {"password"}}).AssertAuthenticated()
+	const fields = "page.schema.0.schema.0.schema."
 	arabic.Get("/workspace/north/projects").AssertOK().
 		AssertProp(fields+"2.props.label", "التصنيفات").
 		AssertProp(fields+"2.props.options.0.label", "خلل").

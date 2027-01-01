@@ -161,7 +161,7 @@ func TestRegistrationAndSignedVerificationReturnToTheWorkspace(t *testing.T) {
 	client.Get(link.RequestURI() + "&extra=1").AssertForbidden()
 	client.Get(link.RequestURI()).AssertRedirect("/account/dashboard?project=harbour").AssertInertia("filament/Page")
 	client.Get("/account/dashboard").Reload().AssertJSONPath("encryptHistory", true)
-	client.Get("/app/dashboard").Reload().AssertOK().AssertJSONMissingPath("encryptHistory")
+	client.Get("/app/dashboard").Reload().AssertOK().AssertJSONPath("encryptHistory", true)
 	client.Get("/admin/dashboard").AssertForbidden()
 	client.PostJSON("/admin/projects", nil).AssertForbidden()
 	client.Post("/account/logout", nil).AssertRedirect("/account/login").AssertGuest()
