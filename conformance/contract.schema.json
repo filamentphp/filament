@@ -1350,7 +1350,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -1436,7 +1436,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -1522,7 +1522,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -1608,7 +1608,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -1694,7 +1694,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -1780,7 +1780,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -1866,7 +1866,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -1952,7 +1952,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -2038,7 +2038,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -2124,7 +2124,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -2210,7 +2210,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -2296,7 +2296,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -2382,7 +2382,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -2468,7 +2468,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -2554,7 +2554,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -2640,7 +2640,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -2726,7 +2726,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -2812,7 +2812,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -2898,7 +2898,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -2984,7 +2984,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -3070,7 +3070,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -3156,7 +3156,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -3253,7 +3253,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -3339,7 +3339,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -3425,7 +3425,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -3517,7 +3517,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -3603,7 +3603,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -3689,7 +3689,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -3775,7 +3775,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -3875,7 +3875,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -3961,7 +3961,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -4047,7 +4047,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -4133,7 +4133,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -4219,7 +4219,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -4308,7 +4308,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -4394,7 +4394,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -4480,7 +4480,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -4566,7 +4566,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -4655,7 +4655,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -4744,7 +4744,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -4833,7 +4833,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -4922,7 +4922,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -5011,7 +5011,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -5100,7 +5100,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -5189,7 +5189,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -5275,7 +5275,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -5364,7 +5364,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -5453,7 +5453,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -5542,7 +5542,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -5631,7 +5631,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -5720,7 +5720,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -5806,7 +5806,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -5892,7 +5892,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -5978,7 +5978,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -6064,7 +6064,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -6150,7 +6150,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -6236,7 +6236,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -6322,7 +6322,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -6408,7 +6408,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -6494,7 +6494,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -6580,7 +6580,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -6666,7 +6666,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -6752,7 +6752,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -6838,7 +6838,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -6924,7 +6924,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -7010,7 +7010,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -7096,7 +7096,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -7182,7 +7182,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -7268,7 +7268,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -7354,7 +7354,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -7440,7 +7440,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -7526,7 +7526,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -7612,7 +7612,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -7698,7 +7698,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -7784,7 +7784,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -7870,7 +7870,7 @@
                             "items": {
                                 "type": "string"
                             },
-                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -20500,7 +20500,7 @@
                 },
                 "methodsUrl": {
                     "type": "string",
-                    "description": "The URL that runs a component's method from a POST whose JSON body holds `component` (its absolute key, such as `settings.city`), `method`, `arguments`, and the `state` of the form around it by state path, and that responds with a  {@link  MethodResponse } . A component's own methods only read, except writing methods such as a repeater's `add`, which the form sends in turn with its own. A form's `afterStateUpdated` and `submit` methods, and writing methods, send the user's changes: their body also holds the state paths of the fields `updated` since the server last saw them, in the order of their last change, and the `old` value of each. The server runs the hooks of those that have any. Uploads POST to this same URL with `X-Filament-Upload`, the component key and current state. They don't submit changes or run update hooks."
+                    "description": "The URL that runs a component's method from a POST whose JSON body holds `component` (its absolute key, such as `settings.city`), `method`, `arguments`, and the `state` of the form around it by state path, and that responds with a  {@link  MethodResponse } . A component's own methods only read, except writing methods such as a repeater's `add`, which the form sends in turn with its own. A form's `afterStateUpdated` and `submit` methods, and writing methods, send the user's changes: their body also holds the state paths of the fields `updated` since the server last saw them, in the order of their last change, and the `old` value of each. The server runs the hooks of those that have any. Every body also holds `pageTables`, the applied `tab`, `filters`, `search` and `columnSearches` of each table in the page's own schema, by its absolute key. Uploads POST to this same URL with `X-Filament-Upload`, the component key and current state. They don't submit changes or run update hooks."
                 },
                 "errorNotifications": {
                     "type": "object",

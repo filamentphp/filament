@@ -634,6 +634,40 @@ pub(crate) struct Tree {
     /// What each `hidden()` closure returned for `values`, by entry, so working out the
     /// withheld paths doesn't run them again.
     hidden_by_closure: HashMap<usize, bool>,
+    /// The tables in the page's own schema, which its components' callbacks can read.
+    #[cfg(feature = "database")]
+    page_tables: Option<Arc<PageTables>>,
+}
+
+/// The tables in the page's own schema, outside forms, modals and other tables.
+#[cfg(feature = "database")]
+#[derive(Debug)]
+pub(crate) struct PageTables(pub(crate) Vec<PageTable>);
+
+#[cfg(feature = "database")]
+#[derive(Debug)]
+pub(crate) struct PageTable {
+    /// The table's absolute key.
+    pub(crate) key: String,
+    pub(crate) table: Arc<dyn crate::tables::ActionTable>,
+    /// The context the table reads its records with.
+    pub(crate) context: Context,
+    pub(crate) hidden: bool,
+    /// The table and the components around it, which can't read it.
+    pub(crate) containers: Vec<usize>,
+}
+
+/// The page tables a component's callbacks can read.
+#[cfg(feature = "database")]
+#[derive(Clone, Debug, Default)]
+pub(crate) enum PageTableReader {
+    /// Outside a page, or on a page without tables.
+    #[default]
+    None,
+    /// Inside a form or a modal.
+    Refused,
+    /// The component at the index in the page's tree.
+    Page(Arc<PageTables>, usize),
 }
 
 impl Tree {
@@ -719,6 +753,16 @@ impl Tree {
             Some((action, group)) => context.with_default_triggers(action.clone(), group.clone()),
             None => context.without_default_triggers(),
         };
+        #[cfg(feature = "database")]
+        {
+            context.page_table_reader = if context.form_key.is_some() || context.is_mounted() {
+                PageTableReader::Refused
+            } else if let Some(tables) = &self.page_tables {
+                PageTableReader::Page(Arc::clone(tables), index)
+            } else {
+                PageTableReader::None
+            };
+        }
         context.in_menu((entry.parent.is_none() && context.in_menu) || self.in_menu(index))
     }
 
@@ -1982,6 +2026,49 @@ impl Tree {
         Ok(node)
     }
 
+    /// Finds the tables in the page's own schema, outside forms and other tables. Forms and
+    /// modals resolve their own trees, whose tables aren't the page's.
+    #[cfg(feature = "database")]
+    async fn with_page_tables(mut self, mode: Mode<'_>) -> laravel::Result<Self> {
+        let Mode::Live { context, state, .. } = mode else {
+            return Ok(self);
+        };
+        if context.form_key.is_some() || context.is_mounted() {
+            return Ok(self);
+        }
+        let is_table = |index: usize| {
+            matches!(self.entries[index].component.as_ref().map(|component| &*component.0),
+                Some(Inner::Node(node)) if node.table.is_some())
+        };
+        let mut tables = Vec::new();
+        for (index, entry) in self.entries.iter().enumerate() {
+            let Some(Inner::Node(node)) = entry.component.as_ref().map(|component| &*component.0)
+            else {
+                continue;
+            };
+            let (Some(key), Some(owner)) = (&entry.key, &node.table) else {
+                continue;
+            };
+            let mut containers = self.ancestors(index);
+            if containers
+                .iter()
+                .any(|&ancestor| is_table(ancestor) || self.entries[ancestor].form().is_some())
+            {
+                continue;
+            }
+            containers.push(index);
+            tables.push(PageTable {
+                key: key.clone(),
+                table: Arc::clone(owner),
+                context: self.at(context, index),
+                hidden: self.hidden_disabled(index, context, state).await?.0,
+                containers,
+            });
+        }
+        self.page_tables = (!tables.is_empty()).then(|| Arc::new(PageTables(tables)));
+        Ok(self)
+    }
+
     /// Renders a deferred component, or with `components` and `group` arguments, the members
     /// of a lazy-loaded state group, which return in the order of their keys.
     pub(crate) fn load<'f>(
@@ -2729,6 +2816,10 @@ impl Tree {
         if let NodeProps::Invalid(error) = &node.props {
             return Err(laravel::Error::msg(*error));
         }
+        #[cfg(feature = "database")]
+        {
+            at.can_read_page_table = true;
+        }
         let entry = &self.entries[index];
         let children = if slots_only {
             &entry.children[..node.slots.len()]
@@ -3000,6 +3091,13 @@ pub(crate) async fn root(schema: &Schema, context: &Context) -> laravel::Result<
 
 /// Resolves `children`, inside components whose absolute key has the levels `keys` and whose
 /// state path has the levels `state_path`.
+#[cfg_attr(
+    feature = "database",
+    expect(
+        clippy::too_many_lines,
+        reason = "a live page also finds its tables once the tree is complete"
+    )
+)]
 pub(crate) async fn resolve<'a>(
     children: impl Into<Children<'a>>,
     keys: &[String],
@@ -3103,6 +3201,8 @@ pub(crate) async fn resolve<'a>(
         paths: Arc::new(paths),
         items: Arc::new(items),
         hidden_by_closure,
+        #[cfg(feature = "database")]
+        page_tables: None,
     };
     for (index, entry) in tree.entries.iter().enumerate() {
         if matches!(entry.component.as_ref().map(|component| &*component.0), Some(Inner::Node(node)) if node.lazy_loaded.is_some())
@@ -3113,6 +3213,8 @@ pub(crate) async fn resolve<'a>(
             ));
         }
     }
+    #[cfg(feature = "database")]
+    let tree = boxed(|| tree.with_page_tables(mode)).await?;
     Ok(tree)
 }
 

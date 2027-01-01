@@ -830,28 +830,38 @@ class Table extends Component
             throw new LogicException('Bulk actions and list tabs require a table query.');
         }
 
-        if ($context->request->hasSession() && $this->persistsFiltersInSession($context)) {
-            $session = $context->request->session();
-            $key = $this->getTableSessionKey($context) . '.filters';
+        if (($filters = $this->getSessionFilters($context)) !== null) {
+            // Query builder rules need both the original JSON objects and the decoded arrays.
+            $restored = clone $context;
+            $restored->wireRequest = (object) ['arguments' => (object) ['filters' => (object) $filters]];
 
-            if (is_array($filters = $session->get($key))) {
-                // Query builder rules need both the original JSON objects and the decoded arrays.
-                $restored = clone $context;
-                $restored->wireRequest = (object) ['arguments' => (object) ['filters' => (object) $filters]];
-
-                try {
-                    return $this->read($restored, ['filters' => json_decode(json_encode($filters, JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR)]);
-                } catch (ValidationException $exception) {
-                    if (! array_all(array_keys($exception->errors()), static fn (string $field): bool => str_starts_with($field, 'arguments.filters'))) {
-                        throw $exception;
-                    }
-
-                    $session->forget($key);
+            try {
+                return $this->read($restored, ['filters' => json_decode(json_encode($filters, JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR)]);
+            } catch (ValidationException $exception) {
+                if (! self::rejectsOnlyFilters($exception)) {
+                    throw $exception;
                 }
+
+                $context->request->session()->forget($this->getTableSessionKey($context) . '.filters');
             }
         }
 
         return $this->read($context, []);
+    }
+
+    /** @return array<array-key, mixed> | null */
+    private function getSessionFilters(Context $context): ?array
+    {
+        $filters = $context->request->hasSession() && $this->persistsFiltersInSession($context)
+            ? $context->request->session()->get($this->getTableSessionKey($context) . '.filters')
+            : null;
+
+        return is_array($filters) ? $filters : null;
+    }
+
+    private static function rejectsOnlyFilters(ValidationException $exception): bool
+    {
+        return array_all(array_keys($exception->errors()), static fn (string $field): bool => str_starts_with($field, 'arguments.filters'));
     }
 
     /**
@@ -1467,6 +1477,65 @@ class Table extends Component
         }
 
         return new TableQuery($query, $selection, $registeredTable, $list, $listName, $activeTab, $selected ? $this->selectableRecord($context, $selection) : null, $manager);
+    }
+
+    /**
+     * @internal
+     *
+     * The query of the records the table lists for its tab, filters and searches in `$sent`, or for the filters it restores from the session without one. Errors are reported under `$field`.
+     *
+     * @return Builder<Model>
+     */
+    public function getPageQuery(Context $context, ?stdClass $sent, string $field): Builder
+    {
+        try {
+            if ($sent === null && ($filters = $this->getSessionFilters($context)) !== null) {
+                try {
+                    return $this->readPageQuery($context, (object) ['filters' => (object) $filters]);
+                } catch (ValidationException $exception) {
+                    // The table forgets filters that no longer validate, so read what it shows instead.
+                    if (! self::rejectsOnlyFilters($exception)) {
+                        throw $exception;
+                    }
+                }
+            }
+
+            return $this->readPageQuery($context, (object) array_intersect_key((array) ($sent ?? []), array_flip(['tab', 'filters', 'search', 'columnSearches'])));
+        } catch (ValidationException $exception) {
+            // The table reports errors in its own arguments, which this state replaces.
+            $errors = [];
+
+            foreach ($exception->errors() as $key => $messages) {
+                $errors[str_starts_with($key, 'arguments') ? $field . substr($key, strlen('arguments')) : $key] = $messages;
+            }
+
+            throw ValidationException::withMessages($errors);
+        }
+    }
+
+    /** @return Builder<Model> */
+    private function readPageQuery(Context $context, stdClass $wire): Builder
+    {
+        /** @var array<string, mixed> $state */
+        $state = json_decode(json_encode($wire, JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR);
+        $context = $context->forComponent($this)->withArguments($state);
+        // Query builder rules need the table's original JSON shapes.
+        $context->wireRequest = (object) ['arguments' => $wire];
+        [$filters, , , , , , $activeTab] = $this->selectionInput($context, $state);
+
+        try {
+            [$query, $selection] = $this->resolveQuery($context, $filters, null, 'asc', 1, null, $state, $this->tabs[$activeTab] ?? null);
+
+            if ($query === null) {
+                throw new LogicException('Page table queries require a model-backed table.');
+            }
+
+            $this->applyListFilters($query, $selection, true);
+        } catch (InvalidSelection $exception) {
+            throw ValidationException::withMessages(['arguments.' . $exception->field => $exception->getMessage()]);
+        }
+
+        return $query;
     }
 
     /** @return array{?\Filament\Resources\Resource, RecordList, Table, RecordList, (Closure(bool): Builder<Model>) | null} */

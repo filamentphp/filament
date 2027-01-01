@@ -66,6 +66,10 @@ Stat::new("Open projects", |context: Context| async move {
 
 To filter several stats by the same values, such as a date range on a dashboard, add [filters to the page](../panels/pages#filtering-the-pages-data) and read them with `context.page_filters()`. Each stat that reads them refreshes when they change.
 
+### Filtering stats with the page's table
+
+To show figures for the records a table on the page lists, such as above a resource's list, read [the page table's query](../resources/listing-records#showing-stats-for-the-listed-records).
+
 ## Formatting the value
 
 Use `numeric()` and `money()` to format a number in English, as on a [text entry](../infolists/text-entry#number-formatting). Add a unit with `prefix()` or `suffix()`. Zero is a value, so it keeps its format and unit:

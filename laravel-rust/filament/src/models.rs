@@ -12,6 +12,7 @@ use serde_json::Value;
 use crate::Context;
 use crate::panel::tenancy::Verified;
 use crate::resources::attribute_value;
+use crate::tree::PageTableReader;
 
 // Laravel implements `IntoKeys` for each concrete model key, not for `Model::Key`.
 pub(crate) struct PivotKeys<'a, N: Model>(pub(crate) &'a [N::Key]);
@@ -100,6 +101,85 @@ impl Context {
     ) -> laravel::Result<impl FnOnce(Builder<M>) -> Builder<M> + use<M>> {
         let ownership = TenantOwnership::<M>::for_model(self)?;
         Ok(move |query| TenantOwnership::scope(query, ownership))
+    }
+
+    /// Queries every record the page's table lists, on every page, with its active tab,
+    /// filters, searches, and resource access and tenant restrictions. The query isn't sorted.
+    ///
+    /// Only components outside forms and modals can read it, in content callbacks such as a
+    /// stat's value, description or chart, not schema or visibility callbacks.
+    ///
+    /// # Errors
+    /// Fails if the page has no table or several, if the table doesn't list `M` models, or if
+    /// the component can't read it. Returns a `404` while the table is hidden or for an unknown
+    /// tab, and a `422` for invalid filters or searches.
+    pub async fn page_table_query<M: Model>(&self) -> laravel::Result<Builder<M>> {
+        self.read_page_table(None).await
+    }
+
+    /// Like [`Context::page_table_query()`], for the table with the key `table` on a page with
+    /// several tables.
+    ///
+    /// # Errors
+    /// Fails as [`Context::page_table_query()`] does, or if the page has no table with the key.
+    pub async fn page_table_query_for<M: Model>(&self, table: &str) -> laravel::Result<Builder<M>> {
+        self.read_page_table(Some(table)).await
+    }
+
+    async fn read_page_table<M: Model>(&self, key: Option<&str>) -> laravel::Result<Builder<M>> {
+        let (tables, reader) = match &self.page_table_reader {
+            PageTableReader::Refused => {
+                return Err(laravel::Error::msg(
+                    "Only components outside forms and modals can read the page table.",
+                ));
+            }
+            PageTableReader::None => (&[][..], None),
+            PageTableReader::Page(tables, index) => (&tables.0[..], Some(*index)),
+        };
+        // Schema and visibility callbacks can run before the page's tables are discovered.
+        if !self.can_read_page_table {
+            return Err(laravel::Error::msg(
+                "Read the page table in a component's settings, such as a stat's value, description or chart, not in schema or visibility callbacks.",
+            ));
+        }
+        if self
+            .rendered_key
+            .as_deref()
+            .is_none_or(|key| key.trim().is_empty())
+        {
+            return Err(laravel::Error::msg(
+                "A component that reads the page table needs a key.",
+            ));
+        }
+        let mut matching = tables
+            .iter()
+            .filter(|table| key.is_none_or(|key| table.key == key));
+        let (Some(table), None) = (matching.next(), matching.next()) else {
+            return Err(laravel::Error::msg(match key {
+                None if tables.is_empty() => "The page has no table to read.".to_owned(),
+                None => {
+                    "The page has several tables. Pass the key of the table to read.".to_owned()
+                }
+                Some(key) => format!("The page has no table with the key [{key}]."),
+            }));
+        };
+        // Each refresh of the reader would render the table again with its initial state.
+        if reader.is_some_and(|index| table.containers.contains(&index)) {
+            return Err(laravel::Error::msg(
+                "The page table can't be read by the table or a component that contains it.",
+            ));
+        }
+        if table.hidden {
+            return Err(laravel::abort(404));
+        }
+        let input = self.read_page_state(&format!("pageTables.{}", table.key));
+        let query = table
+            .table
+            .page_query(&table.context, input, (TypeId::of::<M>(), M::META.name))
+            .await?;
+        Ok(*query
+            .downcast::<Builder<M>>()
+            .expect("`page_query()` checks the table's model"))
     }
 
     pub(crate) fn scope_query<M: Model>(&self, query: Builder<M>) -> laravel::Result<Builder<M>> {

@@ -28,6 +28,8 @@ use crate::subject::{Replacement, Scope};
 #[cfg(feature = "database")]
 use crate::tables::ActionTable;
 use crate::tables::{LayoutRow, RecordActionRequest, RowLoop, TableRequest};
+#[cfg(feature = "database")]
+use crate::tree::PageTableReader;
 use crate::tree::{Inherited, Memo, lock};
 use crate::upload::UploadTarget;
 
@@ -317,6 +319,12 @@ pub struct Context {
     pub(crate) default_triggers: Option<Arc<(Trigger, Trigger)>>,
     /// Whether an action or an action group is drawn in its group's dropdown menu.
     pub(crate) in_menu: bool,
+    /// The page tables the component's callbacks can read.
+    #[cfg(feature = "database")]
+    pub(crate) page_table_reader: PageTableReader,
+    /// Whether the component is resolving its content, rather than its schema or visibility.
+    #[cfg(feature = "database")]
+    pub(crate) can_read_page_table: bool,
 }
 
 /// The panel settings of a context outside any panel request.
@@ -462,6 +470,10 @@ impl Context {
             paths: None,
             default_triggers: None,
             in_menu: false,
+            #[cfg(feature = "database")]
+            page_table_reader: PageTableReader::None,
+            #[cfg(feature = "database")]
+            can_read_page_table: false,
         }
     }
 

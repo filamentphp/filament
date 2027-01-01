@@ -11,7 +11,7 @@ use filament::infolists::TextEntry;
 use filament::query_builder::{DateConstraint, TextConstraint};
 use filament::resources::filters::{Filter, QueryBuilder};
 use filament::resources::{Record, Resource};
-use filament::schemas::{Section, Timeline};
+use filament::schemas::{Breakpoint, Grid, Section, Stat, Timeline};
 use filament::tables::TextColumn;
 use filament::{Attribute, Attributes, Context, FontWeight, Page, Subject};
 use laravel::db::Builder;
@@ -232,7 +232,28 @@ pub fn resource_and_page() -> (Arc<Resource<Product, User>>, Page) {
                     .authorize_individual_records(|_: &User, product: &Product| product.stock == 0),
             ),
         ]);
-    let page = Page::new("products").content((table, Section::new(|context: Context| async move {
+    let stats = Grid::new().columns([(Breakpoint::Md, 3)]).schema([
+        Stat::new("Total products", |context: Context| async move {
+            context.page_table_query::<Product>().await?.count().await
+        }),
+        Stat::new("Units in stock", |context: Context| async move {
+            let stock = context
+                .page_table_query::<Product>()
+                .await?
+                .sum::<i64>(Product::stock)
+                .await?;
+            Ok(stock.unwrap_or_default())
+        }),
+        Stat::new("Average price", |context: Context| async move {
+            context
+                .page_table_query::<Product>()
+                .await?
+                .avg(Product::price)
+                .await
+        })
+        .money("GBP"),
+    ]);
+    let page = Page::new("products").content((stats, table, Section::new(|context: Context| async move {
         Ok(context.subject::<Product>()?.or_abort(404)?.name.clone())
     })
     .key("product")

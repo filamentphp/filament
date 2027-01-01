@@ -133,15 +133,20 @@ interface Selection {
     perPage: number
 }
 
-/** One page of projects, filtered, sorted and paginated as a backend would. */
-function page(selection: Selection, source = projects) {
-    const { status, name } = selection.filters ?? {}
-    const matching = source.filter(
+/** The projects that the applied filters match, in their original order. */
+function filtered(filters: Record<string, FormValue>, source = projects) {
+    const { status, name } = filters
+    return source.filter(
         (project) =>
             (!status || project.status === status) &&
             (typeof name !== 'string' ||
                 project.name.toLowerCase().includes(name.toLowerCase())),
     )
+}
+
+/** One page of projects, filtered, sorted and paginated as a backend would. */
+function page(selection: Selection, source = projects) {
+    const matching = filtered(selection.filters ?? {}, source)
     const sort = selection.sort as keyof Project | 'statusThenName' | null
     if (sort) {
         const value = (project: Project) =>
@@ -1169,6 +1174,83 @@ export const ListTabs: Story = {
     render: () => (
         <SchemaStory wide schema={[table(tabPage(firstPage, 'all'))]} />
     ),
+}
+
+/** Stats that read every project the table lists, as `getPageTableQuery()` does. */
+function listedStats(filters: Record<string, FormValue>): SchemaComponent[] {
+    const listed = filtered(filters)
+    const tasks = listed.reduce((total, project) => total + project.tasks, 0)
+    return [
+        ['Projects', String(listed.length)],
+        ['Open tasks', String(tasks)],
+        [
+            'Average open tasks',
+            listed.length ? (tasks / listed.length).toFixed(1) : null,
+        ],
+    ].map(([label, value]) =>
+        component(
+            'stat',
+            {
+                label: label!,
+                value,
+                prefix: null,
+                suffix: null,
+                placeholder: 'No data',
+                description: null,
+                descriptionIcon: null,
+                descriptionIconPosition: 'after',
+                descriptionColor: null,
+                chart: null,
+                chartColor: null,
+                url: null,
+                openUrlInNewTab: false,
+            },
+            {
+                key: `${label!.toLowerCase().replaceAll(' ', '-')}::stat`,
+                pageState: ['pageTables.projects'],
+            },
+        ),
+    )
+}
+
+const pageTableServer: Server = (request) => {
+    if (request.method === 'getRecords') return server(request)
+    if (request.method !== 'filament:refresh') return { result: null }
+    // The browser sends the table's applied state, never its rows.
+    const { pageTables } = request as typeof request & {
+        pageTables?: Record<string, { filters?: Record<string, FormValue> }>
+    }
+    const stats = listedStats(pageTables?.projects?.filters ?? {})
+    const requested = request.arguments.components as string[] | undefined
+    if (!requested)
+        return { result: stats.find(({ key }) => key === request.component) }
+    return {
+        result: requested.map((key) => ({
+            component: key,
+            status: 200,
+            result: stats.find((stat) => stat.key === key),
+        })),
+    }
+}
+
+const pageTableSchema = () => [
+    section({ contained: false }, listedStats({}), {
+        gridContainer: true,
+        schemaLayout: { columns: { '@md': 3 } },
+    }),
+    table(page(firstPage)),
+]
+
+/** Stats above the table follow its applied filters, but not its page, sort or unapplied filters. */
+export const PageTableStats: Story = {
+    parameters: { server: pageTableServer },
+    render: () => <SchemaStory wide schema={pageTableSchema()} />,
+}
+
+export const PageTableStatsRightToLeft: Story = {
+    globals: { direction: 'rtl' },
+    parameters: { server: pageTableServer },
+    render: () => <SchemaStory wide schema={pageTableSchema()} />,
 }
 
 function namedSortsPage(selection: Selection, source = projects) {

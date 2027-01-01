@@ -7,7 +7,11 @@ import {
     surfaceContent,
     surfaceField,
 } from './fixtures/repeater.mjs'
-import { checkAccessibility, schemaPage } from './schema-page.mjs'
+import {
+    checkAccessibility,
+    refreshResponse,
+    schemaPage,
+} from './schema-page.mjs'
 
 function record(key, name, status) {
     return {
@@ -5786,4 +5790,94 @@ test('a text column copies, describes and expands its values without opening the
     calls.length = 0
     await row.getByText('in 3 days').click()
     await expect.poll(() => calls).toContain('openRecord')
+})
+
+test('a stat follows the applied query of the page table and its refresh keeps the sort and filter drafts', async (context) => {
+    const stat = (value) => ({
+        type: 'stat',
+        key: 'projects::stat',
+        props: {
+            label: 'Projects',
+            value,
+            prefix: null,
+            suffix: null,
+            placeholder: null,
+            description: null,
+            descriptionIcon: null,
+            descriptionIconPosition: 'after',
+            descriptionColor: null,
+            chart: null,
+            chartColor: null,
+            url: null,
+            openUrlInNewTab: false,
+        },
+        pageState: ['pageTables.projects'],
+    })
+    const props = { ...table.props, searchable: true }
+    const refreshes = []
+    const reads = []
+    const page = await schemaPage(
+        context,
+        [stat('All'), { ...table, props }],
+        (request) => {
+            if (request.method === 'filament:refresh') {
+                const { filters, search } = request.pageTables.projects
+                refreshes.push(request.pageTables)
+                return refreshResponse(request, () =>
+                    stat(
+                        search
+                            ? `Search ${search}`
+                            : `Status ${filters.status ?? 'any'}`,
+                    ),
+                )
+            }
+            const { page, sort, direction, search, filters } = request.arguments
+            reads.push(request.arguments)
+            return {
+                result: {
+                    ...props,
+                    page,
+                    sort,
+                    direction,
+                    search,
+                    appliedFilters: filters,
+                },
+            }
+        },
+    )
+    const value = page.locator('.fi-wi-stats-overview-stat-value')
+    const filters = page.getByRole('button', { name: /^Filters\b/ })
+    const name = page.getByRole('textbox', { name: 'Project name' })
+    await expect(value).toHaveText('All')
+
+    await page.getByRole('button', { name: 'Name', exact: true }).click()
+    await expect.poll(() => reads.length).toBe(1)
+    await page.getByRole('button', { name: 'Next' }).click()
+    await expect.poll(() => reads.length).toBe(2)
+    await filters.click()
+    await name.fill('Unfinished')
+    await page.keyboard.press('Escape')
+    expect(refreshes).toEqual([])
+
+    const search = page.getByRole('searchbox')
+    await search.fill('Oak')
+    await search.press('Enter')
+    await expect(value).toHaveText('Search Oak')
+    expect(refreshes).toEqual([{ projects: { filters: {}, search: 'Oak' } }])
+    expect(reads.at(-1)).toMatchObject({ search: 'Oak', sort: 'name' })
+    await filters.click()
+    await expect(name).toHaveValue('Unfinished')
+    await page.keyboard.press('Escape')
+
+    await search.fill('')
+    await search.press('Enter')
+    await expect(value).toHaveText('Status any')
+    await filters.click()
+    await page.getByRole('combobox', { name: 'Status' }).selectOption('closed')
+    await page.getByRole('button', { name: 'Apply' }).click()
+    await expect(value).toHaveText('Status closed')
+    expect(refreshes.at(-1)).toEqual({
+        projects: { filters: { status: 'closed', name: 'Unfinished' } },
+    })
+    expect(refreshes).toHaveLength(3)
 })

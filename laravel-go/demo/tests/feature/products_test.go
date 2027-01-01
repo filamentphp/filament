@@ -31,7 +31,7 @@ func TestGlobalSearchOpensTheSelectedProduct(t *testing.T) {
 			} `json:"results"`
 		} `json:"result"`
 	}]().Result[0].Results[1].URL
-	client.Get(destination).AssertOK().AssertProp("page.schema.1.props.heading", "Felt desk mat")
+	client.Get(destination).AssertOK().AssertProp("page.schema.2.props.heading", "Felt desk mat")
 	client.Get("/admin/products?product=missing").AssertNotFound()
 }
 

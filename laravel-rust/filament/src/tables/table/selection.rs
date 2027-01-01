@@ -88,33 +88,10 @@ impl TableRequest {
         let mut arguments: Arguments =
             serde_json::from_value(Value::Object(input)).map_err(|_| laravel::abort(422))?;
         arguments.rendering = visible_only;
-        let (source, display, mode) = table
-            .action_source(resource, context, access, &mut arguments)
+        let (query, tab, layers, only) = table
+            .filtered_query(resource, context, access, &mut arguments)
             .await?;
-        let only = display.as_ref().and_then(|source| source.only);
-        let tab = table.tab(&arguments, context)?;
-        let named = if tab.is_some() {
-            display.as_ref().and_then(|source| source.named)
-        } else {
-            table.named.as_deref()
-        };
-        let layers = table.layers(named);
-        let plan = DisplayPlan::new(context, display.as_ref(), access, table, &layers).await?;
-        let source = ListSource::Query {
-            table,
-            resource,
-            query: Box::new(source),
-            named,
-            tab,
-        };
-        let read = Paginate::new(source, access)
-            .with_context(context)
-            .with_mode(mode);
-        let mut query = arguments
-            .apply(read)?
-            .prepare(Some(&plan))
-            .await?
-            .order(access)?;
+        let mut query = query.order(access)?;
         let mut state = Map::new();
         state.insert("component".to_owned(), self.input["component"].clone());
         state.insert(
@@ -286,6 +263,49 @@ impl<A> Table<A> {
             }
             _ => Err(laravel::abort(404)),
         }
+    }
+
+    /// Every record the tab, filters and searches in `arguments` match on every page, before
+    /// ordering. Exports and page table queries share it.
+    pub(super) async fn filtered_query<'a, M: Model + Serialize>(
+        &'a self,
+        resource: Option<&'a Resource<M, A>>,
+        context: &Context,
+        access: &A,
+        arguments: &mut Arguments,
+    ) -> laravel::Result<(
+        ListQuery<M, A>,
+        Option<(&'a str, Option<&'a str>)>,
+        ListLayers<'a, A>,
+        Option<&'a [AttributeName]>,
+    )>
+    where
+        A: Sync + 'static,
+    {
+        let (source, display, mode) = self
+            .action_source(resource, context, access, arguments)
+            .await?;
+        let only = display.as_ref().and_then(|source| source.only);
+        let tab = self.tab(arguments, context)?;
+        let named = if tab.is_some() {
+            display.as_ref().and_then(|source| source.named)
+        } else {
+            self.named.as_deref()
+        };
+        let layers = self.layers(named);
+        let plan = DisplayPlan::new(context, display.as_ref(), access, self, &layers).await?;
+        let source = ListSource::Query {
+            table: self,
+            resource,
+            query: Box::new(source),
+            named,
+            tab,
+        };
+        let read = Paginate::new(source, access)
+            .with_context(context)
+            .with_mode(mode);
+        let query = arguments.apply(read)?.prepare(Some(&plan)).await?;
+        Ok((query, tab, layers, only))
     }
 
     /// Checks a projected record both when selecting and before running the handler.

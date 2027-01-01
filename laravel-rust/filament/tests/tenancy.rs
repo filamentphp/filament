@@ -33,7 +33,7 @@ use filament::resources::pages::{
 };
 use filament::resources::relation_managers::{RelationGroup, RelationManager};
 use filament::resources::{Attribute, Record, RecordList, Resource};
-use filament::schemas::{Component, Method, Modal, Section, Text, Timeline};
+use filament::schemas::{Component, Method, Modal, Section, Stat, Text, Timeline};
 use filament::tables::{CheckboxColumn, PaginationMode, Table, TextColumn};
 use filament::testing::{acting_as, page};
 use filament::{
@@ -7878,4 +7878,72 @@ async fn carries_the_tenant_into_every_agent_tool_call_without_pages() {
         "{}",
         response.text()
     );
+}
+
+#[laravel::test]
+async fn the_page_table_counts_only_the_tenants_records_and_the_shared_catalogue_counts_every_record()
+-> laravel::Result<()> {
+    let projects = Resource::<_, User>::new(Project::query)
+        .table(|table| table.columns([TextColumn::new(Project::sponsor_id)]));
+    let catalogue = Resource::<_, User>::new(Project::query)
+        .slug("catalogue")
+        .scope_to_tenant(false)
+        .table(|table| table.columns([TextColumn::new(Project::sponsor_id)]));
+    let work = Page::new("work").content((
+        Stat::new("Owned", |context: Context| async move {
+            context
+                .page_table_query_for::<Project>("projects")
+                .await?
+                .count()
+                .await
+        }),
+        Stat::new("Shared", |context: Context| async move {
+            context
+                .page_table_query_for::<Project>("catalogue")
+                .await?
+                .count()
+                .await
+        }),
+        projects.get_table(),
+        catalogue.get_table(),
+    ));
+    let app = app([panel().resources([projects, catalogue]).pages([work])]);
+    let cases = app.scope(seed_projects).await?;
+    for visit in cases["pageTables"].as_array().unwrap() {
+        let path = visit["path"].as_str().unwrap();
+        let page = app
+            .get(path)
+            .acting_as(&member())
+            .header("X-Inertia", "true")
+            .await
+            .assert_ok()
+            .json()["props"]["page"]
+            .take();
+        let values: Value = page["schema"].as_array().unwrap()[..2]
+            .iter()
+            .map(|node| node["props"]["value"].clone())
+            .collect();
+        assert_eq!(values, visit["values"], "{path}");
+
+        let refreshed = app
+            .post(page["methodsUrl"].as_str().unwrap())
+            .acting_as(&member())
+            .json(json!({
+                "component": "owned::stat",
+                "method": "filament:refresh",
+                "arguments": {"components": ["owned::stat", "shared::stat"]},
+                "pageTables": {"projects": {}, "catalogue": {}},
+            }))
+            .await
+            .assert_ok()
+            .json();
+        let values: Value = refreshed["result"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|result| result["result"]["props"]["value"].clone())
+            .collect();
+        assert_eq!(values, visit["values"], "{path}");
+    }
+    Ok(())
 }

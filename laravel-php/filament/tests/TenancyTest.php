@@ -61,6 +61,7 @@ use Filament\Schema;
 use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Components\Presence;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Stat;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Timeline;
 use Filament\Tables\Columns\CheckboxColumn;
@@ -2631,4 +2632,29 @@ it('serves the resource API and its OpenAPI document under the tenant route', fu
     $paths = $this->withHeader('Accept', 'application/json')->get('/api/app/north/openapi.json')->assertOk()->json('paths');
     expect(array_keys($paths))->toContain('/api/app/{tenant}/projects', '/api/app/{tenant}/projects/{key}')
         ->and($paths['/api/app/{tenant}/projects']['get']['parameters'][0])->toMatchArray(['name' => 'tenant', 'in' => 'path', 'required' => true]);
+});
+
+it('counts only the tenant’s records through the page table, and every record through the shared catalogue', function (): void {
+    DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer)');
+    DB::table('projects')->insert($this->tenancy['projects']);
+    $table = Table::make()->columns([TextColumn::make('sponsor_id')]);
+    $projects = Resource::make(Project::class)->table($table);
+    $catalogue = Resource::make(Project::class)->slug('catalogue')->table($table)->scopeToTenant(false);
+    Panel::make('app')->tenant(Organization::class, 'slug')->resources([$projects, $catalogue])
+        ->pages([Page::make('work')->content([
+            Stat::make('Owned', static fn (Context $context): int => $context->getPageTableQuery('projects')->count()),
+            Stat::make('Shared', static fn (Context $context): int => $context->getPageTableQuery('catalogue')->count()),
+            $projects->getTable(),
+            $catalogue->getTable(),
+        ])])->register();
+
+    foreach ($this->tenancy['pageTables'] as $visit) {
+        $page = $this->get($visit['path'], ['X-Inertia' => 'true'])->assertOk()->json('props.page');
+        expect(array_map(static fn (array $node): string => $node['props']['value'], array_slice($page['schema'], 0, 2)))->toBe($visit['values']);
+
+        $this->postJson($page['methodsUrl'], [
+            'component' => 'owned::stat', 'method' => 'filament:refresh', 'arguments' => ['components' => ['owned::stat', 'shared::stat']],
+            'pageTables' => ['projects' => (object) [], 'catalogue' => (object) []],
+        ])->assertOk()->assertJsonPath('result.*.result.props.value', $visit['values']);
+    }
 });

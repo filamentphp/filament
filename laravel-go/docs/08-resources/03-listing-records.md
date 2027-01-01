@@ -289,6 +289,86 @@ func ListProjects[T any](projects *filament.Resource[T]) *filament.Page {
 }
 ```
 
+## Showing stats for the listed records
+
+Use `ctx.PageTableQuery[T]()` in a [stat](../schemas/stats) on the list page to read the records its table lists. The query covers every matching record, not just the current page, with the table's active tab, filters, searches, and resource access and tenant restrictions. It isn't sorted:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+
+	"app/models"
+)
+
+func ListOrders(orders *filament.Resource[models.Order]) *filament.Page {
+	page := filament.NewListRecords("/")
+
+	return page.Content(filament.NewSchema(
+		schemas.NewGrid().
+			Columns(filament.Columns{"md": 3}).
+			Schema([]filament.Component{
+				schemas.NewStat("Orders", func(ctx *filament.Context) (int, error) {
+					query, err := ctx.PageTableQuery[models.Order]()
+					if err != nil {
+						return 0, err
+					}
+
+					return query.Count(ctx)
+				}),
+				schemas.NewStat("Open orders", func(ctx *filament.Context) (int, error) {
+					query, err := ctx.PageTableQuery[models.Order]()
+					if err != nil {
+						return 0, err
+					}
+
+					return query.
+						WhereIn("status", []string{"new", "processing"}).
+						Count(ctx)
+				}),
+				schemas.NewStat("Average order value", func(ctx *filament.Context) (*float64, error) {
+					query, err := ctx.PageTableQuery[models.Order]()
+					if err != nil {
+						return nil, err
+					}
+
+					return query.Avg[*float64](ctx, "total")
+				}).
+					Money("USD"),
+			}),
+		page.GetTable(orders),
+	))
+}
+```
+
+The query doesn't check each record's view policy. It fails when the table doesn't list `T`.
+
+Each stat that reads the query refreshes when the table's tab, filters or searches change. Read the page table in a stat's value, description or chart, not in `Visible()`, `Hidden()` or a schema callback.
+
+A stat takes its key from a fixed label, so give a stat with a dynamic label its own `Key()`. Read the query outside forms and modals, and never from the table itself or a component containing it. Hide the stats whenever you hide the table, since reading a hidden table fails with a 404.
+
+### Reading one of several tables
+
+When the page has several tables, use `ctx.PageTableQueryFor[T]()` with the key of the one to read:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+
+	"app/models"
+)
+
+schemas.NewStat("Open orders", func(ctx *filament.Context) (int, error) {
+	query, err := ctx.PageTableQueryFor[models.Order]("orders")
+	if err != nil {
+		return 0, err
+	}
+
+	return query.Count(ctx)
+})
+```
+
 ## Generating URLs to resource pages
 
 Give each page a name in `Pages()`. For example, a [record page](custom-pages#using-a-resource-record) takes a record key in its path:

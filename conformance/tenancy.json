@@ -31,6 +31,10 @@
         { "path": "/app/west/projects", "status": 404 },
         { "path": "/app/unknown/projects", "status": 404 }
     ],
+    "pageTables": [
+        { "path": "/app/north/work", "values": ["2", "3"] },
+        { "path": "/app/south/work", "values": ["1", "3"] }
+    ],
     "eagerLoads": [
         {
             "path": "/app/north/projects",

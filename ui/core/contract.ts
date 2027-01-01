@@ -436,6 +436,9 @@ export interface Page {
      * body also holds the state paths of the fields `updated` since the
      * server last saw them, in the order of their last change, and the `old`
      * value of each. The server runs the hooks of those that have any.
+     * Every body also holds `pageTables`, the applied `tab`, `filters`,
+     * `search` and `columnSearches` of each table in the page's own schema,
+     * by its absolute key.
      * Uploads POST to this same URL with `X-Filament-Upload`, the component
      * key and current state. They don't submit changes or run update hooks.
      */
@@ -712,8 +715,8 @@ export type BuiltInSchemaComponent = {
         pollingInterval?: PollingInterval
         /**
          * The page-state paths the component's data reads, such as
-         * `pageFilters` or `chartFilters.orders::chart`. The browser
-         * refreshes the component when one of them changes.
+         * `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`.
+         * The browser refreshes the component when one of them changes.
          */
         pageState?: string[]
         lazyLoaded?: LazyLoading

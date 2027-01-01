@@ -84,6 +84,7 @@ import { LocalFields } from './local-fields'
 import { isMethodResponse, MethodError } from './method-error'
 import { Modal, modalFieldSelector } from './modal'
 import { OptionLabel } from './option-label'
+import { getPageState, setPageState } from './page-state'
 import { Pagination } from './pagination'
 import { denied } from './realtime'
 import { sanitizeRichContent, useInlineContent } from './rich-content'
@@ -2231,6 +2232,48 @@ export function Table({
     const { grouping, search, columnSearches } = table
     const groupingDirection = groupDirection(table)
     const conditions = JSON.stringify([columnSearches, filters])
+    // The page's other components read the records the table lists, so they follow its accepted query.
+    const pageTablesUrl =
+        picker || embedded || surface || form ? null : methodsUrl
+    const listed = JSON.stringify(
+        listedQuery(table.activeTab, filters, search, columnSearches),
+    )
+    useEffect(() => {
+        // Components rendered with the page start from its initial query.
+        if (pageTablesUrl)
+            publishListedQuery(
+                pageTablesUrl,
+                componentKey,
+                listedQuery(
+                    initial.activeTab,
+                    initial.appliedFilters ?? emptyFilters,
+                    initial.search,
+                    initial.columnSearches,
+                ),
+                false,
+            )
+    }, [pageTablesUrl, componentKey, initial])
+    useEffect(() => {
+        if (pageTablesUrl)
+            publishListedQuery(
+                pageTablesUrl,
+                componentKey,
+                JSON.parse(listed),
+                true,
+            )
+    }, [pageTablesUrl, componentKey, initial, listed])
+    useEffect(
+        () => () => {
+            if (pageTablesUrl)
+                publishListedQuery(
+                    pageTablesUrl,
+                    componentKey,
+                    undefined,
+                    false,
+                )
+        },
+        [pageTablesUrl, componentKey],
+    )
     useLayoutEffect(() => {
         rangeAnchor.current = null
     }, [
@@ -4279,4 +4322,41 @@ export function Table({
               deselect: (key) => choose([key], false),
           })
         : content
+}
+
+/** The applied query that `getPageTableQuery()` reads, without the page, sort or drafts. */
+function listedQuery(
+    tab: string | undefined,
+    filters: Record<string, FormValue>,
+    search: string | undefined,
+    columnSearches: Record<string, string> | undefined,
+): Record<string, FormValue> {
+    return {
+        ...(tab !== undefined && { tab }),
+        filters,
+        ...(search && { search }),
+        ...(columnSearches &&
+            Object.keys(columnSearches).length && { columnSearches }),
+    }
+}
+
+function publishListedQuery(
+    methodsUrl: string,
+    componentKey: string,
+    query: Record<string, FormValue> | undefined,
+    notify: boolean,
+) {
+    const { [componentKey]: _previous, ...tables } =
+        (getPageState(methodsUrl)?.pageTables as
+            Record<string, FormValue> | undefined) ?? {}
+    setPageState(
+        methodsUrl,
+        'pageTables',
+        query === undefined
+            ? Object.keys(tables).length
+                ? tables
+                : undefined
+            : { ...tables, [componentKey]: query },
+        { notify },
+    )
 }

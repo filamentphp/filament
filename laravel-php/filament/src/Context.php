@@ -43,6 +43,7 @@ use Illuminate\Events\NullDispatcher;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Reflector;
+use Illuminate\Validation\ValidationException;
 use IteratorAggregate;
 use LogicException;
 use ReflectionAttribute;
@@ -473,6 +474,68 @@ class Context
         }
 
         return null;
+    }
+
+    /**
+     * The authorized query of the page's table with its active tab, filters and searches, covering every matching record on every page.
+     *
+     * @return Builder<Model>
+     */
+    public function getPageTableQuery(?string $table = null): Builder
+    {
+        $entry = $this->resolvedComponent ?? throw new LogicException('Reading the page table requires a component on the page.');
+
+        if ($this->entryFields === null) {
+            throw new LogicException('Read the page table in a component setting, such as a stat value, rather than a schema or visibility callback.');
+        }
+
+        $root = $entry->ancestors[0] ?? $entry;
+
+        // Without a key, the page state read refreshes an ancestor, which may contain the table.
+        if (blank($entry->component->getKey())) {
+            throw new LogicException('A component that reads the page table needs a `key()`.');
+        }
+
+        if ($root->parentKey !== '' || $this->surfacePath !== []) {
+            throw new LogicException('Only components outside forms and modals can read the page table.');
+        }
+
+        $tables = [];
+
+        foreach ($root->tree->entries as $candidate) {
+            if ($candidate->component instanceof Table && ($table === null || $candidate->key === $table) && ! array_any($candidate->ancestors, static fn (ResolvedComponent $ancestor): bool => $ancestor->component instanceof Table)) {
+                $tables[] = $candidate;
+            }
+        }
+
+        if (count($tables) !== 1) {
+            throw new LogicException($table === null
+                ? ($tables === [] ? 'The page has no table to read.' : 'The page has several tables. Pass the key of the table to read.')
+                : "The page has no table with the key [{$table}].");
+        }
+
+        $owner = $tables[0];
+
+        // Each refresh of the reader would render the table again with its initial state.
+        if ($owner === $entry || in_array($entry, $owner->ancestors, true)) {
+            throw new LogicException('The page table can\'t be read by the table or a component that contains it.');
+        }
+
+        $component = $owner->component;
+        $field = 'pageTables.' . $owner->key;
+        assert($component instanceof Table);
+        $formState = clone $this->state;
+        abort_if($owner->isHidden($this, $formState), 404);
+        $here = $owner->context($this, $formState);
+        // Query builder rules need the original JSON objects, which `readPageState()` decodes.
+        $body = $this->request->attributes->get('filament.wireRequest');
+        $sent = $this->readPageState($field) === null ? null : ($body instanceof stdClass ? $body->pageTables->{$owner->key} : null);
+
+        if ($sent !== null && ! $sent instanceof stdClass) {
+            throw ValidationException::withMessages([$field => Localization::get('filament-tables::validation.invalid_selection')]);
+        }
+
+        return $component->getPageQuery($here, $sent, $field);
     }
 
     /**

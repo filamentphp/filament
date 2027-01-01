@@ -73,6 +73,10 @@ schemas.NewStat("Open projects", func(ctx *filament.Context) (int, error) {
 
 To filter several stats by the same values, such as a date range on a dashboard, add [filters to the page](../panels/pages#filtering-the-pages-data) and read them with `ctx.PageFilters()`. Each stat that reads them refreshes when they change.
 
+### Showing stats for a table's records
+
+To show figures for the records a table on the page lists, such as above a resource's list, read [the page table's query](../resources/listing-records#showing-stats-for-the-listed-records).
+
 ## Formatting the value
 
 Use `Numeric()` and `Money()` to format a number in English, as on a [text entry](../infolists/text-entry#number-formatting), with the same `Numeric...()` and `Money...()` options. Add a unit with `Prefix()` or `Suffix()`. Zero is a value, so it keeps its format and unit:

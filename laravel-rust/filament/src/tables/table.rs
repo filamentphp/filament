@@ -12,6 +12,8 @@ mod source;
 mod summaries;
 
 use std::any::Any;
+#[cfg(feature = "database")]
+use std::any::TypeId;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::mem;
@@ -261,6 +263,13 @@ type ResolveActionHost = Box<dyn Fn(Option<&Context>) -> ActionHost + Send + Syn
 #[cfg(feature = "database")]
 type TabBadges<A> = for<'a> fn(&'a Table<A>, &'a Context) -> BoxFuture<'a, Map<String, Value>>;
 #[cfg(feature = "database")]
+type PageQuery<A> = for<'a> fn(
+    &'a Table<A>,
+    &'a Context,
+    Option<Value>,
+    (TypeId, &'static str),
+) -> BoxFuture<'a, Box<dyn Any + Send>>;
+#[cfg(feature = "database")]
 struct Query<A> {
     load: LoadQuery<A>,
     action_host: ResolveActionHost,
@@ -272,6 +281,7 @@ struct ModelQuery<A> {
     source: Option<Box<dyn Any + Send + Sync>>,
     selected: SelectModels,
     badges: TabBadges<A>,
+    page_query: PageQuery<A>,
 }
 
 #[cfg(feature = "database")]
@@ -919,6 +929,7 @@ impl<A> Table<A> {
                 source: Some(Box::new(query.clone())),
                 selected: Self::inline_selection::<M>,
                 badges: Self::tab_badges::<M>,
+                page_query: Self::page_query::<M>,
             }),
             action_host: Box::new(move |owner| ActionHost::for_query(query.clone(), owner)),
             load: Box::new(|table, context, access, arguments| {
@@ -1061,6 +1072,7 @@ impl<A> Table<A> {
                 source: None,
                 selected: Self::inline_selection::<M>,
                 badges: Self::tab_badges::<M>,
+                page_query: Self::page_query::<M>,
             }),
             load: Box::new(move |table, context, access, arguments| {
                 let (slug, list) = (slug.clone(), list.clone());
@@ -1184,6 +1196,97 @@ impl<A> Table<A> {
             }
             Ok(badges)
         })
+    }
+
+    /// Every record the page's table lists for the browser's last accepted `input`, or for
+    /// the state it first renders with, on every page and unordered.
+    #[cfg(feature = "database")]
+    fn page_query<'a, M: Model + Serialize>(
+        &'a self,
+        context: &'a Context,
+        input: Option<Value>,
+        (model, name): (TypeId, &'static str),
+    ) -> BoxFuture<'a, Box<dyn Any + Send>>
+    where
+        A: Send + Sync + 'static,
+    {
+        Box::pin(async move {
+            if model != TypeId::of::<M>() {
+                return Err(laravel::Error::msg(format!(
+                    "The page table lists [{}] records, not [{name}].",
+                    M::META.name
+                )));
+            }
+            let key = context.component_key.as_deref().unwrap_or_default();
+            let input = match input {
+                Some(Value::Object(input)) => input,
+                Some(_) => return Err(invalid_selection_input(&format!("pageTables.{key}"))),
+                None => {
+                    if self.persist_filters_in_session.resolve(context).await?
+                        && let Ok(session) = context.request().session()
+                        && let Some(filters) = session
+                            .get::<Map<String, Value>>(&self.session_key(context, "filters").await?)
+                    {
+                        let input =
+                            Map::from_iter([("filters".to_owned(), Value::Object(filters))]);
+                        match self.filtered_page_query::<M>(context, input).await {
+                            // The table forgets filters that no longer validate, so read what it shows instead.
+                            Err(error) if error.downcast_ref::<InvalidInput>().is_some() => {}
+                            result => return result,
+                        }
+                    }
+                    Map::new()
+                }
+            };
+            self.filtered_page_query::<M>(context, input).await
+        })
+    }
+
+    #[cfg(feature = "database")]
+    async fn filtered_page_query<M: Model + Serialize>(
+        &self,
+        context: &Context,
+        mut input: Map<String, Value>,
+    ) -> laravel::Result<Box<dyn Any + Send>>
+    where
+        A: Send + Sync + 'static,
+    {
+        let key = context.component_key.as_deref().unwrap_or_default();
+        input.retain(|name, _| {
+            matches!(
+                name.as_str(),
+                "tab" | "filters" | "search" | "columnSearches"
+            )
+        });
+        let mut arguments: Arguments = serde_json::from_value(Value::Object(input.clone()))
+            .map_err(|_| invalid_selection_input(&format!("pageTables.{key}")))?;
+        let context = &context.with_arguments(input);
+        let caller = self.caller(context).await?;
+        let resource = self.resource::<M>(context)?;
+        let (query, ..) = self
+            .filtered_query(resource, context, &caller, &mut arguments)
+            .await
+            .map_err(|error| {
+                if let Some(InvalidSelection(field)) = error.downcast_ref::<InvalidSelection>() {
+                    return invalid_selection_input(&format!("pageTables.{key}.{field}"));
+                }
+                // The table reports its own arguments, which this state replaces.
+                if let Some(invalid) = error.downcast_ref::<InvalidInput>() {
+                    let mut replaced = InvalidInput::new();
+                    for (field, messages) in invalid.errors() {
+                        let field = field.strip_prefix("arguments").map_or_else(
+                            || field.clone(),
+                            |rest| format!("pageTables.{key}{rest}"),
+                        );
+                        for message in messages {
+                            replaced.add(field.clone(), message.clone());
+                        }
+                    }
+                    return replaced.into();
+                }
+                error
+            })?;
+        Ok(Box::new(query.query))
     }
 
     /// Removes the query without changing the columns or list settings.
@@ -2614,6 +2717,16 @@ pub(crate) trait ActionTable: Any + Send + Sync + fmt::Debug {
     fn filter_trigger(&self) -> Action;
 
     fn filters<'a>(&'a self, request: &'a TableRequest) -> BoxFuture<'a, Map<String, Value>>;
+
+    /// The query of every record the table lists for `input`, as `Box<Builder<M>>` when the
+    /// table's model is `model`.
+    #[cfg(feature = "database")]
+    fn page_query<'a>(
+        &'a self,
+        context: &'a Context,
+        input: Option<Value>,
+        model: (TypeId, &'static str),
+    ) -> BoxFuture<'a, Box<dyn Any + Send>>;
 }
 
 impl<A: Send + Sync + 'static> ActionTable for Table<A> {
@@ -2637,6 +2750,23 @@ impl<A: Send + Sync + 'static> ActionTable for Table<A> {
 
     fn read_only(&self) -> bool {
         self.read_only
+    }
+
+    #[cfg(feature = "database")]
+    fn page_query<'a>(
+        &'a self,
+        context: &'a Context,
+        input: Option<Value>,
+        model: (TypeId, &'static str),
+    ) -> BoxFuture<'a, Box<dyn Any + Send>> {
+        match self.query.as_ref().and_then(|query| query.model.as_ref()) {
+            Some(query) => (query.page_query)(self, context, input, model),
+            None => Box::pin(async {
+                Err::<Box<dyn Any + Send>, _>(laravel::Error::msg(
+                    "Page table queries require a model-backed table.",
+                ))
+            }),
+        }
     }
 
     #[cfg(feature = "database")]
