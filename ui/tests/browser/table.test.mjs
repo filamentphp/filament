@@ -1511,6 +1511,7 @@ test('a row action keeps its draft when the table stacks and remains reachable w
     ).toBeAttached()
     await expect(name).toHaveValue('Draft')
     await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog', { name: 'Edit' })).toHaveCount(0)
     await page.setViewportSize({ width: 650, height: 800 })
     await page
         .getByRole('row')
