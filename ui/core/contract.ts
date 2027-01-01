@@ -1146,7 +1146,10 @@ export interface ChartProps {
      * values with every method request as `chartFilters`, by the chart's
      * key, and validates them through the chart's `applyFilters` method.
      */
-    filter?: { options: { value: string; label: string }[]; value: string | null }
+    filter?: {
+        options: { value: string; label: string }[]
+        value: string | null
+    }
     /** Custom filter fields, in a dropdown beside the heading. */
     filtersForm?: FiltersFormProps & {
         triggerAction: NonNullable<FiltersFormProps['triggerAction']>

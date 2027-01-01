@@ -77,6 +77,8 @@ export function subscribeToPageState(methodsUrl: string, listener: Listener) {
     }
 }
 
-function isMap(value: FormValue | undefined): value is Record<string, FormValue> {
+function isMap(
+    value: FormValue | undefined,
+): value is Record<string, FormValue> {
     return !!value && typeof value === 'object' && !Array.isArray(value)
 }

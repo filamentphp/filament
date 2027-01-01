@@ -254,8 +254,7 @@ export const Filters: Story = {
             await delay()
             if (request.method === 'applyFilters') {
                 const filters = request.arguments.filters as
-                    | Record<string, string | null>
-                    | undefined
+                    Record<string, string | null> | undefined
                 if (request.arguments.reset)
                     return { result: { filters: { minimum: null } } }
                 return { result: { filters: filters ?? { minimum: null } } }
