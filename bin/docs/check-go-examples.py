@@ -145,40 +145,42 @@ report(
     contextual,
     "Go compilation, vet and template HTTP integration",
 )
-run(["go", "mod", "tidy"], module, origins)
-run(["go", "vet", "./..."], module, origins)
-
 # Reuse the real application's Vite setup and assertions with each documented
-# root-view fragment, without changing the checked-out test or copying its setup.
+# root-view fragment. Each gets its own copy of the checked-out helper and test in
+# one small package, so the checks don't recompile Filament's own test package.
 native_test = repository / "laravel-go/filament/vite_test.go"
+helper_name = "assetClient"
 test_name = "TestTheHelperUsesManifestAssetsAndIntegrityWithoutDevelopmentScripts"
+test_source = native_test.read_text()
+imports = re.search(r"^import \(.*?^\)\n", test_source, re.S | re.M)
+helper = re.search(rf"^func {helper_name}\(.*?^}}\n", test_source, re.S | re.M)
+test = re.search(rf"^func {test_name}\(.*?^}}\n", test_source, re.S | re.M)
+views = re.findall(r'"app.html":\s*\{Data: \[\]byte\((`[^`]+`)\)', helper.group(0)) if helper else []
+if not imports or not test or len(views) != 1:
+    raise SystemExit(f"expected imports, {helper_name} with one app.html, and {test_name} in {native_test}")
+checks = []
 for index, example in enumerate(templates):
-    print(f"Template HTTP integration: {example.location}", flush=True)
-    test_source = native_test.read_text()
-    views = re.findall(r'"app.html":\s*\{Data: \[\]byte\((`[^`]+`)\)', test_source)
-    if len(views) != 1 or f"func {test_name}(" not in test_source:
-        raise SystemExit(f"{example.location}: expected one app.html and {test_name} in {native_test}")
     replacement = json.dumps(
         "<!DOCTYPE html><html><head>"
         + example.source
         + "{{.Head}}</head><body>{{.Body}}</body></html>"
     )
-    overlay_source = module / f"template-{index}.go"
-    overlay_source.write_text(
-        test_source.replace(views[0], replacement).replace(
-            "resources/js/console.tsx", "resources/js/app.tsx"
-        )
+    source = helper.group(0).replace(views[0], replacement) + "\n" + test.group(0)
+    source = re.sub(rf"\b{helper_name}\(", f"{helper_name}{index}(", source)
+    source = source.replace(f"func {test_name}(", f"func {test_name}{index}(")
+    checks.append(f"// {example.location}\n" + source.replace("resources/js/console.tsx", "resources/js/app.tsx"))
+    # `go test -v` names a failed test as `--- FAIL: <name> (<duration>)`.
+    origins[f"{test_name}{index} ("] = example
+if checks:
+    (module / "templates").mkdir()
+    (module / "templates/templates_test.go").write_text(
+        "package templates_test\n\n" + imports.group(0) + "\n" + "\n".join(checks)
     )
-    overlay = module / "overlay.json"
-    overlay.write_text(json.dumps({"Replace": {str(native_test): str(overlay_source)}}))
-    run(
-        [
-            "go",
-            "test",
-            f"-overlay={overlay}",
-            f"-run=^{test_name}$",
-            "-count=1",
-            ".",
-        ],
-        repository / "laravel-go/filament",
-    )
+
+run(["go", "mod", "tidy"], module, origins)
+run(["go", "vet", "./..."], module, origins)
+
+if checks:
+    for example in templates:
+        print(f"Template HTTP integration: {example.location}", flush=True)
+    run(["go", "test", f"-run=^{test_name}\\d+$", "-count=1", "-v", "./templates"], module, origins)
