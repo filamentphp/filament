@@ -143,7 +143,7 @@ it('joins a table in the base query for the chosen and blank queries', function 
     expect($seen)->toContain(null, true, false);
 });
 
-it('shares an attribute filter with the API and the caller\'s view access', function (bool $custom): void {
+it("shares an attribute filter with the API and the caller's view access", function (bool $custom): void {
     $filter = TernaryFilter::fromAttribute(ProductAttribute::IsFeatured);
 
     if ($custom) {
@@ -182,7 +182,7 @@ it('passes a data source the chosen boolean', function (): void {
     expect($received)->toBe([['verified_at' => false]]);
 });
 
-it('lets a list narrow the resource list\'s ternary filter only with the same mode', function (bool $nullable): void {
+it("lets a list narrow the resource list's ternary filter only with the same mode", function (bool $nullable): void {
     $narrowed = TernaryFilter::make('verified')->attribute('verified_at');
     $products = Resource::make(Product::class)->slug('products')
         ->attributes([Attribute::make('id'), Attribute::make('verified_at')])

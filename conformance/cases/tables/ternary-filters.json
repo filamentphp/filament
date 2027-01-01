@@ -31,8 +31,16 @@
                                                     "label": "Featured",
                                                     "placeholder": "All",
                                                     "options": [
-                                                        { "$etc": true, "value": "1", "label": "Yes" },
-                                                        { "$etc": true, "value": "0", "label": "No" }
+                                                        {
+                                                            "$etc": true,
+                                                            "value": "1",
+                                                            "label": "Yes"
+                                                        },
+                                                        {
+                                                            "$etc": true,
+                                                            "value": "0",
+                                                            "label": "No"
+                                                        }
                                                     ]
                                                 }
                                             },
@@ -45,13 +53,23 @@
                                                     "label": "Email verification",
                                                     "placeholder": "All users",
                                                     "options": [
-                                                        { "$etc": true, "value": "1", "label": "Verified users" },
-                                                        { "$etc": true, "value": "0", "label": "Not verified users" }
+                                                        {
+                                                            "$etc": true,
+                                                            "value": "1",
+                                                            "label": "Verified users"
+                                                        },
+                                                        {
+                                                            "$etc": true,
+                                                            "value": "0",
+                                                            "label": "Not verified users"
+                                                        }
                                                     ]
                                                 }
                                             }
                                         ],
-                                        "records": [{ "$etc": true, "key": "none" }]
+                                        "records": [
+                                            { "$etc": true, "key": "none" }
+                                        ]
                                     }
                                 }
                             ]
@@ -67,7 +85,12 @@
                 "json": {
                     "component": "users",
                     "method": "getRecords",
-                    "arguments": { "filters": { "is_featured": "1", "email_verified_at": "0" } }
+                    "arguments": {
+                        "filters": {
+                            "is_featured": "1",
+                            "email_verified_at": "0"
+                        }
+                    }
                 }
             },
             "response": {
@@ -76,8 +99,16 @@
                     "$etc": true,
                     "result": {
                         "$etc": true,
-                        "appliedFilters": { "is_featured": "1", "email_verified_at": "0" },
-                        "records": [{ "$etc": true, "key": "email_verified_at=false&is_featured=true" }]
+                        "appliedFilters": {
+                            "is_featured": "1",
+                            "email_verified_at": "0"
+                        },
+                        "records": [
+                            {
+                                "$etc": true,
+                                "key": "email_verified_at=false&is_featured=true"
+                            }
+                        ]
                     }
                 }
             }
@@ -89,7 +120,12 @@
                 "json": {
                     "component": "users",
                     "method": "getRecords",
-                    "arguments": { "filters": { "is_featured": false, "email_verified_at": "true" } }
+                    "arguments": {
+                        "filters": {
+                            "is_featured": false,
+                            "email_verified_at": "true"
+                        }
+                    }
                 }
             },
             "response": {
@@ -98,8 +134,16 @@
                     "$etc": true,
                     "result": {
                         "$etc": true,
-                        "appliedFilters": { "is_featured": "0", "email_verified_at": "1" },
-                        "records": [{ "$etc": true, "key": "email_verified_at=true&is_featured=false" }]
+                        "appliedFilters": {
+                            "is_featured": "0",
+                            "email_verified_at": "1"
+                        },
+                        "records": [
+                            {
+                                "$etc": true,
+                                "key": "email_verified_at=true&is_featured=false"
+                            }
+                        ]
                     }
                 }
             }

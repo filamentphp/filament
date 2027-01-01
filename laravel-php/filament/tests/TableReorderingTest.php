@@ -133,7 +133,7 @@ it('rejects ambiguous slots, forged keys and changes to the original filter befo
     $this->postJson($this->url, $this->save + ['arguments' => $arguments + ['movedKey' => '14', 'toIndex' => 0, 'reorderToken' => $token]])->assertUnprocessable();
 });
 
-it('preserves positions hidden by a ternary filter\'s blank query', function (): void {
+it("preserves positions hidden by a ternary filter's blank query", function (): void {
     $oak = static fn (Builder $query): Builder => $query->where('name', 'like', 'Oak%');
     $table = $this->table->filters([TernaryFilter::make('oak')->queries($oak, static fn (Builder $query): Builder => $query->where('name', 'not like', 'Oak%'), $oak)]);
     Panel::make('admin')->pages([Page::make('tasks')->content([$table])])->register();
