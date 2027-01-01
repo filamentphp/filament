@@ -3,11 +3,15 @@
 namespace Filament\Actions\Concerns;
 
 use Closure;
+use Illuminate\Database\DeadlockException;
 use Illuminate\Support\Facades\DB;
+use Throwable;
 
 trait CanUseDatabaseTransactions
 {
     protected bool | Closure $hasDatabaseTransactions = false;
+
+    protected bool $hasLostDatabaseTransaction = false;
 
     public function databaseTransaction(bool | Closure $condition = true): static
     {
@@ -46,5 +50,45 @@ trait CanUseDatabaseTransactions
         }
 
         DB::rollBack();
+    }
+
+    /**
+     * PostgreSQL aborts the whole transaction when a query fails, even if the exception is caught.
+     * A savepoint allows the action to continue with the other records.
+     *
+     * @internal Never call or override this method. It is not part of the public API and may change in minor and patch releases.
+     *
+     * @template TResult
+     *
+     * @param  Closure(): TResult  $callback
+     * @return TResult
+     */
+    public function withDatabaseSavepoint(Closure $callback): mixed
+    {
+        $this->hasLostDatabaseTransaction = false;
+
+        if (! DB::transactionLevel()) {
+            return $callback();
+        }
+
+        try {
+            return DB::transaction($callback);
+        } catch (Throwable $exception) {
+            // MySQL rolls back the entire transaction on a deadlock, and a lost connection ends it.
+            $this->hasLostDatabaseTransaction = ($exception instanceof DeadlockException) || (! DB::transactionLevel());
+
+            throw $exception;
+        }
+    }
+
+    /**
+     * Once the transaction is lost, the action must not continue with the other records,
+     * since they would be saved without it, and the previous records are already rolled back.
+     *
+     * @internal Never call or override this method. It is not part of the public API and may change in minor and patch releases.
+     */
+    public function hasLostDatabaseTransaction(): bool
+    {
+        return $this->hasLostDatabaseTransaction;
     }
 }

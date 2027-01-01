@@ -7,6 +7,8 @@ use Filament\Tests\Fixtures\Models\Ticket;
 use Filament\Tests\Fixtures\Resources\Tickets\Pages\EditTicket;
 use Filament\Tests\Fixtures\Resources\Tickets\RelationManagers\DepartmentsRelationManager;
 use Filament\Tests\Panels\Resources\TestCase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
 
 use function Filament\Tests\livewire;
 use function Pest\Laravel\assertDatabaseMissing;
@@ -93,6 +95,26 @@ it('only force deletes selected records', function (): void {
     foreach ($unselectedDepartments as $department) {
         assertSoftDeleted($department);
     }
+});
+
+it('force deletes the other records in a database transaction when a query fails for one of them', function (): void {
+    $ticket = Ticket::factory()->create();
+    [$firstDepartment, $failingDepartment, $lastDepartment] = Department::factory()->count(3)->hasAttached($ticket)->create()->each->delete()->all();
+    Exceptions::fake();
+
+    // PostgreSQL aborts the transaction when a query fails.
+    Department::forceDeleting(static fn (Department $department): bool => (! $department->is($failingDepartment)) || DB::table('departments')->insert(['id' => $department->getKey()]));
+
+    ForceDeleteBulkAction::configureUsing(
+        static fn (ForceDeleteBulkAction $action): ForceDeleteBulkAction => $action->databaseTransaction(),
+        during: static fn () => livewire(DepartmentsRelationManager::class, ['ownerRecord' => $ticket, 'pageClass' => EditTicket::class])
+            ->filterTable('trashed', 1)
+            ->callTableBulkAction(ForceDeleteBulkAction::class, [$firstDepartment, $failingDepartment, $lastDepartment]),
+    );
+
+    expect(Department::withTrashed()->pluck('id')->all())->toBe([$failingDepartment->getKey()]);
+
+    Exceptions::assertReportedCount(1);
 });
 
 it('returns `forceDelete` from `getDefaultName()`', function (): void {
