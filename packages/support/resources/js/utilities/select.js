@@ -1,4 +1,12 @@
-import { computePosition, flip, shift, offset } from '@floating-ui/dom'
+import {
+    autoUpdate,
+    computePosition,
+    flip,
+    getOverflowAncestors,
+    hide,
+    shift,
+    offset,
+} from '@floating-ui/dom'
 import Sortable from 'sortablejs'
 import normalizeSearchString from './normalize-search-string.js'
 
@@ -117,6 +125,8 @@ export class Select {
         // Invalidate work when its query, opening session, or instance expires.
         this.activeSearchId = 0
         this.openId = 0
+        this.isInTopLayer = false
+        this.visibilityAncestors = []
         this.isDestroyed = false
 
         // Only configured labels belong here; fallback values must render as text.
@@ -1426,19 +1436,30 @@ export class Select {
         this.hasOptionsError = false
         const dropdownWidth = `${this.selectButton.offsetWidth}px`
 
-        // Make dropdown visible but with position absolute by default, or fixed in containers with .fi-fixed-positioning-context class, and opacity 0 for measurement
+        // Make dropdown visible but with position absolute by default, fixed in containers with .fi-fixed-positioning-context class, or in the top layer in containers with .fi-top-layer-positioning-context class, and opacity 0 for measurement
         this.dropdown.style.display = 'block'
         this.dropdown.style.opacity = '0'
 
-        // Check if the select is inside a container that opts in to fixed positioning
-        const useFixedPositioning =
-            this.selectButton.closest('.fi-fixed-positioning-context') !==
-                null &&
-            this.selectButton.closest('.fi-absolute-positioning-context') ===
-                null
-        this.dropdown.style.position = useFixedPositioning
+        // Containers that would cut off the dropdown, such as the scrolling window of a modal with a sticky header or footer, open it in the browser's top layer. The nearest positioning context wins, so a modal inside another modal's content decides for itself
+        const positioningContext = this.selectButton.closest(
+            '.fi-absolute-positioning-context, .fi-top-layer-positioning-context',
+        )
+        this.isInTopLayer =
+            typeof this.dropdown.showPopover === 'function' &&
+            (positioningContext?.classList.contains(
+                'fi-top-layer-positioning-context',
+            ) ??
+                false)
+
+        this.dropdown.style.position = this.shouldUseFixedPositioning()
             ? 'fixed'
             : 'absolute'
+
+        if (this.isInTopLayer) {
+            this.dropdown.setAttribute('popover', 'manual')
+            this.dropdown.showPopover()
+        }
+
         // Set width immediately to match the select button
         this.dropdown.style.width = dropdownWidth
         this.selectButton.setAttribute('aria-expanded', 'true')
@@ -1448,7 +1469,29 @@ export class Select {
         this.getFocusOwner().focus()
 
         // Position the dropdown using Floating UI
-        this.positionDropdown()
+        if (this.isInTopLayer) {
+            // Only scrolling ancestors inside the top layer container can clip the button, and they don't change while the dropdown is open
+            this.visibilityAncestors = getOverflowAncestors(
+                this.selectButton,
+            ).filter(
+                (ancestor) =>
+                    ancestor instanceof Element &&
+                    positioningContext.contains(ancestor),
+            )
+
+            // Also follow the button when the layout around it changes, for example after a Livewire update
+            this.positioningCleanup = autoUpdate(
+                this.selectButton,
+                this.dropdown,
+                () => {
+                    this.dropdown.style.width = `${this.selectButton.offsetWidth}px`
+                    this.positionDropdown()
+                },
+                { ancestorScroll: false, ancestorResize: false },
+            )
+        } else {
+            this.positionDropdown()
+        }
 
         // Add resize listener to update width and position when window is resized
         if (!this.resizeListener) {
@@ -1534,6 +1577,51 @@ export class Select {
         }
     }
 
+    // Check if the select is inside a container that opts in to fixed positioning. Without top layer support, a top layer container falls back to absolute positioning
+    shouldUseFixedPositioning() {
+        return (
+            this.isInTopLayer ||
+            (this.selectButton.closest('.fi-fixed-positioning-context') !==
+                null &&
+                this.selectButton.closest(
+                    '.fi-absolute-positioning-context, .fi-top-layer-positioning-context',
+                ) === null)
+        )
+    }
+
+    // The areas that the button can be seen in: its scrolling ancestors inside the top layer container, and the part of a modal window between its sticky header and footer
+    getVisibilityBoundaries() {
+        const modalWindow = this.selectButton.closest('.fi-modal-window')
+
+        if (!modalWindow) {
+            return this.visibilityAncestors
+        }
+
+        const windowBounds = modalWindow.getBoundingClientRect()
+        let top = windowBounds.top
+        let bottom = windowBounds.bottom
+
+        const header = modalWindow.querySelector(':scope > .fi-modal-header')
+        if (header && getComputedStyle(header).position === 'sticky') {
+            top = Math.max(top, header.getBoundingClientRect().bottom)
+        }
+
+        const footer = modalWindow.querySelector(':scope > .fi-modal-footer')
+        if (footer && getComputedStyle(footer).position === 'sticky') {
+            bottom = Math.min(bottom, footer.getBoundingClientRect().top)
+        }
+
+        return [
+            ...this.visibilityAncestors,
+            {
+                x: windowBounds.left,
+                y: top,
+                width: windowBounds.width,
+                height: Math.max(0, bottom - top),
+            },
+        ]
+    }
+
     positionDropdown() {
         if (this.isDestroyed || !this.isOpen) return
         const openId = this.openId
@@ -1548,24 +1636,29 @@ export class Select {
             middleware.push(flip()) // Flip to top if not enough space at bottom
         }
 
-        // Check if the select is inside a container that opts in to fixed positioning
-        const useFixedPositioning =
-            this.selectButton.closest('.fi-fixed-positioning-context') !==
-                null &&
-            this.selectButton.closest('.fi-absolute-positioning-context') ===
-                null
+        if (this.isInTopLayer) {
+            // Detect when the button is scrolled out of view, including behind a sticky modal header or footer
+            middleware.push(hide({ boundary: this.getVisibilityBoundaries() }))
+        }
 
         computePosition(this.selectButton, this.dropdown, {
             placement: placement,
             middleware: middleware,
-            strategy: useFixedPositioning ? 'fixed' : 'absolute',
-        }).then(({ x, y }) => {
+            strategy: this.shouldUseFixedPositioning() ? 'fixed' : 'absolute',
+        }).then(({ x, y, middlewareData }) => {
             if (this.isDestroyed || !this.isOpen || openId !== this.openId)
                 return
             Object.assign(this.dropdown.style, {
                 left: `${x}px`,
                 top: `${y}px`,
             })
+
+            if (middlewareData.hide) {
+                // Use `opacity` instead of `visibility`, so the search input keeps its focus
+                const isHidden = middlewareData.hide.referenceHidden
+                this.dropdown.style.opacity = isHidden ? '0' : '1'
+                this.dropdown.style.pointerEvents = isHidden ? 'none' : ''
+            }
         })
     }
 
@@ -1590,6 +1683,8 @@ export class Select {
 
     closeDropdown() {
         this.dropdown.style.display = 'none'
+        this.dropdown.style.pointerEvents = ''
+        this.dropdown.removeAttribute('popover')
         this.selectButton.setAttribute('aria-expanded', 'false')
         this.searchInput?.setAttribute('aria-expanded', 'false')
         this.isOpen = false
@@ -1609,6 +1704,11 @@ export class Select {
         // Remove any loading / no-results messages
         this.hideLoadingState()
         this.hideMaxItemsMessage()
+
+        // Stop following the button
+        this.positioningCleanup?.()
+        this.positioningCleanup = null
+        this.visibilityAncestors = []
 
         // Remove resize listener
         if (this.resizeListener) {
