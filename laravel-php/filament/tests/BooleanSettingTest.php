@@ -158,7 +158,7 @@ function booleanSettings(): array
             }
 
             // `url()` would replace the bulk operation, which `BulkAction` rejects.
-            if ($method->getName() === 'url' && $class === BulkAction::class) {
+            if ($method->getName() === 'url' && is_a($class, BulkAction::class, true)) {
                 continue;
             }
 
