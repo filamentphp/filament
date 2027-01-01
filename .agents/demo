@@ -103,9 +103,10 @@ for demo in "$@"; do
                 continue
             fi
 
-            # Orbs from snapshots that predate a demo prepare it on first use.
-            if [[ "$demo" == laravel-* && ! -f "$repository_root/$demo/demo/.env" ]] ||
-                [[ "$demo" == storybook && ! -d "$repository_root/ui/storybook/node_modules" ]]; then
+            # Orb setup prepares no Neo demo or Storybook, so each one is prepared on first use.
+            # Preparing writes the app key and npm's lockfile copy last, so an interrupted one runs again.
+            if [[ "$demo" == laravel-* ]] && ! grep -Eq '^APP_KEY=.+' "$repository_root/$demo/demo/.env" 2>/dev/null ||
+                [[ "$demo" == storybook && ! -f "$repository_root/ui/storybook/node_modules/.package-lock.json" ]]; then
                 "$0" prepare "$demo"
             fi
 
