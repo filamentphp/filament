@@ -1123,7 +1123,7 @@ it('lists pending requests in the inbox and decides them with the same checks', 
         ->and(array_column($modal['schema'][0]['schema'][0]['props']['items'], 'text'))->toBe($inbox['selection']['records']);
 });
 
-it('lists a nested resource\'s requests only under their parent record', function (): void {
+it("lists a nested resource's requests only under their parent record", function (): void {
     DB::statement('create table shops (id integer primary key)');
     DB::statement('alter table orders add column shop_id integer');
     DB::table('shops')->insert([['id' => 1], ['id' => 2]]);

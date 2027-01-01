@@ -87,7 +87,7 @@ it('keeps notification-only settings out of schemas', function (Action $action):
     'closing after a URL' => fn (): Action => Action::make('undo')->url('/admin')->close(),
 ])->throws(LogicException::class, 'notification');
 
-it('runs a page action from a notification button with the page\'s own access checks', function (): void {
+it("runs a page action from a notification button with the page's own access checks", function (): void {
     $runs = [];
     $allowed = true;
 

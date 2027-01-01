@@ -313,7 +313,7 @@ class Group
 
         // The key expression is reused in selects and conditions that can't carry its bindings.
         if (($grouped instanceof QueryBuilder) && ($grouped->getRawBindings()['groupBy'] !== [])) {
-            throw new LogicException('A `groupQueryUsing()` summary key can\'t use query bindings.');
+            throw new LogicException("A `groupQueryUsing()` summary key can't use query bindings.");
         }
 
         if ($key instanceof Expression) {

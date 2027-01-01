@@ -518,7 +518,7 @@ class Context
 
         // Each refresh of the reader would render the table again with its initial state.
         if ($owner === $entry || in_array($entry, $owner->ancestors, true)) {
-            throw new LogicException('The page table can\'t be read by the table or a component that contains it.');
+            throw new LogicException("The page table can't be read by the table or a component that contains it.");
         }
 
         $component = $owner->component;
