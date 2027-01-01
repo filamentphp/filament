@@ -15,14 +15,17 @@ use LogicException;
  */
 trait CanFormatNumbers
 {
+    use EvaluatesStringSettings;
+
     public function numeric(int | Closure | null $decimalPlaces = null, string | Closure | null $decimalSeparator = null, string | Closure | null $thousandsSeparator = null, int | Closure | null $maxDecimalPlaces = null, string | BackedEnum | Closure | null $locale = null): static
     {
-        return $this->formatStateUsing(static function (Context $context, self $component, mixed $state) use ($decimalPlaces, $decimalSeparator, $thousandsSeparator, $maxDecimalPlaces, $locale): mixed {
+        return $this->formatStateUsing(static function (Context $context, self $component, mixed $state, mixed $record = null) use ($decimalPlaces, $decimalSeparator, $thousandsSeparator, $maxDecimalPlaces, $locale): mixed {
             if (! is_numeric($state)) {
                 return $state;
             }
 
-            $parameters = ['state' => $state];
+            // A column passes its record on to the settings this formatter captured.
+            $parameters = ['state' => $state, ...(($record === null) ? [] : ['record' => $record])];
             $decimalPlaces = $component->evaluateInteger($decimalPlaces, $context, $parameters);
             $maxDecimalPlaces = $component->evaluateInteger($maxDecimalPlaces, $context, $parameters);
             $decimalSeparator = $component->evaluateString($decimalSeparator, $context, $parameters);
@@ -34,12 +37,13 @@ trait CanFormatNumbers
 
     public function money(string | BackedEnum | Closure | null $currency = null, int | Closure $divideBy = 0, string | BackedEnum | Closure | null $locale = null, int | Closure | null $decimalPlaces = null): static
     {
-        return $this->formatStateUsing(static function (Context $context, self $component, mixed $state) use ($currency, $divideBy, $locale, $decimalPlaces): mixed {
+        return $this->formatStateUsing(static function (Context $context, self $component, mixed $state, mixed $record = null) use ($currency, $divideBy, $locale, $decimalPlaces): mixed {
             if (! is_numeric($state)) {
                 return $state;
             }
 
-            $parameters = ['state' => $state];
+            // A column passes its record on to the settings this formatter captured.
+            $parameters = ['state' => $state, ...(($record === null) ? [] : ['record' => $record])];
 
             return Numbers::money(
                 (float) $state,

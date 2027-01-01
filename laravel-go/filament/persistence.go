@@ -202,7 +202,7 @@ func hasOne[T, R any](path, relationship string, mapping *ModelPersistence[R], c
 		path:    path,
 		capture: captureDeletion[T](path, relationship, mapping),
 		check: func() error {
-			if err := ownedRelationship[T, R](relationship, "has_one"); err != nil {
+			if err := ownedRelationship[T, R](relationship, false); err != nil {
 				return err
 			}
 
@@ -251,7 +251,7 @@ func hasMany[T, R any](path, relationship string, mapping *ModelPersistence[R], 
 		path:    path,
 		capture: captureDeletion[T](path, relationship, mapping),
 		check: func() error {
-			if err := ownedRelationship[T, R](relationship, "has_many"); err != nil {
+			if err := ownedRelationship[T, R](relationship, true); err != nil {
 				return err
 			}
 
@@ -1348,11 +1348,7 @@ func newRelationship[Parent, Related any](name string, persistence *ModelPersist
 	subject := NewSubject[Related]()
 	subject.resolverType = reflect.TypeFor[Related]()
 	subject.resolve = func(ctx *Context) (any, error) {
-		kind := "has_one"
-		if collection {
-			kind = "has_many"
-		}
-		if err := ownedRelationship[Parent, Related](name, kind); err != nil {
+		if err := ownedRelationship[Parent, Related](name, collection); err != nil {
 			return nil, err
 		}
 		parent, err := ctx.Subject[Parent]()
@@ -1413,7 +1409,7 @@ func newRelationship[Parent, Related any](name string, persistence *ModelPersist
 	// A display-only collection needs the same scoped records and read
 	// decisions, but no persistence mapping, write checks or record selectors.
 	setting.viewRows = func(ctx *Context) ([]any, error) {
-		if err := ownedRelationship[Parent, Related](name, "has_many"); err != nil {
+		if err := ownedRelationship[Parent, Related](name, true); err != nil {
 			return nil, err
 		}
 		parent, err := ctx.Subject[Parent]()
@@ -1800,7 +1796,8 @@ func (t *tree) persistenceFieldValue(ctx context.Context, index int, state *Form
 	if replacement, ok := here.replacements[entry.owner]; ok {
 		record = replacement
 	}
-	if record == nil {
+	if record == nil || isPivotAttribute(field.attributeCase) {
+		// A pivot value fills from the link, not from the record.
 		return nil, false, nil
 	}
 	association := associationOf(field.Field)
@@ -1935,6 +1932,10 @@ func (p *ModelPersistence[T]) configured(ctx *Context, record *T, values *FormSt
 			path := container
 			if field, ok := component.(Field); ok {
 				settings := field.base()
+				if isPivotAttribute(settings.attributeCase) {
+					// The related create or edit action writes it on the link.
+					continue
+				}
 				path = join(container, settings.name)
 				relationship = settings.relationship
 				association := associationOf(field)
@@ -2354,13 +2355,17 @@ func (p *ModelPersistence[T]) reconstructedSchema(ctx *Context) ([]Component, er
 	return nil, errors.New("filament: reconstructed persistence defaults kept changing the schema")
 }
 
-func ownedRelationship[T, R any](name, kind string) error {
+func ownedRelationship[T, R any](name string, collection bool) error {
+	kinds := []string{"has_one", "morph_one"}
+	if collection {
+		kinds = []string{"has_many", "morph_many"}
+	}
 	for _, field := range reflect.VisibleFields(reflect.TypeFor[T]()) {
 		if !strings.EqualFold(field.Name, name) && db.ColumnName(field.Name) != name {
 			continue
 		}
 		declared, options, _ := strings.Cut(field.Tag.Get("model"), ",")
-		if declared != kind || strings.Contains(options, "of_many=") {
+		if !slices.Contains(kinds, declared) || strings.Contains(options, "of_many=") {
 			break
 		}
 		related := field.Type
@@ -2374,7 +2379,7 @@ func ownedRelationship[T, R any](name, kind string) error {
 		break
 	}
 
-	return fmt.Errorf("filament: %s.%s is not an owned %s relationship of %s", reflect.TypeFor[T](), name, kind, reflect.TypeFor[R]())
+	return fmt.Errorf("filament: %s.%s is not a relationship to %s that the component can save: a collection requires has_many or morph_many, and a layout requires has_one, morph_one, belongs_to or morph_to", reflect.TypeFor[T](), name, reflect.TypeFor[R]())
 }
 
 func persistenceSelector[T any](ctx context.Context, value any) (any, error) {

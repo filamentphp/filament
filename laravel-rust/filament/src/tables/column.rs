@@ -1,9 +1,13 @@
 #[cfg(feature = "database")]
 use std::any::TypeId;
 use std::collections::BTreeSet;
+#[cfg(feature = "database")]
+use std::collections::HashSet;
 use std::fmt;
 use std::marker::PhantomData;
 use std::sync::Arc;
+#[cfg(feature = "database")]
+use std::sync::{LazyLock, Mutex, PoisonError};
 
 use laravel::str::Str;
 #[cfg(feature = "database")]
@@ -14,17 +18,18 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use super::editable_column::EditableColumn;
-use super::layout::{Layout, Placement};
+use super::layout::{IntoLayoutSetting, Layout, Placement};
 use super::search::ColumnSearch;
 use super::text_column::TextSettings;
+use crate::actions::Action;
 use crate::expression::blank;
 use crate::forms::{CallbackFuture, SelectOption};
 use crate::has_label::{TextStyle, option_for};
-use crate::props::{Prop, browser_number, default_label};
+use crate::props::{Prop, browser_number, default_label, non_empty};
 #[cfg(feature = "database")]
 use crate::resources::Aggregate;
 use crate::resources::{AttributeName, IntoAttributeNames, IntoRequirements, Record, Rule, Sort};
-use crate::schemas::Node;
+use crate::schemas::{Component, Node};
 use crate::{Attribute, Attributes, Context};
 
 type Compute = Box<dyn Fn(Context, Record<String>) -> CallbackFuture<Value> + Send + Sync>;
@@ -132,6 +137,8 @@ impl<A> Column<A> {
                 toggleable: false.into(),
                 toggled_hidden_by_default: false.into(),
                 state: None,
+                default: None,
+                placeholder: None,
                 requirements: None,
                 #[cfg(feature = "database")]
                 aggregate: None,
@@ -139,7 +146,9 @@ impl<A> Column<A> {
                 props: None,
                 text: None,
                 editable: None,
+                click: None,
                 attribute_case: None,
+                pivot_visible: false,
             },
             sortable: None,
             sort: None,
@@ -160,16 +169,39 @@ impl<A> Column<A> {
     }
 
     pub(super) fn with_attribute(attribute: Attribute, kind: impl Into<String>) -> Self {
-        let mut column = Self::custom(attribute.column_name(), kind);
+        Self::custom(attribute.column_name(), kind).bind_attribute(attribute)
+    }
+
+    /// Takes the attribute's label and fixed `sortable()` setting, and keeps the attribute.
+    fn bind_attribute(mut self, attribute: Attribute) -> Self {
         if let Some(label) = &attribute.label {
-            column = column.label(label.clone());
+            self = self.label(label.clone());
         }
         // An attribute's sort callback takes the form's context, which sorting a list doesn't have.
         if attribute.sortable.value() == Some(&true) {
-            column = column.sortable(true);
+            self = self.sortable(true);
         }
-        column.cell.attribute_case = Some(Arc::new(attribute));
-        column
+        self.cell.attribute_case = Some(Arc::new(attribute));
+        self
+    }
+
+    /// Binds the value of the attribute that `case` describes on the link to a relationship table's
+    /// owner, such as a member's role on a team, to the registered React component `kind`. The
+    /// column's name is `pivot.` and the attribute's name. It's shown only when the attribute's
+    /// view decision allows it on the owner, and only in a many-to-many relationship table.
+    ///
+    /// # Panics
+    /// Panics for a blank type or label.
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn custom_from_pivot_attribute(case: impl Attributes, kind: impl Into<String>) -> Self {
+        let mut attribute = case.attribute();
+        attribute.pivot = true;
+        // The default label comes from the attribute's name, not the `pivot` prefix.
+        let label = default_label(attribute.name());
+        Self::custom(pivot_name(attribute.name()), kind)
+            .label(label)
+            .bind_attribute(attribute)
     }
 
     /// The attribute definition [`Column::custom_from_attribute`] built the column from, or
@@ -231,6 +263,22 @@ impl<A> Column<A> {
         self
     }
 
+    /// Displays this scalar, null or calculation on a projected record when the record's value
+    /// is null, blank text or an empty list.
+    #[must_use]
+    pub fn default<Kind>(mut self, state: impl Into<ColumnState<Kind>>) -> Self {
+        self.cell.default = Some(state.into().0);
+        self
+    }
+
+    /// Shows this text while the cell has no value. Empty text shows none. A callback reads
+    /// the record with [`Context::column_record`].
+    #[must_use]
+    pub fn placeholder(mut self, placeholder: impl Into<Prop<String>>) -> Self {
+        self.cell.placeholder = Some(placeholder.into());
+        self
+    }
+
     /// Selects additional readable fields for this column's calculation only.
     #[must_use]
     pub fn requires<Kind>(mut self, names: impl IntoRequirements<Kind>) -> Self {
@@ -275,6 +323,80 @@ impl<A> Column<A> {
         }));
         self
     }
+
+    fn click(&mut self) -> &mut CellClick {
+        self.cell.click.get_or_insert_default()
+    }
+
+    /// Opens the URL when the cell is clicked, instead of the row's URL or action. A callback
+    /// that returns `None` or an empty string leaves that record's cell without a link. Validate
+    /// untrusted destinations first.
+    ///
+    /// # Panics
+    /// Panics for an editable column, whose control keeps its own click.
+    #[must_use]
+    pub fn url<Kind>(
+        mut self,
+        url: impl IntoLayoutSetting<Option<String>, Record<String>, Kind>,
+    ) -> Self {
+        assert!(
+            !self.cell.is_editable(),
+            "an editable column cannot open a URL; its control keeps its own click"
+        );
+        self.click().url = Some(url.into_layout_setting());
+        self
+    }
+
+    /// Sets whether the cell's URL opens in a new tab.
+    ///
+    /// # Panics
+    /// Panics for an editable column, whose control keeps its own click.
+    #[must_use]
+    pub fn open_url_in_new_tab<Kind>(
+        mut self,
+        condition: impl IntoLayoutSetting<bool, Record<String>, Kind>,
+    ) -> Self {
+        assert!(
+            !self.cell.is_editable(),
+            "an editable column cannot open a URL; its control keeps its own click"
+        );
+        self.click().open_url_in_new_tab = condition.into_layout_setting();
+        self
+    }
+
+    /// Runs `action` for the cell's record when the cell is clicked, instead of the row's URL or
+    /// action. A [`url()`](Self::url) takes precedence. The action's name must differ from the
+    /// table's record actions and other cell actions.
+    ///
+    /// # Panics
+    /// Panics for an editable column, whose control keeps its own click.
+    #[must_use]
+    pub fn action(mut self, action: Action) -> Self {
+        assert!(
+            !self.cell.is_editable(),
+            "an editable column cannot run an action; its control keeps its own click"
+        );
+        self.click().action = Some(action.into());
+        self
+    }
+
+    /// Stops the cell from opening its URL, running its action or triggering the row's.
+    ///
+    /// # Panics
+    /// Panics for an editable column, whose control keeps its own click. Use `disabled()` to
+    /// disable its control.
+    #[must_use]
+    pub fn disabled_click<Kind>(
+        mut self,
+        condition: impl IntoLayoutSetting<bool, Record<String>, Kind>,
+    ) -> Self {
+        assert!(
+            !self.cell.is_editable(),
+            "an editable column cannot disable its click; use `disabled()` to disable its control"
+        );
+        self.click().disabled = condition.into_layout_setting();
+        self
+    }
 }
 
 impl<A> fmt::Debug for Column<A> {
@@ -290,8 +412,11 @@ impl<A> fmt::Debug for Column<A> {
 pub(crate) struct Cell {
     pub name: AttributeName,
     pub(crate) attribute_case: Option<Arc<Attribute>>,
+    /// Whether a relationship table's owner allows viewing this pivot column.
+    pub(crate) pivot_visible: bool,
     pub(super) text: Option<Box<TextSettings>>,
     pub(super) editable: Option<Box<EditableColumn>>,
+    pub(super) click: Option<Box<CellClick>>,
     pub(super) placement: Option<Box<Placement>>,
     pub(super) toggleable: Prop<bool>,
     pub(super) toggled_hidden_by_default: Prop<bool>,
@@ -301,6 +426,8 @@ pub(crate) struct Cell {
     pub(super) kind: String,
     pub(super) label: Prop<String>,
     state: Option<State>,
+    default: Option<State>,
+    placeholder: Option<Prop<String>>,
     pub format: Option<Transform>,
     props: Option<Transform>,
 }
@@ -310,7 +437,16 @@ impl Cell {
         self.editable.is_some()
     }
 
+    pub(crate) fn is_pivot(&self) -> bool {
+        self.attribute_case
+            .as_ref()
+            .is_some_and(|attribute| attribute.pivot)
+    }
+
     pub(crate) async fn can_view_column(&self) -> laravel::Result<bool> {
+        if self.is_pivot() {
+            return Ok(self.pivot_visible);
+        }
         match &self.attribute_case {
             Some(attribute) => Ok(attribute
                 .view_authorization_response(None::<&()>)
@@ -327,6 +463,9 @@ impl Cell {
     ) -> laravel::Result<bool> {
         if self.bound() && !record.attributes.contains_key(self.name.name) {
             return Ok(false);
+        }
+        if self.is_pivot() {
+            return Ok(self.pivot_visible);
         }
         match &self.attribute_case {
             Some(attribute) => Ok(attribute.view_access(context).await?.allowed()),
@@ -347,9 +486,22 @@ impl Cell {
         self.aggregate.is_some() || self.state.is_none() && self.name.name.contains('.')
     }
 
+    /// Whether a callback may read the record, which then holds every bound attribute. Rust
+    /// can't tell whether a text setting's closure reads it, so any closure counts.
     #[cfg(feature = "database")]
     pub fn needs_bound_attributes(&self) -> bool {
         matches!(self.state, Some(State::Using(_)))
+            || matches!(self.default, Some(State::Using(_)))
+            || self.reads_record()
+    }
+
+    /// Whether the text settings or the placeholder have callbacks that may read the record.
+    fn reads_record(&self) -> bool {
+        self.text.as_ref().is_some_and(|text| text.uses_callbacks())
+            || self
+                .placeholder
+                .as_ref()
+                .is_some_and(|placeholder| !placeholder.is_local())
     }
 
     #[cfg(feature = "database")]
@@ -378,31 +530,50 @@ impl Cell {
         visible: Option<&BTreeSet<&str>>,
         options: &[SelectOption],
     ) -> laravel::Result<Node> {
-        let state = match &self.state {
-            Some(State::Fixed(value)) => value.clone(),
-            Some(State::Using(compute)) => {
-                let mut record = record.clone();
-                if let Some(visible) = visible {
-                    record.attributes.retain(|name, _| {
-                        visible.contains(name.as_str())
-                            || inputs
-                                .is_some_and(|inputs| inputs.iter().any(|input| input.name == name))
-                    });
-                }
-                compute(context.clone(), record).await?
+        // Extra inputs belong only to the cell that requested them.
+        let projected = || {
+            let mut record = record.clone();
+            if let Some(visible) = visible {
+                record.attributes.retain(|name, _| {
+                    visible.contains(name.as_str())
+                        || inputs
+                            .is_some_and(|inputs| inputs.iter().any(|input| input.name == name))
+                });
             }
+            record
+        };
+        let mut state = match &self.state {
+            Some(State::Fixed(value)) => value.clone(),
+            Some(State::Using(compute)) => compute(context.clone(), projected()).await?,
             None => record
                 .attributes
                 .get(self.name.name)
                 .cloned()
                 .unwrap_or_default(),
         };
-        let badge = match self.text.as_ref().and_then(|text| text.badge.as_ref()) {
-            Some(condition) if condition.is_local() => condition.resolve(context).await?,
-            Some(condition) => condition.resolve(&column_context(context, &state)).await?,
-            None => false,
+        if blank(&state)
+            && let Some(default) = &self.default
+        {
+            state = match default {
+                State::Fixed(value) => value.clone(),
+                State::Using(compute) => compute(context.clone(), projected()).await?,
+            };
+        }
+        let with_record;
+        let context = if self.reads_record() {
+            let mut here = context.clone();
+            here.column_record = Some(Arc::new(projected()));
+            with_record = here;
+            &with_record
+        } else {
+            context
         };
-        let mut props = if self.kind == "text-column"
+        let mut props = if let Some(text) = &self.text {
+            if text.formatting.format.is_none() {
+                self.normalize_timestamp(&mut state);
+            }
+            text.render(context, state, options).await?
+        } else if self.kind == "text-column"
             && let Value::Array(values) = state
         {
             let mut items = Vec::with_capacity(values.len());
@@ -416,14 +587,45 @@ impl Cell {
         } else {
             self.item(context, state, options).await?
         };
-        if badge {
-            props.insert("badge".to_owned(), Value::Bool(true));
+        // A text cell whose format empties a filled value shows no placeholder.
+        let missing = if self.text.is_some() {
+            props.get("state").is_none_or(Value::is_null)
+        } else {
+            props.get("state").is_none_or(blank)
+        };
+        if missing
+            && !props.contains_key("items")
+            && let Some(placeholder) = &self.placeholder
+            && let Some(placeholder) = non_empty(
+                placeholder
+                    .resolve(&column_context(context, &Value::Null))
+                    .await?,
+            )
+        {
+            props.insert("placeholder".to_owned(), Value::String(placeholder));
         }
         Ok(Node {
             kind: self.kind.clone(),
             props,
             ..Node::default()
         })
+    }
+
+    /// Formats a bound timestamp as Laravel PHP sends a date cast.
+    fn normalize_timestamp(&self, state: &mut Value) {
+        #[cfg(feature = "database")]
+        if self.kind == "text-column"
+            && self.bound()
+            && self.name.value_type.is_some_and(|kind| {
+                kind == TypeId::of::<Timestamp>() || kind == TypeId::of::<Option<Timestamp>>()
+            })
+            && let Some(value) = state.as_str()
+            && let Ok(timestamp) = value.parse::<Timestamp>()
+        {
+            *state = Value::String(timestamp.strftime("%Y-%m-%d %H:%M:%S").to_string());
+        }
+        #[cfg(not(feature = "database"))]
+        let _ = state;
     }
 
     async fn item(
@@ -433,34 +635,21 @@ impl Cell {
         options: &[SelectOption],
     ) -> laravel::Result<Map<String, Value>> {
         let option = option_for(options, &state);
-        let (color, icon) = if self.text.is_some() || option.is_some() {
-            let default = TextStyle::default();
-            let style = self.text.as_ref().map_or(&default, |text| &text.style);
-            let color = style.color(option);
-            let icon = style.icon(option);
-            let scoped =
-                (!color.is_local() || !icon.is_local()).then(|| column_context(context, &state));
-            let context = scoped.as_ref().unwrap_or(context);
-            (color.resolve(context).await?, icon.resolve(context).await?)
-        } else {
-            (None, None)
+        let (color, icon) = match option {
+            Some(option) => {
+                let style = TextStyle::default();
+                let (color, icon) = (style.color(Some(option)), style.icon(Some(option)));
+                (color.resolve(context).await?, icon.resolve(context).await?)
+            }
+            None => (None, None),
         };
         if self.format.is_none()
             && let Some(option) = option
         {
             state = Value::String(option.label().into_owned());
         }
-        #[cfg(feature = "database")]
-        if self.kind == "text-column"
-            && self.bound()
-            && self.format.is_none()
-            && self.name.value_type.is_some_and(|kind| {
-                kind == TypeId::of::<Timestamp>() || kind == TypeId::of::<Option<Timestamp>>()
-            })
-            && let Some(value) = state.as_str()
-            && let Ok(timestamp) = value.parse::<Timestamp>()
-        {
-            state = Value::String(timestamp.strftime("%Y-%m-%d %H:%M:%S").to_string());
+        if self.format.is_none() {
+            self.normalize_timestamp(&mut state);
         }
         if let Some(format) = &self.format {
             state = format(column_context(context, &state), state).await?;
@@ -489,7 +678,49 @@ impl Cell {
     }
 }
 
-fn column_context(context: &Context, state: &Value) -> Context {
+/// What clicking a cell does instead of the row's URL or action.
+pub(super) struct CellClick {
+    pub url: Option<Prop<Option<String>>>,
+    open_url_in_new_tab: Prop<bool>,
+    pub action: Option<Component>,
+    disabled: Prop<bool>,
+}
+
+impl CellClick {
+    /// The target for the record in the context's layout row. A disabled click wins, then a
+    /// URL the record has, then the action.
+    pub async fn target(&self, context: &Context) -> laravel::Result<Option<CellTarget>> {
+        if self.disabled.resolve(context).await? {
+            return Ok(Some(CellTarget::Disabled));
+        }
+        if let Some(url) = &self.url
+            && let Some(url) = url.resolve(context).await?.filter(|url| !url.is_empty())
+        {
+            let new_tab = self.open_url_in_new_tab.resolve(context).await?;
+            return Ok(Some(CellTarget::Url { url, new_tab }));
+        }
+        Ok(self.action.is_some().then_some(CellTarget::Action))
+    }
+}
+
+impl Default for CellClick {
+    fn default() -> Self {
+        Self {
+            url: None,
+            open_url_in_new_tab: false.into(),
+            action: None,
+            disabled: false.into(),
+        }
+    }
+}
+
+pub(super) enum CellTarget {
+    Url { url: String, new_tab: bool },
+    Action,
+    Disabled,
+}
+
+pub(super) fn column_context(context: &Context, state: &Value) -> Context {
     let mut context = context.clone();
     context.column_state = Some(Arc::new(state.clone()));
     context
@@ -500,6 +731,7 @@ fn column_context(context: &Context, state: &Value) -> Context {
 macro_rules! column_builders {
     ($type:ident) => {
         $crate::column_builders!(@methods $type);
+        $crate::column_builders!(@click $type);
 
         impl<A> From<$type<A>> for $crate::tables::Column<A> {
             fn from(column: $type<A>) -> Self {
@@ -507,7 +739,89 @@ macro_rules! column_builders {
             }
         }
     };
+    (@click $type:ident) => {
+        // Editable columns omit `@click`: their control keeps its own click.
+        impl<A> $type<A> {
+            /// Opens the URL when the cell is clicked, instead of the row's URL or action. A
+            /// callback that returns `None` or an empty string leaves that record's cell without
+            /// a link. Validate untrusted destinations first.
+            #[must_use]
+            pub fn url<Kind>(
+                mut self,
+                url: impl $crate::tables::IntoLayoutSetting<
+                    Option<String>,
+                    $crate::resources::Record<String>,
+                    Kind,
+                >,
+            ) -> Self {
+                self.column = self.column.url(url);
+                self
+            }
+
+            /// Sets whether the cell's URL opens in a new tab.
+            #[must_use]
+            pub fn open_url_in_new_tab<Kind>(
+                mut self,
+                condition: impl $crate::tables::IntoLayoutSetting<
+                    bool,
+                    $crate::resources::Record<String>,
+                    Kind,
+                >,
+            ) -> Self {
+                self.column = self.column.open_url_in_new_tab(condition);
+                self
+            }
+
+            /// Runs `action` for the cell's record when the cell is clicked, instead of the
+            /// row's URL or action. A `url()` takes precedence. The action's name must differ
+            /// from the table's record actions and other cell actions.
+            #[must_use]
+            pub fn action(mut self, action: $crate::actions::Action) -> Self {
+                self.column = self.column.action(action);
+                self
+            }
+
+            /// Stops the cell from opening its URL, running its action or triggering the row's.
+            #[must_use]
+            pub fn disabled_click<Kind>(
+                mut self,
+                condition: impl $crate::tables::IntoLayoutSetting<
+                    bool,
+                    $crate::resources::Record<String>,
+                    Kind,
+                >,
+            ) -> Self {
+                self.column = self.column.disabled_click(condition);
+                self
+            }
+        }
+    };
     (@methods $type:ident) => {
+        $crate::column_builders!(@base $type);
+        impl<A> $type<A> {
+            /// Formats a value for display without changing its binding.
+            #[must_use]
+            pub fn format_state_using<Fut>(
+                mut self,
+                format: impl Fn($crate::Context, $crate::__private::serde_json::Value) -> Fut
+                + Send
+                + Sync
+                + 'static,
+            ) -> Self
+            where
+                Fut: Future<
+                        Output = $crate::__private::laravel::Result<
+                            $crate::__private::serde_json::Value,
+                        >,
+                    > + Send
+                    + 'static,
+            {
+                self.column = self.column.format_state_using(format);
+                self
+            }
+        }
+    };
+    (@base $type:ident) => {
         $crate::column_database_builders!($type);
         impl<A> $type<A> {
             $crate::column_layout_builders!(column);
@@ -621,24 +935,24 @@ macro_rules! column_builders {
                 self
             }
 
-            /// Formats a value for display without changing its binding.
+            /// Displays this scalar, null or calculation on a projected record when the
+            /// record's value is null, blank text or an empty list.
             #[must_use]
-            pub fn format_state_using<Fut>(
+            pub fn default<Kind>(
                 mut self,
-                format: impl Fn($crate::Context, $crate::__private::serde_json::Value) -> Fut
-                + Send
-                + Sync
-                + 'static,
-            ) -> Self
-            where
-                Fut: Future<
-                        Output = $crate::__private::laravel::Result<
-                            $crate::__private::serde_json::Value,
-                        >,
-                    > + Send
-                    + 'static,
-            {
-                self.column = self.column.format_state_using(format);
+                state: impl Into<$crate::tables::ColumnState<Kind>>,
+            ) -> Self {
+                self.column = self.column.default(state);
+                self
+            }
+
+            /// Shows this text while the cell has no value. Empty text shows none.
+            #[must_use]
+            pub fn placeholder(
+                mut self,
+                placeholder: impl Into<$crate::props::Prop<String>>,
+            ) -> Self {
+                self.column = self.column.placeholder(placeholder);
                 self
             }
         }
@@ -679,3 +993,17 @@ columns!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8);
 columns!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9);
 columns!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9, K 10);
 columns!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9, K 10, L 11);
+
+/// The `'static` name of the pivot column for `attribute`, kept once per attribute name.
+#[cfg(feature = "database")]
+fn pivot_name(attribute: &str) -> &'static str {
+    static NAMES: LazyLock<Mutex<HashSet<&'static str>>> = LazyLock::new(Mutex::default);
+    let name = format!("pivot.{attribute}");
+    let mut names = NAMES.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(name) = names.get(name.as_str()) {
+        return name;
+    }
+    let name: &'static str = Box::leak(name.into_boxed_str());
+    names.insert(name);
+    name
+}

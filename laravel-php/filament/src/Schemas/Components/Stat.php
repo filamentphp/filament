@@ -188,7 +188,7 @@ class Stat extends Component
 
     public function getKey(): ?string
     {
-        return parent::getKey() ?? $this->inferKeyFromHeading($this->label, 'stat');
+        return parent::getKey() ?? $this->inferKeyFromHeading($this->label, 'stat', isDynamic: $this->value instanceof Closure || $this->chart instanceof Closure || $this->description instanceof Closure);
     }
 
     public function validate(): void

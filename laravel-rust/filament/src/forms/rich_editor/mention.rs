@@ -493,7 +493,7 @@ impl Resolved {
         {
             format!(r#"<a {attributes} href="{}">{text}</a>"#, escape(url))
         } else {
-            format!(r#"<span {attributes}>{text}</span>"#)
+            format!(r"<span {attributes}>{text}</span>")
         }
     }
 }
@@ -622,7 +622,7 @@ impl Registrations {
         &self,
         context: &Context,
         field: &ResolvedField,
-        content: &RichContent,
+        rich_content: &RichContent,
         document: &Value,
     ) -> laravel::Result<bool> {
         if pairs(document).next().is_none() {
@@ -647,7 +647,7 @@ impl Registrations {
         }
 
         // A missing reference may move, but cannot occur more often than in the server fill.
-        let original = content.renderer(initial.await?).storage_array();
+        let original = rich_content.renderer(initial.await?).storage_array();
         for pair in pairs(&original) {
             if let Some(count) = unavailable.get_mut(&pair) {
                 *count = count.saturating_sub(1);

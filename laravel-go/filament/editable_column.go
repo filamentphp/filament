@@ -20,7 +20,7 @@ type editableColumn interface {
 // EditableColumnBase uses a form field to display, validate and submit one cell.
 // State is the type the field submits after validation.
 type EditableColumnBase[Self, State any] struct {
-	ColumnBase[Self]
+	columnCore[Self]
 	field                 Field
 	disabled              Prop[bool]
 	authorize             func(*Context) error
@@ -38,12 +38,12 @@ func NewEditableColumnBase[State, Self any, F Field](self Self, kind, name strin
 	field := makeField(name)
 	field.base().label = base.settings.label
 
-	return EditableColumnBase[Self, State]{ColumnBase: base, field: field}
+	return EditableColumnBase[Self, State]{columnCore: base.columnCore, field: field}
 }
 
 // Label changes both the column heading and the default validation label.
 func (c *EditableColumnBase[Self, State]) Label[V textSetting](label V) Self {
-	c.ColumnBase.Label(label)
+	c.columnCore.Label(label)
 	c.field.base().label = c.settings.label
 
 	return c.self
@@ -220,7 +220,7 @@ func (c *EditableColumnBase[Self, State]) WithoutAfterStateUpdated() Self {
 }
 
 func (c *EditableColumnBase[Self, State]) fromAttribute(attributeCase HasAttribute, attribute *Attribute) {
-	c.ColumnBase.fromAttribute(attributeCase, attribute)
+	c.columnCore.fromAttribute(attributeCase, attribute)
 	c.field.base().fromAttribute(attributeCase, attribute)
 }
 

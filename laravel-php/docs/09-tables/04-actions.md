@@ -253,11 +253,47 @@ Table::make()
     ]);
 ```
 
-Filament rechecks the query, view permissions and selectability before calling the callback once with the remaining records. Authorize the operation itself in the callback.
+Filament rechecks the query, view permissions and selectability before calling the callback once with the remaining records. Authorize the operation itself in the callback, or with [`authorizeIndividualRecords()`](#authorizing-each-selected-record).
+
+To delete, restore or permanently delete the selected records, use the [prebuilt bulk actions](../actions/delete#deleting-selected-records).
 
 On a resource table, give the inline bulk action a key that isn't already registered on the resource.
 
 Users can select individual rows, the current page or every matching record, then uncheck exceptions. Filament stores the selected keys in Laravel's cache for one hour. Use a cache shared by all application servers. New matches don't join the selection.
+
+### Authorizing each selected record
+
+Use `authorizeIndividualRecords()` to check a Gate ability for each selected record. Records the user may not act on are reported as rejected and left out of `$records`:
+
+```php
+use Filament\Actions\BulkAction;
+use Illuminate\Database\Eloquent\Collection;
+
+BulkAction::make('archive')
+    ->authorizeIndividualRecords('archive')
+    ->action(static function (Collection $records): void {
+        // ...
+    });
+```
+
+You may also pass a callback that returns a `bool` or `Response`. It may receive the `$record`.
+
+### Improving the performance of bulk actions
+
+By default, Filament loads every selected record before calling `action()`. Use `chunkSelectedRecords()` to load them a few at a time and receive a `LazyCollection` instead:
+
+```php
+use Filament\Actions\BulkAction;
+use Illuminate\Support\LazyCollection;
+
+BulkAction::make('archive')
+    ->chunkSelectedRecords(250)
+    ->action(static function (LazyCollection $records): void {
+        // ...
+    });
+```
+
+The `LazyCollection` can only be read once. Call `$records->collect()` once if you need multiple passes over the records. Records the callback doesn't reach are reported as unattempted.
 
 ### Running a registered record action
 

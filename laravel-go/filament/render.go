@@ -25,6 +25,7 @@ type wireNode struct {
 	Realtime        *realtimeSubscription      `json:"realtime,omitempty"`
 	LazyLoaded      *lazyLoading               `json:"lazyLoaded,omitempty"`
 	PollingInterval int                        `json:"pollingInterval,omitzero"`
+	PageState       []string                   `json:"pageState,omitempty"`
 	Type            string                     `json:"type"`
 	Key             string                     `json:"key,omitempty"`
 	Hidden          bool                       `json:"hidden,omitzero"`
@@ -143,7 +144,7 @@ type targetRead struct {
 	loaded *loadedEntryState
 }
 
-func (t *tree) render(ctx context.Context, index int, state *FormState, read *targetRead) (wireNode, error) {
+func (t *tree) renderContent(ctx context.Context, index int, state *FormState, read *targetRead) (wireNode, error) {
 	entry := &t.entries[index]
 
 	here, err := t.contextAround(ctx, index, state)

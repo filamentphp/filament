@@ -98,7 +98,7 @@ export function subscribeToSubject(
     component: string,
     { channel, scope }: RealtimeSubscription,
     replace: (
-        node: Exclude<SchemaComponent, { hidden: true }> | null,
+        node: SchemaComponent | null,
         sequence: number,
         changedAt: number,
     ) => void,
@@ -224,11 +224,13 @@ export function subscribeToSubject(
             if (controller.signal.aborted || started !== generation) return
             if (
                 !result ||
-                result.hidden ||
                 result.key !== component ||
-                (!polling &&
-                    (result.realtime?.scope !== scope ||
-                        result.realtime.channel !== channel))
+                // A poll the page state hid answers with a placeholder that keeps following it.
+                (result.hidden
+                    ? !polling || !result.pageState
+                    : !polling &&
+                      (result.realtime?.scope !== scope ||
+                          result.realtime.channel !== channel))
             ) {
                 replace(null, response.sequence, covered)
                 if (dirty) rejoinIfAvailable(response.sequence)

@@ -3,6 +3,8 @@ package fields
 import (
 	"context"
 	"reflect"
+
+	"go.laravel.com/db"
 )
 
 // MaxSelectLabels bounds both the label lookup and the editable set of links.
@@ -16,8 +18,10 @@ var LinksUnavailable func(ctx context.Context) bool
 type RecordSelect struct {
 	Verb                                string
 	Field, Columns, Duplicates, Another any
+	PivotAttributes                     any
+	ValidatePivotData                   func(ctx context.Context, join any, data map[string]any) (db.Values, error)
 	Related                             reflect.Type
-	Change                              func(ctx context.Context, value, using any) (func() error, error)
+	Change                              func(ctx context.Context, data map[string]any, using any) (func() error, error)
 }
 
 // Linking distinguishes attach and associate from their inverse operations.

@@ -42,7 +42,7 @@ export function ItemContent({
     )
 }
 
-function link(
+export function link(
     item: NavigationItem,
     className?: string,
     children?: ReactNode,

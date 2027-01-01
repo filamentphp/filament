@@ -3,11 +3,16 @@
 namespace RelationManagers;
 
 use Filament\Actions\Action;
+use Filament\Actions\ActionFailed;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\BulkAction;
 use Filament\Actions\CreateAction;
+use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
+use Filament\Attribute as AttributeDefinition;
 use Filament\Context;
+use Filament\Contracts\HasAttribute;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Panel;
@@ -32,6 +37,7 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Enums\PaginationMode;
 use Filament\Tables\Grouping\Group;
 use Filament\Tables\Table;
+use Illuminate\Auth\Access\Response;
 use Illuminate\Auth\GenericUser;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -53,6 +59,24 @@ class Project extends Model
     public function links(): BelongsToMany
     {
         return $this->belongsToMany(Task::class, 'links');
+    }
+
+    public function assignments(): BelongsToMany
+    {
+        return $this->belongsToMany(Task::class, 'links')->withPivot('id', 'role');
+    }
+}
+
+enum AssignmentAttribute: string implements HasAttribute
+{
+    case Role = 'role';
+
+    public function getAttribute(): AttributeDefinition
+    {
+        return AttributeDefinition::make($this)
+            ->rules(['required', 'string'])
+            ->options(['manager' => 'Manager', 'contributor' => 'Contributor'])
+            ->authorizeView(static fn (?Project $record): Response => $record?->getKey() === 1 ? Response::allow() : Response::deny());
     }
 }
 
@@ -93,6 +117,8 @@ beforeEach(function (): void {
     DB::statement('create table projects (id integer primary key, name text)');
     DB::statement('create table tasks (id integer primary key, project_id integer, name text)');
     DB::statement('create table links (id integer primary key, project_id integer, task_id integer)');
+
+    DB::statement('alter table links add column role text');
 
     foreach (['projects', 'tasks', 'links'] as $table) {
         DB::table($table)->insert($this->case[$table]);
@@ -252,6 +278,26 @@ it('resolves read actions against current links and rejects writes on the view p
     $run('11')->assertNotFound();
 });
 
+it('leaves out writing cell actions on a view manager without shifting the others', function (): void {
+    $this->projects->relations(['tasks' => RelationManager::make('tasks')->relatedResource($this->tasks)->lazyLoaded(false)
+        ->table(static fn (Table $table): Table => $table->columns([
+            TextColumn::make('name')->action(Action::make('rename')->action(static fn (): string => 'Renamed')),
+            TextColumn::make('summary')->state(static fn (): string => 'Summary')->action(Action::make('peek')->action(Method::make(static fn (Task $record): string => "Peek {$record->name}"))),
+        ]))]);
+    $this->panel->register();
+    $key = 'relation-tasks.tasks.recordActions-' . bin2hex('11');
+    $this->postJson('/app/projects/1', ['component' => 'relation-tasks.tasks', 'method' => 'getRecords'])->assertOk()
+        ->assertJsonMissingPath('result.records.0.cellTargets.name')
+        ->assertJsonPath('result.records.0.cellTargets.summary.action.key', "{$key}.peek");
+    $run = fn (string $action) => $this->postJson('/app/projects/1', [
+        'component' => "{$key}.{$action}",
+        'method' => 'action',
+        'table' => ['component' => 'relation-tasks.tasks', 'key' => '11'],
+    ]);
+    $run('peek')->assertOk()->assertJsonPath('result', 'Peek Review');
+    $run('rename')->assertNotFound();
+});
+
 it('limits nested modal actions to reads on a view manager', function (): void {
     $this->projects->relations(['tasks' => RelationManager::make('tasks')->relatedResource($this->tasks)
         ->table(static fn (Table $table): Table => $table->recordActions([
@@ -288,6 +334,25 @@ it('rechecks membership of retained bulk targets after a link is removed', funct
         'table' => ['component' => 'tasks', 'selection' => $token],
     ])->assertOk()->assertJsonPath('result.bulkResults.0.status', 'rejected');
     expect(Task::findOrFail(11)->name)->toBe('Review');
+});
+
+it('deletes only selected records that still belong to the owner', function (): void {
+    $this->related->relationship('tasks')->table(static fn (Table $table): Table => $table->toolbarActions([DeleteBulkAction::make()]));
+    $this->panel->register();
+    $url = '/app/projects/1/tasks';
+    $token = $this->postJson($url, [
+        'component' => 'tasks', 'method' => 'getRecords', 'arguments' => ['selectAll' => true],
+    ])->assertOk()->json('result.recordSelection.token');
+    DB::table('tasks')->where('id', 13)->update(['project_id' => 2]);
+
+    $this->postJson($url, [
+        'component' => 'tasks.toolbarActions.delete', 'method' => 'action',
+        'table' => ['component' => 'tasks', 'selection' => $token],
+    ])->assertOk()
+        ->assertJsonPath('result.bulkResults', [['key' => '11', 'status' => 'completed'], ['key' => '13', 'status' => 'rejected']])
+        ->assertJsonPath('result.message', 'Deleted 1 of 2. 1 could not be deleted.');
+
+    expect(DB::table('tasks')->orderBy('id')->pluck('id')->all())->toBe([12, 13, 14, 15]);
 });
 
 it('isolates persisted filters by owner and reuses the same scoped list on a dedicated page', function (): void {
@@ -449,3 +514,77 @@ it('pages through tied links once in both directions', function (PaginationMode 
         ])->assertOk()->assertJsonPath('result', 'Review');
     }
 })->with(PaginationMode::cases());
+
+it('shows the role of each link only when the owner allows it', function (): void {
+    foreach ($this->case['roles'] as $link => $role) {
+        DB::table('links')->where('id', $link)->update(['role' => $role]);
+    }
+
+    $this->related->relationship('assignments')->table(static fn (Table $table): Table => $table->allowDuplicates()->columns([
+        TextColumn::make('name'),
+        TextColumn::fromPivotAttribute(AssignmentAttribute::Role)->sortable()->searchable(),
+    ]));
+    $this->panel->register();
+    $read = fn (int $project, array $arguments = []) => $this->postJson("/app/projects/{$project}/tasks", ['component' => 'tasks', 'method' => 'getRecords', 'arguments' => $arguments]);
+    $roles = static fn (array $records): array => array_combine(array_column($records, 'key'), array_map(static fn (array $record): mixed => $record['cells'][1]['props']['state'] ?? null, $records));
+
+    $table = $this->get('/app/projects/1/tasks', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props');
+    expect(array_column($table['columns'], 'name'))->toBe(['name', 'pivot.role'])
+        ->and($roles($table['records']))->toBe(array_map(fn (array $record): string => $this->case['roles'][$record['key']], array_column($table['records'], null, 'key')))
+        ->and(array_column($read(1, ['sort' => 'pivot.role', 'direction' => 'desc'])->assertOk()->json('result.records'), 'key'))->toBe(['23', '31', '29', '21', '25'])
+        ->and(array_column($read(1, ['search' => 'contrib'])->assertOk()->json('result.records'), 'key'))->toBe(['25', '21']);
+
+    $orion = $this->get('/app/projects/2/tasks', ['X-Inertia' => 'true'])->assertOk()->assertDontSee('ontributor')->json('props.page.schema.0.props');
+    expect(array_column($orion['columns'], 'name'))->toBe(['name'])
+        ->and($orion['records'][0]['cells'])->toHaveCount(1);
+    $read(2, ['sort' => 'pivot.role'])->assertUnprocessable();
+    $read(2, ['search' => 'contrib'])->assertUnprocessable();
+});
+
+it('shows the first link’s role when a task appears once', function (): void {
+    foreach ($this->case['roles'] as $link => $role) {
+        DB::table('links')->where('id', $link)->update(['role' => $role]);
+    }
+
+    $this->related->relationship('assignments')->table(static fn (Table $table): Table => $table->columns([
+        TextColumn::make('name'),
+        TextColumn::fromPivotAttribute(AssignmentAttribute::Role),
+    ]));
+    $this->panel->register();
+    $records = $this->get('/app/projects/1/tasks', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props.records');
+
+    expect(array_combine(array_column($records, 'key'), array_map(static fn (array $record): mixed => $record['cells'][1]['props']['state'], $records)))
+        ->toBe([11 => $this->case['roles'][25], 13 => $this->case['roles'][21]]);
+});
+
+it('edits the role on the link of a duplicate row and refuses an ambiguous link', function (): void {
+    foreach ($this->case['roles'] as $link => $role) {
+        DB::table('links')->where('id', $link)->update(['role' => $role]);
+    }
+
+    $edit = EditAction::make()
+        ->allowPivotAttributes([AssignmentAttribute::Role])
+        ->schema([TextInput::make('name')->required(), Select::fromPivotAttribute(AssignmentAttribute::Role)]);
+    $this->related->relationship('assignments')->table(static fn (Table $table): Table => $table->allowDuplicates()->recordActions([$edit]));
+    $this->panel->register();
+    $request = static fn (string $method, array $arguments): array => [
+        'component' => 'tasks.recordActions-' . bin2hex('29') . '.edit', 'method' => $method,
+        'table' => ['component' => 'tasks', 'key' => '29'], 'arguments' => ['surface' => 'modal', ...$arguments],
+    ];
+    $open = $this->postJson('/app/projects/1/tasks', $request('prepareSurface', []))->assertOk()
+        ->assertJsonPath('result.schema.0.props.state', ['name' => 'Review', 'pivot.role' => $this->case['roles'][29]]);
+    $this->postJson('/app/projects/1/tasks', $request('applySurface', ['key' => 'modal', 'request' => [
+        'component' => 'form', 'method' => 'submit', 'state' => ['name' => 'Reviewed', 'pivot.role' => 'contributor'], 'arguments' => (object) [], 'editBaseline' => $open->json('result.schema.0.props.editBaseline'),
+    ]]))->assertOk()->assertJsonPath('result.completion.close', true);
+
+    expect(DB::table('links')->where('task_id', 11)->orderBy('id')->pluck('role', 'id')->all())->toBe([25 => 'contributor', 27 => 'contributor', 29 => 'contributor', 31 => 'manager'])
+        ->and(Task::findOrFail(11)->name)->toBe('Reviewed');
+
+    $standalone = EditAction::make()->relationship(Project::findOrFail(1)->assignments())->record(Task::findOrFail(11))
+        ->allowPivotAttributes([AssignmentAttribute::Role])->schema([TextInput::make('name')]);
+    expect(static fn () => $standalone->run(data: ['name' => 'Ambiguous', 'pivot.role' => 'manager']))->toThrow(ActionFailed::class)
+        ->and(Task::findOrFail(11)->name)->toBe('Reviewed');
+    $standalone->run(data: ['name' => 'Renamed']);
+    expect(Task::findOrFail(11)->name)->toBe('Renamed')
+        ->and(DB::table('links')->where('task_id', 11)->orderBy('id')->pluck('role')->all())->toBe(['contributor', 'contributor', 'contributor', 'manager']);
+});

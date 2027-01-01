@@ -186,7 +186,7 @@ async fn registering_and_verifying_returns_to_the_requested_workspace_page(app: 
         .assert_inertia()
         .component("filament/Page")
         .equals("panel.brandName", "Workspace")
-        .missing("panel.actions")
+        .missing("panel.userMenu")
         .equals("page.schema.0.schema.0.schema.0.props.logo", "Workspace")
         .equals(
             "page.schema.0.schema.0.schema.0.schema.1.props.url",
@@ -230,8 +230,10 @@ async fn registering_and_verifying_returns_to_the_requested_workspace_page(app: 
             "Resend verification email",
         )
         .equals("page.methodsUrl", prompt)
-        .equals("panel.actions.0.props.url", "/account/logout")
-        .equals("panel.actions.0.props.postToUrl", true);
+        .equals("panel.userMenu.name", "Asha")
+        .equals("panel.userMenu.before", json!([]))
+        .equals("panel.userMenu.groups.0.0.props.url", "/account/logout")
+        .equals("panel.userMenu.groups.0.0.props.postToUrl", true);
     app.post(prompt)
         .with_cookies_from(&registered)
         .json(json!({"component": "resend", "method": "action"}))

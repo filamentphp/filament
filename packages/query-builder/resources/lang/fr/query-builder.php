@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 return [
 
-    'label' => 'Query builder',
+    'label' => 'Constructeur de requêtes',
 
     'form' => [
 

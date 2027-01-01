@@ -107,7 +107,9 @@ async function start(context, tenantMenu, id = 'admin') {
 test('tenant links and grouped actions share keyboard navigation and support cross-domain visits', async (context) => {
     const page = await start(context, menu)
     const trigger = page.getByRole('button', { name: 'Workspace Acme Labs' })
-    await expect(trigger.locator('.fi-tenant-avatar')).toHaveText('AL')
+    await expect(
+        trigger.locator('.fi-tenant-avatar [data-initials]'),
+    ).toHaveAttribute('data-initials', 'AL')
     await trigger.press('Enter')
     const items = page.getByRole('menuitem')
     await expect(items).toHaveCount(5)

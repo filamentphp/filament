@@ -580,42 +580,42 @@ return [
                                 'three' => 'Trois',
                                 'four' => 'Quatre',
                                 'five' => 'Cinq',
-                                'two_start_third' => 'Deux (commence troisième)',
-                                'two_end_third' => 'Deux (fini troisième)',
-                                'two_start_fourth' => 'Deux (commence quatrième)',
-                                'two_end_fourth' => 'Deux (fini quatrième)',
+                                'two_start_third' => 'Deux (un tiers au début)',
+                                'two_end_third' => 'Deux (un tiers à la fin)',
+                                'two_start_fourth' => 'Deux (un quart au début)',
+                                'two_end_fourth' => 'Deux (un quart à la fin)',
                             ],
                         ],
 
                         'columns' => [
-                            'label' => 'Columns',
+                            'label' => 'Colonnes',
                         ],
 
                         'from_breakpoint' => [
 
-                            'label' => 'From breakpoint',
+                            'label' => 'À partir du point de rupture',
 
                             'options' => [
-                                'default' => 'All',
-                                'sm' => 'Small',
-                                'md' => 'Medium',
-                                'lg' => 'Large',
-                                'xl' => 'Extra large',
-                                '2xl' => 'Two extra large',
+                                'default' => 'Tous',
+                                'sm' => 'Petit',
+                                'md' => 'Moyen',
+                                'lg' => 'Grand',
+                                'xl' => 'Très grand',
+                                '2xl' => 'Très très grand',
                             ],
 
                         ],
 
                         'is_asymmetric' => [
-                            'label' => 'Two asymmetric columns',
+                            'label' => 'Deux colonnes asymétriques',
                         ],
 
                         'start_span' => [
-                            'label' => 'Start span',
+                            'label' => 'Largeur de la colonne de début',
                         ],
 
                         'end_span' => [
-                            'label' => 'End span',
+                            'label' => 'Largeur de la colonne de fin',
                         ],
 
                     ],

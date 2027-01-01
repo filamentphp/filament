@@ -1,6 +1,7 @@
 package filament
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -26,6 +27,11 @@ type BulkAction struct {
 	ActionBase[*BulkAction]
 	template                *Action
 	deselectAfterCompletion Prop[bool]
+	// individualRecords is a func(*Context, *T) error for the table's model.
+	individualRecords any
+	chunkSize         *Prop[int]
+	callback          bool
+	deletion          bulkDeletion
 }
 
 // NewBulkAction takes a key for an inline callback or a registered BulkActionHandler.
@@ -45,35 +51,115 @@ func (a *BulkAction) Action[T, Input any](handle func(*Context, []T, Input) erro
 	if a.template != nil || handle == nil {
 		panic("filament: provide a callback on a named bulk action, not a registered handler")
 	}
+	a.callback = true
 	a.handler = NewWriteMethod(func(ctx *Context, input Input) (any, error) {
+		if err := a.checkDeletion(); err != nil {
+			return nil, err
+		}
 		resource, selection, err := resolveTableSelection[T](ctx)
 		if err != nil {
 			return nil, err
 		}
-		if resource != nil && resource.action(a.GetKey()).template != nil {
+		// A delete bulk action's own callback replaces the registered delete for the selection.
+		if resource != nil && !a.deletion.enabled && resource.action(a.GetKey()).template != nil {
 			return nil, errors.New("filament: a bulk callback cannot replace a registered action")
 		}
-		records, err := selection.selectedModels(ctx)
+		authorize, err := bulkRecordAccess(ctx, a, resource)
 		if err != nil {
 			return nil, err
 		}
-		results := make([]BulkActionResult, 0, len(selection.targets))
-		models := make([]T, 0, len(records))
-		for _, key := range slices.Sorted(maps.Keys(selection.targets)) {
-			status := "rejected"
-			if record, ok := records[key]; ok {
-				models = append(models, record)
-				status = "completed"
-			}
-			results = append(results, BulkActionResult{Key: key, Status: status})
+		size, err := a.selectedRecordsChunkSize(ctx)
+		if err != nil {
+			return nil, err
 		}
-		if len(models) > 0 {
-			if err := handle(ctx, models, input); err != nil {
-				return nil, err
+		query, err := selection.tableQuery()
+		if err != nil {
+			return nil, err
+		}
+		// load returns a chunk's statuses and the records that pass their checks.
+		load := func(chunk []string) ([]T, []string, int, error) {
+			records, err := selection.selectedModels(ctx, query, chunk)
+			if err != nil {
+				return nil, nil, 0, err
+			}
+			models := make([]T, 0, len(records))
+			statuses := make([]string, len(chunk))
+			denied := 0
+			for index, key := range chunk {
+				statuses[index] = "rejected"
+				record, ok := records[key]
+				if !ok {
+					continue
+				}
+				if authorize != nil {
+					allowed, err := resourceAllowed(authorize(&record))
+					if err != nil {
+						return nil, nil, 0, err
+					}
+					if !allowed {
+						denied++
+
+						continue
+					}
+				}
+				models = append(models, record)
+				statuses[index] = "completed"
+			}
+
+			return models, statuses, denied, nil
+		}
+		keys := slices.Sorted(maps.Keys(selection.targets))
+		results := make([]BulkActionResult, 0, len(keys))
+		var denied int
+		ran, stopped := false, false
+		for chunk := range slices.Chunk(keys, max(cmp.Or(size, len(keys)), 1)) {
+			if stopped {
+				for _, key := range chunk {
+					results = append(results, BulkActionResult{Key: key, Status: "unattempted"})
+				}
+
+				continue
+			}
+			models, statuses, chunkDenied, err := load(chunk)
+			if err != nil {
+				if !ran {
+					return nil, err
+				}
+				// Earlier chunks may have committed. Keep their results and attempt nothing more.
+				laravel.Report(ctx, err)
+				for _, key := range chunk {
+					results = append(results, BulkActionResult{Key: key, Status: "unattempted"})
+				}
+				stopped = true
+
+				continue
+			}
+			denied += chunkDenied
+			if len(models) > 0 {
+				ran = true
+				if err := handle(ctx, models, input); err != nil {
+					if size == 0 {
+						return nil, err
+					}
+					// Continue after a rejected or failed chunk, but stop once an outcome is unknown.
+					status := bulkStatus(err)
+					if status == "unknown" {
+						laravel.Report(ctx, err)
+					}
+					for index := range statuses {
+						if statuses[index] == "completed" {
+							statuses[index] = status
+						}
+					}
+					stopped = status == "unknown"
+				}
+			}
+			for index, key := range chunk {
+				results = append(results, BulkActionResult{Key: key, Status: statuses[index]})
 			}
 		}
 
-		return a.completed(ctx, results), nil
+		return a.withResultsMessage(ctx, a.completed(ctx, results), results, denied), nil
 	})
 	a.isRegistered = func(ctx *Context) bool {
 		table, _ := owningTable(ctx)
@@ -97,6 +183,68 @@ func (a *BulkAction) DeselectRecordsAfterCompletion[V bool | func(*Context) (boo
 	a.deselectAfterCompletion = NewProp[bool](condition)
 
 	return a
+}
+
+// AuthorizeIndividualRecords checks each selected record. Denied records are
+// rejected and left out of the callback's records. On a delete bulk action, it
+// replaces the record's delete access.
+func (a *BulkAction) AuthorizeIndividualRecords[T any](authorize func(ctx *Context, record *T) error) *BulkAction {
+	if a.template != nil || authorize == nil {
+		panic("filament: authorize each record in the registered action, or pass a non-nil callback")
+	}
+	a.individualRecords = authorize
+
+	return a
+}
+
+// ChunkSelectedRecords loads the selected records size at a time and runs the
+// callback once for each chunk. Records it never reaches are unattempted.
+func (a *BulkAction) ChunkSelectedRecords[V int | func(*Context) (int, error)](size V) *BulkAction {
+	if a.template != nil {
+		panic("filament: chunk the selection on a bulk action with its own callback")
+	}
+	if fixed, ok := any(size).(int); ok && fixed < 1 {
+		panic("filament: the chunk size must be a positive integer")
+	}
+	a.chunkSize = new(NewProp[int](size))
+
+	return a
+}
+
+// selectedRecordsChunkSize is zero without chunks.
+func (a *BulkAction) selectedRecordsChunkSize(ctx *Context) (int, error) {
+	if a.chunkSize == nil {
+		return 0, nil
+	}
+	size, err := a.chunkSize.Resolve(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if size < 1 {
+		return 0, errors.New("filament: the chunk size must be a positive integer")
+	}
+
+	return size, nil
+}
+
+// bulkRecordAccess is the check for each selected record, or nil when there is none.
+func bulkRecordAccess[T any](ctx *Context, a *BulkAction, resource *Resource[T]) (func(*T) error, error) {
+	if a.individualRecords != nil {
+		authorize, ok := a.individualRecords.(func(*Context, *T) error)
+		if !ok {
+			return nil, errors.New("filament: AuthorizeIndividualRecords must match the table's model type")
+		}
+
+		return func(record *T) error { return authorize(recordContext(ctx, record), record) }, nil
+	}
+	if !a.deletion.enabled {
+		return nil, nil
+	}
+	if resource == nil {
+		return nil, errors.New("filament: a delete bulk action on a table without a resource requires AuthorizeIndividualRecords")
+	}
+
+	return func(record *T) error { return resource.AuthorizeDelete(ctx, record) }, nil
 }
 
 func newBulkAction(key string) *BulkAction {

@@ -52,7 +52,7 @@ return [
         ],
         'feedback' => [
             'incomplete' => ':completed of :count records completed. Review the results by record before continuing.',
-            'unknown' => 'We couldn\'t confirm the outcome for every record. Check the results before making more changes.',
+            'unknown' => "We couldn't confirm the outcome for every record. Check the results before making more changes.",
         ],
         'finished' => 'Bulk action finished: :summary.',
         'finished_and_cleared' => 'Bulk action finished: :summary. Selection cleared.',
@@ -98,6 +98,14 @@ return [
             'saved_for' => ':label: Saved',
             'saving' => 'Saving…',
             'unavailable' => 'This record has changed or is no longer available. Refresh the page to continue.',
+        ],
+        'text' => [
+            'actions' => [
+                'collapse_list' => 'Show :count less',
+                'expand_list' => 'Show :count more',
+            ],
+            'more_list_items' => 'and :count more',
+            'remaining_list_items' => ':count more',
         ],
     ],
     'default_model_label' => 'record',

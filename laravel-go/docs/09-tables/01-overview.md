@@ -47,7 +47,7 @@ func Projects() *filament.Resource[Project] {
 
 This example lets every caller read all projects. [Restrict the resource](../resources/overview#restricting-records) to the records the caller may see.
 
-Use a [checkbox column](checkbox-column) to let users change a boolean value directly in the table.
+Use a [text column](text-column) to format values, and a [checkbox column](checkbox-column) to let users change a boolean value directly in the table.
 
 Use [`RecordActions()`](actions) to add actions to each row, such as editing or deleting a project.
 
@@ -854,43 +854,17 @@ Use `WithoutEmptyState()` to remove a customization and restore the default empt
 
 ## Formatting a column
 
-Use `Badge(true)` to display each value as a badge. Use `Color()` and `Icon()` to style the text with or without a badge:
+A [text column](text-column) formats dates, numbers and money, shows badges, icons, descriptions and placeholders, limits long text and lets users copy values:
 
 ```go
-import (
-	"github.com/filamentphp/filament-laravel-go"
-	"github.com/filamentphp/filament-laravel-go/tables"
-)
+import "github.com/filamentphp/filament-laravel-go/tables"
 
-tables.NewTextColumn("carrier").
-	Badge(true).
-	Color(filament.ColorInfo).
-	Icon(filament.HeroiconTruck)
+tables.NewTextColumn("price").
+	Money("EUR").
+	MoneyDivideBy(100)
 ```
 
-<DynamicSetting language="go" methods="Badge() Color() Icon()" expressions="server" />
-
-Callbacks read the original value with `ctx.ColumnState()`. For a list, `Badge()` receives the whole list, while `Color()`, `Icon()` and `FormatStateUsing()` run for each item.
-
-An [enum](../resources/enums#displaying-enum-values) supplies its own label, color and icon unless you override them. Use `WithoutColor()` or `WithoutIcon()` to hide the enum's color or icon.
-
-By default, `TextColumn` displays `time.Time` values using `time.DateTime` (`2006-01-02 15:04:05`). A `FormatStateUsing()` callback receives the original time value.
-
-`FormatStateUsing()` changes the displayed value without changing the attribute or sort order:
-
-```go
-import (
-	"strings"
-
-	"github.com/filamentphp/filament-laravel-go"
-	"github.com/filamentphp/filament-laravel-go/tables"
-)
-
-tables.NewTextColumn("status").
-	FormatStateUsing(func(ctx *filament.Context, state any) (any, error) {
-		return strings.ToUpper(state.(string)), nil
-	})
-```
+Formatting changes only what the cell displays. Sorting, searching and filtering still use the stored value.
 
 ## Calculating column state
 
@@ -961,6 +935,114 @@ func ProjectsTable[T any](projects *filament.Resource[T]) *tables.Table {
 ```
 
 Authorize access independently at the destination URL. Use `WithoutRecordURL()` to disable navigation, including a URL from the resource's table.
+
+## Making cells clickable
+
+When a cell is clicked, you may open a URL or run an action for its record. A cell's URL or action replaces the row's for that cell only.
+
+### Opening a URL from a cell
+
+To open a URL, use the `URL()` method. Filament resolves the URL again when the user clicks the cell, after checking that the record is still in the table and the column is still shown. Return an empty string to leave a record's cell without a link:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/tables"
+)
+
+func ProjectColumn[T any](projects *filament.Resource[T]) *tables.TextColumn {
+	return tables.NewTextColumn("project.name").
+		Requires("project_id").
+		URL(func(ctx *filament.Context, record filament.Record) (string, error) {
+			projectID := record.Attributes["project_id"]
+			if projectID == nil {
+				return "", nil
+			}
+
+			return projects.URL().Page("edit").Record(projectID).Build(ctx)
+		})
+}
+```
+
+Authorize the destination independently. Filament only opens relative and HTTP(S) URLs, but validate destinations that come from user input.
+
+<DynamicSetting language="go" methods="URL() OpenURLInNewTab()" expressions="none" />
+
+You may also open the URL in a new tab:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/tables"
+)
+
+tables.NewTextColumn("website").
+	URL(func(ctx *filament.Context, record filament.Record) (string, error) {
+		website, _ := record.Attributes["website"].(string)
+
+		return website, nil
+	}).
+	OpenURLInNewTab(true)
+```
+
+### Running an action from a cell
+
+To run an [action](../actions/overview) when a cell is clicked, pass it to the `Action()` method. It runs for the cell's record, with the same authorization and modals as [record actions](actions). A `URL()` takes precedence:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/tables"
+	"go.laravel.com/db"
+	"go.laravel.com/model"
+
+	"app/models"
+)
+
+tables.NewTextColumn("status").
+	Action(actions.NewAction("changeStatus").
+		FillForm(func(ctx *filament.Context) (map[string]any, error) {
+			project, err := ctx.Subject[models.Project]()
+			if err != nil {
+				return nil, err
+			}
+
+			return map[string]any{"status": project.Status}, nil
+		}).
+		Schema([]filament.Component{
+			forms.NewSelect("status").
+				Options([][2]string{{"open", "Open"}, {"closed", "Closed"}}).
+				Required(true),
+		}).
+		Action(filament.NewWriteMethod(func(ctx *filament.Context, data map[string]string) (any, error) {
+			project, err := ctx.Subject[models.Project]()
+			if err != nil {
+				return nil, err
+			}
+
+			return nil, model.Update(ctx, project, db.Values{"status": data["status"]})
+		})).
+		SuccessNotificationTitle("Status updated"))
+```
+
+Give each cell action a name that differs from the table's other actions.
+
+### Preventing cells from being clicked
+
+You may prevent a cell from being clicked by using the `DisabledClick()` method. The cell then opens neither its own URL or action nor the row's:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/tables"
+
+tables.NewTextColumn("notes").
+	DisabledClick(true)
+```
+
+<DynamicSetting language="go" methods="DisabledClick()" expressions="none" />
+
+Editable columns, such as the [checkbox column](checkbox-column), keep their own click and don't accept `URL()`, `Action()` or `DisabledClick()`.
 
 ## Displaying records from a query
 

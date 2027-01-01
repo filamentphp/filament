@@ -37,7 +37,7 @@ class DownloadFile
             'path' => $path,
         ], JSON_THROW_ON_ERROR));
 
-        return route("filament.{$identity->panel}.files.download", array_filter(compact('tenant', 'file'), is_string(...)), false);
+        return route("filament.{$identity->panel}.files.download", array_filter(['tenant' => $tenant, 'file' => $file], is_string(...)), false);
     }
 
     public function __invoke(Request $request): StreamedResponse

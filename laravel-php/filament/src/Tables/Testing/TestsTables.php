@@ -234,6 +234,7 @@ trait TestsTables
         $completed = count(array_keys($statuses, 'completed', true));
 
         if (! isset($result['outcome']) && (! $total || $completed !== $total)) {
+            $result['message'] ??= is_string($bulk['message'] ?? null) ? $bulk['message'] : null;
             $unknown = in_array('unknown', $statuses, true);
             $result['outcome'] = $unknown ? 'unknown' : ($completed ? 'partialSuccess' : 'failure');
 
@@ -537,7 +538,7 @@ trait TestsTables
             }
         }
 
-        return $this->requestTableRecords($table, ['columnSearches' => $terms ? (object) $terms : null]);
+        return $this->requestTableRecords($table, ['columnSearches' => $terms !== [] ? (object) $terms : null]);
     }
 
     public function sortTable(?string $name = null, ?string $direction = null): static

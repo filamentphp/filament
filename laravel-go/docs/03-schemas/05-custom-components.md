@@ -218,6 +218,60 @@ For server-owned data, return `filament.NewDisplayItems(records)` instead, passi
 
 To check each item's number of immediate components, including hidden ones, implement `filament.ItemSchemaValidator` with `ValidateItemSchema(componentCount int) error`. This also works for [custom collection fields](../forms/custom-fields#building-collection-fields).
 
+### Reading the page's filters
+
+A custom component may read the [page's filters](../panels/pages#filtering-the-pages-data) in `Render()` using `ctx.PageFilters()`. Give it a `Key()` so Filament can refresh it when the filters change:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+
+	"app/models"
+)
+
+type RevenueCard struct {
+	filament.ComponentBase[*RevenueCard]
+}
+
+var _ filament.Renderer = (*RevenueCard)(nil)
+
+func NewRevenueCard() *RevenueCard {
+	card := &RevenueCard{}
+	card.ComponentBase = filament.NewLeafComponentBase(card, "revenue card")
+
+	return card
+}
+
+func (*RevenueCard) Node() filament.Node {
+	return filament.Node{Type: "revenue-card", Props: map[string]any{}}
+}
+
+func (*RevenueCard) Render(ctx *filament.Context) (filament.Node, error) {
+	filters, err := ctx.PageFilters()
+	if err != nil {
+		return filament.Node{}, err
+	}
+	query, err := ctx.NewQuery[models.Order]()
+	if err != nil {
+		return filament.Node{}, err
+	}
+	if date, _ := filters["startDate"].(string); date != "" {
+		query = query.WhereDate("created_at", ">=", date)
+	}
+	total, err := query.Sum[int64](ctx, "total")
+	if err != nil {
+		return filament.Node{}, err
+	}
+
+	return filament.Node{Type: "revenue-card", Props: map[string]any{"total": total}}, nil
+}
+
+var _ = NewRevenueCard().
+	Key("revenue")
+```
+
+The component must be read-only. Its React renderer receives the new props after each refresh, so it doesn't need to read the filters itself.
+
 ### Adding server methods
 
 You may add methods that the React renderer calls on the server by implementing `MethodComponent`. The component embeds `ComponentBase` and needs a [key](overview#setting-component-keys). `Methods()` returns named handlers created with `NewMethod()`, which only reads the form's state, or `NewWriteMethod()`, which changes it. Each receives the `Context` and typed JSON arguments, and returns a JSON-compatible result:

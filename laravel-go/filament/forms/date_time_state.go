@@ -9,6 +9,7 @@ import (
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/internal/dates"
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"go.laravel.com/date"
 	"go.laravel.com/lang"
 )
@@ -354,9 +355,9 @@ func (p *picker[Self]) displayText(ctx *filament.Context, state dateTimeState, v
 		}
 	}
 	localized := lang.WithLocale(ctx, locale)
-	text := dates.Format(localized, start, layout)
+	text := localization.FormatDate(localized, start, layout)
 	if state.isRange {
-		text += " – " + dates.Format(localized, end, layout)
+		text += " – " + localization.FormatDate(localized, end, layout)
 	}
 
 	return text, nil

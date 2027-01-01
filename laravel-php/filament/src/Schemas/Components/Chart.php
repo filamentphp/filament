@@ -4,17 +4,24 @@ namespace Filament\Schemas\Components;
 
 use BackedEnum;
 use Closure;
+use Filament\Actions\Action;
 use Filament\Color;
 use Filament\Context;
 use Filament\Html;
 use Filament\Localization;
+use Filament\Resources\Filters\FilterForm;
 use Filament\Schema;
 use Filament\Schemas\ChartPlot;
+use Filament\Schemas\Method;
 use Filament\Schemas\Slot;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Contracts\View\View;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\HtmlString;
+use Illuminate\Validation\Rule;
 use LogicException;
+use WeakMap;
 
 class Chart extends Component
 {
@@ -48,6 +55,22 @@ class Chart extends Component
 
     /** @var string | Closure(mixed ...): (string | null) | null */
     protected string | Closure | null $plotPollingInterval = null;
+
+    /** @var array<array-key, string> | Closure(mixed ...): (array<array-key, string> | null) | null */
+    protected array | Closure | null $filterOptions = null;
+
+    /** @var string | Closure(mixed ...): (string | null) | null */
+    protected string | Closure | null $defaultFilter = null;
+
+    /** @var list<Component> | Closure(mixed ...): (list<Component> | null) | null */
+    protected array | Closure | null $filtersFormSchema = null;
+
+    protected bool | Closure $hasDeferredFilters = false;
+
+    protected ?Closure $filtersTriggerAction = null;
+
+    /** @var WeakMap<Request, array<string, array{?string, array<array-key, mixed>, array<string, mixed>, array<string, mixed>}>> | null */
+    private static ?WeakMap $resolvedFilters = null;
 
     /** @param string | Closure(mixed ...): string $chartType */
     public function __construct(
@@ -150,6 +173,43 @@ class Chart extends Component
         return $this;
     }
 
+    /** @param  array<array-key, string> | Closure | null  $options */
+    public function filters(array | Closure | null $options): static
+    {
+        $this->filterOptions = $options;
+
+        return $this;
+    }
+
+    public function filter(string | Closure | null $default): static
+    {
+        $this->defaultFilter = $default;
+
+        return $this;
+    }
+
+    /** @param  list<Component> | Closure | null  $components */
+    public function filtersForm(array | Closure | null $components): static
+    {
+        $this->filtersFormSchema = $components;
+
+        return $this;
+    }
+
+    public function deferFilters(bool | Closure $condition = true): static
+    {
+        $this->hasDeferredFilters = $condition;
+
+        return $this;
+    }
+
+    public function filtersTriggerAction(?Closure $callback): static
+    {
+        $this->filtersTriggerAction = $callback;
+
+        return $this;
+    }
+
     public function lazyLoaded(bool | Closure $condition = true): static
     {
         $this->isPlotLazyLoaded = $condition;
@@ -171,12 +231,51 @@ class Chart extends Component
 
     protected function needsKey(): bool
     {
-        return $this->isPlotLazyLoaded !== false || $this->plotPollingInterval !== null || parent::needsKey();
+        return $this->isPlotLazyLoaded !== false || $this->plotPollingInterval !== null || $this->hasFilters() || parent::needsKey();
     }
 
     public function getKey(): ?string
     {
-        return parent::getKey() ?? $this->inferKeyFromHeading($this->heading, 'chart');
+        return parent::getKey() ?? $this->inferKeyFromHeading($this->heading, 'chart', isDynamic: $this->data instanceof Closure);
+    }
+
+    protected function hasFilters(): bool
+    {
+        return $this->filterOptions !== null || $this->filtersFormSchema !== null;
+    }
+
+    public function getMethods(): array
+    {
+        if (! $this->hasFilters()) {
+            return parent::getMethods();
+        }
+
+        return [
+            ...parent::getMethods(),
+            'applyFilters' => Method::make(function (Context $context, array $arguments): array {
+                [$filter, $filters] = [$arguments['filter'] ?? null, $arguments['filters'] ?? null];
+
+                if (($filter !== null && ! is_string($filter)) || ($filters !== null && ! is_array($filters))) {
+                    abort(422);
+                }
+
+                $this->validateFilter($context, $filter);
+                $form = $this->getFilterForm($context);
+
+                if ($form !== null && ($arguments['reset'] ?? false) === true) {
+                    [$filters, , $drafts] = $form->resolveInitialInput($context, null);
+
+                    return ['filters' => (object) $filters, ...$drafts === [] ? [] : ['drafts' => (object) $drafts]];
+                }
+
+                // Defaults that don't pass validation are shown without being applied, so nothing is.
+                if ($filters !== null && ($filters !== [] || $form?->resolveInitialInput($context, null)[0] !== [])) {
+                    $form?->validatedRequestData($filters);
+                }
+
+                return ['filters' => (object) ($filters ?? [])];
+            }),
+        ];
     }
 
     public function validate(): void
@@ -193,6 +292,9 @@ class Chart extends Component
 
         if ($this->isPlotLazyLoaded !== false || $this->plotPollingInterval !== null) {
             $plot->key('plot')->lazyLoaded($this->isPlotLazyLoaded)->poll($this->plotPollingInterval);
+        } elseif (filled($this->getKey()) && ($this->data instanceof Closure || $this->hasFilters())) {
+            // The plot refreshes on its own when the filters or page state it reads change.
+            $plot->key('plot');
         }
 
         return Schema::make()->components([$plot]);
@@ -207,13 +309,139 @@ class Chart extends Component
             'heading' => blank($heading) ? null : Html::content($heading),
             'description' => blank($description) ? null : Html::content($description),
             'collapsible' => $this->evaluateBoolean($this->isCollapsible, $context, 'collapsible'),
+            ...$this->getFilterProps($context),
         ];
+    }
+
+    /** @return array<string, mixed> */
+    protected function getFilterProps(Context $context): array
+    {
+        if (! $this->hasFilters()) {
+            return [];
+        }
+
+        // The frame shows the applied filters but only the plot refreshes when they change.
+        [$filter, , $input, $drafts] = $this->resolveFilters($context, track: false);
+        $props = [];
+        $options = $this->getFilterOptions($context);
+
+        if ($options !== null) {
+            $props['filter'] = [
+                'options' => array_map(static fn (string | int $value, string $label): array => ['value' => (string) $value, 'label' => $label], array_keys($options), $options),
+                'value' => $filter,
+            ];
+        }
+
+        if (($form = $this->getFilterForm($context)) !== null) {
+            $action = Action::make('openFilters')
+                ->label(Localization::get('filament-widgets::chart.actions.filter.label'))
+                ->iconButton()
+                ->icon('widgets::chart-widget.filter')
+                ->color('gray');
+            $action = $context->evaluate($this->filtersTriggerAction, $this, ['action' => $action]) ?? $action;
+
+            if (! $action instanceof Action) {
+                throw new LogicException('Return the filters trigger action or nothing.');
+            }
+
+            $props['filtersForm'] = [
+                ...$form->getFiltersProps($context, $input, $drafts),
+                ...$this->evaluateBoolean($this->hasDeferredFilters, $context, 'deferFilters') ? ['deferred' => true] : [],
+                'triggerAction' => $action->renderStandaloneTrigger($context),
+            ];
+        }
+
+        return $props;
+    }
+
+    /** @return array<array-key, string> | null */
+    protected function getFilterOptions(Context $context): ?array
+    {
+        return $context->prop('filters', $this->filterOptions, $this);
+    }
+
+    protected function getFilterForm(Context $context): ?FilterForm
+    {
+        $schema = $context->prop('filtersForm', $this->filtersFormSchema, $this);
+
+        return $schema === null ? null : FilterForm::make('filters')->submitAction(false)->submitDirectly()->schema($schema);
+    }
+
+    protected function validateFilter(Context $context, ?string $filter): void
+    {
+        Validator::make(['filter' => $filter], ['filter' => ['nullable', Rule::in(array_map(strval(...), array_keys($this->getFilterOptions($context) ?? [])))]])->validate();
+    }
+
+    /**
+     * The chart's applied filters: the choice and form values validated for callbacks, then the form input and invalid defaults for the browser.
+     *
+     * @return array{?string, array<array-key, mixed>, array<string, mixed>, array<string, mixed>}
+     */
+    protected function resolveFilters(Context $context, bool $track = true): array
+    {
+        $chart = $context->getResolvedComponent();
+
+        while ($chart !== null && $chart->component !== $this) {
+            $chart = $chart->ancestors === [] ? null : $chart->ancestors[array_key_last($chart->ancestors)];
+        }
+
+        if ($chart === null || ! $this->hasFilters()) {
+            return [null, [], [], []];
+        }
+
+        $sent = $context->readPageState('chartFilters.' . $chart->key, $track);
+        $resolved = self::$resolvedFilters[$context->request][$chart->key] ?? null;
+
+        if ($resolved !== null) {
+            return $resolved;
+        }
+
+        $options = $this->getFilterOptions($context);
+        $filter = null;
+
+        if ($options !== null) {
+            if (is_array($sent) && array_key_exists('filter', $sent)) {
+                $filter = is_string($sent['filter']) || $sent['filter'] === null ? $sent['filter'] : abort(422);
+                $filter = $filter === '' ? null : $filter;
+                $this->validateFilter($context, $filter);
+            } else {
+                $filter = $context->prop('filter', $this->defaultFilter, $this);
+                $filter = $filter !== null && array_key_exists($filter, $options) ? $filter : null;
+            }
+        }
+
+        $form = $this->getFilterForm($context);
+
+        if ($form === null) {
+            $result = [$filter, [], [], []];
+        } elseif (is_array($sent) && ($sent['filters'] ?? null) === [] && ($initial = $form->resolveInitialInput($context, null))[0] === []) {
+            // Defaults that don't pass validation are shown without being applied, so nothing is.
+            $result = [$filter, $initial[1], [], []];
+        } elseif (is_array($sent) && is_array($sent['filters'] ?? null)) {
+            $result = [$filter, $form->validatedRequestData($sent['filters']), FilterForm::named($sent['filters']) ?? [], []];
+        } else {
+            [$input, $values, $drafts] = $form->resolveInitialInput($context, null);
+            $result = [$filter, $values, $input, $drafts];
+        }
+
+        $resolved = self::$resolvedFilters ??= new WeakMap;
+        $resolved[$context->request] = [...$resolved[$context->request] ?? [], $chart->key => $result];
+
+        return $result;
+    }
+
+    /** @return array{filter: ?string, filters: array<array-key, mixed>} */
+    protected function getFilterParameters(Context $context): array
+    {
+        [$filter, $filters] = $this->resolveFilters($context);
+
+        return ['filter' => $filter, 'filters' => $filters];
     }
 
     /** @return array<string, mixed> */
     protected function getData(Context $context): array
     {
-        return $context->prop('data', $this->data, $this);
+        return $context->prop('data', $this->data, $this, $this->getFilterParameters($context));
     }
 
     /**
@@ -222,7 +450,7 @@ class Chart extends Component
      */
     protected function getOptions(Context $context, array $data): ?array
     {
-        return $context->prop('options', $this->options, $this, ['data' => $data]);
+        return $context->prop('options', $this->options, $this, ['data' => $data, ...$this->getFilterParameters($context)]);
     }
 
     /** @return array<string, mixed> */
@@ -235,7 +463,7 @@ class Chart extends Component
         }
 
         $data = $this->getData($context);
-        $parameters = ['data' => $data];
+        $parameters = ['data' => $data, ...$this->getFilterParameters($context)];
 
         if ($this->isEmpty === null ? $data === [] : $this->evaluateBoolean($this->isEmpty, $context, 'empty', $parameters)) {
             return ['emptyStateHeading' => Localization::get('filament-widgets::chart.empty.heading')];

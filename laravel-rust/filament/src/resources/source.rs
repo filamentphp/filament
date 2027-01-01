@@ -28,7 +28,6 @@ impl ResourceRecord for Record<String> {
     type Id = String;
     type Provider = Arc<DataSource>;
     type Mapping = SourceWrite;
-    type Parent<A> = ();
 
     fn hooks(mapping: &mut Self::Mapping) -> &mut crate::actions::WriteHooks<Self> {
         &mut mapping.hooks
@@ -173,6 +172,7 @@ impl SourceResource {
     }
 
     pub(crate) fn check_scope(&self, context: &Context) -> laravel::Result<()> {
+        self.require_parent()?;
         if self.is_scoped_to_tenant
             && (context.panel.has_tenancy()
                 || self.registration.get().is_some_and(|(_, scoped)| *scoped))
@@ -210,7 +210,7 @@ impl SourceResource {
         let Some(version) = &self.version else {
             return Ok(None);
         };
-        let payload = serde_json::to_vec(&(
+        let mut payload = serde_json::to_value((
             "filament.readIdentifier",
             &context.panel.id,
             context
@@ -223,6 +223,13 @@ impl SourceResource {
             &record.key,
             version(context, record)?,
         ))?;
+        // An identifier read under one parent doesn't authorize a write under another.
+        if self.parent.is_some()
+            && let Value::Array(items) = &mut payload
+        {
+            items.push(serde_json::to_value(self.parent_route_keys())?);
+        }
+        let payload = serde_json::to_vec(&payload)?;
         let encrypter = Encrypter::from_config(&laravel::config().app)?;
         Ok(Some(hmac::sign(encrypter.key(), [payload])))
     }
@@ -488,9 +495,13 @@ impl<T: 'static> From<Arc<SourceResource>> for RegisteredResource<T> {
             scoped,
             "use separate resources for tenant-scoped and non-tenant panels"
         );
+        resource.validate_parent();
         Self {
             registration: Registration {
+                identity: Arc::clone(&resource.identity),
                 slug: resource.slug.clone(),
+                route_path: resource.route_path(),
+                ancestors: resource.ancestors(),
                 model: TypeId::of::<Record<String>>(),
                 observe_creates: None,
                 #[cfg(feature = "agents")]

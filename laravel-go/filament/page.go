@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/filamentphp/filament-laravel-go/internal/localization"
@@ -37,6 +38,7 @@ type Page struct {
 	form                    *Schema
 	viewRecord              *viewRecord
 	recordTitle             func(*Context) (string, error)
+	parentTitle             bool
 	breadcrumb              string
 	breadcrumbs             *Prop[[]Breadcrumb]
 	header                  *Schema
@@ -51,6 +53,7 @@ type Page struct {
 	heading                 pageHeading
 	subheading              pageHeading
 	content                 *Schema
+	filters                 pageFilters
 	embedded                bool
 
 	errorNotifications errorNotifications
@@ -60,13 +63,14 @@ type Page struct {
 }
 
 type pageNavigation struct {
-	navigationLabel      string
-	navigationIcon       string
-	activeNavigationIcon string
-	navigationSort       int
-	navigationSortSet    bool
-	navigationGroup      string
-	hiddenFromNavigation bool
+	navigationLabel       string
+	navigationIcon        string
+	activeNavigationIcon  string
+	navigationSort        int
+	navigationSortSet     bool
+	navigationGroup       string
+	hiddenFromNavigation  bool
+	subNavigationPosition SubNavigationPosition
 }
 
 // NewPage returns a page with this slug. Its title is the slug as a headline,
@@ -304,10 +308,19 @@ func (p *Page) NavigationBadgeTooltip[V navigationText](tooltip V) *Page {
 // WithoutNavigationBadgeTooltip removes the badge's tooltip.
 func (p *Page) WithoutNavigationBadgeTooltip() *Page { return p.NavigationBadgeTooltip("") }
 
-// RegisterNavigation sets whether the page appears in the panel's navigation.
-// A page left out with false is still served at its URL.
+// RegisterNavigation sets whether the page appears in the panel's navigation,
+// or for a record page, in its resource's record sub-navigation. A page left
+// out with false is still served at its URL.
 func (p *Page) RegisterNavigation[V bool | func(*Context) (bool, error)](condition V) *Page {
 	p.registerNavigation = NewProp[bool](condition)
+
+	return p
+}
+
+// SubNavigationPosition sets where wide screens show this page's
+// sub-navigation, instead of its resource's or panel's position.
+func (p *Page) SubNavigationPosition(position SubNavigationPosition) *Page {
+	p.subNavigationPosition = position
 
 	return p
 }
@@ -382,27 +395,58 @@ func (p *Page) localizedTitle(ctx context.Context) string {
 	return p.displayTitle()
 }
 
-type pageProps struct {
-	Title                   string       `json:"title"`
-	Simple                  bool         `json:"simple,omitzero"`
-	UnsavedDataChangesAlert bool         `json:"unsavedDataChangesAlert,omitzero"`
-	Breadcrumbs             []Breadcrumb `json:"breadcrumbs,omitempty"`
-	Heading                 string       `json:"heading"`
-	HeadingSchema           []wireNode   `json:"headingSchema,omitempty"`
-	HeadingLayout           schemaLayout `json:"headingLayout,omitzero"`
-	Subheading              string       `json:"subheading,omitempty"`
-	SubheadingSchema        []wireNode   `json:"subheadingSchema,omitempty"`
-	SubheadingLayout        schemaLayout `json:"subheadingLayout,omitzero"`
-	Header                  []wireNode   `json:"header,omitempty"`
-	HeaderLayout            schemaLayout `json:"headerLayout,omitzero"`
-	HeaderActions           []wireNode   `json:"headerActions,omitempty"`
-	HeaderActionsLayout     schemaLayout `json:"headerActionsLayout,omitzero"`
-	MethodsURL              string       `json:"methodsUrl"`
-	Schema                  []wireNode   `json:"schema"`
-	SchemaLayout            schemaLayout `json:"schemaLayout,omitzero"`
-	Footer                  []wireNode   `json:"footer,omitempty"`
-	FooterLayout            schemaLayout `json:"footerLayout,omitzero"`
+// localizedNavigationLabel defaults a record page's label to what the page does.
+func (p *Page) localizedNavigationLabel(ctx context.Context) string {
+	switch {
+	case p.navigationLabel != "":
+		return p.navigationLabel
+	case p.manageRelated != nil:
+		return p.manageRelated.relationshipTitle()
+	case p.editRecord:
+		return localization.Get(ctx, "filament-panels::resources/pages/edit-record.navigation_label")
+	case p.viewRecord != nil:
+		return localization.Get(ctx, "filament-panels::resources/pages/view-record.navigation_label")
+	}
 
+	return p.localizedTitle(ctx)
+}
+
+func (p *Page) navigationItem(ctx *Context, url string) (*navigationItem, error) {
+	parent, err := p.navigationParentItem.Resolve(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	return &navigationItem{
+		page: p, sort: p.navigationSort, group: p.navigationGroup, parent: parent,
+		Label: p.localizedNavigationLabel(ctx), URL: url,
+	}, nil
+}
+
+type pageProps struct {
+	Title                   string                `json:"title"`
+	Simple                  bool                  `json:"simple,omitzero"`
+	UnsavedDataChangesAlert bool                  `json:"unsavedDataChangesAlert,omitzero"`
+	Breadcrumbs             []Breadcrumb          `json:"breadcrumbs,omitempty"`
+	Heading                 string                `json:"heading"`
+	HeadingSchema           []wireNode            `json:"headingSchema,omitempty"`
+	HeadingLayout           schemaLayout          `json:"headingLayout,omitzero"`
+	Subheading              string                `json:"subheading,omitempty"`
+	SubheadingSchema        []wireNode            `json:"subheadingSchema,omitempty"`
+	SubheadingLayout        schemaLayout          `json:"subheadingLayout,omitzero"`
+	Header                  []wireNode            `json:"header,omitempty"`
+	HeaderLayout            schemaLayout          `json:"headerLayout,omitzero"`
+	HeaderActions           []wireNode            `json:"headerActions,omitempty"`
+	HeaderActionsLayout     schemaLayout          `json:"headerActionsLayout,omitzero"`
+	MethodsURL              string                `json:"methodsUrl"`
+	Schema                  []wireNode            `json:"schema"`
+	SchemaLayout            schemaLayout          `json:"schemaLayout,omitzero"`
+	Footer                  []wireNode            `json:"footer,omitempty"`
+	FooterLayout            schemaLayout          `json:"footerLayout,omitzero"`
+	SubNavigation           []navigationGroup     `json:"subNavigation,omitempty"`
+	SubNavigationPosition   SubNavigationPosition `json:"subNavigationPosition,omitempty"`
+
+	Filters            *pageFiltersProps            `json:"filters,omitempty"`
 	ErrorNotifications map[string]errorNotification `json:"errorNotifications,omitempty"`
 }
 
@@ -499,6 +543,15 @@ func (p *Page) props(ctx context.Context, url string) (pageProps, error) {
 		}
 	}
 
+	var filters *pageFiltersProps
+	if !p.simple {
+		var err error
+		if filters, err = p.filtersProps(newContext(ctx, nil)); err != nil {
+			return pageProps{}, err
+		}
+	}
+	reads := pageStateOf(ctx)
+	reads.takeUnclaimed()
 	state := NewFormState(nil)
 	resolved, content, err := p.resolveContent(ctx, state)
 	if err != nil {
@@ -507,6 +560,9 @@ func (p *Page) props(ctx context.Context, url string) (pageProps, error) {
 	schema, err := resolved.renderRoots(ctx, state)
 	if err != nil {
 		return pageProps{}, err
+	}
+	if len(reads.takeUnclaimed()) > 0 {
+		return pageProps{}, errUnclaimedPageState
 	}
 	layout, err := content.wireLayout(at(ctx, where{tree: resolved}, state))
 	if err != nil {
@@ -522,6 +578,7 @@ func (p *Page) props(ctx context.Context, url string) (pageProps, error) {
 		MethodsURL:   url,
 		Schema:       schema[:count],
 		SchemaLayout: layout,
+		Filters:      filters,
 	}
 	for _, area := range schema[count:] {
 		switch area.Key {
@@ -539,6 +596,18 @@ func (p *Page) props(ctx context.Context, url string) (pageProps, error) {
 	}
 	if !p.simple && len(p.header.children()) == 0 {
 		props.Breadcrumbs, err = p.resolveBreadcrumbs(ctx, title, recordTitle)
+		if err != nil {
+			return pageProps{}, err
+		}
+	}
+	if p.parentTitle {
+		props.Title, err = parentTitle(ctx, p.resource, title)
+		if err != nil {
+			return pageProps{}, err
+		}
+	}
+	if !p.simple && p.bindsRecord() && p.resource != nil {
+		props.SubNavigation, props.SubNavigationPosition, err = memoOf(ctx).panel.subNavigation(p.recordContext(ctx), p)
 		if err != nil {
 			return pageProps{}, err
 		}
@@ -590,6 +659,7 @@ type methodResponse struct {
 	Message            string                     `json:"message,omitempty"`
 	ActionSuccess      *actionSuccess             `json:"actionSuccess,omitempty"`
 	Replacement        *actionReplacement         `json:"replacement,omitempty"`
+	Feedback           map[string]any             `json:"feedback,omitempty"`
 	Surfaces           map[string]modalDefinition `json:"surfaces,omitempty"`
 	Completion         *completion                `json:"completion,omitempty"`
 	Result             any                        `json:"result"`
@@ -685,9 +755,12 @@ func (t *tree) requestOwner(component, form string) int {
 func (p *Page) call(ctx context.Context, request *methodRequest) (response methodResponse, ok bool, err error) {
 	if p.embedded {
 		switch request.Method {
-		case "action", "prepareSurface", "readSurface", "surface", "applySurface":
+		case "action", "filament:notificationAction", "prepareSurface", "readSurface", "surface", "applySurface":
 			return response, true, web.Errorf(http.StatusForbidden, "%s", localization.Get(ctx, "filament::errors.http.403"))
 		}
+	}
+	if request.Component == "filament:pageFilters" {
+		return p.callFilters(ctx, request)
 	}
 	resolved, err := p.tree(ctx, NewFormState(nil))
 	if err != nil {
@@ -700,8 +773,80 @@ func (p *Page) call(ctx context.Context, request *methodRequest) (response metho
 	if request.Method == "filament:authorizeRealtime" || request.Method == "filament:refreshSubject" {
 		return resolved.callRealtime(ctx, request)
 	}
+	if request.Method == "filament:notificationAction" {
+		return resolved.callNotificationAction(ctx, request)
+	}
 
 	return resolved.dispatch(ctx, request, nil)
+}
+
+// feedbackProps are the action props a notification button receives after
+// running the action from another page.
+var feedbackProps = []string{"successNotification", "successNotificationTitle", "successRedirectUrl", "failureNotification", "failureNotificationTitle", "failureRedirectUrl"}
+
+// callNotificationAction runs the action a notification button names, as its
+// own button on this page would. The button only names the action, so the
+// page decides who may run it now.
+func (t *tree) callNotificationAction(ctx context.Context, request *methodRequest) (response methodResponse, ok bool, err error) {
+	index := t.findAction(request.Component)
+	if index < 0 || request.Form != nil && *request.Form != "" {
+		return response, false, nil
+	}
+	if slices.ContainsFunc(t.ancestors(index), func(ancestor int) bool { return t.entries[ancestor].form() != nil }) {
+		return response, false, nil
+	}
+	action, _ := t.entries[index].component.(interface{ opensModal() bool })
+	if _, runs := t.entries[index].method("action"); !runs || action == nil || action.opensModal() {
+		return response, false, nil
+	}
+	state := NewFormState(nil)
+	if hidden, _, _, err := t.hiddenDisabled(ctx, index, state); err != nil || hidden {
+		return response, err != nil, err
+	}
+
+	node, err := t.render(ctx, index, state, nil)
+	if err != nil {
+		return response, true, err
+	}
+	props, _ := node.Props.(map[string]any)
+	feedback := map[string]any{}
+	for _, name := range feedbackProps {
+		if value := props[name]; value != nil {
+			feedback[name] = value
+		}
+	}
+
+	request.Component, request.Method = t.entries[index].key, "action"
+	request.Arguments, request.State, request.Updated, request.Old, request.Table = map[string]any{}, map[string]any{}, nil, map[string]any{}, nil
+	response, ok, err = t.dispatch(ctx, request, nil)
+	if ok && err == nil && len(feedback) > 0 {
+		response.Feedback = feedback
+	}
+
+	return response, ok, err
+}
+
+// findAction returns the only action with this full key or, failing that,
+// this local key, or -1.
+func (t *tree) findAction(name string) int {
+	if index := t.indexOf(name); index >= 0 {
+		if _, isAction := t.entries[index].component.(actionComponent); isAction {
+			return index
+		}
+
+		return -1
+	}
+	found := -1
+	for index, entry := range t.entries {
+		if action, isAction := entry.component.(actionComponent); isAction && action.componentBase().key == name {
+			if found >= 0 {
+				return -1
+			}
+			found = index
+		}
+	}
+
+	return found
 }
 
 func (t *tree) dispatch(ctx context.Context, request *methodRequest, surface *surfaceCall) (response methodResponse, ok bool, err error) {

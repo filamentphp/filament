@@ -37,6 +37,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Support\Facades\DB;
@@ -61,6 +62,16 @@ class Order extends Model
 }
 
 class ArchivedOrder extends Order {}
+
+class Shop extends Model
+{
+    public $timestamps = false;
+
+    public function orders(): HasMany
+    {
+        return $this->hasMany(Order::class, 'shop_id');
+    }
+}
 
 class RestorableOrder extends Order
 {
@@ -1110,4 +1121,31 @@ it('lists pending requests in the inbox and decides them with the same checks', 
     $modal = $this->postJson('/staff/inbox', ['component' => "inbox.approval-{$selection}.reject", 'method' => 'prepareSurface', 'arguments' => ['surface' => 'modal', 'mount' => (object) []]])->assertOk()->json('result');
     expect($modal['schema'][0]['schema'][0]['props']['label'])->toBe($inbox['selection']['label'])
         ->and(array_column($modal['schema'][0]['schema'][0]['props']['items'], 'text'))->toBe($inbox['selection']['records']);
+});
+
+it('lists a nested resource\'s requests only under their parent record', function (): void {
+    DB::statement('create table shops (id integer primary key)');
+    DB::statement('alter table orders add column shop_id integer');
+    DB::table('shops')->insert([['id' => 1], ['id' => 2]]);
+    DB::table('orders')->update(['shop_id' => 1]);
+    $order = static fn (): Order => Order::findOrFail(request()->route('record'));
+    $shops = Resource::make(Shop::class);
+    $orders = Resource::make(Order::class)->recordTitleAttribute('id')
+        ->parentResource($shops->asParent()->inverseRelationship('shop'))
+        ->actions([Action::make('refund')->label('Refund')->requiresApproval($this->review)->schema([TextInput::make('amount')])->action(Refund::class)]);
+    $orders->pages(['view' => ResourcePage::route('/{record}')->headerActions([$orders->getAction('refund')->subject($order)])]);
+    $inbox = Inbox::make()->sources([Approvals::inbox($orders)]);
+    $shops->pages(['view' => ResourcePage::route('/{record}')->content([$inbox])]);
+    Panel::make('staff')->resources([$shops, $orders])->pages([Page::make('inbox')->content([$inbox])])->register();
+    $this->postJson('/staff/shops/1/orders/42', ['component' => 'headerActions.refund', 'method' => 'applySurface', 'arguments' => ['surface' => 'modal', 'key' => 'modal', 'mount' => (object) [], 'request' => [
+        'component' => 'form', 'method' => 'submit', 'state' => ['amount' => '50'], 'arguments' => (object) [],
+    ]]])->assertOk();
+    $this->actingAs($this->reviewer);
+    $items = fn (string $url): array => $this->get($url, ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.schema') ?? [];
+
+    $listed = $items('/staff/shops/1');
+    expect(array_column(array_column($listed, 'props'), 'title'))->toBe(['Review Refund on 42'])
+        ->and(collect($listed[0]['schema'])->last()['props']['url'])->toBe('/staff/shops/1/orders/42')
+        ->and($items('/staff/shops/2'))->toBe([])
+        ->and($items('/staff/inbox'))->toBe([]);
 });

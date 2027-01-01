@@ -21,7 +21,7 @@ func init() {
 func bindRecordSelect[Parent, Related any, Self filament.Field](field *selectField[Self], metadata optionRelationship, load func(*filament.Context, optionLookup) ([]SelectOption, error)) {
 	picker := field.relationship.picker
 	picker.Related = reflect.TypeFor[Related]()
-	picker.Change = func(ctx context.Context, value, using any) (func() error, error) {
+	picker.Change = func(ctx context.Context, data map[string]any, using any) (func() error, error) {
 		here := ctx.(*filament.Context)
 		parent, err := here.Subject[Parent]()
 		if err != nil {
@@ -30,7 +30,7 @@ func bindRecordSelect[Parent, Related any, Self filament.Field](field *selectFie
 		records := map[any]*Related{}
 		var relatedKeys []any
 		var byPivot bool
-		keys, err := field.authorizedKeys(here, value, func(ctx *filament.Context, values []string) ([]SelectOption, error) {
+		keys, err := field.authorizedKeys(here, data["recordId"], func(ctx *filament.Context, values []string) ([]SelectOption, error) {
 			return load(ctx, optionLookup{values: values, lock: true, selected: func(key, record any, pivot bool) {
 				records[key], byPivot = record.(*Related), pivot
 				relatedKeys = append(relatedKeys, metadata.key.Value(reflect.ValueOf(record).Elem()).Interface())
@@ -42,13 +42,24 @@ func bindRecordSelect[Parent, Related any, Self filament.Field](field *selectFie
 		if len(keys) == 0 || !picker.Linking() && len(keys) != 1 {
 			return nil, filament.ErrInvalidOption
 		}
+		var pivot db.Values
+		if picker.ValidatePivotData != nil {
+			pivot, err = picker.ValidatePivotData(ctx, metadata.join, data)
+			if err != nil {
+				return nil, err
+			}
+		}
 		// No write or custom handler runs until every selector has passed the locked lookup.
 		for _, key := range keys {
 			record := records[key]
 			if using != nil {
+				// Hooks and earlier writes may have changed the shared form state.
+				for _, attribute := range picker.PivotAttributes.([]*filament.Attribute) {
+					here.State.Set(attribute.Name(), pivot[attribute.Name()])
+				}
 				err = using.(func(*filament.Context, *Related) error)(here, record)
 			} else {
-				err = changeRelationship(here, parent, record, metadata, picker.Verb, key, byPivot)
+				err = changeRelationship(here, parent, record, metadata, picker.Verb, key, byPivot, pivot)
 			}
 			if err != nil {
 				return nil, err
@@ -80,7 +91,7 @@ func relationshipLinks[Related, Parent any](ctx *filament.Context, parent *Paren
 	return tenant(model.Related[Related](parent, metadata.name)), nil
 }
 
-func changeRelationship[Parent, Related any](ctx *filament.Context, parent *Parent, record *Related, metadata optionRelationship, verb string, key any, byPivot bool) error {
+func changeRelationship[Parent, Related any](ctx *filament.Context, parent *Parent, record *Related, metadata optionRelationship, verb string, key any, byPivot bool, pivot db.Values) error {
 	switch verb {
 	case "attach":
 		var links *model.Builder[Related]
@@ -96,11 +107,11 @@ func changeRelationship[Parent, Related any](ctx *filament.Context, parent *Pare
 				return err
 			}
 		}
-		// tenantquery:allow model.AttachTo: Both models were locked in their tenant scopes before checking link access.
-		if err := model.AttachTo(ctx, parent, metadata.name, key); err != nil || links == nil {
+		// tenantquery:allow model.AttachWith: Both models were locked in their tenant scopes before checking link access.
+		if err := model.AttachWith(ctx, parent, map[any]db.Values{key: pivot}, metadata.name); err != nil || links == nil {
 			return err
 		}
-		// AttachTo doesn't fill columns from the scope. Even with duplicates, a new
+		// AttachWith doesn't fill columns from the scope. Even with duplicates, a new
 		// link must be visible through the relationship before the transaction commits.
 		after, err := links.Pluck[any](ctx, metadata.key.Column)
 		if err == nil && len(after) != len(before)+1 {

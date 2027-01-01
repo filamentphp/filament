@@ -165,6 +165,166 @@ An `Options()` callback may also accept `data map[string]any` after `ctx`. Use `
 
 <DynamicSetting language="go" methods="Options()" expressions="none" />
 
+## Filtering chart data
+
+### Choosing from a list of filters
+
+Use `Filters()` to let the user choose which data the chart displays, such as a time period, and `Filter()` to set the default choice. Call `ctx.ChartFilter()` in `Data()` to read the choice:
+
+```go
+import (
+	"time"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+
+	"app/models"
+)
+
+schemas.NewChart("line").
+	Heading("Orders").
+	Filters([][2]string{
+		{"week", "Last week"},
+		{"month", "Last month"},
+		{"year", "This year"},
+	}).
+	Filter("week").
+	Data(func(ctx *filament.Context) (map[string]any, error) {
+		since := time.Now().AddDate(0, 0, -7)
+		switch ctx.ChartFilter() {
+		case "month":
+			since = time.Now().AddDate(0, -1, 0)
+		case "year":
+			since = time.Date(time.Now().Year(), time.January, 1, 0, 0, 0, 0, time.Local)
+		}
+		query, err := ctx.NewQuery[models.Order]()
+		if err != nil {
+			return nil, err
+		}
+		orders, err := query.Where("created_at", ">=", since).Count(ctx)
+		if err != nil {
+			return nil, err
+		}
+
+		return map[string]any{
+			"labels":   []string{"Orders"},
+			"datasets": []map[string]any{{"label": "Orders", "data": []int{orders}}},
+		}, nil
+	})
+```
+
+Filament rejects any choice that isn't one of the filters, so `ctx.ChartFilter()` always returns one of their values or `""`. Only the plot refreshes when the choice changes. Use `WithoutFilter()` to remove the default choice while keeping the options, or `WithoutFilters()` to remove the choice list.
+
+<DynamicSetting language="go" methods="Filters() Filter()" expressions="none" />
+
+### Adding custom filters
+
+Use `FiltersForm()` to add fields that filter the chart. They open in a dropdown beside the heading. Call `ctx.ChartFilters()` in `Data()` to read their validated values:
+
+```go
+import (
+	"time"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+
+	"app/models"
+)
+
+schemas.NewChart("bar").
+	Heading("Orders").
+	FiltersForm([]filament.Component{
+		forms.NewDatePicker("startDate").
+			Default(func(ctx *filament.Context) (any, error) {
+				return time.Now().AddDate(0, 0, -30).Format(time.DateOnly), nil
+			}),
+		forms.NewDatePicker("endDate").
+			Default(func(ctx *filament.Context) (any, error) {
+				return time.Now().Format(time.DateOnly), nil
+			}),
+	}).
+	Data(func(ctx *filament.Context) (map[string]any, error) {
+		filters := ctx.ChartFilters()
+		query, err := ctx.NewQuery[models.Order]()
+		if err != nil {
+			return nil, err
+		}
+		if date, _ := filters["startDate"].(string); date != "" {
+			query = query.WhereDate("created_at", ">=", date)
+		}
+		if date, _ := filters["endDate"].(string); date != "" {
+			query = query.WhereDate("created_at", "<=", date)
+		}
+		orders, err := query.Count(ctx)
+		if err != nil {
+			return nil, err
+		}
+
+		return map[string]any{
+			"labels":   []string{"Orders"},
+			"datasets": []map[string]any{{"label": "Orders", "data": []int{orders}}},
+		}, nil
+	})
+```
+
+The chart applies each change as the user makes it. While a value is invalid, the field shows its error and the chart keeps the last valid filters. `Options()`, `Empty()` and `ChartAssistiveContent()` callbacks may also call `ctx.ChartFilter()` and `ctx.ChartFilters()`. Use `WithoutFiltersForm()` to remove the fields.
+
+Filter fields can't search the server or use server callbacks that depend on draft field values. Browser expressions can still depend on other fields.
+
+To filter several charts and stats at once, add [filters to the page](../panels/pages#filtering-the-pages-data) instead.
+
+<DynamicSetting language="go" methods="FiltersForm()" expressions="none" />
+
+#### Deferring filter updates
+
+Use `DeferFilters()` to apply the custom filters only when the user clicks **Apply**. **Reset** restores each field's default value:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+schemas.NewChart("bar").
+	Heading("Orders").
+	FiltersForm([]filament.Component{
+		forms.NewDatePicker("startDate"),
+	}).
+	DeferFilters(true)
+```
+
+Closing the dropdown without applying discards the changes.
+
+<DynamicSetting language="go" methods="DeferFilters()" expressions="none" />
+
+#### Customizing the filters button
+
+Use `FiltersTriggerAction()` to customize the button that opens the custom filters. It receives the default icon button:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+schemas.NewChart("bar").
+	Heading("Orders").
+	FiltersForm([]filament.Component{
+		forms.NewDatePicker("startDate"),
+	}).
+	FiltersTriggerAction(func(action *actions.Action) *actions.Action {
+		return action.
+			Button().
+			Label("Date range")
+	})
+```
+
+Use `WithoutFiltersTriggerAction()` to restore the default button.
+
 ## Customizing the empty state
 
 Filament shows “No data to display” when `Data()` returns an empty map or `nil`. Use `Empty()` to decide when the chart is empty and `EmptyState()` to supply an [empty state](empty-states) with actions or another schema component:

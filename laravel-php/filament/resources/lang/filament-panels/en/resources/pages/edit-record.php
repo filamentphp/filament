@@ -4,6 +4,7 @@ return [
     'title' => 'Edit :label',
     'breadcrumb' => 'Edit',
     'content' => ['tab' => ['label' => 'Edit']],
+    'navigation_label' => 'Edit',
     'form' => [
         'actions' => [
             'cancel' => [

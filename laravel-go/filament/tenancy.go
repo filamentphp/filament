@@ -369,6 +369,9 @@ func (p *Panel) tenantScope(r *web.Request, user, record, key any) (string, erro
 	}
 	mac := hmac.New(sha256.New, encrypter.Keys()[0])
 	_, _ = fmt.Fprintf(mac, "%q:%q:%T:%q:%T:%q:%q:%q", p.id, r.Route().URI, user, auth.ID(r), record, fmt.Sprint(key), r.PathValue("record"), r.URL.RawQuery)
+	if parents := routeParents(r); len(parents) > 0 {
+		_, _ = fmt.Fprintf(mac, ":%q", fmt.Sprint(parents))
+	}
 	signature := hex.EncodeToString(mac.Sum(nil))
 	if r.Method == http.MethodPost && !hmac.Equal([]byte(signature), []byte(submitted)) {
 		return "", auth.DenyAsNotFound()

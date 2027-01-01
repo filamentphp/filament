@@ -3,6 +3,9 @@
 
 #[path = "conformance/actions.rs"]
 mod actions;
+#[cfg(feature = "agents")]
+#[path = "common/agent_tools.rs"]
+mod agent_tools;
 #[path = "conformance/charts.rs"]
 mod charts;
 mod common;
@@ -14,6 +17,12 @@ mod fieldsets;
 mod fill_callbacks;
 #[path = "conformance/history.rs"]
 mod history;
+#[path = "conformance/member_roles.rs"]
+mod member_roles;
+#[path = "conformance/nested_resources.rs"]
+mod nested_resources;
+#[path = "conformance/page_filters.rs"]
+mod page_filters;
 #[path = "conformance/persistence.rs"]
 mod persistence;
 #[path = "conformance/section_slots.rs"]
@@ -50,11 +59,12 @@ use filament::collaboration::Discussion;
 use filament::expression::{all, any, case, state, switch, value, when};
 use filament::forms::builder::Block;
 use filament::forms::{
-    BoxFuture, Builder, Checkbox, DatePicker, DateRangePicker, DateRangePreset, DateTimePicker,
-    Field, FieldBase, FileUpload, FileUploadPanelLayout, Form, Hidden, InputType, KeyValue,
-    MentionProvider, Radio, Repeater, ResolvedField, RichContent, RichContentCustomBlock,
-    RichEditor, RichEditorTool, Select, SelectOption, SelectOptionPage, SelectOptions, TextColor,
-    TextInput, Textarea, TimePicker, Toggle, ToolbarButtonGroup,
+    BoxFuture, Builder, Checkbox, CheckboxList, DatePicker, DateRangePicker, DateRangePreset,
+    DateTimePicker, Field, FieldBase, FileUpload, FileUploadPanelLayout, Form, Hidden, InputType,
+    KeyValue, Mask, MentionProvider, Radio, Repeater, ResolvedField, RichContent,
+    RichContentCustomBlock, RichEditor, RichEditorTool, Select, SelectOption, SelectOptionPage,
+    SelectOptions, TextColor, TextInput, Textarea, TimePicker, Toggle, ToggleButtons,
+    ToolbarButtonGroup,
 };
 use filament::infolists::{RepeatableEntry, TextEntry};
 use filament::navigation::{NavigationGroup, NavigationItem};
@@ -67,9 +77,9 @@ use filament::schemas::{
 };
 use filament::tables::TextColumn;
 use filament::{
-    Alignment, Breadcrumb, Color, Context, FontFamily, FontWeight, HasLabel, Heroicon, HtmlString,
-    IconPosition, IconSize, Page, Panel, Plugin, Realtime, Schema, Size, Subject, TextSize, Upload,
-    Width,
+    Alignment, Breadcrumb, Color, Context, FontFamily, FontWeight, GridDirection, HasLabel,
+    Heroicon, HtmlString, IconPosition, IconSize, Page, Panel, Plugin, Realtime, Schema, Size,
+    Subject, TextSize, Upload, Width,
 };
 use laravel::Enum as _;
 use laravel::OrAbort;
@@ -86,6 +96,7 @@ use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use tables::ShippingStatus;
 use user::User;
 
 #[model]
@@ -273,10 +284,12 @@ fn fixture() -> Panel {
         section_slots::save(),
         charts::page(),
         stats::page(),
+        page_filters::page(),
         fieldsets::page(),
         tabs::page(),
         wizard::page(),
         actions::page(),
+        actions::notification_buttons(),
         actions::notifications(),
         actions::outcomes(),
         Page::new("inbox").content([Inbox::new().sources([
@@ -509,8 +522,11 @@ fn fixture() -> Panel {
         tables::header(),
         tables::layout(),
         tables::record_actions(),
+        tables::cell_targets(),
         tables::approvals(),
         tables::filters(),
+        tables::dates(),
+        tables::text_columns(),
         timeline::page(),
         Page::new("discussions").content((
             Timeline::new().sources([
@@ -521,6 +537,7 @@ fn fixture() -> Panel {
         Page::new("numbers").title("Numbers").content([numbers()]),
         persistence::page(),
         persistence::manual_edit(),
+        member_roles::page(),
         item_defaults(),
         record_items(),
         Page::new("text-colors").content([text_colors()]),
@@ -539,6 +556,8 @@ fn fixture() -> Panel {
             Radio::new("notify").boolean().inline(true),
         ])]),
         typed_radios(),
+        checkbox_list(),
+        toggle_buttons(),
         checkboxes(),
         toggles(),
         selects(),
@@ -1300,6 +1319,119 @@ fn typed_radios() -> Page {
             "notify": false,
             "stage": 2,
         }))
+    })])
+}
+
+/// Checkbox lists with descriptions, disabled options, a grid, search, bulk toggles and item
+/// limits, and with an enum's and numbers as options, refilling with their last submission.
+fn checkbox_list() -> Page {
+    let received: Arc<Mutex<Option<Value>>> = Arc::default();
+    let filled = Arc::clone(&received);
+
+    Page::new("checkbox-list").content([recording_into(
+        "choices",
+        vec![
+            CheckboxList::new("technologies")
+                .options([
+                    ("tailwind", "Tailwind CSS"),
+                    ("alpine", "Alpine.js"),
+                    ("laravel", "Laravel"),
+                    ("livewire", "Livewire"),
+                ])
+                .descriptions([("tailwind", "A utility-first CSS framework.")])
+                .disable_option_when(|_, value, _| async move { Ok(value == "livewire") })
+                .columns([(Breakpoint::Md, 2)])
+                .grid_direction(GridDirection::Row)
+                .searchable(true)
+                .search_prompt("Search technologies")
+                .bulk_toggleable(true)
+                .min_items(1)
+                .max_items(2)
+                .into(),
+            CheckboxList::new("statuses")
+                .options(OrderStatus::VARIANTS)
+                .bulk_toggleable(true)
+                .select_all_action(|action: Action| action.label("Select every status"))
+                .into(),
+            CheckboxList::new("priorities")
+                .options([SelectOption::new(1, "Low"), SelectOption::new(2, "High")])
+                .into(),
+            CheckboxList::new("plain")
+                .options([("a", "A"), ("b", "B")])
+                .required(true)
+                .into(),
+        ],
+        received,
+    )
+    .fill_using(move |_| {
+        let values = filled.lock().expect("lock").clone();
+        async move {
+            Ok(values.unwrap_or_else(|| {
+                json!({
+                    "technologies": ["tailwind"],
+                    "statuses": [OrderStatus::Shipped],
+                    "priorities": [2],
+                    "plain": null,
+                })
+            }))
+        }
+    })])
+}
+
+/// Toggle buttons with an enum's colors and icons, the boolean shortcut, typed values, layout
+/// settings and a multiple choice, refilling with their last submission.
+fn toggle_buttons() -> Page {
+    let received: Arc<Mutex<Option<Value>>> = Arc::default();
+    let filled = Arc::clone(&received);
+
+    Page::new("toggle-buttons").content([recording_into(
+        "choices",
+        vec![
+            ToggleButtons::new("shipping")
+                .options(ShippingStatus::VARIANTS)
+                .colors([("pending", Color::Warning)])
+                .tooltips([("sent", "Already with the carrier.")])
+                .disable_option_when(|_, value, _| async move { Ok(value == "sent") })
+                .required(true)
+                .into(),
+            ToggleButtons::new("liked").boolean().grouped(true).into(),
+            ToggleButtons::new("priority")
+                .options([SelectOption::new(0, "Normal"), SelectOption::new(1, "High")])
+                .icons([
+                    ("0", Heroicon::OutlinedMinus),
+                    ("1", Heroicon::OutlinedArrowUp),
+                ])
+                .hidden_button_labels(true)
+                .inline(true)
+                .size(Size::Small)
+                .into(),
+            ToggleButtons::new("technologies")
+                .multiple(true)
+                .options([
+                    ("tailwind", "Tailwind CSS"),
+                    ("alpine", "Alpine.js"),
+                    ("laravel", "Laravel"),
+                ])
+                .columns([(Breakpoint::Md, 2)])
+                .grid_direction(GridDirection::Row)
+                .full_width(true)
+                .required(true)
+                .into(),
+        ],
+        received,
+    )
+    .fill_using(move |_| {
+        let values = filled.lock().expect("lock").clone();
+        async move {
+            Ok(values.unwrap_or_else(|| {
+                json!({
+                    "shipping": ShippingStatus::Shipped,
+                    "liked": false,
+                    "priority": 0,
+                    "technologies": ["laravel"],
+                })
+            }))
+        }
     })])
 }
 
@@ -2289,6 +2421,51 @@ fn text_input_settings_form() -> Component {
     .into()
 }
 
+fn text_input_masks_form() -> Form {
+    recording(
+        "masks",
+        vec![
+            TextInput::new("country").live(true).into(),
+            TextInput::new("phone")
+                .tel()
+                .mask("(999) 999-9999")
+                .strip_characters(["(", ")", " ", "-"])
+                .length(10)
+                .into(),
+            TextInput::new("amount")
+                .numeric()
+                .mask(Mask::money())
+                .strip_characters(",")
+                .min_value(0)
+                .into(),
+            TextInput::new("minutes")
+                .integer()
+                .mask("99")
+                .suffix("min")
+                .min_value(0)
+                .max_value(59)
+                .into(),
+            TextInput::new("card")
+                .mask(Mask::new("cardNumber").arguments(json!({ "issuer": "any" })))
+                .into(),
+            TextInput::new("postcode")
+                .mask(when(state("country").is("GB"), "aa9 9aa", "99999"))
+                .into(),
+            TextInput::new("total")
+                .mask(|context: Context| async move {
+                    let is_british = context.get_string("country").as_deref() == Some("GB");
+
+                    Ok(is_british.then(|| {
+                        Mask::money()
+                            .money_decimal_separator(",")
+                            .money_precision(0)
+                    }))
+                })
+                .into(),
+        ],
+    )
+}
+
 fn text_input_cleanup_form() -> Form {
     recording(
         "cleanup",
@@ -2407,7 +2584,7 @@ fn rich_editor_attachments() -> Page {
 struct HeroBlock;
 
 impl RichContentCustomBlock for HeroBlock {
-    fn id(&self) -> &str {
+    fn id(&self) -> &'static str {
         "hero"
     }
 
@@ -2438,7 +2615,7 @@ impl RichContentCustomBlock for HeroBlock {
 struct DividerBlock;
 
 impl RichContentCustomBlock for DividerBlock {
-    fn id(&self) -> &str {
+    fn id(&self) -> &'static str {
         "divider"
     }
 
@@ -2583,6 +2760,7 @@ fn text_inputs() -> Page {
         affixes_form(),
         text_input_settings_form(),
         text_input_cleanup_form(),
+        text_input_masks_form(),
         recording(
             "suggestions",
             vec![
@@ -6103,7 +6281,7 @@ fn navigation() -> Panel {
             NavigationGroup::new("Settings").icon(Heroicon::OutlinedCog6Tooth),
             NavigationGroup::new("Content"),
         ])
-        .pages([
+        .pages(vec![
             Page::new("site-settings")
                 .navigation_group("Settings")
                 .navigation_icon("heroicon-o-cog-6-tooth")
@@ -6488,6 +6666,12 @@ async fn every_conformance_case_passes() {
             app.scope(persistence::seed)
                 .await
                 .expect("persistence fixture");
+            app
+        } else if name.starts_with("cases/checkbox-list/relationship-") {
+            let app = builder.with_migrations(member_roles::migrations()).create();
+            app.scope(member_roles::seed)
+                .await
+                .expect("member roles fixture");
             app
         } else {
             builder.create()

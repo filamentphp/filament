@@ -326,6 +326,9 @@ func componentAttributeDenial(ctx context.Context, attributeCase HasAttribute, u
 	if attributeCase == nil {
 		return nil, nil
 	}
+	if pivot, ok := attributeCase.(pivotAttribute); ok {
+		return pivotDenial(ctx, pivot, update)
+	}
 	var subject *subjectScope
 	if here, ok := ctx.(*Context); ok && here.subject != nil {
 		instance := here.subjectInstance()
@@ -434,6 +437,13 @@ func init() {
 		}
 
 		return definition.displayOptions(field)
+	}
+	fields.PivotOptions = func(attribute any) any {
+		if attribute.(*Attribute).options == nil {
+			return nil
+		}
+
+		return fields.AttributeOptions(attribute)
 	}
 	fields.AttributeOptions = func(attribute any) any {
 		options := attribute.(*Attribute).options

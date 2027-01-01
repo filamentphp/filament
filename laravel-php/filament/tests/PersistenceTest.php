@@ -2397,7 +2397,7 @@ it('rejects model operations as relationships before invoking them', function (s
     DB::enableQueryLog();
     expect(fn () => registerPersistenceForm(Form::make('form')->subject(PersistedPost::class)->persistence(postMapping())->schema([
         Repeater::make('items')->relationship($name)->schema([TextInput::make('body')]),
-    ])))->toThrow(LogicException::class, 'A relationship must be a public model method with a declared HasOne, HasMany, BelongsTo or MorphTo return type and no required parameters.');
+    ])))->toThrow(LogicException::class, 'A relationship must be a public model method with a declared HasOne, HasMany, MorphOne, MorphMany, BelongsTo or MorphTo return type and no required parameters.');
     expect(DB::getQueryLog())->toBe([]);
 })->with(['push', 'touch', 'delete', 'getTable', 'where', 'missing']);
 
@@ -3290,7 +3290,7 @@ it('reconstructs omitted rows from transformed attributes and defaults before au
         ->and($reply->fresh() === null)->toBe($allowed);
 })->with([[true, false], [false, false], [true, true], [false, true], [true, false, true], [true, true, true]]);
 
-it('gives a removed row\'s subject-bound section its own subject before authorizing descendant deletion', function (bool $foreignKeys): void {
+it("gives a removed row's subject-bound section its own subject before authorizing descendant deletion", function (bool $foreignKeys): void {
     DB::statement('PRAGMA foreign_keys = ' . ($foreignKeys ? 'ON' : 'OFF'));
     $post = PersistedPost::create(['title' => 'Post']);
     $comment = $post->comments()->create(['body' => 'First']);
@@ -3797,7 +3797,8 @@ it('refuses parent removal before saving when a hidden relationship withholds de
     $hidden = $comment->replies()->create(['body' => 'Hidden']);
     // Keep the followup out of the immediate `replies()` query.
     $other = PersistedPost::create(['title' => 'Other'])->comments()->create(['body' => 'Other']);
-    $saves = $schemas = 0;
+    $saves = 0;
+    $schemas = 0;
     $mapping = postMapping()->saveUsing(static function (PersistedPost $subject) use (&$saves): PersistedPost {
         $saves++;
 

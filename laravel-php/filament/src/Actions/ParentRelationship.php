@@ -6,7 +6,6 @@ use Closure;
 use Filament\Auth\ModelAuthorization;
 use Filament\Context;
 use Filament\Panel;
-use Filament\Resources\Pages\Page;
 use Filament\Resources\ParentResourceRegistration;
 use Filament\Resources\Resource;
 use Illuminate\Database\Eloquent\Builder;
@@ -23,7 +22,7 @@ class ParentRelationship
     /** @param HasMany<Model, Model> | BelongsToMany<Model, Model> | Closure | null $relationship */
     public function __construct(
         public readonly ?ParentResourceRegistration $registration = null,
-        private readonly int | string | null $key = null,
+        public readonly int | string | null $key = null,
         private readonly HasMany | BelongsToMany | Closure | null $relationship = null,
     ) {}
 
@@ -98,15 +97,8 @@ class ParentRelationship
         $resource->authorizeViewAny();
 
         if ($this->key === null) {
-            $slug = $request->route('filamentPage');
-            $page = is_string($slug) ? $panel?->getPage($slug) : null;
-            $routeKey = $request->route('record');
-
-            if (! $page instanceof Page || $page->getResource() !== $resource || ! is_string($routeKey)) {
-                throw new ModelNotFoundException;
-            }
-
-            $parent = $resource->resolveRecordRouteBinding($routeKey) ?? throw new ModelNotFoundException;
+            // The nested route, or the parent's own record page, names the verified parent.
+            $parent = $registered?->getParentRecord() ?? throw new ModelNotFoundException;
         }
 
         if (! isset($parent) || $lock) {
@@ -122,6 +114,16 @@ class ParentRelationship
         }
 
         return $relation;
+    }
+
+    // A table that lists each link separately identifies the row's link to the parent by its pivot key.
+    public static function keepLink(Model $row, Model $fresh): void
+    {
+        $link = $row->getRawOriginal('filament_link_key');
+
+        if (is_int($link) || is_string($link)) {
+            $fresh->setRawAttributes([...$fresh->getAttributes(), 'filament_link_key' => $link], sync: true);
+        }
     }
 
     /** @param HasMany<Model, Model> | BelongsToMany<Model, Model> $relationship */

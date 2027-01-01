@@ -89,11 +89,12 @@ func agentHash(parts ...any) string {
 }
 
 type agentLocation struct {
-	Key    string   `json:"key"`
-	Page   string   `json:"page"`
-	Record string   `json:"record"`
-	Query  string   `json:"query,omitempty"`
-	Used   []string `json:"used"`
+	Key     string            `json:"key"`
+	Page    string            `json:"page"`
+	Record  string            `json:"record"`
+	Parents map[string]string `json:"parents,omitempty"`
+	Query   string            `json:"query,omitempty"`
+	Used    []string          `json:"used"`
 }
 
 // agentSource is what one page offers an agent, resolved for the current viewer.
@@ -256,6 +257,9 @@ func resolveAgentRegistration(ctx context.Context, panel *Panel, page *Page) (*r
 	}
 
 	location := agentLocation{Page: panel.pageRouteName(page), Record: request.PathValue("record"), Query: agentQuery(request.URL.RawQuery)}
+	if parents := routeParents(request); len(parents) > 0 {
+		location.Parents = parents
+	}
 	var model, identity string
 	if resource != nil {
 		model = resource.agentModel().PkgPath() + "." + resource.agentModel().Name()
@@ -263,7 +267,11 @@ func resolveAgentRegistration(ctx context.Context, panel *Panel, page *Page) (*r
 	if record != nil {
 		identity = record.identity
 	}
-	location.Key = agentHash(location.Page, location.Record, location.Query, level, agent.advisor.Name(), model, identity)
+	parts := []any{location.Page, location.Record, location.Query, level, agent.advisor.Name(), model, identity}
+	if location.Parents != nil {
+		parts = append(parts, fmt.Sprint(location.Parents))
+	}
+	location.Key = agentHash(parts...)
 
 	return &resolvedAgent{agent: agent, ctx: here, location: location, login: login, current: current, resource: resource, record: record}, nil
 }

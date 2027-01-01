@@ -1,0 +1,288 @@
+{
+    "description": "A page's filters form feeds the stats and charts that read it. The browser sends the applied values with each read, and the server validates them every time. A component the filters hide keeps following them, so it can show again.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/page-filters",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "filters": {
+                                "schema": "$any",
+                                "applied": {
+                                    "region": "north",
+                                    "minimum": null
+                                },
+                                "columns": { "md": 2, "xl": 3, "2xl": 4 }
+                            },
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "type": "stat",
+                                    "key": "region::stat",
+                                    "pageState": ["pageFilters"],
+                                    "props": { "$etc": true, "value": "north" }
+                                },
+                                {
+                                    "type": "chart",
+                                    "key": "orders::chart",
+                                    "props": {
+                                        "heading": "Orders",
+                                        "description": null,
+                                        "collapsible": false,
+                                        "filter": {
+                                            "options": [
+                                                {
+                                                    "value": "week",
+                                                    "label": "Last week"
+                                                },
+                                                {
+                                                    "value": "month",
+                                                    "label": "Last month"
+                                                }
+                                            ],
+                                            "value": "week"
+                                        }
+                                    },
+                                    "schema": [
+                                        {
+                                            "type": "chart-plot",
+                                            "key": "orders::chart.plot",
+                                            "pageState": [
+                                                "chartFilters.orders::chart"
+                                            ],
+                                            "props": {
+                                                "$etc": true,
+                                                "data": {
+                                                    "datasets": [
+                                                        {
+                                                            "label": "week",
+                                                            "data": [1]
+                                                        }
+                                                    ]
+                                                }
+                                            }
+                                        }
+                                    ]
+                                },
+                                {
+                                    "type": "stat",
+                                    "key": "south",
+                                    "hidden": true,
+                                    "props": {},
+                                    "pageState": ["pageFilters"]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/page-filters",
+                "json": {
+                    "component": "region::stat",
+                    "method": "filament:refresh",
+                    "pageFilters": { "region": "south", "minimum": "5" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "$etc": true,
+                        "key": "region::stat",
+                        "pageState": ["pageFilters"],
+                        "props": { "$etc": true, "value": "south" }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/page-filters",
+                "json": {
+                    "component": "region::stat",
+                    "method": "filament:refresh",
+                    "pageFilters": { "region": "west" }
+                }
+            },
+            "response": { "status": 422 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/page-filters",
+                "json": {
+                    "component": "region::stat",
+                    "method": "filament:refresh",
+                    "pageFilters": {}
+                }
+            },
+            "response": {
+                "status": 422,
+                "json": { "$etc": true, "errors": { "filters.region": "$any" } }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/page-filters",
+                "json": {
+                    "component": "south",
+                    "method": "filament:refresh",
+                    "pageFilters": { "region": "north" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "type": "stat",
+                        "key": "south",
+                        "hidden": true,
+                        "props": {},
+                        "pageState": ["pageFilters"]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/page-filters",
+                "json": {
+                    "component": "filament:pageFilters",
+                    "method": "apply",
+                    "arguments": {
+                        "filters": { "region": "north", "minimum": "-1" }
+                    }
+                }
+            },
+            "response": {
+                "status": 422,
+                "json": {
+                    "$etc": true,
+                    "errors": { "filters.minimum": "$any" }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/page-filters",
+                "json": {
+                    "component": "filament:pageFilters",
+                    "method": "apply",
+                    "arguments": {
+                        "filters": { "region": "south", "minimum": "3" }
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "filters": { "region": "south", "minimum": "3" }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/page-filters",
+                "json": {
+                    "component": "filament:pageFilters",
+                    "method": "reset"
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "filters": { "region": "north", "minimum": null }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/page-filters",
+                "json": {
+                    "component": "orders::chart.plot",
+                    "method": "filament:refresh",
+                    "chartFilters": { "orders::chart": { "filter": "month" } }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "type": "chart-plot",
+                        "key": "orders::chart.plot",
+                        "pageState": ["chartFilters.orders::chart"],
+                        "props": {
+                            "$etc": true,
+                            "data": {
+                                "datasets": [{ "label": "month", "data": [1] }]
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/page-filters",
+                "json": {
+                    "component": "orders::chart",
+                    "method": "applyFilters",
+                    "arguments": { "filter": "year" }
+                }
+            },
+            "response": {
+                "status": 422,
+                "json": { "$etc": true, "errors": { "filter": "$any" } }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/page-filters",
+                "json": {
+                    "component": "orders::chart.plot",
+                    "method": "filament:refresh",
+                    "chartFilters": { "orders::chart": { "filter": "" } }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "$etc": true,
+                        "props": {
+                            "$etc": true,
+                            "data": {
+                                "datasets": [{ "label": null, "data": [1] }]
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    ]
+}

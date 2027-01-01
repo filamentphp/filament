@@ -94,9 +94,10 @@ For a `Vec<ShippingStatus>` field or a custom record with string values, set `.o
 
 ## Using an enum for options
 
-With `laravel::Enum` in scope, pass the variants to `options()` to show their labels and descriptions:
+With `laravel::Enum` in scope, pass the variants to `options()` to show their labels and descriptions in a radio, select or select filter, and their labels, colors and icons in toggle buttons:
 
 - [Radio](../forms/radio): `Radio::new("status").options(ShippingStatus::VARIANTS)`
+- [Toggle buttons](../forms/toggle-buttons): `ToggleButtons::new("status").options(ShippingStatus::VARIANTS)`
 - [Select](../forms/select): `Select::new("status").options(ShippingStatus::VARIANTS)`
 - [Select filter](overview#filtering-and-sorting-a-list): `SelectFilter::new("status").options(ShippingStatus::VARIANTS)`
 
@@ -107,7 +108,7 @@ For translated options, pass the variants directly or return options from a call
 When you build these components [from an attribute](attributes#building-components-from-attributes), Filament infers the options from the field's type:
 
 ```rust
-use filament::forms::{Radio, Select};
+use filament::forms::{Radio, Select, ToggleButtons};
 use filament::resources::filters::SelectFilter;
 use filament::tables::Table;
 
@@ -115,6 +116,7 @@ use crate::attributes::OrderAttribute;
 
 Radio::from_attribute(OrderAttribute::Status);
 Select::from_attribute(OrderAttribute::Status);
+ToggleButtons::from_attribute(OrderAttribute::Status);
 
 Table::new()
     .filters([SelectFilter::from_attribute(OrderAttribute::Status)]);

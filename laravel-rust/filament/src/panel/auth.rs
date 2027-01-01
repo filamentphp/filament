@@ -37,13 +37,13 @@ pub use self::pages::{ProfileColumns, ProfileFields};
 use self::verification::Verification;
 pub(super) use self::verification::VerificationPanels;
 pub use self::verification::verify_email;
+use super::user_menu::{Account, UserIdentity};
 use super::{Host, Panel, Settings, dispatch, is_json, method_middleware, validation_redirect};
-use crate::actions::Action;
 #[cfg(feature = "database")]
 use crate::collaboration::audience::{self, Participant};
 use crate::forms::Form;
 use crate::props::Prop;
-use crate::{Color, Context, Page, Schema};
+use crate::{Context, Page};
 
 const LOGIN: &str = "login";
 const REGISTER: &str = "register";
@@ -97,17 +97,6 @@ impl<User: Authenticatable, Tenant> Panel<User, Tenant> {
         self
     }
 
-    /// Customizes the sign-out URL action on protected pages and the email verification prompt.
-    /// Panel actions don't support component methods, form submission or modals.
-    #[must_use]
-    pub fn logout_action(
-        mut self,
-        configure: impl Fn(Action) -> Action + Send + Sync + 'static,
-    ) -> Self {
-        self.account_pages_mut().logout_action = Arc::new(configure);
-        self
-    }
-
     /// Adds the request and reset pages backed by Laravel's password broker.
     #[must_use]
     pub fn password_reset(mut self) -> Self
@@ -146,7 +135,7 @@ impl<User: Authenticatable, Tenant> Panel<User, Tenant> {
         self
     }
 
-    fn accounts_mut(&mut self) -> &mut Accounts<User> {
+    pub(super) fn accounts_mut(&mut self) -> &mut Accounts<User> {
         self.accounts.as_mut().expect("panel with a session guard")
     }
 
@@ -184,7 +173,6 @@ pub(super) struct Accounts<User> {
     pub(super) verification: Option<Verification<User>>,
     pub(super) multi_factor: Box<multi_factor::Configuration<User>>,
     pub(super) revealable_passwords: Prop<bool>,
-    logout_action: Arc<dyn Fn(Action) -> Action + Send + Sync>,
     pub(super) requires_verification: Arc<dyn PanelAccess<User>>,
     #[cfg(feature = "database")]
     pub(super) find_user: super::inspection::FindUser,
@@ -192,12 +180,13 @@ pub(super) struct Accounts<User> {
     pub(super) restore_user: fn(&Self, &mut Request, &User) -> laravel::Result<()>,
     registration: Option<Arc<dyn Fn(Form) -> Form + Send + Sync>>,
     profile: Option<Profile<User>>,
-    profile_action: Option<Arc<dyn Fn(Action) -> Action + Send + Sync>>,
+    pub(super) user_identity: UserIdentity<User>,
     #[cfg(feature = "database")]
     email_change: email_change::Settings<User>,
     recipient: Option<fn(&User) -> Address>,
     pages: Box<Pages>,
     build_pages: fn(&Self, &Settings) -> ResolvedPages,
+    pub(super) build_user_menu: fn(&Self, &Settings) -> Account,
     resolved: OnceLock<ResolvedPages>,
 }
 
@@ -237,15 +226,15 @@ impl<User> Accounts<User> {
                 crate::notifications::identify(request, user)
             },
             revealable_passwords: true.into(),
-            logout_action: Arc::new(|action| action),
             registration: None,
             profile: None,
-            profile_action: None,
+            user_identity: UserIdentity::default(),
             #[cfg(feature = "database")]
             email_change: email_change::Settings::default(),
             recipient: None,
             pages: Box::default(),
             build_pages: Self::build_pages,
+            build_user_menu: Self::build_user_menu,
             resolved: OnceLock::new(),
         }
     }
@@ -255,30 +244,16 @@ impl<User> Accounts<User> {
             .get_or_init(|| (self.build_pages)(self, panel))
     }
 
-    pub(super) fn profile_action(&self, panel: &Settings) -> Option<(Arc<Page>, Schema)> {
-        let page = self
+    fn build_user_menu(&self, panel: &Settings) -> Account
+    where
+        User: Authenticatable,
+    {
+        let profile = self
             .pages(panel)
             .iter()
-            .find(|page| page.slug() == PROFILE)?;
-        let mut action = Action::new(PROFILE)
-            .label(page.title_prop())
-            .color(Color::Gray)
-            .url(panel.route(PROFILE));
-        if let Some(configure) = &self.profile_action {
-            action = configure(action);
-        }
-        Some((Arc::clone(page), Schema::new([action.url_only()])))
-    }
-
-    pub(super) fn actions(&self, panel: &Settings) -> Schema {
-        let logout = Action::new("logout")
-            .label(Prop::translated(
-                "filament-panels::layout.actions.logout.label",
-            ))
-            .color(Color::Gray)
-            .url(panel.route("logout"))
-            .post_to_url(true);
-        Schema::new([(self.logout_action)(logout).url_only()])
+            .find(|page| page.slug() == PROFILE)
+            .cloned();
+        self.user_identity.account(profile, self.login)
     }
 
     fn allows(&self, user: &User) -> bool

@@ -249,6 +249,7 @@ where
                     .submit_directly(true)
                     .action_input(context, &source)
                     .await?
+                    .0
             } else {
                 Value::Object(Data::new())
             };

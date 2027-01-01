@@ -271,6 +271,7 @@ func (a *Action) canUsePageDestination() bool {
 func (a *Action) linkToResourcePage(resource ResourceReader, destination string) *Action {
 	a.cancelParentActions = nil
 	authorize := a.authorize
+
 	return a.AuthorizeUsing(func(ctx *Context) error {
 		if authorize != nil {
 			if err := authorize(ctx); err != nil {
@@ -279,7 +280,11 @@ func (a *Action) linkToResourcePage(resource ResourceReader, destination string)
 		}
 		if destination == "create" {
 			panel := memoOf(ctx).panel
-			_, page, err := bindPage(ctx, panel, resourceRouteName(panel.id, resource.resourceSlug(), destination), "", "", true)
+			parents, err := parentRouteKeys(ctx, resource)
+			if err != nil {
+				return err
+			}
+			_, page, err := bindPage(ctx, panel, resourceRouteName(panel.id, resource.resourceSlug(), destination), "", parents, "", true)
 			if err != nil {
 				return err
 			}

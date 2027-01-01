@@ -29,6 +29,9 @@ class ResolvedComponent
 
     public ?bool $displayHidden = null;
 
+    /** @var list<string> Page state that resolving the component read, such as a visibility callback reading page filters. */
+    public array $pageStateReads = [];
+
     public ?bool $stateDeferred = null;
 
     /** @var EntryScope | null */
@@ -176,10 +179,25 @@ class ResolvedComponent
 
     public function isServerHidden(Context $context, FormState $state): bool
     {
-        return array_any([...$this->ancestors, $this], static fn (self $entry): bool => $entry->component->getHiddenExpression() === null
-            ? $entry->component->isHidden($entry->context($context, $state, resolvingSchema: true))
-            : ($entry->component instanceof Action && ! $entry->component->isAuthorized($entry->context($context, $state, resolvingSchema: true)))
-                || ((($entry->component instanceof Field) || ($entry->component instanceof Entry) || ($entry->component instanceof RepeatableEntry)) && $entry->component->getAttributeViewResponse($entry->context($context, $state, resolvingSchema: true))->denied()));
+        $reads = PageStateReads::of($context->request);
+
+        return array_any([...$this->ancestors, $this], function (self $entry) use ($context, $state, $reads): bool {
+            $reads->enter();
+
+            try {
+                return $entry->component->getHiddenExpression() === null
+                    ? $entry->component->isHidden($entry->context($context, $state, resolvingSchema: true))
+                    : ($entry->component instanceof Action && ! $entry->component->isAuthorized($entry->context($context, $state, resolvingSchema: true)))
+                        || ((($entry->component instanceof Field) || ($entry->component instanceof Entry) || ($entry->component instanceof RepeatableEntry)) && $entry->component->getAttributeViewResponse($entry->context($context, $state, resolvingSchema: true))->denied());
+            } finally {
+                $paths = $reads->leave();
+
+                // The ancestor refreshes its whole branch, so its children don't need their own subscription.
+                if ($entry === $this) {
+                    $reads->propagate($paths);
+                }
+            }
+        });
     }
 
     public function maySubmitWhenHidden(): bool

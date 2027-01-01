@@ -3,6 +3,7 @@
 namespace App\Filament;
 
 use App\Models\Post;
+use App\Models\User;
 use Filament\Context;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Repeater;
@@ -33,12 +34,18 @@ class Posts extends Page
     {
         return $schema->components([
             Section::make('Your post')->schema(static function (Request $request): array {
+                $user = $request->user();
+
+                if (! $user instanceof User) {
+                    abort(403);
+                }
+
                 $userId = Auth::id();
                 $continuation = 'post_editor.' . $userId;
                 $selected = $request->session()->get($continuation);
                 $directory = "post-images/{$userId}";
                 $content = RichContent::make()->customTextColors()->customBlocks(['Editorial' => [QuoteBlock::class]])
-                    ->mergeTags(['author' => static fn (): string => $request->user()->name, 'year' => static fn (): string => now()->format('Y')])
+                    ->mergeTags(['author' => static fn (): string => $user->name, 'year' => static fn (): string => now()->format('Y')])
                     ->mergeTagLabels(['author' => 'Author name', 'year' => 'Current year'])
                     ->mentions([MentionProvider::make('@')->items(['ada' => 'Ada Brooks', 'lin' => 'Lin Chen', 'sam' => 'Sam Rivera'])])
                     ->upload(

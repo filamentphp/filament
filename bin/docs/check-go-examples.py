@@ -100,10 +100,10 @@ for path in files(["laravel-go"]):
             )
         source = example.source
         is_contextual = '"app/' in source
-        # `FromAttribute()`'s example builds the custom field from `field.go`.
-        uses_rating = path.name == "attribute.go" and "*Rating" in source
+        # `FromAttribute()`'s and `FromPivotAttribute()`'s examples build the custom field from `field.go`.
+        uses_rating = path.name in ("attribute.go", "pivot_attributes.go") and "*Rating" in source
         if (uses_rating or re.search(r"^func \(\w+ \*Rating\)", source, re.M)) and "type Rating" not in source:
-            base = "laravel-go/filament/field.go" if path.name in ("prop.go", "attribute.go") else path
+            base = "laravel-go/filament/field.go" if path.name in ("prop.go", "attribute.go", "pivot_attributes.go") else path
             source = named_example(base, "go", "type Rating").source + "\n" + source
             is_contextual = True
         for name in ("Settings", "NewCard", "NewReceipt"):

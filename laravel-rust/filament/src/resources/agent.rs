@@ -69,6 +69,7 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
                     resource.actions.clone(),
                 ));
             }
+            let ancestors = resource.ancestors();
             for participants in std::iter::once(&mut source.participants).chain(
                 source
                     .tasks
@@ -81,7 +82,9 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
                         participants.clear();
                         break;
                     };
-                    if !resource.can_view_any(user).await?
+                    // Access to a nested record requires access to each of its parents.
+                    if !super::parent::allows_participant(context, &ancestors, &member.user).await?
+                        || !resource.can_view_any(user).await?
                         || (record.is_some()
                             && resource
                                 .find_viewable(user, context.page_record_key::<M>()?, false)

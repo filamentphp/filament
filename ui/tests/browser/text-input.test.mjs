@@ -1120,3 +1120,230 @@ test('a type-changing response that cannot settle shows a reload error and block
     assert.equal(requests.length, 1)
     await expect(page.getByLabel('Amount', { exact: true })).toHaveValue('12')
 })
+
+function maskedField(name, label, mask, type = 'text') {
+    const field = numberField(name, label, type, null, null, null)
+    field.key = `masks.${name}`
+    field.props.mask = mask
+
+    return field
+}
+
+const caretOf = (input) => input.evaluate((element) => element.selectionStart)
+
+test('`TextInputField` formats masked text as the user types, pastes and composes, with the caret on the typed characters', async (context) => {
+    const submitted = Promise.withResolvers()
+    const phone = maskedField('phone', 'Phone', '(999) 999-9999', 'tel')
+    const card = maskedField('card', 'Card number', { name: 'cardNumber' })
+    const initials = maskedField('initials', 'Initials', 'aa-aa')
+    const amount = maskedField(
+        'amount',
+        'Amount',
+        {
+            name: 'money',
+            arguments: {
+                decimalSeparator: '.',
+                thousandsSeparator: ',',
+                precision: 2,
+            },
+        },
+        'numeric',
+    )
+    amount.props.hasStateCleanup = true
+    const minutes = maskedField('minutes', 'Minutes', '99', 'integer')
+    minutes.props.suffix = 'min'
+    minutes.props.step = 1
+    const page = await renderTextInputField(
+        context,
+        [
+            {
+                type: 'form',
+                key: 'masks',
+                props: {
+                    submitActionLabel: 'Save',
+                    state: {
+                        phone: '5551234567',
+                        card: '',
+                        initials: '',
+                        amount: 1234.5,
+                        minutes: 0,
+                    },
+                },
+                schema: [phone, card, initials, amount, minutes],
+            },
+        ],
+        (request) => {
+            submitted.resolve(request.state)
+            return { result: null }
+        },
+    )
+
+    // Values from the server show formatted.
+    const phoneInput = page.getByLabel('Phone')
+    await expect(phoneInput).toHaveValue('(555) 123-4567')
+    await expect(page.getByLabel('Amount')).toHaveValue('1,234.5')
+    await expect(page.getByLabel('Minutes')).toHaveValue('0')
+    await expect(page.getByLabel('Minutes')).toHaveAttribute('type', 'text')
+
+    await phoneInput.fill('')
+    await phoneInput.pressSequentially('555123')
+    await expect(phoneInput).toHaveValue('(555) 123')
+    await phoneInput.evaluate((element) => element.setSelectionRange(6, 6))
+    await page.keyboard.type('9')
+    await expect(phoneInput).toHaveValue('(555) 912-3')
+    assert.equal(await caretOf(phoneInput), 7)
+    await page.keyboard.press('Backspace')
+    await expect(phoneInput).toHaveValue('(555) 123')
+    assert.equal(await caretOf(phoneInput), 6)
+    await page.keyboard.press('End')
+    await page.keyboard.type('4x5')
+    await expect(phoneInput).toHaveValue('(555) 123-45')
+    await phoneInput.evaluate((element) => element.setSelectionRange(9, 9))
+    await page.keyboard.press('Delete')
+    await expect(phoneInput).toHaveValue('(555) 123-45')
+    assert.equal(await caretOf(phoneInput), 10)
+    await page.keyboard.press('Delete')
+    await expect(phoneInput).toHaveValue('(555) 123-5')
+    await phoneInput.selectText()
+    await page.keyboard.insertText('555.987.6543 ext. 2')
+    await expect(phoneInput).toHaveValue('(555) 987-6543')
+
+    const cardInput = page.getByLabel('Card number')
+    await cardInput.pressSequentially('378282246310005')
+    await expect(cardInput).toHaveValue('3782 822463 10005')
+    await cardInput.fill('4111111111111111')
+    await expect(cardInput).toHaveValue('4111 1111 1111 1111')
+
+    // Composition shows the text the input method offers, then formats what it commits.
+    const initialsInput = page.getByLabel('Initials')
+    await initialsInput.focus()
+    const session = await page.context().newCDPSession(page)
+    await session.send('Input.imeSetComposition', {
+        text: 'とうきょう',
+        selectionStart: 5,
+        selectionEnd: 5,
+    })
+    await expect(initialsInput).toHaveValue('とうきょう')
+    await session.send('Input.insertText', { text: '東京都庁' })
+    await expect(initialsInput).toHaveValue('東京-都庁')
+
+    const amountInput = page.getByLabel('Amount')
+    await amountInput.fill('')
+    await amountInput.pressSequentially('9876543.219')
+    await expect(amountInput).toHaveValue('9,876,543.21')
+    await page.getByLabel('Minutes').fill('75x')
+    await expect(page.getByLabel('Minutes')).toHaveValue('75')
+    await page.getByLabel('Minutes').press('Tab')
+    await expect(page.getByLabel('Minutes')).toHaveValue('75')
+
+    await page.getByRole('button', { name: 'Save' }).click()
+    assert.deepEqual(await submitted.promise, {
+        phone: '(555) 987-6543',
+        card: '4111 1111 1111 1111',
+        initials: '東京-都庁',
+        amount: '9,876,543.21',
+        minutes: '75',
+    })
+})
+
+test('a masked `TextInputField` keeps server values and newer typing, and reformats when its mask expression changes', async (context) => {
+    const requests = []
+    const released = Promise.withResolvers()
+    const country = maskedField('country', 'Country', null)
+    country.props.live = { debounce: 0, onBlur: true }
+    const phone = maskedField('phone', 'Phone', '(999) 999-9999', 'tel')
+    const postcode = maskedField('postcode', 'Postcode', '99999')
+    postcode.expressions = {
+        mask: {
+            if: [
+                { eq: [{ state: 'country' }, { value: 'GB' }] },
+                { value: '999 99' },
+                { value: '99999' },
+            ],
+        },
+    }
+    const page = await renderTextInputField(
+        context,
+        [
+            {
+                type: 'form',
+                key: 'masks',
+                props: {
+                    submitActionLabel: 'Save',
+                    state: { country: '', phone: '', postcode: '' },
+                },
+                schema: [country, phone, postcode],
+            },
+        ],
+        async (request) => {
+            requests.push(request)
+            if (request.method === 'afterStateUpdated') {
+                await released.promise
+                // A hook fills an unformatted number, which the user has since replaced.
+                return { result: null, state: { phone: '5550000000' } }
+            }
+
+            return { result: null }
+        },
+    )
+
+    await page.getByLabel('Postcode').fill('sw1a1aa12345')
+    await expect(page.getByLabel('Postcode')).toHaveValue('11123')
+    await page.getByLabel('Country').fill('GB')
+    await page.getByLabel('Country').press('Tab')
+    // The new mask formats the untouched postcode, since that loses nothing.
+    await expect(page.getByLabel('Postcode')).toHaveValue('111 23')
+    await expect
+        .poll(() => requests.map((request) => request.method))
+        .toEqual(['afterStateUpdated'])
+    await page.getByLabel('Phone').fill('2125550123')
+    released.resolve()
+    await expect(page.getByLabel('Phone')).toHaveValue('(212) 555-0123')
+
+    await page.getByRole('button', { name: 'Save' }).click()
+    await expect
+        .poll(() => requests.find((request) => request.method === 'submit'))
+        .toMatchObject({
+            state: {
+                country: 'GB',
+                phone: '(212) 555-0123',
+                postcode: '111 23',
+            },
+        })
+})
+
+test('a masked `TextInputField` formats an untouched server value without changing what it submits', async (context) => {
+    const submitted = Promise.withResolvers()
+    const phone = maskedField('phone', 'Phone', '(999) 999-9999', 'tel')
+    const fax = maskedField('fax', 'Fax', '(999) 999-9999', 'tel')
+    const page = await renderTextInputField(
+        context,
+        [
+            {
+                type: 'form',
+                key: 'masks',
+                props: {
+                    submitActionLabel: 'Save',
+                    state: {
+                        phone: '5551234567',
+                        fax: '+1 555 123 4567',
+                    },
+                },
+                schema: [phone, fax],
+            },
+        ],
+        (request) => {
+            submitted.resolve(request.state)
+            return { result: null }
+        },
+    )
+
+    await expect(page.getByLabel('Phone')).toHaveValue('(555) 123-4567')
+    // Formatting would drop the `+1`, so the fax number shows as it's stored.
+    await expect(page.getByLabel('Fax')).toHaveValue('+1 555 123 4567')
+    await page.getByRole('button', { name: 'Save' }).click()
+    assert.deepEqual(await submitted.promise, {
+        phone: '5551234567',
+        fax: '+1 555 123 4567',
+    })
+})

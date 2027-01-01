@@ -2,7 +2,7 @@ mod actions;
 #[cfg(feature = "database")]
 mod modal_table_select;
 #[cfg(feature = "database")]
-mod relationship;
+pub(super) mod relationship;
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -563,6 +563,27 @@ impl Select {
             Some(options) => field.options(options),
             None => field,
         }
+    }
+
+    /// Creates a select for a value stored on the link to the owner of a related record action,
+    /// as [`from_pivot_attribute`](super::from_pivot_attribute) describes, with the attribute's
+    /// options. Its state path is `pivot.` and the attribute's name.
+    ///
+    /// # Panics
+    /// Panics unless the attribute defines its options, since the field's subject is the related
+    /// record, not the link.
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn from_pivot_attribute(case: impl Attributes) -> Self {
+        let field = super::from_pivot_attribute(case, Self::new);
+        let attribute = field.field.attribute_case().expect("a pivot attribute");
+        let options = attribute.option_list().cloned().unwrap_or_else(|| {
+            panic!(
+                "define the options of pivot attribute [{}] on the attribute",
+                attribute.name()
+            )
+        });
+        field.options(options)
     }
 
     /// Uses a native select by default. Searchable, paginated and multiple selects and HTML
@@ -1479,22 +1500,11 @@ impl Field for Select {
                 values = first_unique_values(values);
             }
 
-            let mut options = self.valid_options(context, &values).await?;
-            let Value::Array(items) = value else {
-                return Ok(submitted_choice(value, options));
-            };
-
-            options.sort_by_key(|option| option.disabled);
-            let mut keys = HashMap::new();
-            for option in options {
-                keys.entry(option.value).or_insert(option.key);
-            }
-
-            let key = |item: Value| match item.as_str().and_then(|text| keys.get(text)) {
-                Some(key) => key.clone(),
-                None => item,
-            };
-            Ok(Value::Array(items.into_iter().map(key).collect()))
+            let options = self.valid_options(context, &values).await?;
+            Ok(match value {
+                Value::Array(items) => Value::Array(submitted_choices(items, options)),
+                value => submitted_choice(value, options),
+            })
         })
     }
 
@@ -1664,6 +1674,12 @@ impl Field for Select {
 /// ```
 pub struct SelectDefault<Kind>(Prop<Value>, PhantomData<fn() -> Kind>);
 
+impl<Kind> SelectDefault<Kind> {
+    pub(super) fn into_prop(self) -> Prop<Value> {
+        self.0
+    }
+}
+
 impl<Kind> fmt::Debug for SelectDefault<Kind> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.0.fmt(formatter)
@@ -1808,6 +1824,26 @@ pub(super) fn submitted_choice(value: Value, options: Vec<SelectOption>) -> Valu
         .filter(|option| value == option.value)
         .min_by_key(|option| option.disabled)
         .map_or(value, |option| option.key)
+}
+
+/// Each of `items` as its option's [`SelectOption::key`], or unchanged when it isn't an option's
+/// value.
+pub(super) fn submitted_choices(items: Vec<Value>, mut options: Vec<SelectOption>) -> Vec<Value> {
+    // An enabled option wins a shared value, but a field submitted while disabled or hidden can
+    // hold a disabled option's value without validation.
+    options.sort_by_key(|option| option.disabled);
+    let mut keys = HashMap::new();
+    for option in options {
+        keys.entry(option.value).or_insert(option.key);
+    }
+
+    items
+        .into_iter()
+        .map(|item| match item.as_str().and_then(|text| keys.get(text)) {
+            Some(key) => key.clone(),
+            None => item,
+        })
+        .collect()
 }
 
 /// A bool, or each bool in a list, as `"1"` or `"0"`.

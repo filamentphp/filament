@@ -372,6 +372,14 @@ impl Badge {
 enum Source<'a> {
     Page(&'a Arc<Page>),
     Custom(&'a NavigationItem, Option<String>),
+    /// A resource record page for the current record, with a context bound to that page.
+    #[cfg(feature = "database")]
+    RecordPage {
+        page: &'a Page,
+        url: String,
+        active: bool,
+        context: Box<Context>,
+    },
 }
 
 pub(super) struct Entry<'a> {
@@ -397,10 +405,34 @@ impl<'a> Entry<'a> {
         })
     }
 
+    #[cfg(feature = "database")]
+    pub(super) async fn record_page(
+        page: &'a Page,
+        name: &str,
+        url: String,
+        active: bool,
+        context: Context,
+    ) -> laravel::Result<Self> {
+        Ok(Self {
+            key: name.to_owned(),
+            label: page.navigation_label_text(),
+            sort: page.navigation_sort_value(),
+            group: page.navigation_group_label().map(str::to_owned),
+            parent: text(&page.navigation_parent_item, &context).await?,
+            children: Vec::new(),
+            source: Source::RecordPage {
+                page,
+                url,
+                active,
+                context: Box::new(context),
+            },
+        })
+    }
+
     pub(super) fn linked_page(&self) -> Option<&'a Arc<Page>> {
         match self.source {
             Source::Page(page) => Some(page),
-            Source::Custom(..) => None,
+            _ => None,
         }
     }
 
@@ -431,7 +463,7 @@ impl<'a> Entry<'a> {
             label: self.label,
             ..ItemProps::default()
         };
-        let badge = match self.source {
+        let (badge, context) = match &self.source {
             Source::Page(page) => {
                 props.active = page.slug() == current.slug()
                     || page
@@ -441,12 +473,24 @@ impl<'a> Entry<'a> {
                         .is_some_and(|(item, current)| item.slug == current.slug);
                 props.url = Some(format!("{}/{}", path.trim_end_matches('/'), page.slug()));
                 props.icon = page.navigation_icon_name(props.active).map(str::to_owned);
-                &page.navigation_badge
+                (&page.navigation_badge, context)
+            }
+            #[cfg(feature = "database")]
+            Source::RecordPage {
+                page,
+                url,
+                active,
+                context,
+            } => {
+                props.active = *active;
+                props.url = Some(url.clone());
+                props.icon = page.navigation_icon_name(*active).map(str::to_owned);
+                (&page.navigation_badge, &**context)
             }
             Source::Custom(item, url) => {
                 props.custom = true;
                 props.key = Some(self.key);
-                props.url = url;
+                props.url = url.clone();
                 props.active = item.active.resolve(context).await?;
                 if props.active {
                     props.icon = text(&item.active_icon, context).await?;
@@ -458,7 +502,7 @@ impl<'a> Entry<'a> {
                 props.extra_attributes =
                     props::attributes(&item.extra_attributes, None, context, context.state())
                         .await?;
-                &item.badge
+                (&item.badge, context)
             }
         };
         badge.apply(&mut props, context).await?;

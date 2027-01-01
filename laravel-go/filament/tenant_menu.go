@@ -3,6 +3,7 @@ package filament
 import (
 	"cmp"
 	"errors"
+	"fmt"
 	"math"
 	"reflect"
 	"slices"
@@ -64,7 +65,11 @@ func (p *Panel) WithoutSearchableTenantMenu() *Panel {
 
 // TenantMenuItems appends actions to the last group or adds each slice as a new group.
 func (p *Panel) TenantMenuItems[V *Action | []*Action](items ...V) *Panel {
-	groups := p.tenancy.menu.groups
+	p.tenancy.menu.groups = appendMenuItems(p.tenancy.menu.groups, items)
+	return p
+}
+
+func appendMenuItems[V *Action | []*Action](groups [][]*Action, items []V) [][]*Action {
 	for _, item := range items {
 		switch item := any(item).(type) {
 		case *Action:
@@ -76,9 +81,8 @@ func (p *Panel) TenantMenuItems[V *Action | []*Action](items ...V) *Panel {
 			groups = append(groups, slices.Clone(item))
 		}
 	}
-	p.tenancy.menu.groups = groups
 
-	return p
+	return groups
 }
 
 // TenantProfileAction places the built-in profile link in a TenantMenuItems group.
@@ -104,51 +108,68 @@ func TenantRegistrationAction() *Action {
 }
 
 func (p *Panel) bootTenantMenu() error {
-	menu := &p.tenancy.menu
+	var profile, registration *Action
+	if p.HasTenantProfile() {
+		profile = TenantProfileAction()
+	}
+	if p.HasTenantRegistration() {
+		registration = TenantRegistrationAction()
+	}
+	items, err := p.bootMenuItems("tenant", p.tenancy.menu.groups, func(action *Action) bool {
+		return action.tenantPage != nil && action.tenantPage(p) == nil
+	}, profile, registration)
+	p.tenancy.menu.items = items
+
+	return err
+}
+
+// bootMenuItems leaves out the unavailable built-in items, adds the first
+// and last defaults unless a group holds an item with the same key, and
+// checks that every item only links, since panel menus can't call the server.
+func (p *Panel) bootMenuItems(menu string, groups [][]*Action, unavailable func(*Action) bool, first, last *Action) ([][]*Action, error) {
 	keys := map[string]bool{}
-	menu.items = make([][]*Action, max(1, len(menu.groups)))
-	for index, group := range menu.groups {
+	items := make([][]*Action, max(1, len(groups)))
+	for index, group := range groups {
 		for _, action := range group {
 			if action == nil {
-				return errors.New("filament: tenant menu items must be URL actions")
+				return nil, fmt.Errorf("filament: %s menu items must be URL actions", menu)
 			}
-			if action.tenantPage != nil && action.tenantPage(p) == nil {
+			if unavailable(action) {
 				continue
 			}
 			keys[action.key] = true
-			menu.items[index] = append(menu.items[index], action)
+			items[index] = append(items[index], action)
 		}
 	}
-	if p.HasTenantProfile() && !keys["profile"] {
-		menu.items[0] = append([]*Action{TenantProfileAction()}, menu.items[0]...)
+	if first != nil && !keys[first.key] {
+		items[0] = append([]*Action{first}, items[0]...)
 	}
-	if p.HasTenantRegistration() && !keys["register"] {
-		last := len(menu.items) - 1
-		menu.items[last] = append(menu.items[last], TenantRegistrationAction())
+	if last != nil && !keys[last.key] {
+		items[len(items)-1] = append(items[len(items)-1], last)
 	}
 	var components []Component
-	for _, group := range menu.items {
+	for _, group := range items {
 		for _, action := range group {
 			if !isPanelURLAction(action) {
-				return errors.New("filament: tenant menu items must be URL actions without a modal or other surfaces")
+				return nil, fmt.Errorf("filament: %s menu items must be URL actions without a modal or other surfaces", menu)
 			}
 			components = append(components, action)
 		}
 	}
 	if len(components) == 0 {
-		return nil
+		return items, nil
 	}
 	resolved, err := resolveTree(NewSchema(components...), nil, resolveMode{})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	resolved.menuRoots = true
 	problems, err := resolved.check(location{"panel", p.id}, false)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
-	return errors.Join(problems...)
+	return items, errors.Join(problems...)
 }
 
 func tenantMenu[T any](ctx *Context, current *Page, tenant *identifiedTenant) (*tenantMenuProps, error) {
@@ -201,7 +222,12 @@ func tenantMenu[T any](ctx *Context, current *Page, tenant *identifiedTenant) (*
 			if err != nil {
 				return nil, err
 			}
-			if resource := current.resource; resource != nil && resource.HasPage("index") {
+			resource := current.resource
+			// A nested resource's parent belongs to this tenant, so switch to its outermost ancestor's list instead.
+			for resource != nil && resource.parentRegistration() != nil {
+				resource = resource.parentRegistration().parent
+			}
+			if resource != nil && resource.HasPage("index") {
 				choice.URL, err = resource.URL().Tenant(&other).Absolute(false).Build(ctx)
 			} else {
 				choice.URL, err = panel.TenantURL(ctx, &other)
@@ -229,21 +255,11 @@ func tenantMenu[T any](ctx *Context, current *Page, tenant *identifiedTenant) (*
 }
 
 func menuIdentity[T any](tenant *T, column string) (tenantMenuIdentity, error) {
-	attribute := func(name string) string {
-		if field, err := persistenceColumn[T](name); err == nil {
-			value := reflect.Indirect(field.Value(reflect.ValueOf(tenant).Elem()))
-			if value.Kind() == reflect.String {
-				return value.String()
-			}
-		}
-
-		return ""
-	}
 	var identity tenantMenuIdentity
 	if named, ok := any(tenant).(HasName); ok {
 		identity.Name = named.GetFilamentName()
 	} else {
-		identity.Name = attribute("name")
+		identity.Name = stringAttribute(tenant, "name")
 		if identity.Name == "" {
 			key, err := resourceRouteKey(tenant, column)
 			if err != nil {
@@ -255,18 +271,28 @@ func menuIdentity[T any](tenant *T, column string) (tenantMenuIdentity, error) {
 	if avatar, ok := any(tenant).(HasAvatar); ok {
 		identity.AvatarURL = avatar.GetFilamentAvatarURL()
 	} else {
-		identity.AvatarURL = attribute("avatar_url")
+		identity.AvatarURL = stringAttribute(tenant, "avatar_url")
 	}
 
 	return identity, nil
 }
 
-func (p *Panel) renderTenantActions(ctx *Context, menu *tenantMenuProps) error {
-	type item struct {
-		action      *Action
-		sort, group int
+// stringAttribute returns the text in the record's column, or an empty
+// string when it has no such text column.
+func stringAttribute[T any](record *T, column string) string {
+	if field, err := persistenceColumn[T](column); err == nil {
+		value := reflect.Indirect(field.Value(reflect.ValueOf(record).Elem()))
+		if value.Kind() == reflect.String {
+			return value.String()
+		}
 	}
-	var items []item
+
+	return ""
+}
+
+func (p *Panel) renderTenantActions(ctx *Context, menu *tenantMenuProps) error {
+	var before []menuItem
+	groups := make([][]menuItem, len(p.tenancy.menu.items))
 	for index, group := range p.tenancy.menu.items {
 		for _, action := range group {
 			if action.tenantPage != nil {
@@ -282,48 +308,62 @@ func (p *Panel) renderTenantActions(ctx *Context, menu *tenantMenuProps) error {
 			if err != nil {
 				return err
 			}
-			position := index
 			if order < 0 && len(menu.Tenants) > 0 {
-				position = -1
+				before = append(before, menuItem{action, order})
+			} else {
+				groups[index] = append(groups[index], menuItem{action, order})
 			}
-			items = append(items, item{action, order, position})
 		}
 	}
-	if len(items) == 0 {
-		return nil
-	}
-	slices.SortStableFunc(items, func(a, b item) int { return cmp.Or(cmp.Compare(a.group, b.group), cmp.Compare(a.sort, b.sort)) })
-	components := make([]Component, len(items))
-	for index, item := range items {
-		components[index] = item.action
-	}
-	state := NewFormState(nil)
-	resolved, err := resolveTree(NewSchema(components...), nil, resolveMode{live: true, ctx: ctx.Context, state: state})
-	if err != nil {
-		return err
-	}
-	resolved.menuRoots = true
-	nodes, err := resolved.renderRoots(ctx.Context, state)
-	if err != nil {
-		return err
-	}
-	previous := -1
-	for index, node := range nodes {
-		if node.Hidden {
-			continue
+	var err error
+	menu.Before, menu.Groups, err = renderMenuItems(ctx, before, groups)
+
+	return err
+}
+
+type menuItem struct {
+	action *Action
+	sort   int
+}
+
+// renderMenuItems renders each list of items in sort order as menu items,
+// leaving out hidden items and groups without any others.
+func renderMenuItems(ctx *Context, before []menuItem, groups [][]menuItem) ([]wireNode, [][]wireNode, error) {
+	lists := append([][]menuItem{before}, groups...)
+	var components []Component
+	for _, list := range lists {
+		slices.SortStableFunc(list, func(a, b menuItem) int { return cmp.Compare(a.sort, b.sort) })
+		for _, item := range list {
+			components = append(components, item.action)
 		}
-		group := items[index].group
-		if group < 0 {
-			menu.Before = append(menu.Before, node)
-			continue
+	}
+	rendered := make([][]wireNode, len(lists))
+	if len(components) > 0 {
+		state := NewFormState(nil)
+		resolved, err := resolveTree(NewSchema(components...), nil, resolveMode{live: true, ctx: ctx.Context, state: state})
+		if err != nil {
+			return nil, nil, err
 		}
-		if group != previous {
-			menu.Groups = append(menu.Groups, nil)
-			previous = group
+		resolved.menuRoots = true
+		nodes, err := resolved.renderRoots(ctx.Context, state)
+		if err != nil {
+			return nil, nil, err
 		}
-		last := len(menu.Groups) - 1
-		menu.Groups[last] = append(menu.Groups[last], node)
+		for index, list := range lists {
+			for _, node := range nodes[:len(list)] {
+				if !node.Hidden {
+					rendered[index] = append(rendered[index], node)
+				}
+			}
+			nodes = nodes[len(list):]
+		}
+	}
+	visible := [][]wireNode{}
+	for _, group := range rendered[1:] {
+		if len(group) > 0 {
+			visible = append(visible, group)
+		}
 	}
 
-	return nil
+	return append([]wireNode{}, rendered[0]...), visible, nil
 }

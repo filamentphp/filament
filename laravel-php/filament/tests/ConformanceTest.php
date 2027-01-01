@@ -23,6 +23,7 @@ use Filament\FontWeight;
 use Filament\Forms\Components\Builder;
 use Filament\Forms\Components\Builder\Block;
 use Filament\Forms\Components\Checkbox;
+use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\DateRangePicker;
 use Filament\Forms\Components\DateTimePicker;
@@ -43,14 +44,17 @@ use Filament\Forms\Components\RichEditor\ToolbarButtonGroup;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\TextInput\Mask;
 use Filament\Forms\Components\TimePicker;
 use Filament\Forms\Components\Toggle;
+use Filament\Forms\Components\ToggleButtons;
 use Filament\Forms\Enums\DateRangePreset;
 use Filament\Forms\FormState;
 use Filament\Forms\Get;
 use Filament\Forms\SelectOption;
 use Filament\Forms\SelectOptionPage;
 use Filament\Forms\Set;
+use Filament\GridDirection;
 use Filament\Heroicon;
 use Filament\History;
 use Filament\History\Change;
@@ -69,8 +73,10 @@ use Filament\Notifications\Notification;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Persistence\ModelPersistence;
+use Filament\QueryBuilder\Constraints\DateConstraint;
 use Filament\Resources\Attribute;
 use Filament\Resources\DataSource;
+use Filament\Resources\Filters\QueryBuilder;
 use Filament\Resources\Filters\SelectFilter;
 use Filament\Resources\Record;
 use Filament\Resources\RecordList;
@@ -130,7 +136,9 @@ use Filament\TextSize;
 use Filament\Upload;
 use Filament\Width;
 use Illuminate\Auth\Access\Response;
+use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Foundation\Auth\User;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -333,6 +341,10 @@ it('passes the shared HTTP contract', function (string $name): void {
     if (str_starts_with($name, 'persistence/') || str_starts_with($name, 'history/')) {
         DB::statement('CREATE TABLE conformance_eloquent_posts (id INTEGER PRIMARY KEY, title TEXT, owner TEXT)');
         ConformanceEloquentPost::query()->insert(['id' => 7, 'title' => 'Original', 'owner' => 'not for the browser']);
+    }
+
+    if (str_starts_with($name, 'checkbox-list/relationship-')) {
+        ConformanceFixture::seedMemberRoles();
     }
 
     if (str_starts_with($name, 'history/')) {
@@ -713,6 +725,19 @@ class ConformanceFixture
                         ->emptyState(EmptyState::make('No sales')->footer([Action::make('import')->action(static fn (): string => 'Imported')])),
                 ]),
             ]),
+            Page::make('page-filters')->registerNavigation(false)
+                ->filtersForm([
+                    Select::make('region')->options(['north' => 'North', 'south' => 'South'])->default('north')->required(),
+                    TextInput::make('minimum')->integer()->minValue(0),
+                ])
+                ->content([
+                    Stat::make('Region', static fn (Context $context): string => $context->getPageFilters()['region'] ?? 'all'),
+                    Chart::make('bar')->heading('Orders')
+                        ->filters(['week' => 'Last week', 'month' => 'Last month'])->filter('week')
+                        ->data(static fn (?string $filter): array => ['datasets' => [['label' => $filter, 'data' => [1]]]]),
+                    Stat::make('South only', 1)->key('south')
+                        ->visible(static fn (Context $context): bool => ($context->getPageFilters()['region'] ?? null) === 'south'),
+                ]),
             Page::make('stats')->registerNavigation(false)->content([
                 Section::make('Analytics')->description('This month')->contained(false)->columns(3)->schema([
                     Stat::make('Revenue', 0)->money('usd')->icon('heroicon-o-banknotes')
@@ -927,6 +952,27 @@ class ConformanceFixture
                     ], position: 'before_columns')
                     ->recordAction('edit'),
             ]),
+            Page::make('cell-targets')->content([
+                Table::make()->key('orders')
+                    ->columns([
+                        TextColumn::make('number'),
+                        TextColumn::make('customer')
+                            ->url(static fn (Record $record): ?string => $record->attributes['customer'] === null ? null : '/customers/' . $record->attributes['customer'])
+                            ->openUrlInNewTab(),
+                        TextColumn::make('status')
+                            ->hidden(static fn (?Record $record): bool => $record?->key === 'o2')
+                            ->action(Action::make('changeStatus')
+                                ->requiresConfirmation()
+                                ->action(static fn (Record $record): string => 'Changed ' . $record->attributes['number'])),
+                        TextColumn::make('notes')->url('/notes')->disabledClick(),
+                        TextColumn::make('secret')->url('/secret')->toggleable(isToggledHiddenByDefault: true),
+                    ])
+                    ->records(static fn (): array => [
+                        'o1' => ['number' => '1001', 'customer' => 'Ada', 'status' => 'Open', 'notes' => 'Rush', 'secret' => 'x'],
+                        'o2' => ['number' => '1002', 'customer' => null, 'status' => 'Paid', 'notes' => 'None', 'secret' => 'y'],
+                    ])
+                    ->recordUrl(static fn (Record $record): string => '/orders/' . $record->key),
+            ]),
             static::approvalPage(),
             Page::make('table-layout')->content([
                 Table::make()->key('projects')->columnManager()->columns([
@@ -988,6 +1034,19 @@ class ConformanceFixture
                         static fn (array $order): bool => array_diff_assoc($filters, $order) === [],
                     )),
             ]),
+            Page::make('table-dates')->content([
+                Table::make()->key('orders')
+                    ->columns([TextColumn::make('placed_on'), TextColumn::make('placed_at')])
+                    ->filters([QueryBuilder::make()->constraints([
+                        DateConstraint::make('placed_on')->nullable(),
+                        DateConstraint::make('placed_at')->time()->timezone('Europe/Chisinau'),
+                    ])])
+                    // Each record key describes one rule, including those in a nested group, as the records callback receives it.
+                    ->records(static fn (array $filters): array => collect($filters['queryBuilder']['rules'] ?? [])
+                        ->flatMap(static fn (array $rule): array => $rule['rules'] ?? [$rule])
+                        ->mapWithKeys(static fn (array $rule): array => [(isset($rule['month']) ? "month|{$rule['month']}" : "range|{$rule['range']['from']}|{$rule['range']['until']}") => []])
+                        ->all()),
+            ]),
             Page::make('numbers')->title('Numbers')->content([static::recordingForm('numbers', [
                 TextInput::make('quantity')->integer()->minValue(1)->maxValue(100),
                 TextInput::make('price')->numeric()->minValue(0)->step(0.01),
@@ -1000,7 +1059,7 @@ class ConformanceFixture
                     ->cards()->required(),
                 Radio::make('notify')->boolean()->inline(),
             ])]),
-            static::typedRadiosPage(),
+            static::typedRadiosPage(), static::checkboxListPage(), static::memberRolesPage(), static::toggleButtonsPage(),
             static::checkboxesPage(), static::togglesPage(), static::selectsPage(), static::selectActionsPage(), static::selectLabelsPage(), static::selectGroupsPage(), static::selectSiblingsPage(), static::selectCountsPage(), static::repeaterCountsPage(), static::selectDefaultsPage(), static::typedChoicesPage(), static::optionPredicatesPage(), static::fillCallbacksPage(),
             Page::make('file-upload')->content([Form::make('files')->schema([
                 FileUpload::make('cover')->upload($documents)->required(),
@@ -1272,6 +1331,15 @@ class ConformanceFixture
                         ]),
                     ]),
                 ]),
+                static::recordingForm('masks', [
+                    TextInput::make('country')->live(),
+                    TextInput::make('phone')->tel()->mask('(999) 999-9999')->stripCharacters(['(', ')', ' ', '-'])->length(10),
+                    TextInput::make('amount')->numeric()->mask(Mask::money())->stripCharacters(',')->minValue(0),
+                    TextInput::make('minutes')->integer()->mask('99')->suffix('min')->minValue(0)->maxValue(59),
+                    TextInput::make('card')->mask(Mask::make('cardNumber')->arguments(['issuer' => 'any'])),
+                    TextInput::make('postcode')->mask(Expression::when(Expression::state('country')->is('GB'), then: 'aa9 9aa', otherwise: '99999')),
+                    TextInput::make('total')->mask(static fn (Get $get): ?Mask => $get('country') === 'GB' ? Mask::money(',', precision: 0) : null),
+                ]),
                 static::recordingForm('suggestions', [
                     TextInput::make('manufacturer')->datalist(['BMW', 'Ford', 'Toyota'])->live(),
                     $models(),
@@ -1338,6 +1406,49 @@ class ConformanceFixture
                     ->afterLabel(TextInput::make('code')->required()),
             ])]),
             static::actionsPage(),
+            Page::make('notification-buttons')
+                ->headerActions([
+                    Action::make('unship')
+                        ->action(static fn (): string => 'Unshipped')
+                        ->successNotificationTitle('Order unshipped')
+                        ->successRedirectUrl('/admin/orders/5'),
+                    Action::make('cancel')
+                        ->requiresConfirmation()
+                        ->action(static fn (): null => null),
+                    Action::make('restricted')
+                        ->hidden()
+                        ->action(static fn (): null => null),
+                ])
+                ->content([
+                    Action::make('archive')
+                        ->hiddenTrigger()
+                        ->action(static fn (): string => 'Archived'),
+                    Form::make('order')->schema([
+                        Action::make('refund')->action(static fn (): string => 'Refunded'),
+                    ]),
+                    Action::make('ship')->action(static function (): void {
+                        Notification::make()
+                            ->title('Order shipped')
+                            ->actions([
+                                Action::make('view')
+                                    ->label('View order')
+                                    ->button()
+                                    ->url('/admin/orders/5', shouldOpenInNewTab: true)
+                                    ->markAsRead(),
+                                Action::make('unship')
+                                    ->color('gray')
+                                    ->page('/admin/notification-buttons')
+                                    ->close(),
+                                Action::make('track')
+                                    ->dispatch('trackOrder', ['order' => 5])
+                                    ->close(),
+                                Action::make('audit')
+                                    ->url('/admin/audit')
+                                    ->hidden(),
+                            ])
+                            ->send();
+                    }),
+                ]),
             Page::make('notifications')->content([
                 Action::make('publish')
                     ->successNotificationTitle('Old')
@@ -1391,6 +1502,7 @@ class ConformanceFixture
             static::customColors(),
             static::entriesPage(),
             static::textEntriesPage(),
+            static::textColumnsPage(),
             Page::make('date-entries')->content(Schema::make()->subject(['at' => '2026-03-01T01:30:45Z'])->components([
                 TextEntry::make('at')->key('date')->timezone('America/New_York')->date()->dateTimeTooltip('F Y H:i'),
                 TextEntry::make('at')->key('time')->timezone('America/New_York')->time()->dateTooltip('l j F Y'),
@@ -1887,6 +1999,39 @@ class ConformanceFixture
             KeyValueEntry::make('empty')->placeholder('Nothing')->emptyTooltip('None yet'),
             KeyValueEntry::make('meta')->key('override')->state(static fn (): array => ['a' => 'A', 'b' => 'B'])->alignEnd(),
         ]));
+    }
+
+    protected static function textColumnsPage(): Page
+    {
+        return Page::make('text-columns')->content([
+            Table::make()->key('invoices')
+                ->columns([
+                    TextColumn::make('number')->copyable()->copyMessage('Number copied')->fontFamily(FontFamily::Mono)->weight(FontWeight::Medium),
+                    TextColumn::make('customer')->description(static fn (Record $record): string => $record->attributes['email'])->placeholder('Guest'),
+                    TextColumn::make('total')->money('eur', divideBy: 100),
+                    TextColumn::make('due_at')->date()->dateTimeTooltip('Y-m-d H:i', 'America/New_York'),
+                    TextColumn::make('notes')->limit(10)->wrap()->lineClamp(2)->placeholder('No notes'),
+                    TextColumn::make('tags')->separator()->badge()->listWithLineBreaks()->limitList(1)->expandableLimitedList()
+                        ->color(static fn (string $state): string => $state === 'urgent' ? 'danger' : 'gray'),
+                    TextColumn::make('lines')->bulleted()->limitList(1),
+                    TextColumn::make('status')->formatStateUsing(static fn (string $state): string => ucfirst($state))
+                        ->copyable()->copyableState(static fn (string $state): string => "#{$state}"),
+                    TextColumn::make('summary')->markdown(),
+                    TextColumn::make('reference')->state('A42')->icon('heroicon-o-check')->iconColor('success')->iconPosition(IconPosition::After)
+                        ->size(TextSize::Large)->tooltip('Reference')->description('Draft', position: 'above')->description('Internal', position: 'above')->description('Reviewed'),
+                ])
+                ->records(static fn (): array => [
+                    'inv-1' => [
+                        'number' => 'INV-1', 'customer' => 'Northwind', 'email' => 'billing@northwind.test', 'total' => 123456,
+                        'due_at' => '2026-03-04 05:06:07', 'notes' => 'The quick brown fox jumps', 'tags' => 'urgent,net30',
+                        'lines' => ['Design', 'Hosting'], 'status' => 'draft', 'summary' => '**Bold**',
+                    ],
+                    'inv-2' => [
+                        'number' => 'INV-2', 'customer' => null, 'email' => 'guest@example.test', 'total' => 0, 'due_at' => null,
+                        'notes' => '   ', 'tags' => null, 'lines' => [], 'status' => 'paid', 'summary' => null,
+                    ],
+                ]),
+        ]);
     }
 
     protected static function textEntriesPage(): Page
@@ -2658,6 +2803,89 @@ class ConformanceFixture
             Radio::make('notify')->boolean(),
             Radio::make('stage')->options([SelectOption::make(2, 'Archived')->disabled()])->disabled()->submittedWhenDisabled(),
         ], ['status' => OrderStatus::Shipped, 'priority' => 0, 'public' => false, 'notify' => false, 'stage' => 2])]);
+    }
+
+    protected static function checkboxListPage(): Page
+    {
+        return Page::make('checkbox-list')->content([static::recordingForm('choices', [
+            CheckboxList::make('technologies')
+                ->options(['tailwind' => 'Tailwind CSS', 'alpine' => 'Alpine.js', 'laravel' => 'Laravel', 'livewire' => 'Livewire'])
+                ->descriptions(['tailwind' => 'A utility-first CSS framework.'])
+                ->disableOptionWhen(static fn (string $value): bool => $value === 'livewire')
+                ->columns(['md' => 2])
+                ->gridDirection(GridDirection::Row)
+                ->searchable()
+                ->searchPrompt('Search technologies')
+                ->bulkToggleable()
+                ->minItems(1)
+                ->maxItems(2),
+            CheckboxList::make('statuses')->options(OrderStatus::class)->bulkToggleable()
+                ->selectAllAction(static fn (Action $action): Action => $action->label('Select every status')),
+            CheckboxList::make('priorities')->options([SelectOption::make(1, 'Low'), SelectOption::make(2, 'High')]),
+            CheckboxList::make('plain')->options(['a' => 'A', 'b' => 'B'])->required(),
+        ], ['technologies' => ['tailwind'], 'statuses' => [OrderStatus::Shipped], 'priorities' => [2], 'plain' => null])]);
+    }
+
+    /** Seeded by `seedMemberRoles()`. */
+    protected static function memberRolesPage(): Page
+    {
+        $department = static fn (): Select => Select::make('department')->options(['support' => 'Support', 'sales' => 'Sales'])->live();
+        $roles = static fn (): CheckboxList => CheckboxList::make('roles')
+            ->relationship(titleAttribute: 'name', modifyQueryUsing: static fn (EloquentBuilder $query, Context $context): EloquentBuilder => $query
+                ->where('active', true)
+                ->when($context->get('department'), static fn (EloquentBuilder $query, string $department): EloquentBuilder => $query->where('department', $department))
+                ->orderBy('id'))
+            ->authorizeOptionUsing(static fn (ConformanceRole $record): bool => (bool) $record->allowed)
+            ->getOptionDescriptionFromRecordUsing(static fn (ConformanceRole $record): ?string => $record->description)
+            ->pivotData(['source' => 'form']);
+        $links = static fn (): Text => Text::make(static fn (): string => DB::table('conformance_member_role')->orderBy('member_id')->orderBy('role_id')->get()
+            ->map(static fn (object $link): string => "{$link->member_id}/{$link->role_id}: {$link->source}")->implode(', ') ?: 'No links')->key('links');
+        $persistence = static fn (): ModelPersistence => ModelPersistence::make()->authorizeUsing(static fn (): bool => true);
+
+        return Page::make('member-roles')->content([
+            Form::make('create')->subject(ConformanceMember::class)->persistence($persistence())->schema([TextInput::make('name'), $department(), $roles(), $links()]),
+            Form::make('edit')->subject(static fn (): ConformanceMember => ConformanceMember::findOrFail(1))->persistence($persistence())->schema([TextInput::make('name'), $department(), $roles(), $links()]),
+            static::recordingForm('preview', [$department(), $roles()], ['department' => 'support'])->subject(static fn (): ConformanceMember => ConformanceMember::findOrFail(1)),
+        ]);
+    }
+
+    /** Roles 1 to 5 of `relationship-checkbox-list.json` in support, 98 authorized active roles in sales, and member 1 in support with the support roles 1, 4 and 5. */
+    public static function seedMemberRoles(): void
+    {
+        DB::statement('CREATE TABLE conformance_members (id INTEGER PRIMARY KEY, name TEXT, department TEXT)');
+        DB::statement('CREATE TABLE conformance_roles (id INTEGER PRIMARY KEY, name TEXT, description TEXT, department TEXT, allowed BOOLEAN, active BOOLEAN)');
+        DB::statement('CREATE TABLE conformance_member_role (member_id INTEGER, role_id INTEGER, source TEXT, PRIMARY KEY (member_id, role_id))');
+        $case = json_decode(file_get_contents(__DIR__ . '/../../../conformance/relationship-checkbox-list.json'), true, flags: JSON_THROW_ON_ERROR);
+        DB::table('conformance_roles')->insert(array_map(static fn (array $role): array => [...$role, 'department' => 'support'], $case['roles']));
+        DB::table('conformance_roles')->insert(array_map(static fn (int $id): array => ['id' => $id, 'name' => "Role {$id}", 'department' => 'sales', 'allowed' => true, 'active' => true], range(6, 103)));
+        DB::table('conformance_members')->insert(['id' => 1, 'name' => 'Original', 'department' => 'support']);
+        DB::table('conformance_member_role')->insert(array_map(static fn (int $role): array => ['member_id' => 1, 'role_id' => $role, 'source' => 'import'], [1, 4, 5]));
+    }
+
+    protected static function toggleButtonsPage(): Page
+    {
+        return Page::make('toggle-buttons')->content([static::recordingForm('choices', [
+            ToggleButtons::make('shipping')
+                ->options(ShippingStatus::class)
+                ->colors(['pending' => 'warning'])
+                ->tooltips(['sent' => 'Already with the carrier.'])
+                ->disableOptionWhen(static fn (string $value): bool => $value === 'sent')
+                ->required(),
+            ToggleButtons::make('liked')->boolean()->grouped(),
+            ToggleButtons::make('priority')
+                ->options([SelectOption::make(0, 'Normal'), SelectOption::make(1, 'High')])
+                ->icons([0 => 'heroicon-o-minus', 1 => 'heroicon-o-arrow-up'])
+                ->hiddenButtonLabels()
+                ->inline()
+                ->size(Size::Small),
+            ToggleButtons::make('technologies')
+                ->multiple()
+                ->options(['tailwind' => 'Tailwind CSS', 'alpine' => 'Alpine.js', 'laravel' => 'Laravel'])
+                ->columns(['md' => 2])
+                ->gridDirection(GridDirection::Row)
+                ->fullWidth()
+                ->required(),
+        ], ['shipping' => ShippingStatus::Shipped, 'liked' => false, 'priority' => 0, 'technologies' => ['laravel']])]);
     }
 
     protected static function typedChoicesPage(): Page
@@ -3843,6 +4071,25 @@ class ConformancePost
 class ConformanceEloquentPost extends Model
 {
     public $timestamps = false;
+}
+
+class ConformanceMember extends Model
+{
+    public $timestamps = false;
+
+    protected $table = 'conformance_members';
+
+    public function roles(): BelongsToMany
+    {
+        return $this->belongsToMany(ConformanceRole::class, 'conformance_member_role', 'member_id', 'role_id')->withPivot('source');
+    }
+}
+
+class ConformanceRole extends Model
+{
+    public $timestamps = false;
+
+    protected $table = 'conformance_roles';
 }
 
 class ConformanceStrictData

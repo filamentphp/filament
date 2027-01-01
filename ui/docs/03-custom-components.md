@@ -353,7 +353,7 @@ async function renderPreview(text: string, signal: AbortSignal) {
 }
 ```
 
-Abort the previous call when its input changes or the component unmounts. This example returns HTML, so sanitize it on the server before rendering it with `dangerouslySetInnerHTML`.
+Each call also sends the page's applied [filters](pages-and-schemas#filtering-a-pages-data). Abort the previous call when its input changes or the component unmounts. This example returns HTML, so sanitize it on the server before rendering it with `dangerouslySetInnerHTML`.
 
 ### Changing the form's state from a method
 

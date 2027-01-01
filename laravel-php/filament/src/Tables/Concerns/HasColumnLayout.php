@@ -88,7 +88,8 @@ trait HasColumnLayout
     {
         foreach ($components as $index => $component) {
             $loop = $this->hasColumnsLayout() && ($rowLoop?->depth === 1) ? $this->rowLoop((int) $index, count($components), $rowLoop) : $rowLoop;
-            $isHidden = $parentHidden || $component->isHidden($context, $this, $record, $loop, $staticOnly);
+            $isHidden = $parentHidden || $component->isHidden($context, $this, $record, $loop, $staticOnly)
+                || ($component instanceof Column && $component->isPivotAttribute() && ! $this->canViewPivotColumn($component));
 
             if ($component instanceof Component) {
                 $this->collectHiddenColumns($component->getComponents(), $context, $record, $loop, $hidden, $staticOnly, $isHidden);

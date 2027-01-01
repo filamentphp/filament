@@ -22,6 +22,13 @@ import (
 	"go.laravel.com/web"
 )
 
+// relationshipField holds the relationship settings [Select] and
+// [CheckboxList] share.
+type relationshipField[Self any] struct {
+	self         Self
+	relationship relationshipOptions
+}
+
 type relationshipOptions struct {
 	association     *filament.Association
 	load            func(*filament.Context, optionLookup) ([]SelectOption, error)
@@ -39,6 +46,7 @@ type relationshipOptions struct {
 	modify          any
 	authorize       any
 	label           func(*filament.Context, any) (SelectOption, error)
+	description     func(*filament.Context, any) (any, error)
 	pivot           filament.Prop[db.Values]
 }
 
@@ -189,16 +197,7 @@ func (s *selectField[Self]) Relationship[Parent, Related any, V string | func(*f
 		AuthorizedKeys: func(ctx *filament.Context, value any) ([]any, error) {
 			return s.authorizedKeys(ctx, value, labels)
 		},
-		PivotData: func(ctx *filament.Context) (db.Values, error) {
-			pivot, err := r.pivot.Resolve(ctx)
-			for column := range pivot {
-				if !pivotColumn.MatchString(column) || strings.EqualFold(column, metadata.parentColumn) || strings.EqualFold(column, metadata.relatedColumn) {
-					return nil, errors.New("filament: PivotData must use columns other than the relationship keys")
-				}
-			}
-
-			return pivot, err
-		},
+		PivotData: r.pivotData(metadata),
 	}
 
 	return s.relationshipPages(load)
@@ -236,22 +235,24 @@ func (s *selectField[Self]) RelationshipWithoutTitle[Parent, Related any](name s
 }
 
 // Association supplies ModelPersistence with this field's link mapping.
-func (s *selectField[Self]) Association() *filament.Association { return s.relationship.association }
+func (f *relationshipField[Self]) Association() *filament.Association {
+	return f.relationship.association
+}
 
 // AuthorizeOptionUsing checks each related record. Return an auth.Denial to
 // omit the option. Other errors abort the request.
-func (s *selectField[Self]) AuthorizeOptionUsing[T any](authorize func(ctx *filament.Context, record *T) error) Self {
-	s.relationship.authorize = authorize
+func (f *relationshipField[Self]) AuthorizeOptionUsing[T any](authorize func(ctx *filament.Context, record *T) error) Self {
+	f.relationship.authorize = authorize
 
-	return s.self
+	return f.self
 }
 
 // RelationshipModifyQueryUsing filters or orders the scoped related models.
 // The search text is nil outside a search.
-func (s *selectField[Self]) RelationshipModifyQueryUsing[T any](modify func(ctx *filament.Context, query *model.Builder[T], search *string) *model.Builder[T]) Self {
-	s.relationship.modify = modify
+func (f *relationshipField[Self]) RelationshipModifyQueryUsing[T any](modify func(ctx *filament.Context, query *model.Builder[T], search *string) *model.Builder[T]) Self {
+	f.relationship.modify = modify
 
-	return s.self
+	return f.self
 }
 
 // RelationshipIgnoreRecord excludes the current record from a self-relationship.
@@ -262,8 +263,8 @@ func (s *selectField[Self]) RelationshipIgnoreRecord(ignore bool) Self {
 }
 
 // GetOptionLabelFromRecordUsing replaces the title column with a label from the related record.
-func (s *selectField[Self]) GetOptionLabelFromRecordUsing[T any, V string | filament.HTMLString](label func(ctx *filament.Context, record *T) (V, error)) Self {
-	s.relationship.label = func(ctx *filament.Context, value any) (SelectOption, error) {
+func (f *relationshipField[Self]) GetOptionLabelFromRecordUsing[T any, V string | filament.HTMLString](label func(ctx *filament.Context, record *T) (V, error)) Self {
+	f.relationship.label = func(ctx *filament.Context, value any) (SelectOption, error) {
 		record, ok := value.(*T)
 		if !ok {
 			return SelectOption{}, errors.New("filament: GetOptionLabelFromRecordUsing must use the related model")
@@ -273,14 +274,14 @@ func (s *selectField[Self]) GetOptionLabelFromRecordUsing[T any, V string | fila
 		return NewSelectOption("", text), err
 	}
 
-	return s.self
+	return f.self
 }
 
 // WithoutGetOptionLabelFromRecordUsing restores the title column as the label.
-func (s *selectField[Self]) WithoutGetOptionLabelFromRecordUsing() Self {
-	s.relationship.label = nil
+func (f *relationshipField[Self]) WithoutGetOptionLabelFromRecordUsing() Self {
+	f.relationship.label = nil
 
-	return s.self
+	return f.self
 }
 
 // Preload shows the first authorized options before the user searches.
@@ -299,19 +300,33 @@ func (s *Select) ForceSearchCaseInsensitive[V bool | func(*filament.Context) (bo
 }
 
 // PivotData writes additional values on new and retained join rows.
-func (s *selectField[Self]) PivotData[V db.Values | map[string]any | func(*filament.Context) (db.Values, error) | func(*filament.Context) (map[string]any, error)](data V) Self {
+func (f *relationshipField[Self]) PivotData[V db.Values | map[string]any | func(*filament.Context) (db.Values, error) | func(*filament.Context) (map[string]any, error)](data V) Self {
 	switch value := any(data).(type) {
 	case map[string]any:
-		s.relationship.pivot = filament.NewProp[db.Values](db.Values(maps.Clone(value)))
+		f.relationship.pivot = filament.NewProp[db.Values](db.Values(maps.Clone(value)))
 	case db.Values:
-		s.relationship.pivot = filament.NewProp[db.Values](maps.Clone(value))
+		f.relationship.pivot = filament.NewProp[db.Values](maps.Clone(value))
 	case func(*filament.Context) (map[string]any, error):
-		s.relationship.pivot = filament.NewProp[db.Values](func(ctx *filament.Context) (db.Values, error) { return value(ctx) })
+		f.relationship.pivot = filament.NewProp[db.Values](func(ctx *filament.Context) (db.Values, error) { return value(ctx) })
 	default:
-		s.relationship.pivot = filament.NewProp[db.Values](data)
+		f.relationship.pivot = filament.NewProp[db.Values](data)
 	}
 
-	return s.self
+	return f.self
+}
+
+// pivotData resolves PivotData, which mustn't write the relationship's keys.
+func (r *relationshipOptions) pivotData(metadata optionRelationship) func(*filament.Context) (db.Values, error) {
+	return func(ctx *filament.Context) (db.Values, error) {
+		pivot, err := r.pivot.Resolve(ctx)
+		for column := range pivot {
+			if !pivotColumn.MatchString(column) || strings.EqualFold(column, metadata.parentColumn) || strings.EqualFold(column, metadata.relatedColumn) {
+				return nil, errors.New("filament: PivotData must use columns other than the relationship keys")
+			}
+		}
+
+		return pivot, err
+	}
 }
 
 func (r *relationshipOptions) configuredSetting() string {
@@ -326,6 +341,8 @@ func (r *relationshipOptions) configuredSetting() string {
 		return "RelationshipIgnoreRecord"
 	case r.label != nil:
 		return "GetOptionLabelFromRecordUsing"
+	case r.description != nil:
+		return "GetOptionDescriptionFromRecordUsing"
 	}
 	if preload, fixed := r.preload.Value(); !fixed || preload {
 		return "Preload"
@@ -363,11 +380,25 @@ func (s *selectField[Self]) relationshipSearchable(ctx *filament.Context) (bool,
 }
 
 func (s *selectField[Self]) authorizedKeys(ctx *filament.Context, value any, labels func(*filament.Context, []string) ([]SelectOption, error)) ([]any, error) {
-	invalid := filament.ErrInvalidOption
 	multiple, err := s.multiple.Resolve(ctx)
 	if err != nil || value == nil {
 		return nil, err
 	}
+
+	return authorizedOptionKeys(ctx, value, multiple, func(ctx *filament.Context, values []string) ([]SelectOption, error) {
+		options, err := labels(ctx, values)
+		if err != nil {
+			return nil, err
+		}
+
+		return s.checkedOptions(ctx, options)
+	})
+}
+
+// authorizedOptionKeys returns the native key of each submitted value, one or
+// a list, that options returns enabled, or [filament.ErrInvalidOption].
+func authorizedOptionKeys(ctx *filament.Context, value any, multiple bool, options func(*filament.Context, []string) ([]SelectOption, error)) ([]any, error) {
+	invalid := filament.ErrInvalidOption
 	items := []any{value}
 	if multiple {
 		list := reflect.ValueOf(value)
@@ -396,16 +427,12 @@ func (s *selectField[Self]) authorizedKeys(ctx *filament.Context, value any, lab
 		seen[text] = true
 		values[index] = text
 	}
-	options, err := labels(ctx, values)
-	if err != nil {
-		return nil, err
-	}
-	options, err = s.checkedOptions(ctx, options)
+	checked, err := options(ctx, values)
 	if err != nil {
 		return nil, err
 	}
 	enabled := map[string]any{}
-	for _, option := range options {
+	for _, option := range checked {
 		if !option.Disabled {
 			enabled[option.Value] = option.Key()
 		}
@@ -426,6 +453,7 @@ var pivotColumn = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
 type optionRelationship struct {
 	name, foreignKey, parentColumn, relatedColumn, scope string
 	table                                                string
+	join                                                 any
 	columns                                              []string
 	primaryKey                                           string
 	key                                                  db.Field
@@ -465,13 +493,27 @@ func describeRelationship[Parent, Related any](name string, picker *fields.Recor
 				if element.Kind() != reflect.Struct || element.NumField() != 2 {
 					return metadata, errors.New("filament: unexpected related model")
 				}
-				embedded, ok := element.FieldByName(related.Name())
-				if !ok || !embedded.Anonymous || embedded.Type != related || element.Field(1-embedded.Index[0]).Tag.Get("model") != "join" {
+				embedded, join := element.Field(0), element.Field(1)
+				if join.Anonymous && join.Type == related {
+					embedded, join = join, embedded
+				}
+				if !embedded.Anonymous || embedded.Type != related || join.Tag.Get("model") != "join" {
 					return metadata, errors.New("filament: unexpected join model")
 				}
+				metadata.join = reflect.New(join.Type).Interface()
 			}
 			metadata.parentColumn = cmp.Or(options["parent_column"], db.ColumnName(parent.Name())+"_id")
 			metadata.relatedColumn = cmp.Or(options["related_column"], db.ColumnName(related.Name())+"_id")
+			if picker != nil {
+				reserved := map[string]bool{"id": true, "recordid": true, strings.ToLower(metadata.parentColumn): true, strings.ToLower(metadata.relatedColumn): true}
+				for _, attribute := range picker.PivotAttributes.([]*filament.Attribute) {
+					column := attribute.Name()
+					if !pivotColumn.MatchString(column) || reserved[strings.ToLower(column)] || attribute.Type(metadata.join) == nil {
+						return metadata, fmt.Errorf("filament: AllowPivotAttributes requires distinct non-key columns declared on the join model, got %q", column)
+					}
+					reserved[strings.ToLower(column)] = true
+				}
+			}
 			metadata.table = options["table"]
 			if metadata.table == "" {
 				names := []string{db.ColumnName(parent.Name()), db.ColumnName(related.Name())}
@@ -777,6 +819,13 @@ func relationshipChoices[Parent, Related any](ctx *filament.Context, settings *r
 					}
 				} else if attribute := reflect.Indirect(label.Value(reflect.ValueOf(record))); attribute.IsValid() {
 					option.Label = fmt.Sprint(attribute.Interface())
+				}
+				if listing && settings.description != nil {
+					description, err := settings.description(ctx.Clone(), &record)
+					if err != nil {
+						return nil, err
+					}
+					fields.SetOptionDescription(&option, description)
 				}
 			}
 			start := lookup.skip

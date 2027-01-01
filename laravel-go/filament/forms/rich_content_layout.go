@@ -243,6 +243,7 @@ func richBlockHTML(kind string, attributes map[string]any) string {
 			}
 			result += ` data-colwidth="` + strings.Join(values, ",") + `"`
 		}
+
 		return result
 	}
 

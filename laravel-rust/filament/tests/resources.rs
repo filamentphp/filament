@@ -18,6 +18,8 @@ mod common;
 mod create;
 #[path = "resources/data_sources.rs"]
 mod data_sources;
+#[path = "resources/delete_bulk.rs"]
+mod delete_bulk;
 #[path = "resources/display.rs"]
 mod display;
 #[path = "resources/edit.rs"]
@@ -2797,7 +2799,7 @@ async fn pagination_modes_recheck_table_positions_and_recover_disappearing_pages
                 .then(|| Record::new("oak".to_owned(), [("name", "Oak".into())]));
             Ok(Records::simple(rows.into_iter().collect(), false))
         });
-    let page = Page::new("settings").content([model, custom_cursor_table(), simple]);
+    let page = Page::new("settings").content(vec![model, custom_cursor_table(), simple]);
     let app = table_app(Panel::new("admin").pages([page]));
     app.scope(seed).await.unwrap();
     let call = async |key: &str, method: &str, arguments: Value| {
@@ -2897,7 +2899,7 @@ async fn table_cursors_follow_the_applied_searches_on_model_and_provider_pages()
         .key("simple")
         .query(Project::query())
         .pagination_mode(PaginationMode::Simple);
-    let page = Page::new("settings").content([model, provider, simple]);
+    let page = Page::new("settings").content(vec![model, provider, simple]);
     let app = table_app(Panel::new("admin").pages([page]));
     app.scope(seed).await.unwrap();
     let read = async |key: &str, arguments| {
@@ -3427,7 +3429,7 @@ async fn a_query_table_paginates_by_default_and_can_switch_to_custom_records() {
         .key("restored")
         .records(|_, _| async { Ok(Vec::new()) })
         .without_records();
-    let page = Page::new("settings").content([table(), custom, restored]);
+    let page = Page::new("settings").content(vec![table(), custom, restored]);
     let app = table_app(Panel::new("admin").pages([page]));
     app.get(common::PAGE)
         .await
@@ -3501,7 +3503,7 @@ async fn a_mounted_table_can_disable_or_replace_the_resources_record_url() {
             .record_url("/projects")
     });
     let table = || projects.get_table();
-    let page = Page::new("settings").content([
+    let page = Page::new("settings").content(vec![
         table(),
         table()
             .key("disabled")
@@ -4082,7 +4084,7 @@ async fn only_direct_bindings_infer_attributes_and_explicit_lists_override_table
                     .columns((
                         TextColumn::new(Project::name)
                             .sortable(true)
-                            .format_state_using(|_, _| async {
+                            .format_state_using::<_, _, Value>(|_, _| async {
                                 panic!("direct reads must not render cells")
                             }),
                         Column::custom("status", "status-column"),

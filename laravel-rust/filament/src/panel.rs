@@ -1,6 +1,7 @@
 #[cfg(feature = "agents")]
 pub(crate) mod agent_tools;
 pub mod auth;
+mod dark_mode;
 mod embedding;
 #[cfg(feature = "database")]
 mod global_search;
@@ -8,6 +9,7 @@ mod global_search;
 pub(crate) mod inspection;
 #[cfg(feature = "database")]
 pub(crate) mod json_api;
+mod menu;
 #[cfg(feature = "database")]
 pub(crate) mod origin;
 mod plugin;
@@ -15,6 +17,7 @@ mod plugin;
 mod realtime_navigation;
 #[cfg(feature = "database")]
 pub(crate) mod tenancy;
+mod user_menu;
 
 #[cfg(feature = "database")]
 use std::any::Any;
@@ -24,7 +27,9 @@ use std::collections::{BTreeMap, BTreeSet};
 #[cfg(feature = "database")]
 use std::fmt;
 use std::marker::PhantomData;
-use std::sync::{Arc, Mutex, OnceLock};
+#[cfg(feature = "database")]
+use std::sync::OnceLock;
+use std::sync::{Arc, Mutex};
 
 use laravel::OrAbort;
 use laravel::auth::Authenticatable;
@@ -53,6 +58,7 @@ use serde_json::{Map, Value};
 use url::form_urlencoded;
 
 use self::auth::{Accounts, PanelAccess};
+pub use self::menu::MenuItems;
 pub use self::plugin::Plugin;
 use self::plugin::RegisteredPlugin;
 #[cfg(feature = "database")]
@@ -68,6 +74,8 @@ use crate::error_notifications::ErrorNotifications;
 use crate::navigation::{GroupProps, Navigation, NavigationGroup, NavigationItem, setting};
 use crate::notifications::broadcast;
 use crate::page::{Page, PageProps, ResourcePage, filled};
+#[cfg(feature = "database")]
+use crate::pages::SubNavigationPosition;
 use crate::props::Prop;
 #[cfg(feature = "database")]
 use crate::realtime::Realtime;
@@ -78,8 +86,7 @@ use crate::resources::pages::Kind;
 use crate::resources::{
     RegisteredResource, Registration, Resource, ResourceRecord, open_api, valid_segment,
 };
-use crate::schemas::{Dispatch, Node};
-use crate::tree::{self, Mode};
+use crate::schemas::Dispatch;
 use crate::upload::{FORM_OVERHEAD, PendingUpload, UploadThrottle};
 use crate::{Context, Schema};
 
@@ -185,10 +192,12 @@ impl Panel {
                 sidebar_collapsible_on_desktop: false.into(),
                 sidebar_fully_collapsible_on_desktop: false.into(),
                 collapsible_navigation_groups: true.into(),
+                #[cfg(feature = "database")]
+                sub_navigation_position: SubNavigationPosition::Start.into(),
                 navigation_groups: Vec::new(),
                 navigation_items: Vec::new(),
-                profile_action: OnceLock::new(),
-                actions: OnceLock::new(),
+                user_menu: user_menu::Menu::default(),
+                dark_mode: dark_mode::DarkMode::default(),
                 shared_actions: Actions::default(),
                 plugins: Vec::new(),
                 registering_plugin: None,
@@ -499,8 +508,9 @@ impl<User, Tenant> Panel<User, Tenant> {
     /// # Panics
     ///
     /// Panics for duplicate slugs or record audience checks, invalid API route segments, unknown or duplicate API lists,
-    /// attribute schemas for columns from another model, or if the same resource instance is
-    /// registered both with and without tenant scoping.
+    /// attribute schemas for columns from another model, invalid parent route parameters or
+    /// relationships of a nested resource, or if the same resource instance is registered both
+    /// with and without tenant scoping.
     #[cfg(feature = "database")]
     #[must_use]
     pub fn resources(
@@ -609,6 +619,21 @@ impl<User, Tenant> Panel<User, Tenant> {
         self
     }
 
+    /// Sets where resource record pages show their sub-navigation, unless their resource or the
+    /// page sets a position. Defaults to [`SubNavigationPosition::Start`].
+    ///
+    /// # Panics
+    /// Panics for a form expression. Use a fixed position or a context callback.
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn sub_navigation_position(
+        mut self,
+        position: impl Into<Prop<SubNavigationPosition>>,
+    ) -> Self {
+        self.settings.sub_navigation_position = setting(position);
+        self
+    }
+
     /// Registers groups for the panel's navigation, after any that earlier calls registered.
     /// They come after ungrouped pages, in this order, and before groups that aren't
     /// registered. A page joins one with [`Page::navigation_group`] and its label, and the
@@ -673,11 +698,13 @@ pub(crate) struct Settings {
     pub(crate) unsaved_changes_alerts: Prop<bool>,
     sidebar_collapsible_on_desktop: Prop<bool>,
     sidebar_fully_collapsible_on_desktop: Prop<bool>,
-    collapsible_navigation_groups: Prop<bool>,
+    pub(crate) collapsible_navigation_groups: Prop<bool>,
+    #[cfg(feature = "database")]
+    pub(crate) sub_navigation_position: Prop<SubNavigationPosition>,
     navigation_groups: Vec<NavigationGroup>,
     navigation_items: Vec<NavigationItem>,
-    profile_action: OnceLock<(Arc<Page>, Schema)>,
-    actions: OnceLock<Schema>,
+    user_menu: user_menu::Menu,
+    dark_mode: dark_mode::DarkMode,
     pub(crate) shared_actions: Actions,
     plugins: Vec<RegisteredPlugin>,
     /// The index in `plugins` of the plugin whose registration is running.
@@ -744,11 +771,13 @@ impl Settings {
                 let mut first = panel.navigation(&context).await?.first_page();
                 if first.is_none() {
                     for page in &panel.pages {
-                        if page
-                            .resource
-                            .as_ref()
-                            .is_none_or(|resource| resource.name == "index")
-                            && page.can_access(&context).await?
+                        if page.resource.as_ref().is_none_or(|resource| {
+                            #[cfg(feature = "database")]
+                            if !resource.ancestors.is_empty() {
+                                return false;
+                            }
+                            resource.name == "index"
+                        }) && page.can_access(&context).await?
                         {
                             first = Some(page);
                             break;
@@ -847,31 +876,14 @@ impl Settings {
             context,
         )
         .await?;
-        let profile = if protected
-            && current.is_some_and(|page| page.slug() != auth::PROFILE || self.has_tenancy())
-            && let Some((page, action)) = self.profile_action.get()
-            && page.can_access(context).await?
-        {
-            Some(action)
-        } else {
-            None
-        };
-        let mut actions = Vec::new();
-        for schema in [profile, self.actions.get()]
-            .into_iter()
-            .flatten()
-            .filter(|_| protected)
-        {
-            let tree = tree::root(schema, context).await?;
-            actions.extend(
-                tree.render_all(&tree.roots, context, context.state())
-                    .await?,
-            );
-        }
         let path = self.current_path(context.request());
         #[cfg(feature = "database")]
         let mailbox = Mailbox::current(context).await?;
         let show_navigation = current.is_some_and(|page| !page.is_simple);
+        let theme_mode = self
+            .dark_mode
+            .resolve(context, self.user_menu.visible())
+            .await?;
         let panel = PanelProps {
             id: self.id.clone(),
             path: path.to_owned(),
@@ -920,7 +932,11 @@ impl Settings {
                     .await?,
             unsaved_changes_alerts: current.is_some()
                 && self.unsaved_changes_alerts.resolve(context).await?,
-            actions: (!actions.is_empty()).then_some(actions),
+            user_menu: if protected {
+                self.user_menu.render(context, current, theme_mode).await?
+            } else {
+                None
+            },
             #[cfg(feature = "database")]
             tenant_menu: match &self.tenancy {
                 Some(tenancy) if context.tenant_viewer().is_some() => {
@@ -933,7 +949,7 @@ impl Settings {
             "filament/Page",
             props! { panel, page, localization => inertia::always(crate::localization::props()) },
         )
-        .with_view_data("filament", self.view_data());
+        .with_view_data("filament", self.view_data(theme_mode));
         let request = context.request();
         if request.method() == "GET"
             && !request.prefetch()
@@ -955,13 +971,18 @@ impl Settings {
         Ok(response.into_response())
     }
 
-    fn view_data(&self) -> ViewData {
+    fn view_data(&self, theme_mode: dark_mode::ResolvedThemeMode) -> ViewData {
         ViewData {
             theme: self
                 .vite_theme
                 .clone()
                 .unwrap_or_else(|| DEFAULT_THEME.to_owned()),
             page: PAGE_COMPONENT,
+            theme_mode: ThemeModeData {
+                panel: self.id.clone(),
+                mode: theme_mode.mode,
+                switcher: theme_mode.switcher,
+            },
         }
     }
 
@@ -994,19 +1015,7 @@ impl Settings {
         if accounts.is_some_and(|accounts| accounts.login) {
             slugs.insert("logout");
         }
-        for (name, actions) in [
-            (
-                "profile_action",
-                self.profile_action.get().map(|(_, schema)| schema),
-            ),
-            ("logout_action", self.actions.get()),
-        ] {
-            let Some(actions) = actions else { continue };
-            let tree = tree::resolve(actions, &[], &[], Mode::Static(false)).await?;
-            for problem in Page::tree_problems(&tree, None).await? {
-                problems.push(format!("{panel}, {name}(){problem}"));
-            }
-        }
+        self.user_menu.problems(self, &mut problems).await?;
         if accounts.is_some_and(|accounts| accounts.access.is_none()) {
             problems.push(format!(
                 "{panel}: login() requires an explicit can_access_panel() decision"
@@ -1021,6 +1030,20 @@ impl Settings {
         #[cfg(feature = "database")]
         if let Some(problem) = accounts.and_then(Accounts::profile_problem) {
             problems.push(format!("{panel}: {problem}"));
+        }
+        #[cfg(feature = "database")]
+        for resource in &self.resources {
+            if let Some(ancestor) = resource.ancestors.last()
+                && !self.resources.iter().any(|registered| {
+                    Arc::ptr_eq(&registered.identity, &ancestor.resource.identity)
+                        && registered.route_path == ancestor.resource.route_path
+                })
+            {
+                problems.push(format!(
+                    "{panel}, resource \"{}\": register its parent resource \"{}\" on the panel, with the slug it had when as_parent() was called",
+                    resource.slug, ancestor.resource.slug
+                ));
+            }
         }
         if accounts.is_some_and(|accounts| accounts.revealable_passwords.is_expression()) {
             problems.push(format!(
@@ -1285,6 +1308,16 @@ impl Context {
         page: &Page,
     ) -> laravel::Result<Self> {
         let context = Self::page_context(request, panel, page);
+        // A nested page needs an accessible parent before anything else about it.
+        #[cfg(feature = "database")]
+        if let Some(resource) = &page.resource {
+            crate::resources::resolve_parent_page(
+                &context,
+                resource,
+                page.slug().contains("{record}"),
+            )
+            .await?;
+        }
         let (context, access) = page.bind(context).await?;
         access.authorize()?;
         Ok(context)
@@ -1296,7 +1329,7 @@ impl Context {
             || page
                 .resource
                 .as_ref()
-                .is_some_and(|resource| resource.creating)
+                .is_some_and(|resource| resource.creating || !resource.ancestors.is_empty())
             || ((request.extension::<Participant>().is_some()
                 || panel
                     .resources
@@ -1385,14 +1418,10 @@ impl<User: Clone + Send + Sync + 'static, Tenant: Clone + Send + Sync + 'static>
         let accounts = self.accounts.as_ref().map(|accounts| {
             // Build once so boot validates the same schemas the routes serve.
             accounts.pages(&self.settings);
-            if let Some(action) = accounts.profile_action(&self.settings) {
-                self.settings.profile_action.get_or_init(|| action);
-            }
-            if accounts.login {
-                self.settings
-                    .actions
-                    .get_or_init(|| accounts.actions(&self.settings));
-            }
+            self.settings
+                .user_menu
+                .account
+                .get_or_init(|| (accounts.build_user_menu)(accounts, &self.settings));
             Arc::new(accounts.clone())
         });
         let panel = Arc::new(self.settings.with_plugin_pages());
@@ -1572,20 +1601,36 @@ fn register_slug<'a>(slugs: &mut BTreeSet<&'a str>, slug: &'a str) -> Result<(),
     if !slugs.insert(slug) {
         return Err("another page in the panel has the same slug".to_owned());
     }
-    // Laravel gives static routes priority. Two templates must not match the same path.
+    // Laravel gives static routes priority. Two templates must not match the same path unless one
+    // is at least as specific at every segment where they differ, such as a nested create page
+    // beside a record page. Neither wins when each has a literal where the other has a parameter.
     if slug.contains('{')
         && let Some(other) = slugs.iter().copied().find(|other| {
             *other != slug
                 && other.contains('{')
                 && other.split('/').count() == slug.split('/').count()
-                && other.split('/').zip(slug.split('/')).all(|(left, right)| {
-                    left == right || left.starts_with('{') || right.starts_with('{')
-                })
+                && overlaps(other, slug)
         })
     {
         return Err(format!("dynamic route overlaps page \"{other}\""));
     }
     Ok(())
+}
+
+/// Whether two templates with the same number of segments match a path without one being at
+/// least as specific at every segment where they differ and more specific at one.
+fn overlaps(left: &str, right: &str) -> bool {
+    let (mut left_wins, mut right_wins) = (false, false);
+    for (left, right) in left.split('/').zip(right.split('/')) {
+        match (left.starts_with('{'), right.starts_with('{')) {
+            // Different literals never match the same path.
+            (false, false) if left != right => return false,
+            (true, false) => right_wins = true,
+            (false, true) => left_wins = true,
+            _ => {}
+        }
+    }
+    left_wins == right_wins
 }
 
 /// `path` with a leading `/` and without a trailing one, or `/` when it's empty.
@@ -1689,6 +1734,8 @@ async fn dispatch(
             )
             .into());
     }
+    // Page state stays on the outermost body, which nested surface requests don't replace.
+    context.memo().page_state.remember_body(input);
     let input: MethodRequest = request.parse()?;
     input.require()?;
     match (input.component.as_str(), dispatch) {
@@ -1870,7 +1917,7 @@ struct PanelProps {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     unsaved_changes_alerts: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
-    actions: Option<Vec<Node>>,
+    user_menu: Option<user_menu::UserMenuProps>,
     #[cfg(feature = "database")]
     #[serde(skip_serializing_if = "Option::is_none")]
     tenant_menu: Option<tenancy::MenuProps>,
@@ -1881,6 +1928,15 @@ struct PanelProps {
 struct ViewData {
     theme: String,
     page: &'static str,
+    theme_mode: ThemeModeData,
+}
+
+/// What the `<head>` script needs to apply the panel's appearance before the first paint.
+#[derive(Serialize)]
+struct ThemeModeData {
+    panel: String,
+    mode: crate::ThemeMode,
+    switcher: bool,
 }
 
 /// Fails with a `413` when `body`, a method request's, holds more values than the app's
@@ -1951,6 +2007,23 @@ pub(crate) struct MethodRequest {
 }
 
 impl MethodRequest {
+    /// A request that runs the action at `component` without any browser input.
+    pub(crate) fn action_without_input(component: String) -> Self {
+        Self {
+            component,
+            form: None,
+            table: None,
+            method: "action".to_owned(),
+            arguments: None,
+            state: None,
+            loaded_schemas: None,
+            edit_baseline: None,
+            resolutions: None,
+            updated: None,
+            old: None,
+        }
+    }
+
     /// Checks addresses and loaded schema limits for both page and surface requests.
     pub(crate) fn require(&self) -> laravel::Result<()> {
         let mut invalid = InvalidInput::new();

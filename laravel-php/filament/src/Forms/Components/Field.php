@@ -267,19 +267,32 @@ abstract class Field extends Component implements RendersDisabledState
 
     public static function fromAttribute(HasAttribute $case): static
     {
+        return static::make($case->getAttribute()->getName())->configureFromAttribute($case);
+    }
+
+    /** A field for a value stored on the link to the parent record, such as a member's role on a team. */
+    public static function fromPivotAttribute(HasAttribute $case): static
+    {
+        $field = static::make('pivot.' . $case->getAttribute()->getName())->configureFromAttribute($case);
+        $field->isPivotAttribute = true;
+
+        return $field;
+    }
+
+    private function configureFromAttribute(HasAttribute $case): static
+    {
         $attribute = $case->getAttribute();
-        $field = static::make($attribute->getName());
-        $field->attributeCase = $case;
+        $this->attributeCase = $case;
 
         if (($label = $attribute->getLabel()) !== null) {
-            $field->label($label);
+            $this->label($label);
         }
 
         foreach ($attribute->getRules() as [$rules, $condition]) {
-            $field->rules($rules, $condition);
+            $this->rules($rules, $condition);
         }
 
-        return $field;
+        return $this;
     }
 
     public function isHidden(Context $context): bool
@@ -1036,6 +1049,18 @@ abstract class Field extends Component implements RendersDisabledState
     public function getSlots(): array
     {
         return [...parent::getSlots(), ...(($slot = $this->getHintActionsSlot()) === null ? [] : [$slot])];
+    }
+
+    /**
+     * The default stands in for a message that's unset or blank.
+     *
+     * @param  string | Expression<string> | Closure | null  $message
+     */
+    protected function evaluateMessage(string | Expression | Closure | null $message, string $default, Context $context, string $name): string
+    {
+        $text = $this->evaluateText($message instanceof Expression ? $message->orIfBlank($default) : $message, $context, $name);
+
+        return trim($text ?? '') === '' ? $default : $text;
     }
 
     /**

@@ -8,6 +8,7 @@ use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\TextInput\Mask;
 use Filament\Forms\Set;
 use Filament\Heroicon;
 use Filament\Infolists\Components\TextEntry;
@@ -115,9 +116,10 @@ class Billing extends Page
                 ->schema([
                     Section::make('Invoice settings')->columns(3)->schema([
                         TextInput::make('symbol')->label('Currency symbol')->length(1),
-                        TextInput::make('limit')->label('Spending limit')->numeric()->stripCharacters(['$', ','])->trim()->minValue(0),
+                        TextInput::make('limit')->label('Spending limit')->numeric()->mask(Mask::money())->stripCharacters(['$', ','])->trim()->minValue(0),
                         TextInput::make('phone')->label('Billing phone')->tel()->stripCharacters([' ', '-'])
                             ->telRegex('/^\+?[0-9]{8,15}$/D')->validationMessages(['regex' => 'Enter 8 to 15 digits.']),
+                        TextInput::make('card_number')->label('Card number')->mask(Mask::make('cardNumber'))->stripCharacters(' ')->minLength(15)->maxLength(16),
                         Repeater::make('references')->columnSpanFull()->addActionLabel('Add reference')->schema([
                             TextInput::make('code')->stripCharacters('-')->trim()->distinct()
                                 ->validationMessages(['distinct' => 'Use a different reference.']),

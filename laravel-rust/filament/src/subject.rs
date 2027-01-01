@@ -7,6 +7,8 @@ use std::sync::{Arc, Mutex};
 use serde_json::{Map, Value};
 
 use crate::Context;
+#[cfg(feature = "database")]
+use crate::actions::PivotAttributes;
 use crate::forms::CallbackFuture;
 #[cfg(feature = "database")]
 use crate::infolists::DisplaySubject;
@@ -189,6 +191,8 @@ impl Subject {
                     parent: context.subject.clone(),
                     #[cfg(feature = "database")]
                     is_action_parent: false,
+                    #[cfg(feature = "database")]
+                    pivot_attributes: None,
                 })
             });
 
@@ -264,6 +268,10 @@ pub(crate) struct Scope {
     parent: Option<Arc<Scope>>,
     #[cfg(feature = "database")]
     is_action_parent: bool,
+    /// The pivot attributes the related record action allows, whose fields read access from
+    /// this owner. `None` when the binding doesn't come from the action's form.
+    #[cfg(feature = "database")]
+    pivot_attributes: Option<PivotAttributes>,
 }
 
 impl fmt::Debug for Scope {
@@ -350,6 +358,8 @@ impl Context {
             }),
             parent: self.subject.clone(),
             is_action_parent: false,
+            #[cfg(feature = "database")]
+            pivot_attributes: None,
         })
     }
 
@@ -374,12 +384,34 @@ impl Context {
             }),
             parent: self.subject.as_ref().and_then(|scope| scope.parent.clone()),
             is_action_parent: false,
+            #[cfg(feature = "database")]
+            pivot_attributes: None,
         }));
         self
     }
 
     #[cfg(feature = "database")]
     pub(crate) fn for_action_parent(&self, owner: Instance) -> Self {
+        self.bind_action_parent(owner, None)
+    }
+
+    /// Binds the owner of a related record action, which decides access to the fields of the
+    /// pivot attributes the action allows.
+    #[cfg(feature = "database")]
+    pub(crate) fn for_pivot_owner(
+        &self,
+        owner: Instance,
+        pivot_attributes: PivotAttributes,
+    ) -> Self {
+        self.bind_action_parent(owner, Some(pivot_attributes))
+    }
+
+    #[cfg(feature = "database")]
+    fn bind_action_parent(
+        &self,
+        owner: Instance,
+        pivot_attributes: Option<PivotAttributes>,
+    ) -> Self {
         self.with_subject(Some(Arc::new(Scope {
             subject_type: owner.as_ref().type_id(),
             resource: None,
@@ -389,7 +421,41 @@ impl Context {
             }),
             parent: None,
             is_action_parent: true,
+            pivot_attributes,
         })))
+    }
+
+    /// The owner that decides access to the field of pivot attribute `name` on the record bound
+    /// here, or `None` when the owner's binding doesn't say which attributes its action allows,
+    /// so the field stays hidden.
+    ///
+    /// # Errors
+    /// Fails outside a related record action, or when the action doesn't allow the attribute,
+    /// since the field would otherwise stay hidden without saying why.
+    #[cfg(feature = "database")]
+    pub(crate) fn pivot_owner(&self, name: &str) -> laravel::Result<Option<Self>> {
+        let subject = self.subject.as_ref();
+        let owner = subject
+            .filter(|scope| scope.is_action_parent)
+            .cloned()
+            .or_else(|| {
+                subject
+                    .and_then(|scope| scope.parent.clone())
+                    .filter(|parent| parent.is_action_parent)
+            });
+        let allowed = owner.as_ref().map(|owner| {
+            owner
+                .pivot_attributes
+                .as_ref()
+                .map(|attributes| attributes.iter().any(|attribute| attribute.name() == name))
+        });
+        match allowed {
+            Some(None) => Ok(None),
+            Some(Some(true)) => Ok(Some(self.with_subject(owner))),
+            _ => Err(laravel::Error::msg(format!(
+                "allow pivot attribute [pivot.{name}] on the action using `allow_pivot_attributes()`"
+            ))),
+        }
     }
 
     #[cfg(feature = "database")]
@@ -413,6 +479,8 @@ impl Context {
             parent: self.subject.clone(),
             #[cfg(feature = "database")]
             is_action_parent: false,
+            #[cfg(feature = "database")]
+            pivot_attributes: None,
         })))
     }
 

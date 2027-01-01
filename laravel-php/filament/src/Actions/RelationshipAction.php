@@ -16,6 +16,7 @@ use Filament\Schema;
 use Filament\Schemas\Components\Modal;
 use Filament\Width;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Str;
 use LogicException;
@@ -207,13 +208,16 @@ abstract class RelationshipAction extends RecordAction
         $parameters['ownerRecord'] = $parameters['relationship']->getParent();
         $this->evaluate($this->before, $context, $parameters);
         $choices = $select->selectedRecords($context, $data['recordId'] ?? null);
+        $pivotData = $this instanceof AttachAction && $parameters['relationship'] instanceof BelongsToMany
+            ? $this->validatedPivotData($context, $parameters['relationship'], $data, $context->actionForm['inputPaths'] ?? [])
+            : [];
         $started = true;
         $failure = 'filament-actions::' . static::getDefaultName() . '.single.notifications.failed.title';
 
         try {
             foreach ($choices as [$key, $record]) {
                 $success = $this->using === null
-                    ? app(ChangeRelationship::class)($parameters['relationship'], $record, $key, static::LINKING)
+                    ? app(ChangeRelationship::class)($parameters['relationship'], $record, $key, static::LINKING, $pivotData)
                     : $this->evaluate($this->using, $context, [...$parameters, 'record' => $record]);
 
                 if ($success === false) {

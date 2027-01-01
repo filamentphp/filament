@@ -38,7 +38,8 @@ type constraintChoices struct {
 
 var _ ListFilter = (*QueryBuilder)(nil)
 
-// NewQueryBuilder infers text constraints for readable model strings without options.
+// NewQueryBuilder infers text constraints for readable model strings without
+// options, and date constraints for calendar dates and times.
 func NewQueryBuilder() *QueryBuilder {
 	return (&QueryBuilder{filter: *NewFilter("queryBuilder")}).Label(func(ctx context.Context) (string, error) {
 		return localization.Get(ctx, "filament-query-builder::query-builder.label"), nil
@@ -179,7 +180,7 @@ func (q *QueryBuilder) forFields(ctx context.Context, fields map[string]resource
 		for _, name := range slices.SortedFunc(maps.Keys(fields), func(left, right string) int {
 			return cmp.Compare(fields[left].order, fields[right].order)
 		}) {
-			if constraint := fields[name].textConstraint(); constraint != nil {
+			if constraint := fields[name].inferredConstraint(); constraint != nil {
 				declared = append(declared, constraint)
 			}
 		}
@@ -271,7 +272,8 @@ func (q *QueryBuilder) validateGroup(ctx context.Context, group map[string]any, 
 		if *remaining < 0 || operator == nil {
 			return nil, invalid
 		}
-		form, err := operator.settingsForm(ctx)
+		constraint := q.available[comparison.Constraint].constraint
+		form, err := operator.settingsForm(ctx, constraint)
 		if err != nil {
 			return nil, err
 		}
@@ -283,9 +285,10 @@ func (q *QueryBuilder) validateGroup(ctx context.Context, group map[string]any, 
 		} else if len(settings) > 0 {
 			return nil, invalid
 		}
+		var field, message string
 		if operator.textPattern != nil {
 			text, _ := settings["text"].(string)
-			var message string
+			field = "text"
 			switch {
 			case text == "":
 				message = localization.Get(ctx, "filament-query-builder::validation.text.required")
@@ -294,15 +297,20 @@ func (q *QueryBuilder) validateGroup(ctx context.Context, group map[string]any, 
 			case len(operator.textPattern(text)) > 50_000:
 				message = localization.Get(ctx, "filament-query-builder::validation.text.pattern_too_long")
 			}
-			if message != "" {
-				if !q.table {
-					return nil, invalid
-				}
-				field := "arguments.filters." + q.Name() + "." + prefix + "settings.text"
-				failure := submissionErrors{Errors: map[string]any{field: message}}
-
-				return nil, failure.inputError(field)
+		} else if operator.comparison != nil {
+			field, message, err = operator.comparison.validate(ctx, constraint, settings)
+			if err != nil {
+				return nil, err
 			}
+		}
+		if message != "" {
+			if !q.table {
+				return nil, invalid
+			}
+			field = "arguments.filters." + q.Name() + "." + prefix + "settings." + field
+			failure := submissionErrors{Errors: map[string]any{field: message}}
+
+			return nil, failure.inputError(field)
 		}
 		validated := map[string]any{"constraint": comparison.Constraint, "attribute": comparison.Attribute, "operator": rule["operator"]}
 		if len(settings) > 0 {
@@ -375,7 +383,7 @@ func (q *QueryBuilder) applyGroup[T any](ctx context.Context, query *db.Query, s
 				result, err = q.applyGroup(ctx, branch, source, key, data, mode)
 			} else {
 				rule, operator := q.validatedRule(data)
-				result, err = operator.apply(ctx, branch, source, key, rule, mode)
+				result, err = operator.apply(ctx, branch, source, key, rule, q.available[rule.Constraint].constraint, mode)
 			}
 
 			return cmp.Or(result, branch)
@@ -386,6 +394,36 @@ func (q *QueryBuilder) applyGroup[T any](ctx context.Context, query *db.Query, s
 	}
 
 	return query, nil
+}
+
+// describe adds each built-in comparison's description to a validated group
+// for data sources other than models.
+func (q *QueryBuilder) describe(ctx context.Context, group map[string]any) (map[string]any, error) {
+	input := group["rules"].([]any)
+	rules := make([]any, len(input))
+	for index, item := range input {
+		data := item.(map[string]any)
+		if _, nested := data["rules"]; nested {
+			described, err := q.describe(ctx, data)
+			if err != nil {
+				return nil, err
+			}
+			rules[index] = described
+
+			continue
+		}
+		described := cloneValue(data).(map[string]any)
+		if rule, operator := q.validatedRule(data); operator.comparison != nil {
+			details, err := operator.comparison.describe(ctx, q.available[rule.Constraint].constraint, rule)
+			if err != nil {
+				return nil, err
+			}
+			maps.Copy(described, details)
+		}
+		rules[index] = described
+	}
+
+	return map[string]any{"boolean": group["boolean"], "rules": rules}, nil
 }
 
 func (q *QueryBuilder) apiValue(input any) (any, error) {

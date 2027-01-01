@@ -496,11 +496,7 @@ func TestResourceTablesSummarizeAndGroupRelatedValues(t *testing.T) {
 		Table(tables.NewTable().Columns(tables.NewTextColumn("organization.name"), tables.NewTextColumn("budget"))).
 		List(filament.NewRecordList().Summarize("budget", filament.NewSum()).Summarize("organization.name", filament.NewRange())).
 		API(true)
-	other := newClient(t, filament.NewPanel("admin").Resources(restricted).Pages(filament.NewPage("edit").Content([]filament.Component{restricted.GetTable()}))).ActingAs(&panelUser{ID: 1})
-	if err := db.Table("data_organizations").Insert(other.Context(), db.Values{"id": 7, "name": "North"}, db.Values{"id": 9, "name": "South"}); err != nil {
-		t.Fatal(err)
-	}
-	seedSummaryProjects(t, other)
+	other := newClient(t, filament.NewPanel("admin").Resources(restricted).Pages(filament.NewPage("edit").Content([]filament.Component{restricted.GetTable()}))).WithContext(db.From(client.Context()).Context).ActingAs(&panelUser{ID: 1})
 	result = other.PostJSON(methodsURL, call("restricted", "getRecords", map[string]any{}, nil)).AssertOK().JSON[map[string]any]()["result"].(map[string]any)
 	assertJSONEqual(t, summaryStates(t, result["summaries"].(map[string]any)["all"]), map[string][]any{"budget": {"320"}})
 	other.Get("/api/admin/restricted?summaries[all]=organization_name_range").AssertStatus(400).AssertExactJSON(invalidSelectionDocument("summaries[all]"))
@@ -574,7 +570,7 @@ func TestGroupSummariesOnlySummarizeTheGroupsOnThePage(t *testing.T) {
 	client := newAppWithQueryListener(t, false, func(context.Context, db.ExecutedQuery) { queries++ },
 		filament.NewPanel("admin").Pages(filament.NewPage("edit").Content([]filament.Component{table})))
 	seedSummaryProjects(t, client)
-	// Blank statuses share the null group, which comes first.
+	// Blank statuses share the null group, ordered by the database's native null ordering.
 	if err := db.Table("projects").Insert(client.Context(),
 		db.Values{"id": 20, "organization_id": 7, "active": true, "name": "Yew", "status": "", "budget": 5},
 		db.Values{"id": 21, "organization_id": 7, "active": true, "name": "Bay", "status": " ", "budget": 7},
@@ -594,6 +590,9 @@ func TestGroupSummariesOnlySummarizeTheGroupsOnThePage(t *testing.T) {
 	}
 
 	want := [][]any{{nil, []any{"12", "0", "7"}}, {"closed", []any{"10", "0", "10"}}}
+	if db.From(client.Context()).Dialect() == db.Postgres {
+		want = [][]any{{"closed", []any{"10", "0", "10"}}}
+	}
 	groups, few := read()
 	assertJSONEqual(t, groups, want)
 	// The page and all records run the custom summary once each, and each group on the page once.
@@ -717,7 +716,7 @@ func TestGroupsOnlyPagesSummarizeOnlyTheirWindowOfGroups(t *testing.T) {
 			if strings.Contains(statement, "filament_group_record") && strings.Contains(statement, " limit ") && strings.Contains(statement, " offset ") {
 				windowed++
 			}
-			if strings.Contains(statement, "group by") && strings.Contains(statement, `"budget" > ?`) && strings.Contains(statement, ") = (?)") {
+			if strings.Contains(statement, "group by") && strings.Contains(statement, db.From(client.Context()).Dialect().Quote("budget")+" > ") && strings.Contains(statement, ") = (") {
 				narrowed++
 			}
 		}
@@ -874,24 +873,19 @@ func TestGroupSummariesQuoteReservedColumnsGroupDatesByDayAndCountEachJoinedLink
 	client := newPage(t, reserved, dated, memberships)
 	seedSummaryProjects(t, client)
 	ctx := client.Context()
-	for _, statement := range []string{
-		`create temporary table summary_entries (id integer primary key, "group" text null, "order" integer)`,
-		"create temporary table summary_dated_entries (id integer primary key, placed_at timestamp null, amount integer)",
-		"create temporary table summary_memberships (id integer primary key, project_id integer, role text, hours integer)",
-	} {
-		if _, err := db.Exec(ctx, statement); err != nil {
-			t.Fatal(err)
-		}
-	}
 	for table, rows := range map[string][]db.Values{
 		"summary_entries": {{"id": 1, "group": "a", "order": 2}, {"id": 2, "group": "a", "order": 3}, {"id": 3, "group": nil, "order": 7}},
 		"summary_dated_entries": {
-			{"id": 1, "placed_at": "2026-04-03 01:00:00", "amount": 5}, {"id": 2, "placed_at": "2026-04-03 22:00:00", "amount": 7},
-			{"id": 3, "placed_at": "2026-04-04 08:00:00", "amount": 1}, {"id": 4, "placed_at": nil, "amount": 2},
+			{"id": 1, "placed_at": "2026-04-03 01:00:00", "amount": 5},
+			{"id": 2, "placed_at": "2026-04-03 22:00:00", "amount": 7},
+			{"id": 3, "placed_at": "2026-04-04 08:00:00", "amount": 1},
+			{"id": 4, "placed_at": nil, "amount": 2},
 		},
 		"summary_memberships": {
-			{"id": 1, "project_id": 1, "role": "lead", "hours": 5}, {"id": 2, "project_id": 1, "role": "lead", "hours": 3},
-			{"id": 3, "project_id": 3, "role": "member", "hours": 2}, {"id": 4, "project_id": 2, "role": "lead", "hours": 100},
+			{"id": 1, "project_id": 1, "role": "lead", "hours": 5},
+			{"id": 2, "project_id": 1, "role": "lead", "hours": 3},
+			{"id": 3, "project_id": 3, "role": "member", "hours": 2},
+			{"id": 4, "project_id": 2, "role": "lead", "hours": 100},
 		},
 	} {
 		if err := db.Table(table).Insert(ctx, rows...); err != nil {
@@ -904,8 +898,14 @@ func TestGroupSummariesQuoteReservedColumnsGroupDatesByDayAndCountEachJoinedLink
 
 	result := read("reserved")
 	assertJSONEqual(t, summaryStates(t, result["summaries"].(map[string]any)["all"]), map[string][]any{"order": {"10"}})
-	assertJSONEqual(t, groupSummaryStates(t, result, "order"), [][]any{{nil, []any{"7"}}, {"a", []any{"3"}}})
-	assertJSONEqual(t, groupSummaryStates(t, read("dated"), "amount"), [][]any{{nil, []any{"2"}}, {"2026-04-03", []any{"12"}}, {"2026-04-04", []any{"1"}}})
+	reservedGroups := [][]any{{nil, []any{"7"}}, {"a", []any{"3"}}}
+	datedGroups := [][]any{{nil, []any{"2"}}, {"2026-04-03", []any{"12"}}, {"2026-04-04", []any{"1"}}}
+	if db.From(ctx).Dialect() == db.Postgres {
+		reservedGroups = [][]any{{"a", []any{"3"}}, {nil, []any{"7"}}}
+		datedGroups = [][]any{{"2026-04-03", []any{"12"}}, {"2026-04-04", []any{"1"}}, {nil, []any{"2"}}}
+	}
+	assertJSONEqual(t, groupSummaryStates(t, result, "order"), reservedGroups)
+	assertJSONEqual(t, groupSummaryStates(t, read("dated"), "amount"), datedGroups)
 	result = read("memberships")
 	assertJSONEqual(t, summaryStates(t, result["summaries"].(map[string]any)["all"]), map[string][]any{"hours": {"10", "3"}})
 	assertJSONEqual(t, groupSummaryStates(t, result, "hours"), [][]any{{"lead", []any{"8", "2"}}, {"member", []any{"2", "1"}}})

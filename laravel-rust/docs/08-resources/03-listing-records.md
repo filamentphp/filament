@@ -248,6 +248,75 @@ fn with_list(projects: Resource<Project, User>) -> Resource<Project, User> {
 
 For pages registered with `pages_from_extension()`, use `get_table_from_extension()` instead.
 
+## Showing stats for the listed records
+
+Use `context.page_table_query()` in a [stat](../schemas/stats) on the list page to read the records its table lists. The query covers every matching record, not just the current page, with the table's active tab, filters, searches, and resource access and tenant restrictions. It isn't sorted:
+
+```rust
+use filament::Context;
+use filament::resources::Resource;
+use filament::resources::pages::ListRecords;
+use filament::schemas::{Breakpoint, Grid, Stat};
+use laravel::model::model;
+
+use crate::models::User;
+
+#[model]
+struct Order {
+    id: u64,
+    status: String,
+    total_price: i64,
+}
+
+fn with_list(orders: Resource<Order, User>) -> Resource<Order, User> {
+    let list = ListRecords::route("/");
+    let table = list.get_table(&orders);
+    let list = list.content((
+        Grid::new()
+            .columns([(Breakpoint::Md, 3)])
+            .schema([
+                Stat::new("Orders", |context: Context| async move {
+                    context.page_table_query::<Order>().await?.count().await
+                }),
+                Stat::new("Open orders", |context: Context| async move {
+                    context.page_table_query::<Order>().await?
+                        .filter(Order::status.is_in(["new", "processing"]))
+                        .count()
+                        .await
+                }),
+                Stat::new("Average order value", |context: Context| async move {
+                    context.page_table_query::<Order>().await?
+                        .avg(Order::total_price)
+                        .await
+                })
+                    .money("USD"),
+            ]),
+        table,
+    ));
+
+    orders.pages([("index", list)])
+}
+```
+
+The query doesn't check each record's `view()` policy.
+
+Read the page table in a stat's value, description or chart, not in schema callbacks, `visible()` or `hidden()`. A stat with a dynamic value takes its key from a fixed label; otherwise, give it its own `key()`. Hide the stats whenever you hide the table, since reading a hidden table fails with a 404.
+
+### Reading one of several tables
+
+When the page has several tables, use `context.page_table_query_for()` with the key of the one to read:
+
+```rust
+use filament::Context;
+use filament::schemas::Stat;
+
+use crate::models::Order;
+
+Stat::new("Open orders", |context: Context| async move {
+    context.page_table_query_for::<Order>("orders").await?.count().await
+})
+```
+
 ## Generating URLs to resource pages
 
 Give each page a name in `pages()`. For example, a [record page](custom-pages#using-a-resource-record) takes a record key in its path:

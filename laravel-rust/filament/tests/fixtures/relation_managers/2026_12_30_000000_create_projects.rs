@@ -23,6 +23,7 @@ pub async fn migrate(connection: &Connection) -> laravel::Result<()> {
             table.id();
             table.foreign_id("project_id").constrained();
             table.foreign_id("task_id").constrained();
+            table.string("role").nullable();
         })
         .await
 }

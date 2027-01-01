@@ -278,6 +278,10 @@ async fn custom_record_urls_without_actions_check_only_the_requested_page() -> l
 }
 
 #[laravel::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "the test checks each action and column on both duplicate links"
+)]
 async fn duplicate_links_route_actions_separately_but_share_the_child_record_url_and_column_state()
 -> laravel::Result<()> {
     static VIEW_DRAFT: AtomicBool = AtomicBool::new(true);
@@ -466,6 +470,10 @@ impl Exporter<Task> for TaskExporter {
 }
 
 #[laravel::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "the test compares each table setting with and without link keys"
+)]
 async fn only_tables_using_link_keys_disable_selection_bulk_actions_and_reordering()
 -> laravel::Result<()> {
     let archive = Action::new("archive")

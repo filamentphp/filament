@@ -4,6 +4,7 @@ namespace Filament;
 
 use BackedEnum;
 use Closure;
+use Filament\Actions\Action;
 use Filament\Actions\Concerns\HasActions;
 use Filament\Agents\Agent;
 use Filament\Agents\Concerns\HasAgent;
@@ -21,6 +22,7 @@ use Filament\Navigation\NavigationItem;
 use Filament\Notifications\Notification;
 use Filament\Panel\Concerns\CanBeInspected;
 use Filament\Panel\Concerns\HasAuth;
+use Filament\Panel\Concerns\HasDarkMode;
 use Filament\Panel\Concerns\HasDataSources;
 use Filament\Panel\Concerns\HasErrorNotifications;
 use Filament\Panel\Concerns\HasGlobalSearch;
@@ -31,10 +33,12 @@ use Filament\Panel\Concerns\HasProfile;
 use Filament\Panel\Concerns\HasRealtimeNavigationBadges;
 use Filament\Panel\Concerns\HasResourceApi;
 use Filament\Panel\Concerns\HasSidebar;
+use Filament\Panel\Concerns\HasSubNavigation;
 use Filament\Panel\Concerns\HasTenancy;
 use Filament\Panel\Concerns\HasTenantMenu;
 use Filament\Panel\Concerns\HasTopNavigation;
 use Filament\Panel\Concerns\HasUnsavedChangesAlerts;
+use Filament\Panel\Concerns\HasUserMenu;
 use Filament\Resources\Pages\CreateRecord;
 use Filament\Resources\Pages\EditRecord;
 use Filament\Resources\Pages\ManageRelatedRecords;
@@ -61,6 +65,7 @@ class Panel
     use HasActions;
     use HasAgent;
     use HasAuth;
+    use HasDarkMode;
     use HasDataSources;
     use HasErrorNotifications;
     use HasGlobalSearch;
@@ -71,10 +76,12 @@ class Panel
     use HasRealtimeNavigationBadges;
     use HasResourceApi;
     use HasSidebar;
+    use HasSubNavigation;
     use HasTenancy;
     use HasTenantMenu;
     use HasTopNavigation;
     use HasUnsavedChangesAlerts;
+    use HasUserMenu;
 
     protected string $path;
 
@@ -325,6 +332,7 @@ class Panel
         $this->validateProfile($slugs);
         $this->validateTenantPages($slugs);
         $this->validateTenantMenu();
+        $this->validateUserMenu();
 
         // Name a misconfigured live badge at boot instead of failing every page.
         foreach ($this->getRealtimeNavigationBadges() as $resource) {
@@ -336,9 +344,34 @@ class Panel
         array_push($this->pages, ...array_merge(...array_values($this->pluginPages)));
 
         // Register literal paths before record parameters, regardless of declaration order.
-        $recordPages = [];
+        $parameterPages = [];
 
         foreach ($this->resources as $resource) {
+            // Name a misspelled sub-navigation page at boot instead of failing its record pages.
+            $resource->validateRecordSubNavigation();
+
+            if (($registration = $resource->resolveParentRegistration()) !== null) {
+                $parent = $registration->getParentResource($this);
+
+                if (! $this->hasRegisteredResource($parent)) {
+                    throw new LogicException("Register the parent of resource [{$resource->getSlug()}] on panel [{$this->id}].");
+                }
+
+                if ($parent->getSource() !== null) {
+                    throw new LogicException("The parent of resource [{$resource->getSlug()}] must be backed by an Eloquent model.");
+                }
+
+                $resource->getRoutePath($this);
+
+                if ($resource->getSource() === null) {
+                    $registration->getRelationship(app($parent->getModel()));
+                } elseif ($registration->getPivotAttributes() !== []) {
+                    throw new LogicException('Pivot attributes require a many-to-many relationship.');
+                } elseif (! $resource->getSource()->requestsInEveryCallback('parentRecord')) {
+                    throw new LogicException("Request `\$parentRecord` in each callback of the data source behind resource [{$resource->getSlug()}], and limit the service request to that parent's records.");
+                }
+            }
+
             app(Realtime::class)->registerResource($this, $resource);
 
             if ($checks = $resource->getParticipantAuthorizationCallbacks()) {
@@ -354,25 +387,27 @@ class Panel
             }
 
             foreach ($resource->getPages() as $name => $page) {
-                $page = (clone $page)->registerOnResource($resource, $name);
+                $page = (clone $page)->registerOnResource($resource, $name, $this);
 
-                if (! str_contains($page->getSlug(), '{record}')) {
+                if (! str_contains($page->getSlug(), '{')) {
                     $this->pages[] = $page;
 
                     continue;
                 }
 
-                foreach ($recordPages as $other) {
+                foreach ($parameterPages as $other) {
                     if ($page->overlaps($other)) {
                         throw new LogicException("Resource page [{$page->getSlug()}] overlaps [{$other->getSlug()}].");
                     }
                 }
 
-                $recordPages[] = $page;
+                $parameterPages[] = $page;
             }
         }
 
-        array_push($this->pages, ...$recordPages);
+        // Pages without a record come first, so their literal segments win over a record key.
+        $isRecordPage = static fn (Page $page): bool => str_contains($page->getSlug(), '{record}');
+        array_push($this->pages, ...array_filter($parameterPages, static fn (Page $page): bool => ! $isRecordPage($page)), ...array_filter($parameterPages, $isRecordPage));
 
         foreach ($this->pages as $page) {
             if (isset($slugs[$page->getSlug()])) {
@@ -519,7 +554,7 @@ class Panel
             }
         }
 
-        $first ??= array_find($this->pages, static fn (Page $page): bool => (! ($page instanceof ResourcePage) || ($page->getName() === 'index' && $page->getResource()->canViewAny())) && $page->canAccess())
+        $first ??= array_find($this->pages, static fn (Page $page): bool => (! ($page instanceof ResourcePage) || ($page->getName() === 'index' && ! $page->getResource()->isNested() && $page->getResource()->canViewAny())) && $page->canAccess())
             ?? ($this->getTenantProfilePage()?->canView() ? $this->getTenantProfilePage() : null)
             ?? abort(403);
         $tenant = $request->attributes->get('filament.tenant');
@@ -565,8 +600,12 @@ class Panel
         return $page;
     }
 
-    /** @internal */
-    public function canAccessPageDestination(Page $page, ?string $key, string $query = '', ?Model $record = null): bool
+    /**
+     * @param  array<string, string>  $parents
+     *
+     * @internal
+     */
+    public function canAccessPageDestination(Page $page, ?string $key, string $query = '', ?Model $record = null, array $parents = []): bool
     {
         if ($key !== null && ! self::isValidRecordRouteKey($key)) {
             return false;
@@ -580,6 +619,7 @@ class Panel
                 : "filament.{$this->id}.pages.{$page->getSlug()}",
             'page' => $page->getSlug(),
             'record' => $key,
+            'parents' => $parents,
             'query' => $parameters,
         ], static function (Context $context, Page $page) use ($record, $key): bool {
             if (! $page instanceof ResourcePage) {
@@ -635,6 +675,18 @@ class Panel
             $parameters['record'] = $key;
         }
 
+        foreach ($resource->getParentRouteParameters($this) as $parameter => $parent) {
+            $value = $parameters[$parameter] ?? $this->getCurrentParentRecord($parent) ?? throw new LogicException("Supply the [{$parameter}] parent for page [{$name}] of resource [{$resource->getSlug()}].");
+            // Parents are always models, so a parent is a record or its route key.
+            $key = $value instanceof Model ? $value->getRouteKey() : $value;
+
+            if ((! is_int($key) && ! is_string($key)) || in_array($key, ['', '.', '..'], true) || strpbrk((string) $key, '/\\') !== false) {
+                throw new LogicException("Supply a key for the [{$parameter}] parent of resource [{$resource->getSlug()}].");
+            }
+
+            $parameters[$parameter] = $key;
+        }
+
         if ($this->hasTenancy()) {
             $tenant ??= request()->attributes->get('filament.tenant');
             $model = $this->getTenantModel();
@@ -649,6 +701,43 @@ class Panel
         }
 
         return route("filament.{$this->id}.resources.{$resource->getSlug()}.{$name}", $parameters, $isAbsolute);
+    }
+
+    /**
+     * The resource that owns the current request's page, data, API or embedded table route.
+     *
+     * @internal
+     */
+    public function getCurrentResource(): ?Resource
+    {
+        $route = request()->route();
+
+        if ($route?->parameter('filamentPanel') !== $this->id) {
+            return null;
+        }
+
+        return match (true) {
+            is_string($slug = $route->defaults['filamentPage'] ?? null) => ($page = array_find($this->pages, static fn (Page $page): bool => $page->getSlug() === $slug)) instanceof ResourcePage ? $page->getResource() : null,
+            is_string($slug = $route->defaults['filamentResource'] ?? $route->defaults['filamentResourceData'] ?? null) => $this->resources[$slug] ?? null,
+            ($route->defaults['filamentResourceTable'] ?? false) && is_string($slug = $route->defaults['filamentSchema'] ?? null) => $this->resources[$slug] ?? null,
+            default => null,
+        };
+    }
+
+    /**
+     * The current request's verified record of a parent resource, or its key on the parent's own record page, so links stay under the same parent.
+     *
+     * @internal
+     */
+    public function getCurrentParentRecord(Resource $parent): Model | string | null
+    {
+        for ($resource = $this->getCurrentResource(); ($registration = $resource?->resolveParentRegistration()) !== null; $resource = $registration->getParentResource($this)) {
+            if ($registration->getParentResource($this) === $parent) {
+                return $resource->getParentRecord();
+            }
+        }
+
+        return $parent->getCurrentRecordPageKey();
     }
 
     /** @internal */
@@ -703,6 +792,12 @@ class Panel
             $panel['agent'] = $conversations->props();
         }
 
+        $themeMode = $this->resolveThemeMode();
+
+        if ($themeMode['switcher'] && isset($panel['userMenu']) && is_array($panel['userMenu'])) {
+            $panel['userMenu']['themeSwitcher'] = ['defaultThemeMode' => $themeMode['mode']->value];
+        }
+
         $response = Inertia::render('filament/Page', [
             'localization' => Inertia::always(Localization::getProps()),
             'panel' => $panel,
@@ -710,6 +805,7 @@ class Panel
         ])->withViewData('filament', [
             'theme' => $this->viteTheme,
             'page' => 'node_modules/@filament-hq/ui/react/pages/page.tsx',
+            'themeMode' => ['panel' => $this->id, 'mode' => $themeMode['mode']->value, 'switcher' => $themeMode['switcher']],
         ]);
 
         $notifications = Notification::pull($request);
@@ -746,6 +842,12 @@ class Panel
     public function getPage(string $slug): Page
     {
         $page = $this->getRegisteredPage($slug);
+
+        // A nested page needs an accessible parent before anything else about it.
+        if ($page instanceof ResourcePage) {
+            $page->getResource()->getParentRecord();
+        }
+
         $this->getPageAuthorizationResponse($page)->authorize();
 
         if ($page instanceof RecordPage) {
@@ -848,17 +950,29 @@ class Panel
         }
 
         foreach ($this->pages as $page) {
-            if (! $page->shouldRegisterNavigation() || ($page instanceof ResourcePage && ! $page->getResource()->canViewAny()) || ! $page->canAccess()) {
+            // Other resource pages belong to their record's sub-navigation.
+            if (($page instanceof ResourcePage && $page->getName() !== 'index') || ! $page->shouldRegisterNavigation() || ($page instanceof ResourcePage && ! $page->getResource()->canViewAny()) || ! $page->canAccess()) {
                 continue;
             }
 
             $items[] = NavigationItem::fromPage($page, $this->url($page), $current);
         }
 
+        return $this->groupNavigation($items, $this->getNavigationGroups());
+    }
+
+    /**
+     * @internal
+     *
+     * @param  list<NavigationItem>  $items
+     * @param  array<string | int, NavigationGroup | string>  $registered
+     * @return list<array{key: ?string, label: ?string, icon: string | BackedEnum | null, group: ?NavigationGroup, items: list<NavigationItem>}>
+     */
+    public function groupNavigation(array $items, array $registered = []): array
+    {
         $bySort = static fn (NavigationItem $first, NavigationItem $second): int => $first->getSort() <=> $second->getSort();
         usort($items, $bySort);
 
-        $registered = $this->getNavigationGroups();
         $groups = [];
         $children = [];
 
@@ -976,28 +1090,52 @@ class Panel
     }
 
     /** @return array<string, mixed> */
-    public function getProps(?Page $current, bool $showActions = true): array
+    public function getProps(?Page $current, bool $showUserMenu = true): array
     {
         $showNavigation = $current !== null && ! $current->isSimple();
         $navigation = $current === null ? [] : $this->getNavigationProps($current);
-
-        $actions = $showActions ? array_values(array_filter([
-            $current === null || $current instanceof Auth\Pages\EditProfile || ! $this->getProfilePage()?->canAccess() ? null : $this->profileAction,
-            $this->logoutAction,
-        ])) : [];
 
         return [
             'id' => $this->id,
             'path' => $this->currentPath(),
             'brandName' => $this->getBrandName(),
             ...$this->tenantMenuProps($current),
-            ...($actions === [] ? [] : ['actions' => Schema::render($actions, app(Context::class))]),
+            ...($showUserMenu ? $this->userMenuProps($current) : []),
             ...($showNavigation && $this->hasTopNavigation() ? ['topNavigation' => true] : []),
             ...($showNavigation && $this->isSidebarCollapsibleOnDesktop() ? ['sidebarCollapsibleOnDesktop' => true] : []),
             ...($showNavigation && $this->isSidebarFullyCollapsibleOnDesktop() ? ['sidebarFullyCollapsibleOnDesktop' => true] : []),
             ...($current !== null && $this->hasUnsavedChangesAlerts() ? ['unsavedChangesAlerts' => true] : []),
             'navigation' => $navigation,
         ];
+    }
+
+    /** Panel menus only link, including with POST, since their actions can't call the server. */
+    private function validateMenuItem(mixed $item, string $menu): Action
+    {
+        if (! $item instanceof Action || ! $item->isUrlAction()) {
+            throw new LogicException("{$menu} items must be URL actions without a modal.");
+        }
+
+        Schema::validate([(clone $item)->inMenu()]);
+
+        return $item;
+    }
+
+    /**
+     * @param  array<int, list<Action>>  $items
+     * @return list<array<string, mixed>>
+     */
+    private function renderMenuItems(array $items): array
+    {
+        if ($items === []) {
+            return [];
+        }
+
+        ksort($items);
+        $actions = array_map(static fn (Action $action): Action => (clone $action)->inMenu(), array_merge(...$items));
+        $rendered = Schema::render($actions, app(Context::class));
+
+        return array_values(array_filter($rendered, static fn (array $item): bool => ! ($item['hidden'] ?? false)));
     }
 
     /**
@@ -1007,16 +1145,25 @@ class Panel
      */
     public function getNavigationProps(Page $current): array
     {
-        $showNavigation = ! $current->isSimple();
+        return static::serializeNavigation($this->getNavigation($current), withGroupState: ! $current->isSimple());
+    }
 
+    /**
+     * @internal
+     *
+     * @param  list<array{key: ?string, label: ?string, icon: string | BackedEnum | null, group: ?NavigationGroup, items: list<NavigationItem>}>  $navigation
+     * @return list<array<string, mixed>>
+     */
+    public static function serializeNavigation(array $navigation, bool $withGroupState = true): array
+    {
         return array_map(static fn (array $group): array => [
             ...($group['key'] === $group['label'] ? [] : ['key' => $group['key']]),
             ...($group['label'] === null ? [] : ['label' => $group['label']]),
             ...($group['icon'] === null ? [] : ['icon' => static::serializeIcon($group['icon'])]),
-            ...($showNavigation && $group['group']?->isCollapsible() === false ? ['collapsible' => false] : []),
-            ...($showNavigation && $group['group']?->isCollapsed() ? ['collapsed' => true] : []),
+            ...($withGroupState && $group['group']?->isCollapsible() === false ? ['collapsible' => false] : []),
+            ...($withGroupState && $group['group']?->isCollapsed() ? ['collapsed' => true] : []),
             'items' => array_map(static fn (NavigationItem $item): array => $item->getProps(), $group['items']),
-        ], $this->getNavigation($current));
+        ], $navigation);
     }
 
     protected static function serializeIcon(string | BackedEnum $icon): string

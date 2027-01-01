@@ -4,6 +4,7 @@ use laravel::hash;
 use laravel::model::create;
 use laravel::numeric::Decimal;
 use laravel::str::Str;
+use laravel::time::civil::Date;
 
 use crate::models::{
     Organization, Post, Product, Project, ProjectBrief, ProjectTemplate, Task, User,
@@ -101,12 +102,12 @@ pub async fn admin() -> laravel::Result<()> {
         .await?;
     }
     user.update().manages_prices(true).await?;
-    for (name, price, stock) in [
-        ("Oak desk lamp", "89.00", 24),
-        ("Felt desk mat", "29.50", 0),
-        ("Walnut bookends", "45.00", 12),
+    for (name, price, stock, published_at) in [
+        ("Oak desk lamp", "89.00", 24, Some("2026-03-02")),
+        ("Felt desk mat", "29.50", 0, Some("2025-11-14")),
+        ("Walnut bookends", "45.00", 12, None),
     ] {
-        Product::first_or_create(
+        let mut product = Product::first_or_create(
             Product::name.eq(name),
             create!(Product {
                 name,
@@ -115,6 +116,10 @@ pub async fn admin() -> laravel::Result<()> {
             }),
         )
         .await?;
+        product
+            .update()
+            .published_at(published_at.map(str::parse::<Date>).transpose()?)
+            .await?;
     }
 
     for name in ["Product launch", "Design review", "Team retreat"] {

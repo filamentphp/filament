@@ -282,6 +282,7 @@ func (m mentionProviders) resolve(ctx *filament.Context, mentions []mention) (ma
 					requested[item.ID] = item.Label
 				}
 			}
+
 			continue
 		}
 		if ctx == nil {

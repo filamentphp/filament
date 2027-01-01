@@ -9,7 +9,9 @@ use Filament\Infolists\Components\TextEntry;
 use Filament\Page;
 use Filament\Resources\Resource;
 use Filament\Schema;
+use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Stat;
 use Filament\Schemas\Components\Timeline;
 
 class Products extends Page
@@ -23,6 +25,12 @@ class Products extends Page
     public function configureContent(Schema $schema): Schema
     {
         return $schema->components([
+            Grid::make(['md' => 3])->schema([
+                Stat::make('Total products', static fn (Context $context): int => $context->getPageTableQuery()->count()),
+                Stat::make('Units in stock', static fn (Context $context): int => (int) $context->getPageTableQuery()->sum('stock')),
+                Stat::make('Average price', static fn (Context $context): ?float => $context->getPageTableQuery()->avg('price'))
+                    ->money('GBP'),
+            ]),
             $this->products->getTable(),
             Section::make(static fn (Product $subject): string => $subject->name)
                 ->key('product')

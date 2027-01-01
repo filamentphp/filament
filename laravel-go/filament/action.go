@@ -20,6 +20,7 @@ type Action struct {
 	bulkHandler           string
 	sort                  Prop[int]
 	tenantPage            func(*Panel) *tenantScreen
+	userMenuDefault       string
 	lookup                *actionLookup
 	parentRun             *parentRun
 	mutateRecordDataUsing func(*Context, map[string]any) (map[string]any, error)
@@ -52,7 +53,8 @@ func (a *Action) checkReceiptSettings() {
 	}
 }
 
-// Sort orders menu actions, with negative values before the tenant switcher.
+// Sort orders menu actions. Negative values come before the tenant switcher,
+// or with the profile link in the user menu.
 func (a *Action) Sort[V int | func(*Context) (int, error)](sort V) *Action {
 	a.sort = NewProp[int](sort)
 
@@ -126,7 +128,10 @@ type ActionBase[Self any] struct {
 	label                                           anyProp
 	modalLabel                                      string
 	cancelParentActions, cancelParentActionsOnClose any
-	icon, url                                       Prop[string]
+	icon, url, page                                 Prop[string]
+	dispatch                                        string
+	dispatchData                                    map[string]any
+	markAsRead, markAsUnread                        bool
 	color                                           *Prop[Color]
 	handler                                         Method
 	isRegistered                                    func(*Context) bool
@@ -326,7 +331,8 @@ func (a *ActionBase[Self]) ResetFormAfterSubmit(retain ...string) Self {
 	return a.self
 }
 
-// HiddenTrigger hides only the button, so another action can still open the dialog.
+// HiddenTrigger hides only the button, so another action can still open the
+// dialog, or a notification button can still run the action.
 func (a *ActionBase[Self]) HiddenTrigger(hidden bool) Self {
 	a.hiddenTrigger = hidden
 	return a.self
@@ -401,7 +407,7 @@ func (a *ActionBase[Self]) Action(handler Method) Self {
 	if a.options["bulk"] == true {
 		panic("filament: a bulk action must run its registered record handler")
 	}
-	a.handler, a.url, a.submit, a.close = handler, Prop[string]{}, nil, false
+	a.handler, a.url, a.page, a.dispatch, a.submit, a.close = handler, Prop[string]{}, Prop[string]{}, "", nil, false
 	if a.isView() {
 		// Keep the read-only binding so modal validation rejects operations.
 		return a.self
@@ -431,11 +437,62 @@ func (a *ActionBase[Self]) WithoutAction() Self {
 // URL replaces the operation with navigation to a trusted destination.
 func (a *ActionBase[Self]) URL[V string | func(ctx *Context) (string, error) | Expression[string]](url V) Self {
 	if a.resourceAction == nil {
-		a.Action(Method{})
+		a.replaceNavigation()
 	}
+	a.page, a.dispatch = Prop[string]{}, ""
 	a.url = NewProp[string](url)
 
 	return a.self
+}
+
+// Page runs the action with this button's key, or the full key, on the page
+// at the URL. Only notification buttons can run page actions.
+func (a *ActionBase[Self]) Page[V string | func(ctx *Context) (string, error)](url V) Self {
+	a.replaceNavigation()
+	a.page = NewProp[string](url)
+
+	return a.self
+}
+
+// Dispatch dispatches a browser event on `window`. Only notification buttons
+// can dispatch events.
+func (a *ActionBase[Self]) Dispatch(event string) Self {
+	if event == "" {
+		panic("filament: a dispatched event needs a name")
+	}
+	a.replaceNavigation()
+	a.dispatch = event
+
+	return a.self
+}
+
+// DispatchData sets the `detail` of the event the button dispatches.
+func (a *ActionBase[Self]) DispatchData(data map[string]any) Self {
+	a.dispatchData, _ = cloneValue(data).(map[string]any)
+
+	return a.self
+}
+
+// MarkAsRead marks a stored notification as read after its button is used.
+func (a *ActionBase[Self]) MarkAsRead(condition bool) Self {
+	a.markAsRead = condition
+
+	return a.self
+}
+
+// MarkAsUnread marks a stored notification as unread after its button is used.
+func (a *ActionBase[Self]) MarkAsUnread(condition bool) Self {
+	a.markAsUnread = condition
+
+	return a.self
+}
+
+// replaceNavigation clears the operation but keeps Close, which a
+// notification button combines with where it leads.
+func (a *ActionBase[Self]) replaceNavigation() {
+	closes := a.close
+	a.Action(Method{})
+	a.close = closes
 }
 
 // Submit submits the enclosing form, or the primary form or opening
@@ -490,10 +547,13 @@ func (a *ActionBase[Self]) RefreshForm(form string, only ...string) Self {
 	return a.self
 }
 
-// Close dismisses the enclosing surface, subject to its discard guard.
+// Close dismisses the enclosing surface, subject to its discard guard, or
+// closes the notification after its button opens a URL, dispatches an event
+// or runs a page action.
 func (a *ActionBase[Self]) Close() Self {
+	url, page, dispatch := a.url, a.page, a.dispatch
 	a.Action(Method{})
-	a.close = true
+	a.url, a.page, a.dispatch, a.close = url, page, dispatch, true
 
 	return a.self
 }
@@ -738,11 +798,12 @@ func (a *ActionBase[Self]) Render(ctx *Context) (Node, error) {
 	if a.validateParent && a.handler.writes {
 		props["validateParentForm"] = true
 	}
+	// A URL-only action has nothing for another trigger to open or run.
+	if a.hiddenTrigger && (a.opensModal() || props["action"] != nil) {
+		props["hiddenTrigger"] = true
+	}
 	if a.opensModal() {
 		props["surface"] = "modal"
-		if a.hiddenTrigger {
-			props["hiddenTrigger"] = true
-		}
 		modal := a.surfaces["modal"]
 		if a.requiresConfirmation != nil && a.hasOperation() && a.actionSchema == nil && (modal == nil || (!modal.hasBody() && modal.apply == nil)) {
 			props["requiresConfirmation"] = *a.requiresConfirmation
@@ -824,7 +885,7 @@ func parentActionTarget[V bool | string](target V) any {
 }
 
 func (a *ActionBase[Self]) hasOperation() bool {
-	return a.handler.call != nil || a.url.dynamic() || a.url.value != "" || a.submit != nil || a.refreshForm != nil || a.close
+	return a.handler.call != nil || a.url.dynamic() || a.url.value != "" || a.page.dynamic() || a.page.value != "" || a.dispatch != "" || a.submit != nil || a.refreshForm != nil || a.close
 }
 
 // A callback or expression may open the dialog, so only a fixed false rules it out.
@@ -935,6 +996,12 @@ func (a *ActionBase[Self]) configuredSurfaces() (surfaceSet, error) {
 			return nil, errors.New("filament: RefreshForm requires nonempty state paths")
 		}
 	}
+	if a.page.dynamic() || a.page.value != "" || a.dispatch != "" || len(a.dispatchData) > 0 || a.markAsRead || a.markAsUnread {
+		return nil, errors.New("filament: Page, Dispatch, DispatchData, MarkAsRead and MarkAsUnread only work on notification buttons")
+	}
+	if a.close && (a.url.dynamic() || a.url.value != "") {
+		return nil, errors.New("filament: Close cannot be combined with URL outside a notification")
+	}
 	if a.options["resetFormAfterSubmit"] != nil && a.submit == nil {
 		return nil, errors.New("filament: ResetFormAfterSubmit requires a submit action")
 	}
@@ -960,10 +1027,11 @@ func (a *ActionBase[Self]) configuredSurfaces() (surfaceSet, error) {
 		if a.resourceAction != nil && (a.url.dynamic() || a.url.value != "") {
 			return nil, nil
 		}
+
 		return a.surfaces, nil
 	}
 	if slices.Contains(browserOperations, a.handler.repeaterOperation) {
-		return nil, fmt.Errorf("filament: a repeater's %s action runs in the browser, so it can't open a modal", a.handler.repeaterOperation)
+		return nil, fmt.Errorf("filament: the %s action runs in the browser, so it can't open a modal", a.handler.repeaterOperation)
 	}
 
 	modal := a.modalWithHeading(a.label)

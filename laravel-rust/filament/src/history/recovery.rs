@@ -478,7 +478,7 @@ impl<M: Model, A: Send + Sync + 'static> Review<'_, M, A> {
         {
             return Err(invalid_recovery());
         }
-        let data = self.recovery.form.action_input(&context, values).await?;
+        let (data, _) = self.recovery.form.action_input(&context, values).await?;
         let Value::Object(data) = data else {
             return Err(invalid_recovery());
         };

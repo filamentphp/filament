@@ -25,7 +25,6 @@ use crate::models::{TenantOwnership, TenantScope};
 use crate::resources::{AttributeName, data_routes};
 use crate::subject::Instance;
 pub(crate) use menu::MenuProps;
-pub use menu::TenantMenuItems;
 
 const SEGMENT: &AsciiSet = &NON_ALPHANUMERIC
     .remove(b'-')

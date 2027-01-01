@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"strconv"
+	"time"
 
 	"github.com/acme/billing"
+	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/hash"
 	"go.laravel.com/model"
@@ -119,12 +121,19 @@ func admin(ctx context.Context) error {
 	if _, err := model.Query[models.User]().WhereEq("id", user.ID).Update(ctx, db.Values{"manages_prices": true}); err != nil {
 		return err
 	}
-	for _, product := range []models.Product{
-		{Name: "Oak desk lamp", Price: 89, Stock: 24},
-		{Name: "Felt desk mat", Price: 29.50, Stock: 0},
-		{Name: "Walnut bookends", Price: 45, Stock: 12},
+	for _, product := range []struct {
+		models.Product
+		publishedAt any
+	}{
+		{models.Product{Name: "Oak desk lamp", Price: 89, Stock: 24}, date.Date{Year: 2026, Month: time.March, Day: 2}},
+		{models.Product{Name: "Felt desk mat", Price: 29.50, Stock: 0}, date.Date{Year: 2025, Month: time.November, Day: 14}},
+		{models.Product{Name: "Walnut bookends", Price: 45, Stock: 12}, nil},
 	} {
-		if _, _, err := model.FirstOrCreate[models.Product](ctx, db.Values{"name": product.Name}, db.Values{"price": product.Price, "stock": product.Stock}); err != nil {
+		created, _, err := model.FirstOrCreate[models.Product](ctx, db.Values{"name": product.Name}, db.Values{"price": product.Price, "stock": product.Stock})
+		if err != nil {
+			return err
+		}
+		if _, err := model.Query[models.Product]().WhereEq("id", created.ID).Update(ctx, db.Values{"published_at": product.publishedAt}); err != nil {
 			return err
 		}
 	}

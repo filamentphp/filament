@@ -52,7 +52,7 @@ func (e *ColorEntry) LocalItemSupport() filament.LocalItemSupport {
 
 // DisplaysStateInBrowser keeps the swatch in sync with its tooltip and copy settings.
 func (e *ColorEntry) DisplaysStateInBrowser() bool {
-	return e.listEntry.DisplaysStateInBrowser() && !isSet(e.separator) && !e.hasCopyableState &&
+	return e.listEntry.DisplaysStateInBrowser() && !e.hasSeparator() && !e.hasCopyableState &&
 		!e.HasTooltipCallback() && !filament.HasCallbacks(e.copyable, e.copyMessage)
 }
 

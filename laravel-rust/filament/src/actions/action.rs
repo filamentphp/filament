@@ -60,11 +60,12 @@ use crate::resources::source::SourceResource;
 #[cfg(feature = "database")]
 use crate::schemas::Inner;
 use crate::schemas::{
-    Component, ComponentSchema, CustomComponent, Method, MethodMode, Modal, ModalConfiguration,
-    NodeProps, RefreshForm, ResultSerializationError, Schema, Triggers, Wizard, WizardSteps,
+    Component, ComponentSchema, CustomComponent, Link, Method, MethodMode, Modal,
+    ModalConfiguration, NodeProps, RefreshForm, ResultSerializationError, Schema, Triggers, Wizard,
+    WizardSteps,
 };
 use crate::tree::lock;
-use crate::{Color, Context};
+use crate::{Color, Context, Size};
 
 #[derive(Clone, Debug, Default)]
 struct Lifecycle {
@@ -145,6 +146,9 @@ impl Lifecycle {
                                 "bulkResults": response.result,
                                 "deselectRecordsAfterCompletion": clear,
                             });
+                            if let Some(message) = lock(&action).bulk_message.take() {
+                                response.result["message"] = message.into();
+                            }
                             response
                         } else {
                             response
@@ -343,8 +347,18 @@ enum Operation {
     Unbound,
     Call(Method, Call),
     Navigate(Prop<String>),
+    /// Runs the action with this button's key on the page at the URL, from a notification.
+    Page(Prop<String>),
+    /// Dispatches a browser event, from a notification.
+    Dispatch(String),
     Submit(Option<String>),
-    Close,
+}
+
+impl Operation {
+    /// Whether `close()` can follow the operation in a notification.
+    fn is_navigation(&self) -> bool {
+        matches!(self, Self::Navigate(_) | Self::Page(_) | Self::Dispatch(..))
+    }
 }
 
 /// Initial values passed to [`Action::fill_form`]: browser bindings by editable field path,
@@ -433,9 +447,7 @@ async fn render_feedback(
     for (name, value) in feedback {
         props = match value {
             Feedback::Title(title) => props.prop(&format!("{name}Title"), title, context).await?,
-            Feedback::Message(message) => {
-                props.insert(*name, message.resolve(context).await?.popup()?)
-            }
+            Feedback::Message(message) => props.insert(*name, message.popup(context).await?),
         };
     }
     Ok(props)
@@ -585,12 +597,9 @@ impl fmt::Debug for WizardSettings {
 
 /// A named schema button. Its trigger, operation and modal settings are independent.
 #[derive(Clone, Debug)]
-#[cfg_attr(
-    feature = "database",
-    expect(
-        clippy::struct_excessive_bools,
-        reason = "record locks, read identifiers, retries and trigger visibility are independent settings"
-    )
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "record locks, read identifiers, retries, trigger visibility, closing and read states are independent settings"
 )]
 pub struct Action {
     #[cfg(feature = "database")]
@@ -629,7 +638,15 @@ pub struct Action {
     pub(crate) handler_kind: Option<HandlerKind>,
     #[cfg(feature = "database")]
     pub(super) bulk_handler: Option<crate::subject::Instance>,
+    /// Whether a bulk placement without a registration runs the `DeleteAction` registered on
+    /// its table's resource.
+    #[cfg(feature = "database")]
+    pub(crate) runs_registered_delete: bool,
+    /// Why inspection can't tell what a bulk placement writes instead of the registered action.
+    #[cfg(feature = "database")]
+    pub(crate) placement_handler: Option<String>,
     pub(crate) tenant_menu_page: Option<&'static str>,
+    pub(crate) user_menu_item: Option<&'static str>,
     component: CustomComponent,
     #[cfg(feature = "database")]
     pub(crate) retryable: bool,
@@ -645,6 +662,12 @@ pub struct Action {
     color: Option<Prop<Color>>,
     hidden_trigger: bool,
     operation: Option<Operation>,
+    /// Whether it dismisses the surface, or the notification after its navigation.
+    closes: bool,
+    marks_as_read: bool,
+    marks_as_unread: bool,
+    /// The `detail` of the event a notification button dispatches.
+    dispatch_data: Map<String, Value>,
     #[cfg(feature = "database")]
     submit_form: Option<Box<(Form, Option<Action>)>>,
     pub(crate) schema: Option<Prop<Schema>>,
@@ -791,9 +814,14 @@ impl Action {
             handler_kind: None,
             #[cfg(feature = "database")]
             bulk_handler: None,
+            #[cfg(feature = "database")]
+            runs_registered_delete: false,
+            #[cfg(feature = "database")]
+            placement_handler: None,
             #[cfg(feature = "agents")]
             task: None,
             tenant_menu_page: None,
+            user_menu_item: None,
             label: default_label(&name).into(),
             #[cfg(feature = "database")]
             retryable: false,
@@ -811,6 +839,10 @@ impl Action {
             color: None,
             hidden_trigger: false,
             operation: None,
+            closes: false,
+            marks_as_read: false,
+            marks_as_unread: false,
+            dispatch_data: Map::new(),
             #[cfg(feature = "database")]
             submit_form: None,
             schema: None,
@@ -993,7 +1025,7 @@ impl Action {
                     .success(),
                 Feedback::Message(message) => message.resolve(context).await?,
             };
-            notification.send(context.request())?;
+            notification.send_in(context.request(), context).await?;
         }
         if let Some(url) = &self.settings.success_redirect_url {
             return url.resolve(context).await.map(Some);
@@ -1069,6 +1101,9 @@ impl Action {
             self.bulk_handler = None;
         }
         self.component.action_node().form_component_to_save = None;
+        if !operation.as_ref().is_some_and(Operation::is_navigation) {
+            self.closes = false;
+        }
         self.operation = operation;
     }
 
@@ -1643,7 +1678,8 @@ impl Action {
         self
     }
 
-    /// Hides only the button, so another action can still open the dialog.
+    /// Hides only the button, so another action can still open the dialog, or a notification
+    /// button can still run the action.
     #[must_use]
     pub fn hidden_trigger(mut self, hidden: bool) -> Self {
         self.hidden_trigger = hidden;
@@ -1853,11 +1889,199 @@ impl Action {
         self
     }
 
-    /// Dismisses the current surface.
+    /// Dismisses the current surface, or the notification after its button opens a URL,
+    /// dispatches an event or runs a page action.
     #[must_use]
     pub fn close(mut self) -> Self {
-        self.replace_operation(Some(Operation::Close));
+        if !self
+            .operation
+            .as_ref()
+            .is_some_and(Operation::is_navigation)
+        {
+            self.replace_operation(None);
+        }
+        self.closes = true;
         self
+    }
+
+    /// Runs the action with this button's key, or the full key, on the page at the URL. Only
+    /// notification buttons can run page actions.
+    #[must_use]
+    pub fn page(mut self, url: impl Into<Prop<String>>) -> Self {
+        self.replace_operation(Some(Operation::Page(url.into())));
+        self
+    }
+
+    /// Dispatches a browser event on `window`. Only notification buttons can dispatch events.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the event name is empty.
+    #[must_use]
+    pub fn dispatch(mut self, event: impl Into<String>) -> Self {
+        let event = event.into();
+        assert!(!event.is_empty(), "a dispatched event needs a name");
+        self.replace_operation(Some(Operation::Dispatch(event)));
+        self
+    }
+
+    /// Sets the `detail` of the event the button [dispatches](Self::dispatch).
+    ///
+    /// # Panics
+    ///
+    /// Panics if the data isn't a JSON object.
+    #[must_use]
+    pub fn dispatch_data(mut self, data: Value) -> Self {
+        let Value::Object(data) = data else {
+            panic!("dispatched event data must be a JSON object");
+        };
+        self.dispatch_data = data;
+        self
+    }
+
+    /// Marks a stored notification as read after its button is used.
+    #[must_use]
+    pub fn mark_as_read(mut self, condition: bool) -> Self {
+        self.marks_as_read = condition;
+        self
+    }
+
+    /// Marks a stored notification as unread after its button is used.
+    #[must_use]
+    pub fn mark_as_unread(mut self, condition: bool) -> Self {
+        self.marks_as_unread = condition;
+        self
+    }
+
+    /// The button a notification shows below its content, which can't run code of its own.
+    pub(crate) async fn notification_props(&self, context: &Context) -> laravel::Result<Value> {
+        let name = self.name();
+        if name.is_empty() {
+            return Err(laravel::Error::msg("an action needs a key"));
+        }
+        if self.runs_code_or_opens_modal() {
+            return Err(laravel::Error::msg(format!(
+                "notification button \"{name}\" can open a URL, dispatch a browser event or run an action on a page, but can't run its own handler or open a modal"
+            )));
+        }
+        if self.marks_as_read && self.marks_as_unread {
+            return Err(laravel::Error::msg(format!(
+                "notification button \"{name}\" can't mark the notification as both read and unread"
+            )));
+        }
+        if !self.dispatch_data.is_empty() && !matches!(self.operation, Some(Operation::Dispatch(_)))
+        {
+            return Err(laravel::Error::msg(format!(
+                "notification button \"{name}\" sets event data without dispatch()"
+            )));
+        }
+
+        let mut triggers = self.triggers.clone();
+        triggers.set_default(Link::new().size(Size::Small).into());
+        let mut props = render_trigger(
+            Props::new().insert("name", name),
+            context,
+            &self.label,
+            &self.icon,
+            self.color.as_ref(),
+            &triggers,
+        )
+        .await?
+        .prop("disabled", &self.component.disabled, context)
+        .await?;
+        let mut expressions = !props.expressions.is_empty();
+        match &self.operation {
+            Some(Operation::Navigate(url)) => {
+                expressions |= url.is_expression();
+                let url = url.resolve(context).await?;
+                if !url.trim().is_empty() {
+                    props = props.insert("url", url);
+                }
+            }
+            Some(Operation::Page(url)) => {
+                expressions |= url.is_expression();
+                let url = url.resolve(context).await?;
+                if !url.trim().is_empty() {
+                    props = props.insert("page", json!({ "url": url, "action": name }));
+                }
+            }
+            Some(Operation::Dispatch(event)) => {
+                let mut dispatch = json!({ "event": event });
+                if !self.dispatch_data.is_empty() {
+                    dispatch["data"] = Value::Object(self.dispatch_data.clone());
+                }
+                props = props.insert("dispatch", dispatch);
+            }
+            _ => {}
+        }
+        for (flag, enabled) in [
+            ("close", self.closes),
+            ("markAsRead", self.marks_as_read),
+            ("markAsUnread", self.marks_as_unread),
+        ] {
+            if enabled {
+                props = props.insert(flag, true);
+            }
+        }
+        for (flag, setting) in [
+            ("openUrlInNewTab", &self.settings.open_url_in_new_tab),
+            ("postToUrl", &self.settings.post_to_url),
+        ] {
+            if let Some(setting) = setting {
+                expressions |= setting.is_expression();
+                if setting.resolve(context).await? {
+                    props = props.insert(flag, true);
+                }
+            }
+        }
+        if expressions {
+            return Err(laravel::Error::msg(format!(
+                "notification button \"{name}\" can't use expressions"
+            )));
+        }
+
+        let mut values = props.values;
+        values.retain(|_, value| !value.is_null());
+        Ok(Value::Object(values))
+    }
+
+    /// Whether the action has a handler, a form refresh or a modal of its own, which a
+    /// notification button can't carry.
+    fn runs_code_or_opens_modal(&self) -> bool {
+        #[cfg(feature = "database")]
+        let prebuilt_form = self.submit_form.is_some()
+            || self
+                .prebuilt
+                .as_ref()
+                .is_some_and(|defaults| defaults.view.is_some());
+        #[cfg(not(feature = "database"))]
+        let prebuilt_form = false;
+        matches!(
+            self.operation,
+            Some(Operation::Unbound | Operation::Call(..) | Operation::Submit(_))
+        ) || prebuilt_form
+            || self.lifecycle.before.is_some()
+            || self.lifecycle.after.is_some()
+            || self
+                .component
+                .action
+                .as_ref()
+                .is_some_and(|node| node.refresh_form.is_some())
+            || self.schema.is_some()
+            || !self.component.surfaces.is_empty()
+            || !self.component.methods.is_empty()
+            || self
+                .requires_confirmation
+                .as_ref()
+                .is_some_and(|required| required.value() != Some(&false))
+    }
+
+    /// Whether a notification leaves the button out, for whoever sends it.
+    pub(crate) async fn is_hidden_from_notification(
+        &self,
+        context: &Context,
+    ) -> laravel::Result<bool> {
+        Ok(!self.is_authorized(context).await? || self.component.hidden.resolve(context).await?)
     }
 
     /// Asks before running a simple operation. Content and form modals always open.
@@ -1875,6 +2099,11 @@ impl Action {
 
     /// Resolves an embedded writing action for a field's default actions. Call this with
     /// the current context on every request so an unavailable action can't be opened or applied.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the action validates its parent form, doesn't write, has no modal
+    /// or can't be configured, or when its availability or confirmation can't be resolved.
     pub async fn action_form_modal(&self, context: &Context) -> laravel::Result<ActionFormModal> {
         if self.lifecycle.validate_parent {
             return Err(laravel::Error::msg(
@@ -2054,6 +2283,31 @@ impl Action {
         if self.component.key.as_deref().is_none_or(str::is_empty) {
             return Err("an action needs a key");
         }
+        if matches!(
+            self.operation,
+            Some(Operation::Page(_) | Operation::Dispatch(..))
+        ) || self.marks_as_read
+            || self.marks_as_unread
+            || !self.dispatch_data.is_empty()
+        {
+            return Err(
+                "page(), dispatch(), dispatch_data(), mark_as_read() and mark_as_unread() only work on notification buttons",
+            );
+        }
+        if self.closes && matches!(self.operation, Some(Operation::Navigate(_))) {
+            return Err("close() cannot be combined with url() outside a notification");
+        }
+        if self.closes
+            && self
+                .component
+                .action
+                .as_ref()
+                .is_some_and(|node| node.refresh_form.is_some())
+        {
+            return Err(
+                "refresh() and refresh_form() cannot be combined with submit(), close() or url()",
+            );
+        }
         if matches!(self.operation, Some(Operation::Unbound)) {
             return Err(
                 "bind a shared action with for_subject() or for_user() before placing it in a schema",
@@ -2083,10 +2337,11 @@ impl Action {
             }
         }
         if !matches!(self.cancel_parent_actions, ParentActions::All(false))
-            && matches!(
-                self.operation,
-                Some(Operation::Submit(_) | Operation::Close | Operation::Navigate(_))
-            )
+            && (self.closes
+                || matches!(
+                    self.operation,
+                    Some(Operation::Submit(_) | Operation::Navigate(_))
+                ))
         {
             return Err("only an independent action can cancel parent actions on success");
         }
@@ -2120,7 +2375,7 @@ impl Action {
         {
             return Ok(());
         }
-        if self.fill.is_some() && (!has_form || self.operation.is_none()) {
+        if self.fill.is_some() && (!has_form || (self.operation.is_none() && !self.closes)) {
             return Err("filling an action form requires a schema and a writing action");
         }
         Ok(())
@@ -2165,7 +2420,7 @@ impl Action {
         if let Some(refresh) = &self.component.action_node().refresh_form {
             if matches!(
                 self.operation,
-                Some(Operation::Submit(_) | Operation::Close | Operation::Navigate(_))
+                Some(Operation::Submit(_) | Operation::Navigate(_))
             ) {
                 return Err(
                     "refresh() and refresh_form() cannot be combined with submit(), close() or url()",
@@ -2189,7 +2444,7 @@ impl Action {
         #[cfg(feature = "database")]
         let approvals = self.lifecycle.approvals.clone();
         self.configure_operation()?;
-        if let Some(Operation::Submit(_) | Operation::Close) = self.operation {
+        if self.closes || matches!(self.operation, Some(Operation::Submit(_))) {
             self.component.action_node().parent_form = None;
         }
 
@@ -2212,9 +2467,6 @@ impl Action {
             }
             modal.with_default_heading(&self.label);
             props = props.insert("surface", "modal");
-            if self.hidden_trigger {
-                props = props.insert("hiddenTrigger", true);
-            }
             if validate_parent {
                 self.component.methods.insert(
                     "validateParentForm".to_owned(),
@@ -2231,8 +2483,14 @@ impl Action {
     }
 
     fn modal_props(&self, mut props: Props) -> Props {
-        if self.component.surfaces.has_modal() || self.name().contains('.') {
+        let has_modal = self.component.surfaces.has_modal();
+        if has_modal || self.name().contains('.') {
             props = props.insert("actionName", &self.component.key);
+        }
+        // A notification button can still run a server action without a modal.
+        if self.hidden_trigger && (has_modal || matches!(self.operation, Some(Operation::Call(..))))
+        {
+            props = props.insert("hiddenTrigger", true);
         }
         if let Some(label) = self.modal_label {
             props = props.insert("modalLabel", label);
@@ -2251,8 +2509,9 @@ impl Action {
         props
     }
 
-    /// A repeater collapses and expands its items in the browser, which never calls the
-    /// handler, so those actions can't open a modal.
+    /// A repeater collapses and expands its items, and a checkbox list checks and unchecks its
+    /// options, in the browser, which never calls the handler, so those actions can't open a
+    /// modal.
     fn reject_browser_modal(&self) -> Result<(), &'static str> {
         let Some(Operation::Call(_, Call::Repeater(operation))) = &self.operation else {
             return Ok(());
@@ -2279,6 +2538,12 @@ impl Action {
             "expandAll" => {
                 Err("a repeater's expandAll action runs in the browser, so it can't open a modal")
             }
+            "selectAll" => Err(
+                "a checkbox list's selectAll action runs in the browser, so it can't open a modal",
+            ),
+            "deselectAll" => Err(
+                "a checkbox list's deselectAll action runs in the browser, so it can't open a modal",
+            ),
             _ => Ok(()),
         }
     }
@@ -2392,6 +2657,7 @@ impl Action {
     #[cfg(feature = "database")]
     fn configure_view(&mut self, mut view: ViewForm) -> Result<(), &'static str> {
         if self.operation.is_some()
+            || self.closes
             || self
                 .requires_confirmation
                 .as_ref()
@@ -2450,6 +2716,9 @@ impl Action {
                 );
             }
             let Some(operation) = self.operation.take() else {
+                if self.closes {
+                    return Err("an action form requires a writing action");
+                }
                 modal.surface.schema = schema;
                 return Ok(());
             };
@@ -2520,7 +2789,10 @@ impl Action {
         {
             self.component.surfaces.modal();
         }
-        if self.operation.is_some() || self.component.action_node().refresh_form.is_some() {
+        if self.operation.is_some()
+            || self.closes
+            || self.component.action_node().refresh_form.is_some()
+        {
             if self.component.surfaces.has_modal() {
                 let modal = self.component.surfaces.modal();
                 if modal.surface.has_body() {
@@ -2736,11 +3008,8 @@ impl ActionHost {
         };
         let delete = matches!(action.resource_ability(), Some(ResourceAbility::Delete));
         if let Some(bound) = &mut action.prebuilt {
-            if delete
-                && header
-                && action.parent_relationship.is_none()
-                && resource.action_parent().is_none()
-            {
+            // On a parent's page, the redirect finds no record of this resource and stays put.
+            if delete && header && action.parent_relationship.is_none() {
                 bound.redirect = Some(delete_action::header_redirect(resource));
             } else {
                 if let Some(edit) = bound
@@ -2810,6 +3079,10 @@ impl fmt::Debug for ActionHost {
 }
 
 impl From<Action> for Component {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the conversion moves each of the action's settings onto its node"
+    )]
     fn from(mut action: Action) -> Self {
         action.component.action_node().writes = matches!(&action.operation, Some(Operation::Call(method, _)) if method.mode.writes())
             || matches!(action.operation, Some(Operation::Submit(_)))
@@ -2851,7 +3124,7 @@ impl From<Action> for Component {
             action.requires_confirmation,
             base,
             action.triggers,
-            (action.settings, action.feedback),
+            (action.settings, action.feedback, action.closes),
         ));
         action
             .component
@@ -2864,7 +3137,7 @@ impl From<Action> for Component {
                 async move {
                     let (label, icon, color, operation, confirmation, base, triggers, options) =
                         &*settings;
-                    let (optional, feedback) = options;
+                    let (optional, feedback, closes) = options;
                     let mut props = render_trigger(
                         base.clone(),
                         &context,
@@ -2909,8 +3182,9 @@ impl From<Action> for Component {
                         Some(Operation::Navigate(url)) => props.prop("url", url, &context).await?,
                         Some(Operation::Submit(Some(key))) => props.insert("submit", key),
                         Some(Operation::Submit(None)) => props.insert("submit", true),
-                        Some(Operation::Close) => props.insert("close", true),
-                        None => props,
+                        // Schemas only allow closing on its own.
+                        None if *closes => props.insert("close", true),
+                        Some(Operation::Page(_) | Operation::Dispatch(..)) | None => props,
                     })
                 }
             })

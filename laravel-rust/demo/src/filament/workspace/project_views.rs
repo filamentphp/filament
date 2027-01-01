@@ -2,21 +2,35 @@
 //! builds an infolist, a table and two pickers in the browser and reads their records from
 //! the `projects` data source and the standalone `countries` source.
 
+use filament::forms::SelectOption;
 use filament::resources::filters::SelectFilter;
 use filament::resources::{DataSource, DataSourceOptions, Record, RecordList};
 use filament::schemas::CustomComponent;
 use filament::tables::Direction;
 use filament::{Attribute, Attributes, Context, Page};
-use laravel::Enum;
+use laravel::{Enum, lang};
 use serde_json::json;
 
 use crate::models::{Organization, Project};
+
+/// Classic's project labels, by value.
+const LABELS: [(&str, &str); 8] = [
+    ("bug", "Bug"),
+    ("feature", "Feature"),
+    ("enhancement", "Enhancement"),
+    ("documentation", "Documentation"),
+    ("design", "Design"),
+    ("testing", "Testing"),
+    ("refactor", "Refactor"),
+    ("urgent", "Urgent"),
+];
 
 /// The project values the `projects` data source offers.
 #[derive(Clone, Copy, serde::Serialize, serde::Deserialize, laravel::Enum)]
 pub enum ProjectAttribute {
     Name,
     CreatedAt,
+    Labels,
 }
 
 impl Attributes for ProjectAttribute {
@@ -28,6 +42,14 @@ impl Attributes for ProjectAttribute {
             Self::CreatedAt => Attribute::new(Project::created_at)
                 .label("Created")
                 .sortable(true),
+            Self::Labels => Attribute::new(Project::labels)
+                .label(|_: Context| async { Ok(lang::get!("Labels")) })
+                .options(|_: Context| async {
+                    Ok(LABELS
+                        .into_iter()
+                        .map(|(value, label)| SelectOption::new(value, lang::get!(label)))
+                        .collect())
+                }),
         }
     }
 }

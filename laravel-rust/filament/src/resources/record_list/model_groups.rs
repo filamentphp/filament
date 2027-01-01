@@ -187,6 +187,10 @@ impl<M: Model + Serialize> GroupInput<M> {
 }
 
 impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the grouping is resolved, validated and paginated in order"
+    )]
     pub(in crate::resources) async fn resolve_grouping(
         &self,
         layers: &ListLayers<'_, A>,

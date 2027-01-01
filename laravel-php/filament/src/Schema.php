@@ -503,7 +503,7 @@ class Schema
 
             if ($component instanceof Table) {
                 $rowKeys = [];
-                static::validateComponents($component->getRecordActions(), $key . '.recordActions-*', $rowKeys, $targets, $form, $displayOnly, $direct, allowsUpdates: false);
+                static::validateComponents($component->getRowActions(), $key . '.recordActions-*', $rowKeys, $targets, $form, $displayOnly, $direct, allowsUpdates: false);
             }
 
             if ($component instanceof HasDisplayItems) {

@@ -1,6 +1,7 @@
 package feature_test
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/filamentphp/filament-laravel-go/filamenttest"
@@ -139,4 +140,61 @@ func TestProjectPagesRegisterAWorkspaceAndEditOnlyItsOwnProfile(t *testing.T) {
 		AssertRedirect(path + "/profile")
 	client.AssertDatabaseHas("organizations", db.Values{"slug": east.Slug, "name": "East studio"})
 	filamenttest.Page(t, member, "/workspace/north/profile").Response.AssertNotFound()
+}
+
+func TestProjectPagesManageTasksOnlyUnderAProjectInTheCurrentWorkspace(t *testing.T) {
+	client := tests.New(t)
+	admin := client.Create(factories.User.State(factories.Admin))
+	north := client.Create(factories.Organization.For(admin, "user"))
+	east := client.Create(factories.Organization)
+	launch := models.Project{Name: "Launch", Owner: admin.AuthIdentifier(), OrganizationID: &north.ID}
+	other := models.Project{Name: "Elsewhere", Owner: admin.AuthIdentifier(), OrganizationID: &east.ID}
+	for _, project := range []*models.Project{&launch, &other} {
+		if err := model.Create(client.Context(), project); err != nil {
+			t.Fatal(err)
+		}
+	}
+	draft := models.Task{ProjectID: other.ID, Name: "Draft"}
+	if err := model.Create(client.Context(), &draft); err != nil {
+		t.Fatal(err)
+	}
+	member := client.ActingAs(&admin)
+	projectPath := fmt.Sprintf("/workspace/%s/projects/%d", north.Slug, launch.ID)
+
+	page := filamenttest.Page(t, member, projectPath+"/edit").AssertOK()
+	page.AssertActionExists("tasks", func(props map[string]any) bool {
+		return props["url"] == page.Response.Request.Root()+projectPath+"/tasks"
+	})
+	filamenttest.Page(t, member, projectPath+"/tasks/create").
+		FillForm(map[string]any{"name": "Publish"}).
+		SubmitForm().
+		AssertHasNoFormErrors()
+	client.AssertDatabaseHas("tasks", db.Values{"project_id": launch.ID, "name": "Publish"})
+	publish, err := db.Table("tasks").WhereEq("project_id", launch.ID).Value[int64](client.Context(), "id")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	list := filamenttest.Page(t, member, projectPath+"/tasks").AssertOK()
+	list.AssertActionExists("createTask", func(props map[string]any) bool {
+		return props["url"] == list.Response.Request.Root()+projectPath+"/tasks/create"
+	})
+
+	// The task pages lead back to the project's tasks page, which lists them.
+	member.Get(fmt.Sprintf("%s/tasks/%d/edit", projectPath, publish)).AssertOK().
+		AssertProp("page.title", "Edit Publish - Launch").
+		AssertProp("page.breadcrumbs.1.label", "Launch").
+		AssertProp("page.breadcrumbs.1.url", projectPath).
+		AssertProp("page.breadcrumbs.2.label", "Tasks").
+		AssertProp("page.breadcrumbs.2.url", projectPath+"/tasks")
+
+	// The wrong project, a missing project and a project the user can no longer reach.
+	filamenttest.Page(t, member, fmt.Sprintf("%s/tasks/%d/edit", projectPath, draft.ID)).Response.AssertNotFound()
+	filamenttest.Page(t, member, fmt.Sprintf("/workspace/%s/projects/%d/tasks", north.Slug, other.ID)).Response.AssertNotFound()
+	filamenttest.Page(t, member, fmt.Sprintf("/workspace/%s/projects/999/tasks", north.Slug)).Response.AssertNotFound()
+
+	if _, err := db.Table("organizations").WhereEq("id", north.ID).Update(client.Context(), db.Values{"user_id": east.UserID}); err != nil {
+		t.Fatal(err)
+	}
+	filamenttest.Page(t, member, projectPath+"/tasks").Response.AssertNotFound()
 }

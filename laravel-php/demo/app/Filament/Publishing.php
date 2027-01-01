@@ -7,8 +7,10 @@ use Filament\Expression;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\ToggleButtons;
 use Filament\Forms\Get;
 use Filament\Forms\SelectOption;
+use Filament\Heroicon;
 use Filament\Page;
 use Filament\Schema;
 use Filament\Schemas\Components\Section;
@@ -38,7 +40,7 @@ class Publishing extends Page
                     Form::make('publishing')
                         ->submitActionLabel('Save publication')
                         ->fillUsing(static fn (Request $request) => $request->session()->get('publication', [
-                            'status' => 'draft', 'country' => 'gb', 'city' => 'london', 'reviewer' => '1',
+                            'status' => 'draft', 'visibility' => 'public', 'country' => 'gb', 'city' => 'london', 'reviewer' => '1',
                         ]))
                         ->submitUsing(static fn (Request $request, array $data) => $request->session()->put('publication', $data))
                         ->schema([
@@ -49,6 +51,13 @@ class Publishing extends Page
                                     SelectOption::make('review', new HtmlString('<strong>In review</strong> · Awaiting feedback')),
                                     SelectOption::make('published', 'Published')->disabled(),
                                 ]),
+                            ToggleButtons::make('visibility')
+                                ->required()
+                                ->inline()
+                                ->options(['public' => 'Public', 'unlisted' => 'Unlisted', 'private' => 'Private'])
+                                ->colors(['public' => 'success', 'unlisted' => 'warning', 'private' => 'gray'])
+                                ->icons(['public' => Heroicon::OutlinedGlobeAlt, 'unlisted' => Heroicon::OutlinedLink, 'private' => Heroicon::OutlinedLockClosed])
+                                ->tooltips(['unlisted' => 'Only people with the link can find it.']),
                             Select::make('country')
                                 ->required()
                                 ->live()

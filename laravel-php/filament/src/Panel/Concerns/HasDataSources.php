@@ -47,7 +47,7 @@ trait HasDataSources
     private function registerDataSourceRoutes(): void
     {
         foreach (array_keys($this->dataSources) as $slug) {
-            Route::post("_data/{$slug}", DataController::class)
+            Route::post('_data/' . $this->resources[$slug]->getRoutePath($this), DataController::class)
                 ->defaults('filamentPanel', $this->id)
                 ->defaults('filamentResourceData', (string) $slug)
                 ->name('.data.' . $slug);

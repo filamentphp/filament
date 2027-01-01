@@ -44,6 +44,134 @@ return [
     'label' => 'Query builder',
     'max_rules_reached_tooltip' => 'You can add up to :count rules.',
     'operators' => [
+        'date' => [
+            'form' => [
+                'date' => [
+                    'label' => 'Date',
+                ],
+                'mode' => [
+                    'label' => 'Date type',
+                    'options' => [
+                        'absolute' => 'Specific date',
+                        'relative' => 'Rolling window',
+                    ],
+                ],
+                'month' => [
+                    'label' => 'Month',
+                ],
+                'preset' => [
+                    'label' => 'Time period',
+                ],
+                'relative_unit' => [
+                    'label' => 'Time unit',
+                ],
+                'relative_value' => [
+                    'label' => 'How many',
+                ],
+                'tense' => [
+                    'label' => 'Tense',
+                    'options' => [
+                        'future' => 'Future',
+                        'past' => 'Past',
+                    ],
+                ],
+                'year' => [
+                    'label' => 'Year',
+                ],
+            ],
+            'is_after' => [
+                'label' => [
+                    'direct' => 'Is after',
+                    'inverse' => 'Is not after',
+                ],
+                'summary' => [
+                    'direct' => ':attribute is after :date',
+                    'inverse' => ':attribute is not after :date',
+                ],
+            ],
+            'is_before' => [
+                'label' => [
+                    'direct' => 'Is before',
+                    'inverse' => 'Is not before',
+                ],
+                'summary' => [
+                    'direct' => ':attribute is before :date',
+                    'inverse' => ':attribute is not before :date',
+                ],
+            ],
+            'is_date' => [
+                'label' => [
+                    'direct' => 'Is date',
+                    'inverse' => 'Is not date',
+                ],
+                'summary' => [
+                    'direct' => ':attribute is :date',
+                    'inverse' => ':attribute is not :date',
+                ],
+            ],
+            'is_month' => [
+                'label' => [
+                    'direct' => 'Is month',
+                    'inverse' => 'Is not month',
+                ],
+                'summary' => [
+                    'direct' => ':attribute is :month',
+                    'inverse' => ':attribute is not :month',
+                ],
+            ],
+            'is_year' => [
+                'label' => [
+                    'direct' => 'Is year',
+                    'inverse' => 'Is not year',
+                ],
+                'summary' => [
+                    'direct' => ':attribute is :year',
+                    'inverse' => ':attribute is not :year',
+                ],
+            ],
+            'presets' => [
+                'custom' => 'Custom',
+                'next_2_weeks' => 'Next 2 weeks',
+                'next_2_years' => 'Next 2 years',
+                'next_5_years' => 'Next 5 years',
+                'next_6_months' => 'Next 6 months',
+                'next_decade' => 'Next decade',
+                'next_hour' => 'Next hour',
+                'next_minute' => 'Next minute',
+                'next_month' => 'Next month',
+                'next_quarter' => 'Next quarter',
+                'next_week' => 'Next week',
+                'next_year' => 'Next year',
+                'past_2_weeks' => 'Past 2 weeks',
+                'past_2_years' => 'Past 2 years',
+                'past_5_years' => 'Past 5 years',
+                'past_6_months' => 'Past 6 months',
+                'past_decade' => 'Past decade',
+                'past_hour' => 'Past hour',
+                'past_minute' => 'Past minute',
+                'past_month' => 'Past month',
+                'past_quarter' => 'Past quarter',
+                'past_week' => 'Past week',
+                'past_year' => 'Past year',
+                'this_decade' => 'This decade',
+                'this_hour' => 'This hour',
+                'this_minute' => 'This minute',
+                'this_month' => 'This month',
+                'this_quarter' => 'This quarter',
+                'this_year' => 'This year',
+                'today' => 'Today',
+            ],
+            'unit_labels' => [
+                'day' => 'Days',
+                'hour' => 'Hours',
+                'minute' => 'Minutes',
+                'month' => 'Months',
+                'quarter' => 'Quarters',
+                'second' => 'Seconds',
+                'week' => 'Weeks',
+                'year' => 'Years',
+            ],
+        ],
         'is_filled' => [
             'label' => [
                 'direct' => 'Is filled',

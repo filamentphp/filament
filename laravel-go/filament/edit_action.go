@@ -72,6 +72,9 @@ func (r *Resource[T]) editForm(action *Action) *Form {
 	form.refreshPage = r.refreshEditPage
 	cancel := NewAction("cancel").Label(translated("filament-panels::resources/pages/edit-record.form.actions.cancel.label")).Color(ColorGray).
 		Visible(canAccessIndex).URL(func(ctx *Context) (string, error) { return r.URL().Build(ctx) })
+	if r.parent != nil {
+		cancel.Visible(canReturn).URL(returnURL)
+	}
 
 	return form.Footer(Start(NewSchema(cancel)))
 }
@@ -82,9 +85,24 @@ func canAccessIndex(ctx *Context) (bool, error) {
 	if index == nil {
 		return false, nil
 	}
-	_, accessible, err := bindPage(ctx, memo.panel, memo.panel.pageRouteName(index), "", "", true)
+	parents, err := parentRouteKeys(ctx, memo.page.resource)
+	if err != nil {
+		return false, err
+	}
+	_, accessible, err := bindPage(ctx, memo.panel, memo.panel.pageRouteName(index), "", parents, "", true)
 
 	return accessible != nil, err
+}
+
+// A nested page returns to its list or, failing that, the parent's pages.
+func canReturn(ctx *Context) (bool, error) {
+	link, err := returnURL(ctx)
+
+	return link != "", err
+}
+
+func returnURL(ctx *Context) (string, error) {
+	return accessibleIndexURL(ctx, memoOf(ctx).page.resource, true)
 }
 
 func (r *Resource[T]) accessibleEditRecord(ctx *Context, name string) (*T, string, error) {
@@ -116,7 +134,11 @@ func (r *Resource[T]) accessibleEditRecord(ctx *Context, name string) (*T, strin
 	if memo.page.editRecord && memo.page.name == name && memo.request.PathValue("record") == key {
 		query = memo.request.URL.RawQuery
 	}
-	bound, page, err := bindPage(ctx, memo.panel, resourceRouteName(memo.panel.id, r.slug, name), key, query, true)
+	parents, err := parentRouteKeys(ctx, r)
+	if err != nil {
+		return nil, "", err
+	}
+	bound, page, err := bindPage(ctx, memo.panel, resourceRouteName(memo.panel.id, r.slug, name), key, parents, query, true)
 	if err != nil || page == nil {
 		return nil, "", err
 	}
@@ -146,17 +168,27 @@ func (r *Resource[T]) refreshEditPage(ctx *Context, response *methodResponse) er
 
 		return nil
 	}
-	target := r.URL()
 	if fresh != nil {
-		target.Page(name).Record(fresh)
-	} else if allowed, err := canAccessIndex(ctx); err != nil {
+		response.ActionSuccess.RedirectURL, err = r.URL().Page(name).Record(fresh).Build(ctx)
+
+		return err
+	}
+	if r.parent != nil {
+		response.ActionSuccess.RedirectURL, err = returnURL(ctx)
+		if err == nil && response.ActionSuccess.RedirectURL == "" {
+			*response = methodResponse{SavedWithoutReload: true}
+		}
+
+		return err
+	}
+	if allowed, err := canAccessIndex(ctx); err != nil {
 		return err
 	} else if !allowed {
 		*response = methodResponse{SavedWithoutReload: true}
 
 		return nil
 	}
-	response.ActionSuccess.RedirectURL, err = target.Build(ctx)
+	response.ActionSuccess.RedirectURL, err = r.URL().Build(ctx)
 
 	return err
 }

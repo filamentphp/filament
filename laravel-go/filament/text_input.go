@@ -90,6 +90,7 @@ type TextInput struct {
 	autocapitalize Prop[string]
 	readOnly       Prop[bool]
 	telRegex       Prop[string]
+	mask           Prop[any] // A pattern string or a *Mask.
 	datalist       Prop[[]string]
 	revealable     Prop[bool]
 	copyable       Prop[bool]
@@ -403,6 +404,63 @@ func (t *TextInput) Validate() error {
 	return nil
 }
 
+// Mask formats the text as the user types: a pattern such as
+// "(999) 999-9999", where `9` takes a digit, `a` a letter and `*` either and
+// other characters are added as the user reaches them, a [*Mask] the frontend
+// registers, a callback returning either (an empty pattern or a nil *Mask for
+// none), or an [Expression] the browser follows that returns a pattern. The
+// server validates what the browser submits as usual, so remove the mask's
+// characters with StripCharacters. A numeric or integer input with a mask
+// holds the text, which the server converts.
+func (t *TextInput) Mask[V string | *Mask | func(ctx *Context) (string, error) | func(ctx *Context) (*Mask, error) | Expression[string]](mask V) *TextInput {
+	switch mask := any(mask).(type) {
+	case *Mask:
+		if mask == nil {
+			panic("filament: Mask takes a pattern or a *Mask, not a nil *Mask")
+		}
+		t.mask = fixed[any](mask)
+	case func(*Context) (string, error):
+		t.mask = maskCallback(mask)
+	case func(*Context) (*Mask, error):
+		t.mask = maskCallback(mask)
+	case Expression[string]:
+		t.mask = Prop[any]{expr: mask.node}
+	default:
+		t.mask = fixed[any](mask)
+	}
+
+	return t
+}
+
+func maskCallback[T string | *Mask](callback func(ctx *Context) (T, error)) Prop[any] {
+	using := NewProp[T](callback).using
+
+	return Prop[any]{using: func(ctx *Context) (any, error) { return using(ctx) }}
+}
+
+// maskOrNull returns a mask as the browser receives it, or nil for an empty
+// pattern or a nil *Mask.
+func maskOrNull(mask any) any {
+	switch mask := mask.(type) {
+	case string:
+		return wire.TextOrNull(mask)
+	case *Mask:
+		if mask != nil {
+			return mask
+		}
+	}
+
+	return nil
+}
+
+// holdsText reports whether a numeric or integer input keeps its text for
+// the server to convert, because it cleans up or masks it. It checks the
+// settings without running callbacks, so a callback or expression that
+// resolves to no mask still holds text, which the browser shows in a text box.
+func (t *TextInput) holdsText() bool {
+	return t.HasStateCleanup() || (t.mask.value != nil && t.mask.value != "") || t.mask.dynamic()
+}
+
 // Datalist suggests values as the user types, such as
 // []string{"BMW", "Ford", "Toyota"}: a list, a callback that works it out
 // from ctx each time the form renders, or an [Expression] the browser follows. The
@@ -420,7 +478,7 @@ func (t *TextInput) Datalist[V []string | func(ctx *Context) ([]string, error) |
 // LocalItemSupport requires a fixed conversion and default for new items.
 func (t *TextInput) LocalItemSupport() LocalItemSupport {
 	if HasCallbacks(t.inputType, t.placeholder, t.lengths.Exact, t.lengths.Max, t.lengths.Min, t.inputMode, t.autocomplete,
-		t.autocapitalize, t.readOnly, t.telRegex, t.datalist, t.revealable, t.copyable, t.copyMessage, t.minValue, t.maxValue, t.step) || t.HasAffixCallbacks() {
+		t.autocapitalize, t.readOnly, t.telRegex, t.mask, t.datalist, t.revealable, t.copyable, t.copyMessage, t.minValue, t.maxValue, t.step) || t.HasAffixCallbacks() {
 		return LocalItemSupport{}
 	}
 	_, fixedType := t.inputType.Value()
@@ -441,7 +499,7 @@ func (t *TextInput) DefaultState(ctx *Context) (any, error) {
 
 // BrowserState converts filled numbers and bools to text, or, for a numeric
 // or integer input, filled text such as "19.99" to a number unless the
-// field needs to clean it first.
+// field cleans up or masks it first.
 func (t *TextInput) BrowserState(ctx *Context, value any) (any, error) {
 	return t.browserValue(ctx, value)
 }
@@ -453,7 +511,7 @@ func (t *TextInput) browserValue(ctx *Context, value any) (any, error) {
 	}
 
 	if inputType.isNumber() {
-		if t.HasStateCleanup() {
+		if t.holdsText() {
 			return value, nil
 		}
 
@@ -549,7 +607,7 @@ func (t *TextInput) ValidateState(ctx *Context, value any, field ResolvedField) 
 }
 
 // Props returns the input's type, placeholder, prefix, suffix, lengths,
-// keyboard and autofill attributes, datalist and whether it's read-only or
+// keyboard and autofill attributes, mask, datalist and whether it's read-only or
 // revealable, which the form resolves for its state.
 func (t *TextInput) Props(ctx *Context, _ ResolvedField) (any, error) {
 	props := map[string]any{
@@ -561,6 +619,7 @@ func (t *TextInput) Props(ctx *Context, _ ResolvedField) (any, error) {
 		"autocomplete":   MapProp(t.autocomplete, wire.TextOrNull),
 		"autocapitalize": MapProp(t.autocapitalize, wire.TextOrNull),
 		"readOnly":       t.readOnly,
+		"mask":           MapProp(t.mask, maskOrNull),
 		"datalist":       MapProp(t.datalist, listOrEmpty),
 		"revealable":     t.revealable,
 		"copyable":       t.copyable,
@@ -592,7 +651,7 @@ func listOrEmpty(values []string) any {
 // validateNumber returns the validation message for the value of a numeric
 // or integer input, or "".
 func (t *TextInput) validateNumber(ctx *Context, value any, field ResolvedField, inputType InputType) (string, error) {
-	if value == nil || value == "" && t.HasStateCleanup() {
+	if value == nil || value == "" && t.holdsText() {
 		return field.RequiredError(nil), nil
 	}
 
@@ -735,7 +794,7 @@ func (t *TextInput) numberValue(value any) (float64, bool) {
 		return float, err == nil
 	case string:
 		text := strings.TrimSpace(value)
-		if !t.HasStateCleanup() || !isDecimal(text) {
+		if !t.holdsText() || !isDecimal(text) {
 			return 0, false
 		}
 		float, err := strconv.ParseFloat(text, 64)

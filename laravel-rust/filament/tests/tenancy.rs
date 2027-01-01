@@ -16,9 +16,13 @@ use filament::actions::{
     Action, ActionFailed, ActionReceipt, ActionReceipts, Approval, ApprovalContext, Approvals,
     BulkAction, CreateAction, DeleteAction, EditAction, ResultContext, StaleRecord, ViewAction,
 };
-use filament::forms::{FileUpload, Form, ModalTableSelect, Repeater, Select, TextInput};
+use filament::forms::{
+    CheckboxList, FileUpload, Form, ModalTableSelect, Repeater, Select, TextInput,
+};
 use filament::history::Tracking;
 use filament::infolists::TextEntry;
+use filament::navigation::NavigationItem;
+use filament::pages::SubNavigationPosition;
 use filament::pages::tenancy::{EditTenantProfile, RegisterTenant};
 use filament::persistence::{ModelPersistence, Operation};
 use filament::query_builder::{Operator, TextConstraint};
@@ -29,11 +33,12 @@ use filament::resources::pages::{
 };
 use filament::resources::relation_managers::{RelationGroup, RelationManager};
 use filament::resources::{Attribute, Record, RecordList, Resource};
-use filament::schemas::{Component, Method, Modal, Section, Text, Timeline};
+use filament::schemas::{Component, Method, Modal, Section, Stat, Text, Timeline};
 use filament::tables::{CheckboxColumn, PaginationMode, Table, TextColumn};
 use filament::testing::{acting_as, page};
 use filament::{
-    Breadcrumb, Context, HasTenants, History, Page, Panel, Realtime, Schema, Subject, Upload,
+    Breadcrumb, Context, HasTenants, Heroicon, History, Page, Panel, Realtime, Schema, Subject,
+    Upload,
 };
 use laravel::auth::Access;
 use laravel::cache::{self, MemoryStore};
@@ -43,7 +48,8 @@ use laravel::hash::PasswordHash;
 use laravel::http::client::Attachment;
 use laravel::http::{Next, Request, Response, middleware};
 use laravel::model::{
-    BelongsTo, Draft, HasMany, HasOne, Hooks, Model, ModelList, Relation, create, model, update,
+    BelongsTo, BelongsToMany, Draft, HasMany, HasOne, Hooks, Model, ModelList, Relation, create,
+    model, update,
 };
 use laravel::testing::prelude::*;
 use laravel::{OrAbort, auth, broadcast, storage};
@@ -2081,6 +2087,217 @@ async fn record_pages_bind_the_scoped_record_and_another_edit_page_saves_only_it
         .await
         .assert_not_found();
     Ok(())
+}
+
+#[laravel::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "the shared case checks the sub-navigation of each record against the same pages"
+)]
+async fn a_record_sub_navigation_links_the_record_s_accessible_pages_on_each_request()
+-> laravel::Result<()> {
+    let case: Value = serde_json::from_str(include_str!(
+        "../../../conformance/record-sub-navigation.json"
+    ))?;
+    let locked = case["locked"].as_str().unwrap().to_owned();
+    let solo = case["solo"].as_str().unwrap().to_owned();
+    let hidden = {
+        let (locked, solo) = (locked.clone(), solo.clone());
+        move |context: Context| {
+            let (locked, solo) = (locked.clone(), solo.clone());
+            async move {
+                let project = context.subject::<Project>()?.or_abort(404)?;
+                Ok(Access::from(project.name != locked && project.name != solo))
+            }
+        }
+    };
+    let projects = Resource::<_, User>::new(Project::query)
+        .record_title_attribute(Project::name)
+        .form([
+            TextInput::new(Project::name),
+            TextInput::new(Project::owner),
+        ])
+        .pages([
+            (
+                "index",
+                ListRecords::route("/").content([Text::new("Projects")]),
+            ),
+            (
+                "view",
+                ViewRecord::route("/{record}").content([Text::new("Overview")]),
+            ),
+            (
+                "edit",
+                EditRecord::route("/{record}/edit").register_navigation({
+                    let solo = solo.clone();
+                    move |context: Context| {
+                        let solo = solo.clone();
+                        async move { Ok(context.subject::<Project>()?.or_abort(404)?.name != solo) }
+                    }
+                }),
+            ),
+            (
+                "contact",
+                EditRecord::route("/{record}/edit/contact")
+                    .form([TextInput::new(Project::owner)])
+                    .navigation_label("Contact")
+                    .navigation_icon(Heroicon::OutlinedPhone)
+                    .navigation_sort(1)
+                    .sub_navigation_position(SubNavigationPosition::Top)
+                    .authorize_access(hidden.clone()),
+            ),
+            (
+                "statement",
+                RecordPage::route("/{record}/statement")
+                    .navigation_badge(|context: Context| async move {
+                        let project = context.subject::<Project>()?.or_abort(404)?;
+                        Ok(project.owner.clone().unwrap_or_default())
+                    })
+                    .authorize_access(hidden),
+            ),
+        ])
+        .record_sub_navigation({
+            let solo = solo.clone();
+            move |context: Context| {
+                let solo = solo.clone();
+                async move {
+                    let project = context.subject::<Project>()?.or_abort(404)?;
+                    if project.name == solo {
+                        return Ok(vec![
+                            "view".into(),
+                            "edit".into(),
+                            "statement".into(),
+                            "contact".into(),
+                        ]);
+                    }
+                    Ok(vec![
+                        "view".into(),
+                        "edit".into(),
+                        "statement".into(),
+                        NavigationItem::new("Website")
+                            .url(format!(
+                                "https://example.com/{}",
+                                project.name.to_lowercase()
+                            ))
+                            .into(),
+                        "contact".into(),
+                    ])
+                }
+            }
+        })
+        .sub_navigation_position(SubNavigationPosition::End);
+    let app = app([panel().resources([projects]).pages([])]);
+    app.scope(seed_projects).await?;
+    let rename = async |name: &str| {
+        app.scope(async || Project::find_or_fail(11).await?.update().name(name).await)
+            .await
+    };
+    app.scope(async || {
+        Project::find_or_fail(11)
+            .await?
+            .update()
+            .name(case["original"]["name"].as_str().unwrap())
+            .owner(case["original"]["owner"].as_str().map(str::to_owned))
+            .await
+    })
+    .await?;
+    let items = |items: Option<&Value>| items.and_then(Value::as_array).cloned().unwrap();
+    let field = |items: &[Value], name: &str| {
+        items
+            .iter()
+            .map(|item| item[name].clone())
+            .collect::<Vec<_>>()
+    };
+
+    let view_path = case["view"].as_str().unwrap();
+    let view = app
+        .get(view_path)
+        .acting_as(&member())
+        .await
+        .assert_ok()
+        .assert_inertia();
+    view.equals("page.subNavigationPosition", &case["viewPosition"]);
+    assert_eq!(
+        view.prop("page.subNavigation")
+            .and_then(Value::as_array)
+            .map(Vec::len),
+        Some(1)
+    );
+    let entries = items(view.prop("page.subNavigation.0.items"));
+    let shown = entries
+        .iter()
+        .map(|item| {
+            let mut item = item.as_object().unwrap().clone();
+            item.retain(|key, _| ["label", "url", "icon", "badge"].contains(&key.as_str()));
+            Value::Object(item)
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(Value::Array(shown), case["entries"]);
+    assert_eq!(
+        field(&entries, "active"),
+        [true, false, false, false, false]
+    );
+
+    let contact = app
+        .get(case["contact"].as_str().unwrap())
+        .acting_as(&member())
+        .await
+        .assert_ok()
+        .assert_inertia();
+    contact.equals("page.subNavigationPosition", &case["contactPosition"]);
+    assert_eq!(
+        field(&items(contact.prop("page.subNavigation.0.items")), "active"),
+        [false, false, false, false, true]
+    );
+
+    rename(&locked).await?;
+    let view = app
+        .get(view_path)
+        .acting_as(&member())
+        .await
+        .assert_ok()
+        .assert_inertia();
+    assert_eq!(
+        Value::Array(field(
+            &items(view.prop("page.subNavigation.0.items")),
+            "label"
+        )),
+        case["lockedLabels"]
+    );
+
+    rename(&solo).await?;
+    app.get(view_path)
+        .acting_as(&member())
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .missing("page.subNavigation")
+        .missing("page.subNavigationPosition");
+    Ok(())
+}
+
+#[test]
+fn a_record_sub_navigation_rejects_a_page_that_is_not_a_record_page_at_registration() {
+    for name in ["index", "missing"] {
+        let projects = Resource::<_, User>::new(Project::query)
+            .pages([
+                (
+                    "index",
+                    ListRecords::route("/").content([Text::new("Projects")]),
+                ),
+                ("view", ViewRecord::route("/{record}")),
+            ])
+            .record_sub_navigation(["view", name]);
+        let error = catch_unwind(AssertUnwindSafe(|| drop(panel().resources([projects]))))
+            .expect_err("registration fails");
+        let message = error.downcast_ref::<String>().cloned().unwrap_or_default();
+        assert!(
+            message.starts_with(&format!(
+                "record sub-navigation page [{name}] on resource ["
+            )) && message.ends_with("] must be a record page"),
+            "{message}"
+        );
+    }
 }
 
 #[laravel::test]
@@ -4492,6 +4709,109 @@ async fn automatic_option_forms_create_in_the_current_tenant_and_reject_other_te
     .await;
 }
 
+#[model(table = "projects")]
+struct SponsoredProject {
+    id: u64,
+    name: String,
+    #[belongs_to_many(
+        table = "organization_project",
+        foreign_join_key = "project_id",
+        related_join_key = "organization_id"
+    )]
+    organizations: BelongsToMany<Organization>,
+}
+
+#[model(table = "organization_project")]
+struct OrganizationLink {
+    id: u64,
+    project_id: u64,
+    organization_id: u64,
+}
+
+#[laravel::test]
+async fn relationship_checkbox_list_options_and_submissions_stay_in_the_current_tenant() {
+    let modified = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&modified);
+    let page = move || {
+        let counter = Arc::clone(&counter);
+        let organizations = CheckboxList::new("organizations")
+            .relationship(SponsoredProject::organizations, Organization::slug)
+            // A replacement query is scoped to the tenant too.
+            .relationship_modify_query_using(move |_, _: Builder<Organization>| {
+                counter.fetch_add(1, Ordering::Relaxed);
+                async { Ok(Organization::query()) }
+            })
+            .authorize_option_using(|_, _: Organization| async { Ok(true) });
+        Page::new("projects").content([Form::new("form")
+            .subject(Subject::of::<SponsoredProject>())
+            .persistence(
+                ModelPersistence::<SponsoredProject>::new()
+                    .authorize_using(|_, _| async { Ok(()) }),
+            )
+            .schema((TextInput::new(SponsoredProject::name), organizations))])
+    };
+    let app = app([
+        panel()
+            .scope_model_to_tenant::<Organization>()
+            .pages([page()]),
+        Panel::new("shared")
+            .can_access_panel::<User>(true)
+            .tenant::<Organization>()
+            .pages([page()]),
+    ]);
+    let cases = app.scope(seed).await.unwrap();
+    for (tenant, slug, other) in [(1, "north", "2"), (2, "south", "1")] {
+        modified.store(0, Ordering::Relaxed);
+        let path = format!("/app/{slug}/projects");
+        app.get(&path)
+            .acting_as(&member())
+            .await
+            .assert_inertia()
+            .equals(
+                "page.schema.0.schema.1.props.options",
+                json!([{"value": tenant.to_string(), "label": slug}]),
+            );
+        assert!(modified.load(Ordering::Relaxed) > 0);
+
+        let url = methods_url(&app, &path).await;
+        let submit = |organization: &str| {
+            common::call(
+                "form",
+                "submit",
+                json!({}),
+                json!({"name": format!("Pier {tenant}"), "organizations": [organization]}),
+            )
+        };
+        app.post(&url)
+            .acting_as(&member())
+            .json(submit(other))
+            .await
+            .assert_errors(&["organizations"]);
+        app.post(&url)
+            .acting_as(&member())
+            .json(submit(&tenant.to_string()))
+            .await
+            .assert_submitted();
+    }
+
+    app.scope(async || {
+        let links = OrganizationLink::query()
+            .order_by(OrganizationLink::project_id.asc())
+            .pluck(OrganizationLink::organization_id)
+            .await
+            .unwrap();
+        assert_eq!(links, [1, 2]);
+    })
+    .await;
+    let response = app.get("/shared/1/projects").acting_as(&member()).await;
+    let page = response.assert_inertia();
+    let options = page.prop("page.schema.0.schema.1.props.options").unwrap();
+    assert_eq!(
+        options.as_array().unwrap().len(),
+        cases["organizations"].as_array().unwrap().len()
+    );
+}
+
 #[laravel::test]
 async fn eager_loading_keeps_each_parents_projects_scoped_to_the_current_sponsor() {
     let page = || {
@@ -5523,7 +5843,7 @@ async fn scopes_resource_tables_to_the_current_tenant_unless_the_resource_opts_o
         .slug("catalogue")
         .scope_to_tenant(false)
         .table(table);
-    let page = Page::new("projects").content([
+    let page = Page::new("projects").content(vec![
         projects.get_table(),
         sponsored.get_table(),
         shared.get_table(),
@@ -7558,4 +7878,72 @@ async fn carries_the_tenant_into_every_agent_tool_call_without_pages() {
         "{}",
         response.text()
     );
+}
+
+#[laravel::test]
+async fn the_page_table_counts_only_the_tenants_records_and_the_shared_catalogue_counts_every_record()
+-> laravel::Result<()> {
+    let projects = Resource::<_, User>::new(Project::query)
+        .table(|table| table.columns([TextColumn::new(Project::sponsor_id)]));
+    let catalogue = Resource::<_, User>::new(Project::query)
+        .slug("catalogue")
+        .scope_to_tenant(false)
+        .table(|table| table.columns([TextColumn::new(Project::sponsor_id)]));
+    let work = Page::new("work").content((
+        Stat::new("Owned", |context: Context| async move {
+            context
+                .page_table_query_for::<Project>("projects")
+                .await?
+                .count()
+                .await
+        }),
+        Stat::new("Shared", |context: Context| async move {
+            context
+                .page_table_query_for::<Project>("catalogue")
+                .await?
+                .count()
+                .await
+        }),
+        projects.get_table(),
+        catalogue.get_table(),
+    ));
+    let app = app([panel().resources([projects, catalogue]).pages([work])]);
+    let cases = app.scope(seed_projects).await?;
+    for visit in cases["pageTables"].as_array().unwrap() {
+        let path = visit["path"].as_str().unwrap();
+        let page = app
+            .get(path)
+            .acting_as(&member())
+            .header("X-Inertia", "true")
+            .await
+            .assert_ok()
+            .json()["props"]["page"]
+            .take();
+        let values: Value = page["schema"].as_array().unwrap()[..2]
+            .iter()
+            .map(|node| node["props"]["value"].clone())
+            .collect();
+        assert_eq!(values, visit["values"], "{path}");
+
+        let refreshed = app
+            .post(page["methodsUrl"].as_str().unwrap())
+            .acting_as(&member())
+            .json(json!({
+                "component": "owned::stat",
+                "method": "filament:refresh",
+                "arguments": {"components": ["owned::stat", "shared::stat"]},
+                "pageTables": {"projects": {}, "catalogue": {}},
+            }))
+            .await
+            .assert_ok()
+            .json();
+        let values: Value = refreshed["result"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|result| result["result"]["props"]["value"].clone())
+            .collect();
+        assert_eq!(values, visit["values"], "{path}");
+    }
+    Ok(())
 }

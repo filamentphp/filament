@@ -146,7 +146,7 @@ class ActionApi
     public function prepare(Schema | Closure | null $schema, bool $isRetryable): void
     {
         if (($this->resultSchema !== null) && ($isRetryable || ($this->resultUsing === null))) {
-            throw new LogicException('Use `resultSchema()` to describe `resultUsing()` on an action that isn\'t retryable.');
+            throw new LogicException("Use `resultSchema()` to describe `resultUsing()` on an action that isn't retryable.");
         }
 
         if ($this->inputUsing !== null) {
@@ -195,6 +195,11 @@ class ActionApi
             }
 
             $mapped[$this->input[$name]] = $value;
+        }
+
+        // Reject forbidden pivot input before the form drops hidden fields.
+        if ($action instanceof AttachAction && $record instanceof Model) {
+            $action->getWritablePivotAttributes($record, $mapped);
         }
 
         $values = [];

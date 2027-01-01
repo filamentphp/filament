@@ -198,7 +198,7 @@ pub(crate) struct ListSummary<A> {
 #[cfg(feature = "database")]
 pub(crate) enum GroupWindow {
     /// The groups of the rows on this page.
-    Page(Condition),
+    Page(Box<Condition>),
     /// The groups from `skip` to `skip + take`, in the order of their keys.
     Ordered {
         direction: Direction,
@@ -563,7 +563,7 @@ impl<M: Model, A> ListSummaries<'_, M, A> {
         let driver = outer.driver()?;
         let (_, grouped, group_key) = source.expressions(Self::group_field(), driver);
         if let GroupWindow::Page(page) = &window {
-            outer = self.restrict_to(outer, &grouped, page.clone());
+            outer = self.restrict_to(outer, &grouped, page);
         }
         let (mut selections, separate) = self.selects(which, false);
         selections.push(group_key.clone().alias("filament_group_key"));
@@ -615,7 +615,7 @@ impl<M: Model, A> ListSummaries<'_, M, A> {
             // Separate summaries only need the groups in the window, each found through one
             // of its records.
             let records: Vec<_> = groups.iter().map(|group| group.record.clone()).collect();
-            outer = self.restrict_to(outer, &grouped, group_records::<M>(driver, &records));
+            outer = self.restrict_to(outer, &grouped, &group_records::<M>(driver, &records));
         }
 
         for &index in &separate {
@@ -692,7 +692,7 @@ impl<M: Model, A> ListSummaries<'_, M, A> {
 
     /// Keeps the groups of the records `records` matches, with a semi-join on their group
     /// values.
-    fn restrict_to(&self, outer: Builder<M>, grouped: &Expr, records: Condition) -> Builder<M> {
+    fn restrict_to(&self, outer: Builder<M>, grouped: &Expr, records: &Condition) -> Builder<M> {
         // Inside each subquery, the derived table's name refers to the page's rows.
         let page = || Self::outer(self.rows.clone().filter(records.clone())).untyped();
         let values = page().select([grouped.clone()]);
@@ -1205,7 +1205,7 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
                 "page" => keyed(summaries.page(&which, query.summary_page(&page)).await?),
                 _ => {
                     let id = summaries.group().map_or("", Group::identifier);
-                    let window = GroupWindow::Page(query.summary_page(&page));
+                    let window = GroupWindow::Page(Box::new(query.summary_page(&page)));
                     let (mut calculated, _) = summaries.groups(&which, window).await?;
                     let mut groups = Vec::new();
                     // The groups on the page, in the order they appear.

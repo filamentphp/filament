@@ -415,6 +415,7 @@ impl<M: Model + Serialize, A: Authenticatable + Model> Approvals<M, A> {
                 .title(error.to_string())
                 .danger()
                 .send(context.request())
+                .await
                 .map(|()| None),
             Err(error) => Err(error),
         }
@@ -505,15 +506,10 @@ impl<M: Model + Serialize, A: Authenticatable + Model> Approvals<M, A> {
                     &[("action", action_label.clone())],
                 )
             } else if let Some(record) = record {
+                let target = self.resource.get_record_title(user, record).await?;
                 localization::replace(
                     "filament-actions::approval.inbox.title",
-                    &[
-                        ("action", action_label.clone()),
-                        (
-                            "target",
-                            self.resource.get_record_title(user, record).await?,
-                        ),
-                    ],
+                    &[("action", action_label.clone()), ("target", target)],
                 )
             } else {
                 localization::replace(
@@ -535,14 +531,16 @@ impl<M: Model + Serialize, A: Authenticatable + Model> Approvals<M, A> {
                 .into_iter()
                 .collect();
             let original = snapshot.original.clone().unwrap_or_default();
-            entries.extend(review
-                .visible_input(user, snapshot, &records)
-                .await?
-                .into_iter()
-                .map(|(name, value)| {
-                    let (label, before) = (labels.get(&name).cloned(), original.get(&name));
-                    input_entry(name, label, before, &value)
-                }));
+            entries.extend(
+                review
+                    .visible_input(user, snapshot, &records)
+                    .await?
+                    .into_iter()
+                    .map(|(name, value)| {
+                        let (label, before) = (labels.get(&name).cloned(), original.get(&name));
+                        input_entry(name, label, before, &value)
+                    }),
+            );
 
             let mut actions = if can_decide {
                 let requester = (required.participant_name)(context, &row.requester)
@@ -709,7 +707,12 @@ impl<M: Model + Serialize, A: Authenticatable + Model> Approvals<M, A> {
 }
 
 // An input the request would run with, showing a reviewer-applied change as before → after.
-fn input_entry(name: String, label: Option<String>, original: Option<&Value>, value: &Value) -> Component {
+fn input_entry(
+    name: String,
+    label: Option<String>,
+    original: Option<&Value>,
+    value: &Value,
+) -> Component {
     let state = match original {
         // Isolate each value so the arrow follows the page's direction, as the timeline's
         // `<bdi>` does.

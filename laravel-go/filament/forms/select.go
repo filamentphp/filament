@@ -74,6 +74,7 @@ type Select struct {
 
 type selectField[Self filament.Field] struct {
 	filament.FieldBase[Self]
+	relationshipField[Self]
 	self Self
 
 	// stateName is the name NewSelect took, which reads the select's value
@@ -88,7 +89,6 @@ type selectField[Self filament.Field] struct {
 	hasMultiple    bool
 	searchable     filament.Prop[bool]
 	hasSearchable  bool
-	relationship   relationshipOptions
 	options        filament.Prop[[]SelectOption]
 	search         func(ctx *filament.Context, search *string) ([]SelectOption, error)
 	optionsPage    func(ctx *filament.Context, search *string, page, perPage int) (SelectOptionPage, error)
@@ -132,7 +132,7 @@ func NewSelect(name string) *Select {
 }
 
 func (s *selectField[Self]) init(self Self, name, kind string) {
-	*s = selectField[Self]{FieldBase: filament.NewFieldBase(self, kind, name), self: self, stateName: name}
+	*s = selectField[Self]{FieldBase: filament.NewFieldBase(self, kind, name), relationshipField: relationshipField[Self]{self: self}, self: self, stateName: name}
 	fields.DescribeInputUsing(self, s.jsonSchema, s.requiresValue, func() bool { return s.defaultFills })
 	fields.InspectSettingsUsing(self, func() map[string]any { return map[string]any{"multiple": s.multiple} })
 }
@@ -153,6 +153,36 @@ func NewSelectFromAttribute(attributeCase filament.HasAttribute) *Select {
 	}
 
 	return field
+}
+
+// NewSelectFromPivotAttribute returns a select for a value on the link to the
+// parent record, named pivot.{name}, with its attribute's label, rules and
+// options, as [filament.FromPivotAttribute] describes. The attribute must set
+// its options with [filament.Attribute.Options].
+func NewSelectFromPivotAttribute(attributeCase filament.HasAttribute) *Select {
+	field := filament.FromPivotAttribute(attributeCase, NewSelect)
+	switch options := pivotOptions(attributeCase).(type) {
+	case []SelectOption:
+		field.Options(options)
+	case func(*filament.Context) ([]SelectOption, error):
+		field.Options(options)
+	case filament.Expression[[]SelectOption]:
+		field.Options(options)
+	}
+
+	return field
+}
+
+// The form's subject is the related record, so a pivot field can't infer
+// options from a field of the join model.
+func pivotOptions(attributeCase filament.HasAttribute) any {
+	attribute := attributeCase.Attribute()
+	options := fields.PivotOptions(attribute)
+	if options == nil {
+		panic(fmt.Sprintf("filament: define the options of pivot attribute %q on the attribute", attribute.Name()))
+	}
+
+	return options
 }
 
 // Options sets the options: a list, a callback that loads them from

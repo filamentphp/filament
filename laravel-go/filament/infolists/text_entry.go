@@ -2,19 +2,15 @@
 package infolists
 
 import (
-	"cmp"
 	"fmt"
 	"slices"
 	"time"
 
-	"go.laravel.com/str"
-
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/forms"
-	"github.com/filamentphp/filament-laravel-go/internal/dates"
 	"github.com/filamentphp/filament-laravel-go/internal/enums"
-	"github.com/filamentphp/filament-laravel-go/internal/numbers"
 	"github.com/filamentphp/filament-laravel-go/internal/slots"
+	"github.com/filamentphp/filament-laravel-go/internal/text"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
 
@@ -23,50 +19,27 @@ import (
 // state itself and can follow a state expression.
 type TextEntry struct {
 	styledListEntry[*TextEntry]
-	copyableListEntry[*TextEntry]
+	text.Formatting[*TextEntry]
 
-	formatState           func(ctx *filament.Context, state any) (any, error)
-	timezone              filament.Prop[string]
-	dateFormats           dates.Formats
-	tooltipDateFormats    dates.Formats
-	numeric               numbers.Numeric[*filament.Context]
-	money                 numbers.Money[*filament.Context]
-	characterLimit        filament.Prop[int]
-	characterLimitEnd     filament.Prop[string]
-	wordLimit             filament.Prop[int]
-	wordLimitEnd          filament.Prop[string]
-	prefix                filament.Prop[string]
-	suffix                filament.Prop[string]
-	html                  filament.Prop[bool]
-	richContent           *forms.RichContent
-	markdown              filament.Prop[bool]
-	prose                 filament.Prop[bool]
-	iconColor             filament.Prop[filament.Color]
-	iconPosition          filament.Prop[filament.IconPosition]
-	badge                 filament.Prop[bool]
-	size                  filament.Prop[filament.TextSize]
-	weight                filament.Prop[filament.FontWeight]
-	fontFamily            filament.Prop[filament.FontFamily]
-	lineClamp             filament.Prop[int]
-	bulleted              filament.Prop[bool]
-	listLimit             filament.Prop[int]
-	expandableLimitedList filament.Prop[bool]
+	formatting  *text.Settings
+	richContent *forms.RichContent
+	prose       filament.Prop[bool]
 }
 
 var _ filament.EntryStateNormalizer = (*TextEntry)(nil)
 
-// Only a formatter or the rich content renderer opts into HTML. Raw entry state is literal text.
-type formattedHTML struct{ filament.HTMLString }
-
 // NewTextEntry returns a text entry whose name supplies the default label and lookup path.
 func NewTextEntry(name string) *TextEntry {
-	entry := &TextEntry{
-		iconPosition:      filament.NewProp[filament.IconPosition](filament.IconPositionBefore),
-		characterLimitEnd: filament.NewProp[string]("..."),
-		wordLimitEnd:      filament.NewProp[string]("..."),
-	}
+	entry := &TextEntry{}
 	entry.listEntry = newListEntry(entry, name)
-	entry.copyableListEntry = copyableListEntry[*TextEntry]{owner: entry}
+	entry.Formatting, entry.formatting = text.New(entry, text.Options{
+		Component: fmt.Sprintf("text entry %q", name),
+		Kind:      "text entry",
+		// The browser follows the expressions of a value it displays itself.
+		FollowsExpressions: true,
+		State:              (*filament.Context).EntryState,
+		Tooltip:            func(tooltip func(ctx *filament.Context) (string, error)) { entry.Tooltip(tooltip) },
+	})
 
 	return entry
 }
@@ -84,267 +57,14 @@ func (e *TextEntry) FormatStateUsing[T filament.SelectOptionKey](format func(ctx
 	if format == nil {
 		return e.WithoutFormatStateUsing()
 	}
-	e.formatState = func(ctx *filament.Context, state any) (any, error) {
-		result, err := format(ctx, state)
-		if html, ok := any(result).(filament.HTMLString); ok {
-			return formattedHTML{html}, err
-		}
-
-		return result, err
-	}
+	e.formatting.FormatStateUsing(func(ctx *filament.Context, state any) (any, error) { return format(ctx, state) })
 
 	return e
 }
 
 // WithoutFormatStateUsing removes the current format, including a date or number format.
 func (e *TextEntry) WithoutFormatStateUsing() *TextEntry {
-	e.formatState = nil
-
-	return e
-}
-
-// Date formats a time, a `2006-01-02 15:04:05`, date-only or RFC 3339 text,
-// or a Unix timestamp in the entry's [TextEntry.Timezone], by default with
-// the layout `Jan 2, 2006`. Other values stay unchanged.
-func (e *TextEntry) Date() *TextEntry {
-	e.formatState = e.dateFormatter(&e.dateFormats, dates.Date)
-
-	return e
-}
-
-// DateFormat sets the Go layout for [TextEntry.Date].
-func (e *TextEntry) DateFormat[V string | func(ctx *filament.Context) (string, error)](layout V) *TextEntry {
-	e.dateFormats.Date = filament.NewProp[string](layout)
-
-	return e
-}
-
-// DateTime formats a date like [TextEntry.Date], by default with the layout `Jan 2, 2006 15:04:05`.
-func (e *TextEntry) DateTime() *TextEntry {
-	e.formatState = e.dateFormatter(&e.dateFormats, dates.DateTime)
-
-	return e
-}
-
-// DateTimeFormat sets the Go layout for [TextEntry.DateTime].
-func (e *TextEntry) DateTimeFormat[V string | func(ctx *filament.Context) (string, error)](layout V) *TextEntry {
-	e.dateFormats.DateTime = filament.NewProp[string](layout)
-
-	return e
-}
-
-// Time formats a date like [TextEntry.Date], by default with the layout `15:04:05`.
-func (e *TextEntry) Time() *TextEntry {
-	e.formatState = e.dateFormatter(&e.dateFormats, dates.Time)
-
-	return e
-}
-
-// TimeFormat sets the Go layout for [TextEntry.Time].
-func (e *TextEntry) TimeFormat[V string | func(ctx *filament.Context) (string, error)](layout V) *TextEntry {
-	e.dateFormats.Time = filament.NewProp[string](layout)
-
-	return e
-}
-
-// Since describes a date relative to now, such as `2 days ago`.
-func (e *TextEntry) Since() *TextEntry {
-	e.formatState = e.dateFormatter(&e.dateFormats, dates.Since)
-
-	return e
-}
-
-// DateTooltip sets the tooltip to the date, formatted like [TextEntry.Date].
-func (e *TextEntry) DateTooltip() *TextEntry {
-	return e.dateTooltip(dates.Date)
-}
-
-// DateTooltipFormat sets the Go layout for [TextEntry.DateTooltip].
-func (e *TextEntry) DateTooltipFormat[V string | func(ctx *filament.Context) (string, error)](layout V) *TextEntry {
-	e.tooltipDateFormats.Date = filament.NewProp[string](layout)
-
-	return e
-}
-
-// DateTimeTooltip sets the tooltip to the date, formatted like [TextEntry.DateTime].
-func (e *TextEntry) DateTimeTooltip() *TextEntry {
-	return e.dateTooltip(dates.DateTime)
-}
-
-// DateTimeTooltipFormat sets the Go layout for [TextEntry.DateTimeTooltip].
-func (e *TextEntry) DateTimeTooltipFormat[V string | func(ctx *filament.Context) (string, error)](layout V) *TextEntry {
-	e.tooltipDateFormats.DateTime = filament.NewProp[string](layout)
-
-	return e
-}
-
-// TimeTooltip sets the tooltip to the date, formatted like [TextEntry.Time].
-func (e *TextEntry) TimeTooltip() *TextEntry {
-	return e.dateTooltip(dates.Time)
-}
-
-// TimeTooltipFormat sets the Go layout for [TextEntry.TimeTooltip].
-func (e *TextEntry) TimeTooltipFormat[V string | func(ctx *filament.Context) (string, error)](layout V) *TextEntry {
-	e.tooltipDateFormats.Time = filament.NewProp[string](layout)
-
-	return e
-}
-
-// SinceTooltip sets the tooltip to the date relative to now, like [TextEntry.Since].
-func (e *TextEntry) SinceTooltip() *TextEntry {
-	return e.dateTooltip(dates.Since)
-}
-
-// Timezone sets the IANA time zone that dates and date tooltips display in, UTC by default.
-func (e *TextEntry) Timezone[V string | func(ctx *filament.Context) (string, error)](timezone V) *TextEntry {
-	e.timezone = filament.NewProp[string](timezone)
-
-	return e
-}
-
-// Numeric formats a number, or numeric text, in English with commas between
-// thousands and up to three decimal places. Other values stay unchanged.
-func (e *TextEntry) Numeric() *TextEntry {
-	e.formatState = func(ctx *filament.Context, state any) (any, error) { return e.numeric.Format(ctx, state) }
-
-	return e
-}
-
-// NumericDecimalPlaces shows exactly this many decimal places in [TextEntry.Numeric].
-func (e *TextEntry) NumericDecimalPlaces[V int | func(ctx *filament.Context) (int, error)](places V) *TextEntry {
-	e.numeric.DecimalPlaces = filament.NewProp[int](places)
-
-	return e
-}
-
-// NumericLocale sets the locale for [TextEntry.Numeric] unless custom separators are set.
-func (e *TextEntry) NumericLocale[V string | func(ctx *filament.Context) (string, error)](locale V) *TextEntry {
-	e.numeric.Locale = filament.NewProp[string](locale)
-
-	return e
-}
-
-// WithoutNumericLocale restores English number formatting.
-func (e *TextEntry) WithoutNumericLocale() *TextEntry {
-	return e.NumericLocale("")
-}
-
-// NumericDecimalSeparator replaces the decimal point in [TextEntry.Numeric].
-func (e *TextEntry) NumericDecimalSeparator[V string | func(ctx *filament.Context) (string, error)](separator V) *TextEntry {
-	e.numeric.DecimalSeparator = filament.NewProp[string](separator)
-
-	return e
-}
-
-// WithoutNumericDecimalSeparator clears the custom decimal separator.
-func (e *TextEntry) WithoutNumericDecimalSeparator() *TextEntry {
-	e.numeric.DecimalSeparator = nil
-
-	return e
-}
-
-// NumericThousandsSeparator replaces the comma between thousands in
-// [TextEntry.Numeric]. Empty text removes it.
-func (e *TextEntry) NumericThousandsSeparator[V string | func(ctx *filament.Context) (string, error)](separator V) *TextEntry {
-	e.numeric.ThousandsSeparator = filament.NewProp[string](separator)
-
-	return e
-}
-
-// WithoutNumericThousandsSeparator clears the custom thousands separator.
-func (e *TextEntry) WithoutNumericThousandsSeparator() *TextEntry {
-	e.numeric.ThousandsSeparator = nil
-
-	return e
-}
-
-// NumericMaxDecimalPlaces shows up to this many decimal places in
-// [TextEntry.Numeric], without trailing zeros. It takes precedence over
-// [TextEntry.NumericDecimalPlaces].
-func (e *TextEntry) NumericMaxDecimalPlaces[V int | func(ctx *filament.Context) (int, error)](places V) *TextEntry {
-	e.numeric.MaxDecimalPlaces = filament.NewProp[int](places)
-
-	return e
-}
-
-// Money formats a number as an amount of the ISO 4217 currency, USD when
-// empty, in English with the currency's decimal places. Other values stay
-// unchanged.
-func (e *TextEntry) Money[V string | func(ctx *filament.Context) (string, error)](currency V) *TextEntry {
-	e.money.Currency = filament.NewProp[string](currency)
-	e.formatState = func(ctx *filament.Context, state any) (any, error) { return e.money.Format(ctx, state) }
-
-	return e
-}
-
-// MoneyDivideBy divides an amount before [TextEntry.Money] formats it, such
-// as by 100 for cents. Zero leaves it unchanged.
-func (e *TextEntry) MoneyDivideBy[V int | func(ctx *filament.Context) (int, error)](divisor V) *TextEntry {
-	e.money.DivideBy = filament.NewProp[int](divisor)
-
-	return e
-}
-
-// MoneyLocale sets the locale for [TextEntry.Money].
-func (e *TextEntry) MoneyLocale[V string | func(ctx *filament.Context) (string, error)](locale V) *TextEntry {
-	e.money.Locale = filament.NewProp[string](locale)
-
-	return e
-}
-
-// WithoutMoneyLocale restores English money formatting.
-func (e *TextEntry) WithoutMoneyLocale() *TextEntry {
-	return e.MoneyLocale("")
-}
-
-// MoneyDecimalPlaces shows this many decimal places in [TextEntry.Money]
-// instead of the currency's.
-func (e *TextEntry) MoneyDecimalPlaces[V int | func(ctx *filament.Context) (int, error)](places V) *TextEntry {
-	e.money.DecimalPlaces = filament.NewProp[int](places)
-
-	return e
-}
-
-// Limit shortens each value to length characters, adding [TextEntry.LimitEnd]
-// when it removes any. Zero removes the limit. HTML and Markdown are never shortened.
-func (e *TextEntry) Limit[V int | func(ctx *filament.Context) (int, error)](length V) *TextEntry {
-	e.characterLimit = filament.NewProp[int](length)
-
-	return e
-}
-
-// LimitEnd sets the text [TextEntry.Limit] adds, `...` by default.
-func (e *TextEntry) LimitEnd[V string | func(ctx *filament.Context) (string, error)](end V) *TextEntry {
-	e.characterLimitEnd = filament.NewProp[string](end)
-
-	return e
-}
-
-// Words shortens each value to count words, adding [TextEntry.WordsEnd] when
-// it removes any. Zero removes the limit. HTML and Markdown are never shortened.
-func (e *TextEntry) Words[V int | func(ctx *filament.Context) (int, error)](count V) *TextEntry {
-	e.wordLimit = filament.NewProp[int](count)
-
-	return e
-}
-
-// WordsEnd sets the text [TextEntry.Words] adds, `...` by default.
-func (e *TextEntry) WordsEnd[V string | func(ctx *filament.Context) (string, error)](end V) *TextEntry {
-	e.wordLimitEnd = filament.NewProp[string](end)
-
-	return e
-}
-
-// Prefix sets text shown before each value. The callback runs for each value.
-func (e *TextEntry) Prefix[V string | func(ctx *filament.Context) (string, error)](prefix V) *TextEntry {
-	e.prefix = filament.NewProp[string](prefix)
-
-	return e
-}
-
-// Suffix sets text shown after each value. The callback runs for each value.
-func (e *TextEntry) Suffix[V string | func(ctx *filament.Context) (string, error)](suffix V) *TextEntry {
-	e.suffix = filament.NewProp[string](suffix)
+	e.formatting.FormatStateUsing(nil)
 
 	return e
 }
@@ -384,13 +104,6 @@ func (e *TextEntry) addAffixActions[V []filament.Component | func(ctx *filament.
 	slots.SmallTriggers(e, name)
 }
 
-// HTML renders each value as HTML, which the browser sanitizes.
-func (e *TextEntry) HTML[V bool | func(ctx *filament.Context) (bool, error)](html V) *TextEntry {
-	e.html = filament.NewProp[bool](html)
-
-	return e
-}
-
 // RichContent renders HTML or a TipTap document with the shared editor settings.
 func (e *TextEntry) RichContent(content *forms.RichContent) *TextEntry {
 	e.richContent = content
@@ -401,87 +114,9 @@ func (e *TextEntry) RichContent(content *forms.RichContent) *TextEntry {
 // WithoutRichContent restores ordinary text formatting.
 func (e *TextEntry) WithoutRichContent() *TextEntry { return e.RichContent(nil) }
 
-// Markdown converts each value from Markdown in the browser, then renders it as sanitized HTML.
-func (e *TextEntry) Markdown[V bool | func(ctx *filament.Context) (bool, error)](markdown V) *TextEntry {
-	e.markdown = filament.NewProp[bool](markdown)
-
-	return e
-}
-
 // Prose applies typography styles to rich content.
 func (e *TextEntry) Prose[V bool | func(ctx *filament.Context) (bool, error) | filament.Expression[bool]](prose V) *TextEntry {
 	e.prose = filament.NewProp[bool](prose)
-
-	return e
-}
-
-// IconColor sets the icon's color. For a list, the callback runs for each item.
-func (e *TextEntry) IconColor[V filament.Color | func(ctx *filament.Context) (filament.Color, error) | filament.Expression[filament.Color]](color V) *TextEntry {
-	e.iconColor = filament.NewProp[filament.Color](color)
-
-	return e
-}
-
-// IconPosition places the icon before the value, as by default, or after it.
-func (e *TextEntry) IconPosition[V filament.IconPosition | func(ctx *filament.Context) (filament.IconPosition, error) | filament.Expression[filament.IconPosition]](position V) *TextEntry {
-	e.iconPosition = filament.NewProp[filament.IconPosition](position)
-
-	return e
-}
-
-// Badge displays each value as a badge.
-func (e *TextEntry) Badge[V bool | func(ctx *filament.Context) (bool, error) | filament.Expression[bool]](badge V) *TextEntry {
-	e.badge = filament.NewProp[bool](badge)
-
-	return e
-}
-
-// Size sets the font size.
-func (e *TextEntry) Size[V filament.TextSize | func(ctx *filament.Context) (filament.TextSize, error) | filament.Expression[filament.TextSize]](size V) *TextEntry {
-	e.size = filament.NewProp[filament.TextSize](size)
-
-	return e
-}
-
-// Weight sets the font weight.
-func (e *TextEntry) Weight[V filament.FontWeight | func(ctx *filament.Context) (filament.FontWeight, error) | filament.Expression[filament.FontWeight]](weight V) *TextEntry {
-	e.weight = filament.NewProp[filament.FontWeight](weight)
-
-	return e
-}
-
-// FontFamily sets the font family.
-func (e *TextEntry) FontFamily[V filament.FontFamily | func(ctx *filament.Context) (filament.FontFamily, error) | filament.Expression[filament.FontFamily]](family V) *TextEntry {
-	e.fontFamily = filament.NewProp[filament.FontFamily](family)
-
-	return e
-}
-
-// LineClamp truncates the text after this many lines. Zero removes the clamp.
-func (e *TextEntry) LineClamp[V int | func(ctx *filament.Context) (int, error)](lines V) *TextEntry {
-	e.lineClamp = filament.NewProp[int](lines)
-
-	return e
-}
-
-// Bulleted puts each item of a list on its own bulleted line.
-func (e *TextEntry) Bulleted[V bool | func(ctx *filament.Context) (bool, error) | filament.Expression[bool]](bulleted V) *TextEntry {
-	e.bulleted = filament.NewProp[bool](bulleted)
-
-	return e
-}
-
-// LimitList shows only this many items of a list. Zero removes the limit.
-func (e *TextEntry) LimitList[V int | func(ctx *filament.Context) (int, error)](limit V) *TextEntry {
-	e.listLimit = filament.NewProp[int](limit)
-
-	return e
-}
-
-// ExpandableLimitedList lets the user show the items [TextEntry.LimitList]
-// hides, when each item has its own line.
-func (e *TextEntry) ExpandableLimitedList[V bool | func(ctx *filament.Context) (bool, error)](expandable V) *TextEntry {
-	e.expandableLimitedList = filament.NewProp[bool](expandable)
 
 	return e
 }
@@ -491,10 +126,8 @@ func (e *TextEntry) Node() filament.Node { return filament.Node{Type: "text-entr
 
 // LocalItemSupport allows text and expressions the browser can resolve.
 func (e *TextEntry) LocalItemSupport() filament.LocalItemSupport {
-	if e.HasEntryCallbacks() || !e.DisplaysStateInBrowser() || filament.HasCallbacks(
-		e.html, e.markdown, e.prose, e.style.Color, e.style.Icon, e.iconColor, e.iconPosition, e.badge, e.size, e.weight,
-		e.fontFamily, e.lineClamp, e.wrap, e.copyable, e.copyMessage,
-		e.listWithLineBreaks, e.bulleted, e.listLimit, e.expandableLimitedList,
+	if e.HasEntryCallbacks() || !e.DisplaysStateInBrowser() || e.formatting.HasCallbacks() || filament.HasCallbacks(
+		e.prose, e.style.Color, e.style.Icon, e.wrap, e.listWithLineBreaks,
 	) {
 		return filament.LocalItemSupport{}
 	}
@@ -505,8 +138,7 @@ func (e *TextEntry) LocalItemSupport() filament.LocalItemSupport {
 // DisplaysStateInBrowser reports whether the entry sends its state without
 // formatting it on the server.
 func (e *TextEntry) DisplaysStateInBrowser() bool {
-	return e.richContent == nil && e.formatState == nil && !isSet(e.separator) && !isPositive(e.characterLimit) && !isPositive(e.wordLimit) &&
-		!isSet(e.prefix) && !isSet(e.suffix) && !isSet(e.copyableState)
+	return e.richContent == nil && !e.formatting.NeedsFormatting()
 }
 
 // NormalizeEntryState splits text with the separator and accepts a list of
@@ -520,7 +152,7 @@ func (e *TextEntry) NormalizeEntryState(ctx *filament.Context, state any) (any, 
 
 		return e.normalizeScalar(string(markup))
 	}
-	state, err := e.separateState(ctx, state)
+	state, err := e.formatting.Split(ctx, state)
 	if err != nil {
 		return nil, err
 	}
@@ -548,17 +180,12 @@ func (e *TextEntry) Render(ctx *filament.Context) (filament.Node, error) {
 }
 
 type textEntryItem struct {
-	Prefix        any    `json:"prefix"`
-	Text          any    `json:"text"`
-	NumberLocale  string `json:"numberLocale,omitempty"`
-	Currency      string `json:"currency,omitempty"`
-	Suffix        any    `json:"suffix"`
-	CopyableState any    `json:"copyableState"`
-	Color         any    `json:"color"`
-	Icon          any    `json:"icon"`
-	IconColor     any    `json:"iconColor"`
-	URL           any    `json:"url"`
-	Tooltip       any    `json:"tooltip"`
+	text.Item
+	Color     any `json:"color"`
+	Icon      any `json:"icon"`
+	IconColor any `json:"iconColor"`
+	URL       any `json:"url"`
+	Tooltip   any `json:"tooltip"`
 }
 
 // addValueProps adds the text settings, leaving out those at the browser's default.
@@ -570,18 +197,8 @@ func (e *TextEntry) addValueProps(ctx *filament.Context, state any, props map[st
 		props["state"] = nil
 	}
 	value, label := enums.Resolve(ctx, state, options)
-	var html, markdown bool
-	var err error
 	if e.richContent != nil {
-		html = true
 		props["richContent"] = true
-	} else {
-		if html, err = e.html.Resolve(ctx); err != nil {
-			return err
-		}
-		if markdown, err = e.markdown.Resolve(ctx); err != nil {
-			return err
-		}
 	}
 
 	if isList {
@@ -591,87 +208,33 @@ func (e *TextEntry) addValueProps(ctx *filament.Context, state any, props map[st
 		if _, _, err := e.styleProps(ctx, props, value, "text entry"); err != nil {
 			return err
 		}
-		if err := optionalColor(ctx, props, "iconColor", e.iconColor, "text entry"); err != nil {
+		if err := e.formatting.IconColorProp(ctx, props); err != nil {
 			return err
 		}
 	}
 
-	if err := choice(ctx, props, "iconPosition", e.iconPosition, filament.IconPositionBefore, "icon position", filament.IconPositionBefore, filament.IconPositionAfter); err != nil {
-		return err
-	}
-	if _, err := optional(ctx, props, "badge", e.badge, false); err != nil {
-		return err
-	}
-	if err := choice(ctx, props, "size", e.size, "", "text size", filament.TextSizeExtraSmall, filament.TextSizeSmall, filament.TextSizeMedium, filament.TextSizeLarge, filament.TextSizeExtraLarge); err != nil {
-		return err
-	}
-	if err := choice(ctx, props, "weight", e.weight, "", "font weight", filament.FontWeightThin, filament.FontWeightExtraLight, filament.FontWeightLight, filament.FontWeightNormal, filament.FontWeightMedium, filament.FontWeightSemiBold, filament.FontWeightBold, filament.FontWeightExtraBold, filament.FontWeightBlack); err != nil {
-		return err
-	}
-	if err := choice(ctx, props, "fontFamily", e.fontFamily, "", "font family", filament.FontFamilySans, filament.FontFamilySerif, filament.FontFamilyMono); err != nil {
-		return err
-	}
-	lineClamp, err := positive(ctx, e.lineClamp, "line clamp")
+	display, err := e.formatting.Props(ctx, props, e.listWithLineBreaks, e.richContent != nil)
 	if err != nil {
 		return err
 	}
-	props["lineClamp"] = filament.OptionalProp(lineClamp, e.lineClamp, 0)
 	if _, err := optional(ctx, props, "wrap", e.wrap, true); err != nil {
 		return err
-	}
-	if html || markdown {
-		props["html"] = true
-	}
-	if markdown {
-		props["markdown"] = true
 	}
 	if _, err := optional(ctx, props, "prose", e.prose, false); err != nil {
 		return err
 	}
-	if _, err := e.copyProps(ctx, props); err != nil {
-		return err
-	}
-
-	lineBreaks, err := e.listWithLineBreaks.Resolve(ctx)
-	if err != nil {
-		return err
-	}
-	bulleted, err := e.bulleted.Resolve(ctx)
-	if err != nil {
-		return err
-	}
-	props["listWithLineBreaks"] = filament.OptionalProp(lineBreaks, e.listWithLineBreaks, false)
-	props["bulleted"] = filament.OptionalProp(bulleted, e.bulleted, false)
-
-	var limit, hidden int
 	if isList {
-		if limit, err = positive(ctx, e.listLimit, "list limit"); err != nil {
+		if list, err = e.formatting.LimitList(ctx, props, list, display); err != nil {
 			return err
 		}
-		if limit > 0 {
-			hidden = max(0, len(list)-limit)
-		}
-	}
-	expandable := false
-	_, fixedLines := e.listWithLineBreaks.Value()
-	_, fixedBullets := e.bulleted.Value()
-	canBreakLines := lineBreaks || bulleted || (!fixedLines && !filament.HasCallbacks(e.listWithLineBreaks)) || (!fixedBullets && !filament.HasCallbacks(e.bulleted))
-	if hidden > 0 && canBreakLines {
-		if expandable, err = e.expandableLimitedList.Resolve(ctx); err != nil {
-			return err
-		}
-	}
-	if hidden > 0 && !expandable {
-		list = list[:limit]
 	}
 
-	formatted := html || markdown
 	switch _, isTime := state.(time.Time); {
 	case state == nil:
 	case isList:
 		items := make([]textEntryItem, len(list))
 		for index, value := range list {
-			if items[index], err = e.listItem(ctx, value, formatted, options); err != nil {
+			if items[index], err = e.listItem(ctx, value, display.HTML, options); err != nil {
 				return err
 			}
 		}
@@ -680,32 +243,26 @@ func (e *TextEntry) addValueProps(ctx *filament.Context, state any, props map[st
 	default:
 		// A single value takes its color, icon, link and tooltip from the
 		// entry's props, which follow their expressions.
-		item, err := e.formatItem(ctx, state, formatted, label)
+		item, err := e.formatItem(ctx, state, display.HTML, label)
 		if err != nil {
 			return err
 		}
-		props["items"] = []textEntryItem{item}
+		props["items"] = []textEntryItem{{Item: item}}
 	}
 	// Server-built items replace the state, which may hold text a formatter hides.
 	if _, built := props["items"]; built {
 		props["state"] = nil
 	}
 
-	switch {
-	case expandable:
-		props["limitList"] = limit
-	case hidden > 0:
-		props["moreListItemsCount"] = hidden
-	}
-
 	return nil
 }
 
 // listItem formats one item of a list, running callbacks with the item as the entry state.
-func (e *TextEntry) listItem(ctx *filament.Context, value any, formatted bool, options []filament.SelectOption) (textEntryItem, error) {
+func (e *TextEntry) listItem(ctx *filament.Context, value any, html bool, options []filament.SelectOption) (textEntryItem, error) {
 	ctx = e.EntryValueContext(ctx, value)
 	source, label := enums.Resolve(ctx, value, options)
-	item, err := e.formatItem(ctx, value, formatted, label)
+	formatted, err := e.formatItem(ctx, value, html, label)
+	item := textEntryItem{Item: formatted}
 	if err != nil {
 		return item, err
 	}
@@ -713,159 +270,25 @@ func (e *TextEntry) listItem(ctx *filament.Context, value any, formatted bool, o
 	if err != nil {
 		return item, err
 	}
-	iconColor, err := e.iconColor.Resolve(ctx)
+	iconColor, err := e.formatting.IconColor(ctx)
 	if err != nil {
 		return item, err
 	}
-	if err := validateColor(ctx, iconColor, "text entry"); err != nil {
-		return item, err
-	}
-
-	return item, e.decorate(ctx, &item, color, icon, iconColor)
-}
-
-func (e *TextEntry) decorate(ctx *filament.Context, item *textEntryItem, color filament.Color, icon string, iconColor filament.Color) error {
 	url, tooltip, err := e.EntryLink(ctx)
 	if err != nil {
-		return err
+		return item, err
 	}
 	item.Color, item.Icon, item.IconColor = wire.TextOrNull(string(color)), wire.TextOrNull(icon), wire.TextOrNull(string(iconColor))
 	item.URL, item.Tooltip = wire.TextOrNull(url), wire.TextOrNull(tooltip)
 
-	return nil
-}
-
-func (e *TextEntry) formatItem(ctx *filament.Context, value any, formatted bool, label string) (textEntryItem, error) {
-	var item textEntryItem
-	if e.formatState != nil {
-		var err error
-		if value, err = e.formatState(ctx.Clone(), value); err != nil {
-			return item, err
-		}
-		_, label = enums.Resolve(ctx, value, nil)
-	} else if markup, ok := value.(string); e.richContent != nil && ok {
-		value = formattedHTML{filament.HTMLString(markup)}
-		label = ""
-	}
-	if label != "" {
-		value = label
-	}
-	if html, ok := value.(formattedHTML); ok {
-		item.Text = html.HTMLString
-	} else {
-		number, localized := value.(numbers.Localized)
-		if localized {
-			value = number.Digits
-		}
-		text, err := numbers.Text(value)
-		if err != nil {
-			return item, err
-		}
-		if !formatted {
-			text, err = e.shorten(ctx, text)
-			if err != nil {
-				return item, err
-			}
-		}
-		item.Text = text
-		if localized && text == number.Digits {
-			item.NumberLocale, item.Currency = number.Locale, number.Currency
-		}
-	}
-
-	for _, setting := range []struct {
-		prop   filament.Prop[string]
-		target *any
-	}{{e.prefix, &item.Prefix}, {e.suffix, &item.Suffix}, {e.copyableState, &item.CopyableState}} {
-		resolved, err := setting.prop.Resolve(ctx)
-		if err != nil {
-			return item, err
-		}
-		*setting.target = wire.TextOrNull(resolved)
-	}
-
 	return item, nil
 }
 
-func (e *TextEntry) shorten(ctx *filament.Context, text string) (string, error) {
-	for _, limit := range []struct {
-		count   filament.Prop[int]
-		end     filament.Prop[string]
-		shorten func(text string, count int, end string) string
-	}{{e.characterLimit, e.characterLimitEnd, str.LimitWith}, {e.wordLimit, e.wordLimitEnd, str.WordsWith}} {
-		count, err := limit.count.Resolve(ctx)
-		if err != nil {
-			return "", err
-		}
-		if count <= 0 {
-			continue
-		}
-		end, err := limit.end.Resolve(ctx)
-		if err != nil {
-			return "", err
-		}
-		text = limit.shorten(text, count, end)
+// formatItem renders rich content as HTML unless a format replaces it.
+func (e *TextEntry) formatItem(ctx *filament.Context, value any, html bool, label string) (text.Item, error) {
+	if markup, ok := value.(string); e.richContent != nil && ok && !e.formatting.FormatsState() {
+		value, label = text.HTML{HTMLString: filament.HTMLString(markup)}, ""
 	}
 
-	return text, nil
-}
-
-func (e *TextEntry) dateFormatter(formats *dates.Formats, kind dates.Kind) func(ctx *filament.Context, state any) (any, error) {
-	return func(ctx *filament.Context, state any) (any, error) {
-		moment, ok := dates.Parse(state)
-		if !ok {
-			return state, nil
-		}
-		timezone, err := e.timezone.Resolve(ctx)
-		if err != nil {
-			return nil, err
-		}
-		location, err := time.LoadLocation(cmp.Or(timezone, "UTC"))
-		if err != nil {
-			return nil, fmt.Errorf("filament: text entry %q timezone: %w", e.EntryName(), err)
-		}
-
-		return formats.Format(ctx, moment.In(location), kind)
-	}
-}
-
-func (e *TextEntry) dateTooltip(kind dates.Kind) *TextEntry {
-	formatter := e.dateFormatter(&e.tooltipDateFormats, kind)
-
-	return e.Tooltip(func(ctx *filament.Context) (string, error) {
-		tooltip, err := formatter(ctx, ctx.EntryState())
-		if err != nil {
-			return "", err
-		}
-
-		return numbers.Text(tooltip)
-	})
-}
-
-func choice[T ~string](ctx *filament.Context, props map[string]any, name string, setting filament.Prop[T], fallback T, description string, allowed ...T) error {
-	prop, err := filament.OptionalChoiceProp(ctx, setting, fallback, description, allowed...)
-	props[name] = prop
-
-	return err
-}
-
-func positive(ctx *filament.Context, setting filament.Prop[int], description string) (int, error) {
-	value, err := setting.Resolve(ctx)
-	if err == nil && value < 0 {
-		err = fmt.Errorf("filament: a %s cannot be negative, got %d", description, value)
-	}
-
-	return value, err
-}
-
-func isPositive(setting filament.Prop[int]) bool {
-	value, fixed := setting.Value()
-
-	return !fixed || value > 0
-}
-
-func isSet(setting filament.Prop[string]) bool {
-	value, fixed := setting.Value()
-
-	return !fixed || value != ""
+	return e.formatting.FormatItem(ctx, value, html, label)
 }

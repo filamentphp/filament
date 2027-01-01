@@ -101,7 +101,10 @@ export function drawChart(
             ...(line &&
                 setting('fill') && {
                     line: {
-                        fill: setting('fill') === 'none' ? false : setting('fill'),
+                        fill:
+                            setting('fill') === 'none'
+                                ? false
+                                : setting('fill'),
                     },
                 }),
             point: {

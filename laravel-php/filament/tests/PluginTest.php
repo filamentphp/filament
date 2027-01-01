@@ -88,7 +88,7 @@ class PluginMember extends User implements HasTenants
 
 beforeEach(fn () => ReportsPlugin::$boots = 0);
 
-it('keeps the panel\'s own pages, whether they are registered before or after a plugin', function (): void {
+it("keeps the panel's own pages, whether they are registered before or after a plugin", function (): void {
     Panel::make('admin')
         ->resources([Resource::make(PluginInvoice::class)->slug('invoices')
             ->table(Table::make()->columns([TextColumn::make('number')]))
@@ -104,7 +104,7 @@ it('keeps the panel\'s own pages, whether they are registered before or after a 
     $this->get('/guest/dashboard', ['X-Inertia' => 'true'])->assertJsonPath('props.panel.navigation.0.items.*.url', ['/guest/dashboard', '/guest/revenue']);
 });
 
-it('reads each panel\'s own plugin settings from its requests', function (): void {
+it("reads each panel's own plugin settings from its requests", function (): void {
     Panel::make('admin')->plugin(ReportsPlugin::make()->currency('GBP'))->register();
     Panel::make('staff')->plugin(ReportsPlugin::make())->register();
     Panel::make('guest')->register();

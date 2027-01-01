@@ -1,9 +1,6 @@
 package forms
 
 import (
-	"errors"
-	"maps"
-
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/internal/fields"
 	"github.com/filamentphp/filament-laravel-go/internal/localization"
@@ -13,22 +10,17 @@ import (
 // Radio lets the user choose one option from a flat list.
 type Radio struct {
 	filament.FieldBase[*Radio]
+	describedOptionList[*Radio]
 
 	stateName      string
 	value          func(*filament.Context) (any, error)
 	dynamicDefault bool
 	defaultFills   bool
-	options        filament.Prop[[]SelectOption]
-	optionsError   error
-	descriptions   filament.Prop[map[string]any]
 	boolean        bool
 	trueLabel      *string
 	falseLabel     *string
 	inline         filament.Prop[bool]
 	cards          filament.Prop[bool]
-	columns        filament.Columns
-	gridDirection  filament.Prop[filament.GridDirection]
-	disabling      optionDisabling
 }
 
 var _ filament.Field = (*Radio)(nil)
@@ -37,6 +29,7 @@ var _ filament.Field = (*Radio)(nil)
 func NewRadio(name string) *Radio {
 	field := &Radio{stateName: name}
 	field.FieldBase = filament.NewFieldBase(field, "radio", name)
+	field.self = field
 	fields.DescribeInputUsing(field, field.jsonSchema, nil, func() bool { return field.defaultFills })
 
 	return field
@@ -61,68 +54,32 @@ func NewRadioFromAttribute(attributeCase filament.HasAttribute) *Radio {
 	return field
 }
 
+// NewRadioFromPivotAttribute returns a radio group for a value on the link to
+// the parent record, named pivot.{name}, with its attribute's label, rules and
+// options, as [filament.FromPivotAttribute] describes. The attribute must set
+// its options with [filament.Attribute.Options], without groups.
+func NewRadioFromPivotAttribute(attributeCase filament.HasAttribute) *Radio {
+	field := filament.FromPivotAttribute(attributeCase, NewRadio)
+	switch options := pivotOptions(attributeCase).(type) {
+	case []SelectOption:
+		field.Options(options)
+	case func(*filament.Context) ([]SelectOption, error):
+		field.Options(options)
+	case filament.Expression[[]SelectOption]:
+		field.Options(options)
+	}
+
+	return field
+}
+
 // Options replaces any earlier options, including [Radio.Boolean]. It accepts
 // value and label pairs or the same options as [Select.Options], without
 // groups or empty values.
 func (r *Radio) Options[V filament.SelectOptionSetting](options V) *Radio {
 	r.boolean = false
-	r.optionsError = nil
-	if expression, ok := any(options).(filament.Expression[[]SelectOption]); ok {
-		r.optionsError = fields.MapExpressionResults(&expression, func(value any) (any, error) {
-			options := value.([]SelectOption)
-			if options == nil {
-				return []SelectOption{}, nil
-			}
-
-			return options, validateRadioOptions(options)
-		})
-		r.options = filament.NewSelectOptionsProp(expression)
-	} else {
-		r.options = filament.NewSelectOptionsProp(options)
-	}
+	r.setOptions(options, validateRadioOptions)
 
 	return r
-}
-
-type radioDescriptions interface {
-	map[string]string | map[string]filament.HTMLString |
-		func(ctx *filament.Context) (map[string]string, error) | func(ctx *filament.Context) (map[string]filament.HTMLString, error) |
-		filament.Expression[map[string]string] | filament.Expression[map[string]filament.HTMLString]
-}
-
-// Descriptions sets supporting text keyed by option value.
-func (r *Radio) Descriptions[V radioDescriptions](descriptions V) *Radio {
-	switch descriptions := any(descriptions).(type) {
-	case map[string]string:
-		r.descriptions = filament.NewProp[map[string]any](descriptionMap(descriptions))
-	case map[string]filament.HTMLString:
-		r.descriptions = filament.NewProp[map[string]any](descriptionMap(descriptions))
-	case func(*filament.Context) (map[string]string, error):
-		r.descriptions = descriptionCallback(descriptions)
-	case func(*filament.Context) (map[string]filament.HTMLString, error):
-		r.descriptions = descriptionCallback(descriptions)
-	case filament.Expression[map[string]string]:
-		r.descriptions = descriptionExpression(filament.Expression[map[string]any](descriptions))
-	case filament.Expression[map[string]filament.HTMLString]:
-		r.descriptions = descriptionExpression(filament.Expression[map[string]any](descriptions))
-	}
-
-	return r
-}
-
-// Description returns a string, a [filament.HTMLString] or nil when absent.
-func (r *Radio) Description(ctx *filament.Context, value string) (any, error) {
-	descriptions, err := r.optionDescriptions(ctx)
-
-	return descriptions[value], err
-}
-
-// HasDescription reports whether the option has a description, even an empty one.
-func (r *Radio) HasDescription(ctx *filament.Context, value string) (bool, error) {
-	descriptions, err := r.optionDescriptions(ctx)
-	_, ok := descriptions[value]
-
-	return ok, err
 }
 
 // Boolean replaces the options with Yes and No and submits a bool or nil.
@@ -170,67 +127,6 @@ func (r *Radio) Inline[V bool | func(ctx *filament.Context) (bool, error) | fila
 // Cards displays each option in a card.
 func (r *Radio) Cards[V bool | func(ctx *filament.Context) (bool, error) | filament.Expression[bool]](cards V) *Radio {
 	r.cards = filament.NewProp[bool](cards)
-
-	return r
-}
-
-// Columns updates the option count per row at the specified breakpoints.
-// An integer sets the count from the lg breakpoint.
-func (r *Radio) Columns[V int | filament.Columns](columns V) *Radio {
-	next := filament.NewColumns(columns)
-	if next == nil {
-		next = filament.Columns{"lg": 1}
-	}
-	if r.columns == nil {
-		r.columns = next
-	} else {
-		maps.Copy(r.columns, next)
-	}
-
-	return r
-}
-
-// GridDirection fills the grid by column (the default) or by row.
-func (r *Radio) GridDirection[V filament.GridDirection | func(ctx *filament.Context) (filament.GridDirection, error) | filament.Expression[filament.GridDirection]](direction V) *Radio {
-	r.gridDirection = filament.NewProp[filament.GridDirection](direction)
-
-	return r
-}
-
-// WithoutGridDirection restores the default column order.
-func (r *Radio) WithoutGridDirection() *Radio {
-	r.gridDirection = filament.Prop[filament.GridDirection]{}
-
-	return r
-}
-
-type disableOptionSetting interface {
-	bool | func(ctx *filament.Context, value, label string) (bool, error)
-}
-
-// DisableOptionWhen replaces earlier conditions. Pass true to disable every
-// option, false to clear the conditions, or a callback receiving the option's
-// string value and plain label, as in [Select.DisableOptionWhen].
-func (r *Radio) DisableOptionWhen[V disableOptionSetting](disable V) *Radio {
-	r.disabling.all, r.disabling.predicates = false, nil
-
-	return r.MergeDisableOptionWhen(disable)
-}
-
-// MergeDisableOptionWhen adds a condition to those already set. Each callback
-// sees the same state, even if an earlier callback changed its copy.
-func (r *Radio) MergeDisableOptionWhen[V disableOptionSetting](disable V) *Radio {
-	if r.disabling.all {
-		return r
-	}
-	switch disable := any(disable).(type) {
-	case bool:
-		r.disabling.all = disable
-	case func(*filament.Context, string, string) (bool, error):
-		if disable != nil {
-			r.disabling.predicates = append(r.disabling.predicates, disable)
-		}
-	}
 
 	return r
 }
@@ -360,29 +256,14 @@ func (r *Radio) Props(ctx *filament.Context, _ filament.ResolvedField) (any, err
 	if err != nil {
 		return nil, err
 	}
-	direction, err := filament.OptionalChoiceProp(ctx, r.gridDirection, "", "grid direction", filament.GridDirectionColumn, filament.GridDirectionRow)
+	props, err := r.listProps(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	props := map[string]any{
-		"options": options,
-		"descriptions": filament.MapProp(r.descriptions, func(descriptions map[string]any) any {
-			if descriptions == nil {
-				return map[string]any{}
-			}
-
-			return descriptions
-		}),
-		"inline":        r.inline,
-		"cards":         r.cards,
-		"gridDirection": direction,
-	}
+	props["options"], props["inline"], props["cards"] = options, r.inline, r.cards
 	if !r.disabling.configured() {
 		props["options"] = filament.ResolvedProp(options, r.options)
-	}
-	if len(r.columns) > 0 {
-		props["columns"] = r.columns
 	}
 
 	return props, nil
@@ -395,26 +276,6 @@ func (r *Radio) jsonSchema(bool) map[string]any {
 	}
 
 	return schema
-}
-
-func (r *Radio) optionDescriptions(ctx *filament.Context) (map[string]any, error) {
-	descriptions, err := r.descriptions.Resolve(ctx)
-	if err != nil || len(descriptions) > 0 {
-		return descriptions, err
-	}
-	options, err := r.options.Resolve(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	descriptions = make(map[string]any)
-	for _, option := range options {
-		if description := option.Resolve(ctx).Description; description != "" {
-			descriptions[option.Value] = description
-		}
-	}
-
-	return descriptions, nil
 }
 
 func (r *Radio) loadedOptions(ctx *filament.Context) ([]SelectOption, error) {
@@ -443,50 +304,5 @@ func (r *Radio) loadedOptions(ctx *filament.Context) ([]SelectOption, error) {
 }
 
 func validateRadioOptions(options []SelectOption) error {
-	for _, option := range options {
-		if isOptionGroup(option) {
-			return errors.New("filament: radio options cannot contain groups")
-		}
-		if option.Value == "" {
-			return errors.New("filament: radio option values cannot be empty")
-		}
-	}
-
-	return nil
-}
-
-func descriptionMap[T string | filament.HTMLString](descriptions map[string]T) map[string]any {
-	result := make(map[string]any, len(descriptions))
-	for key, description := range descriptions {
-		result[key] = description
-	}
-
-	return result
-}
-
-func descriptionCallback[T string | filament.HTMLString](callback func(*filament.Context) (map[string]T, error)) filament.Prop[map[string]any] {
-	return filament.NewProp[map[string]any](func(ctx *filament.Context) (map[string]any, error) {
-		descriptions, err := callback(ctx)
-
-		return descriptionMap(descriptions), err
-	})
-}
-
-func descriptionExpression(expression filament.Expression[map[string]any]) filament.Prop[map[string]any] {
-	if err := fields.MapExpressionResults(&expression, func(value any) (any, error) {
-		entries := value.(map[string]any)
-		result := make(map[string]any, len(entries))
-		for key, text := range entries {
-			if markup, ok := text.(map[string]any); ok {
-				text = filament.HTMLString(markup["html"].(string))
-			}
-			result[key] = text
-		}
-
-		return result, nil
-	}); err != nil {
-		panic(err)
-	}
-
-	return filament.NewProp[map[string]any](expression)
+	return validateFlatOptions("radio", options)
 }

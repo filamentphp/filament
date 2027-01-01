@@ -444,9 +444,10 @@ abstract class Component
         return $this->key;
     }
 
-    protected function inferKeyFromHeading(mixed $heading, string $type): ?string
+    /** @param  bool  $isDynamic  Whether the component reads data that can change, such as page filters, so the browser can refresh it without requiring a key. */
+    protected function inferKeyFromHeading(mixed $heading, string $type, bool $isDynamic = false): ?string
     {
-        if (! is_string($heading) || ! $this->needsKey()) {
+        if (! is_string($heading) || ! ($isDynamic || $this->needsKey())) {
             return null;
         }
 
@@ -901,18 +902,6 @@ abstract class Component
     protected function evaluateBoolean(bool | Expression | Closure $value, Context $context, ?string $prop = null, array $parameters = []): bool
     {
         return $context->evaluateBoolean($value, $this, $prop, $parameters);
-    }
-
-    /** @param array<string, mixed> $parameters */
-    protected function evaluateString(string | Closure | null $setting, Context $context, array $parameters): ?string
-    {
-        $value = $this->evaluate($setting, $context->inside(''), $parameters);
-
-        if (($value !== null) && (! is_string($value))) {
-            throw new LogicException('A text setting expected a string.');
-        }
-
-        return $value;
     }
 
     abstract public function getType(): string;

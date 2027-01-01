@@ -123,6 +123,7 @@ func (r *RichEditor) HasToolbarButton(ctx *filament.Context, names ...string) (b
 	if err != nil {
 		return false, err
 	}
+
 	return buttons.has(names...), nil
 }
 
@@ -150,6 +151,7 @@ func toolbarProp[V toolbarSetting](buttons V) filament.Prop[ToolbarButtons] {
 			if names == nil {
 				return nil, err
 			}
+
 			return Buttons(names...), err
 		})
 	case func(*filament.Context) ([][]string, error):

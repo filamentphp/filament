@@ -223,7 +223,7 @@ class DateTimeState
         $start = self::parseDate($value['start']);
         $end = self::parseDate($value['end']);
 
-        return $start && $end && $start <= $end ? compact('start', 'end') : null;
+        return $start && $end && $start <= $end ? ['start' => $start, 'end' => $end] : null;
     }
 
     public function store(CarbonImmutable $date): string

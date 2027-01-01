@@ -1,0 +1,113 @@
+[
+    {
+        "case": "create-parent",
+        "order": false,
+        "submit": {
+            "address": "Order Street",
+            "contacts": [{ "name": "Ada" }]
+        },
+        "address": "Order Street",
+        "contacts": ["Ada"]
+    },
+    {
+        "case": "create",
+        "submit": {
+            "address": "Order Street",
+            "contacts": [{ "name": "Ada" }]
+        },
+        "address": "Order Street",
+        "contacts": ["Ada"]
+    },
+    {
+        "case": "update",
+        "initial": { "address": "Old Street", "contacts": ["Ada", "Grace"] },
+        "submit": {
+            "address": "New Street",
+            "contacts": [
+                { "record": 3, "name": "Grace Hopper" },
+                { "record": 2, "name": "Ada" }
+            ]
+        },
+        "address": "New Street",
+        "addressRecord": 2,
+        "contacts": ["Grace Hopper", "Ada"]
+    },
+    {
+        "case": "remove",
+        "initial": { "address": "Old Street", "contacts": ["Ada", "Grace"] },
+        "submit": {
+            "address": "",
+            "contacts": [{ "record": 3, "name": "Grace" }, { "name": "Lin" }]
+        },
+        "address": null,
+        "contacts": ["Grace", "Lin"]
+    },
+    {
+        "case": "empty-repeater",
+        "initial": { "contacts": ["Ada", "Grace"] },
+        "submit": { "contacts": [] },
+        "contacts": []
+    },
+    {
+        "case": "omitted",
+        "initial": { "address": "Old Street", "contacts": ["Ada"] },
+        "submit": {},
+        "address": "Old Street",
+        "contacts": ["Ada"]
+    },
+    {
+        "case": "forged-parent-create",
+        "submit": { "address": "New Street", "forgeParent": true },
+        "address": "New Street"
+    },
+    {
+        "case": "forged-parent-update",
+        "initial": { "address": "Old Street" },
+        "submit": { "address": "New Street", "forgeParent": true },
+        "status": 404,
+        "address": "Old Street",
+        "addressRecord": 2
+    },
+    {
+        "case": "forged-item-create",
+        "submit": { "contacts": [{ "name": "Ada" }], "forgeParent": true },
+        "contacts": ["Ada"]
+    },
+    {
+        "case": "forged-item-update",
+        "initial": { "contacts": ["Ada"] },
+        "submit": {
+            "contacts": [{ "record": 2, "name": "Ada Lovelace" }],
+            "forgeParent": true
+        },
+        "status": 404,
+        "contacts": ["Ada"]
+    },
+    {
+        "case": "forged-record",
+        "initial": { "contacts": ["Ada"] },
+        "submit": { "contacts": [{ "record": 1, "name": "Hijacked" }] },
+        "status": 404,
+        "contacts": ["Ada"]
+    },
+    {
+        "case": "deny-create",
+        "submit": { "address": "Order Street" },
+        "status": 403,
+        "address": null
+    },
+    {
+        "case": "deny-update",
+        "initial": { "address": "Old Street" },
+        "submit": { "address": "New Street" },
+        "status": 403,
+        "address": "Old Street"
+    },
+    {
+        "case": "deny-delete",
+        "initial": { "contacts": ["Ada"] },
+        "submit": { "contacts": [] },
+        "status": 403,
+        "contacts": ["Ada"]
+    }
+]

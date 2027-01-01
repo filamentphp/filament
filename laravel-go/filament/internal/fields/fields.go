@@ -29,6 +29,11 @@ var TableHeadings func(schema any) ([]TableHeading, string)
 // SetOptionKey preserves the native type of a relationship key read from model metadata.
 var SetOptionKey func(option any, value string, key any)
 
+// SetOptionDescription sets the description of option, a
+// *filament.SelectOption, from a string or a filament.HTMLString, or clears it
+// when the text is blank.
+var SetOptionDescription func(option any, description any)
+
 // NewEnumOption marks constants passed to SelectOptions even if they have no methods.
 var NewEnumOption func(key any) any
 
@@ -51,6 +56,11 @@ var FixedItemDefaults func(field any, fixed bool)
 // callback inferring them from the request subject's field type. Package
 // filament sets it.
 var AttributeOptions func(attribute any) any
+
+// PivotOptions returns the options set on a pivot attribute, as
+// AttributeOptions does, or nil when it sets none, since a related record's
+// form can't infer them from the join model.
+var PivotOptions func(attribute any) any
 
 // DisplayOptions provides fixed attribute options or the subject field type's
 // choices to read-only entries without resolving form settings.
@@ -128,7 +138,8 @@ func Fills(value any) bool {
 var DistinctWhen func(field any, condition any)
 
 // CollectionActionUsing binds configure to the built-in button of operation on
-// collection, a field embedding filament.ItemsBase, or restores the
+// collection, a field embedding filament.FieldBase, whose operations other
+// than those that run in the browser need filament.ItemsBase, or restores the
 // default with a nil configure. label is a *filament.Prop[string], or nil for
 // the default label, newAction makes the button's action, and configure returns a
 // replacement component, or nil to keep the action. Package filament sets it.

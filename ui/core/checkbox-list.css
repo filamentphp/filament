@@ -1,0 +1,70 @@
+.fi-fo-checkbox-list {
+    @apply gap-y-fi-field grid min-w-0;
+
+    & .fi-sr-only {
+        @apply sr-only;
+    }
+
+    & .fi-fo-checkbox-list-actions {
+        @apply gap-x-fi-action flex flex-wrap items-center;
+    }
+
+    & .fi-fo-checkbox-list-options {
+        @apply gap-x-fi-group text-fi-tight grid min-w-0 items-start gap-y-0 wrap-anywhere;
+
+        font-weight: var(--font-weight-medium, 500);
+
+        &.fi-grid-direction-col {
+            grid-auto-flow: column;
+            grid-template-rows: repeat(
+                round(
+                    up,
+                    var(--option-count, 1) / var(--filament-grid-columns),
+                    1
+                ),
+                auto
+            );
+        }
+    }
+
+    & .fi-fo-checkbox-list-option {
+        @apply gap-fi-control-inline flex min-w-0 cursor-pointer items-center;
+
+        min-height: var(--fi-control-min-height);
+
+        &:has([data-disabled]) {
+            @apply cursor-not-allowed opacity-60;
+        }
+
+        /* An option with a description keeps a plain option's padding around its text, and its checkbox centers on the label's first line. */
+        &:has(.fi-fo-checkbox-list-option-description) {
+            @apply items-start;
+
+            padding-block: calc(
+                (var(--fi-control-min-height) - var(--fi-line-height-tight)) / 2
+            );
+
+            & .fi-checkbox-input {
+                margin-block: calc((var(--fi-line-height-tight) - 1rem) / 2) 0;
+            }
+        }
+    }
+
+    & .fi-fo-checkbox-list-option-text {
+        @apply grid min-w-0;
+    }
+
+    & :where(.fi-fo-checkbox-list-option-description) {
+        @apply text-fi-label block whitespace-pre-wrap;
+
+        font-weight: var(--font-weight-normal, 400);
+    }
+
+    & .fi-fo-checkbox-list-no-search-results-message {
+        @apply text-fi-muted text-fi-body;
+
+        &:empty {
+            @apply sr-only;
+        }
+    }
+}

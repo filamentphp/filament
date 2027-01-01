@@ -598,7 +598,7 @@ impl<A> ListLayers<'_, A> {
         .await?;
         Ok(DataListSelection {
             attributes: attributes.into_iter().map(|(name, _)| name).collect(),
-            filters: list.values,
+            filters: list.described_values(),
             sort,
             direction,
             per_page: list.size,
@@ -850,6 +850,20 @@ pub(crate) struct ResolvedList<A> {
 }
 
 impl<A> ResolvedList<A> {
+    /// The validated filter values, with the rule descriptions that data sources other than
+    /// models apply.
+    pub(crate) fn described_values(&self) -> Map<String, Value> {
+        let mut values = self.values.clone();
+        for filter in &self.filters {
+            if let BaseFilter::QueryBuilder(filter) = filter
+                && let Some(value) = values.get_mut(filter.name())
+            {
+                *value = filter.describe(value);
+            }
+        }
+        values
+    }
+
     pub(crate) fn deny_column(&mut self, column: &Column<A>) {
         let name = column.cell.name.name;
         self.denied_columns.insert(name);
@@ -1632,10 +1646,13 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
                 }
             }
         }
-        // Computed columns can have a mapped sort but no selected field to authorize.
+        // Computed columns can have a mapped sort but no selected field to authorize. The
+        // owner decides whether a pivot column shows at all.
         for column in self.sort_columns() {
             let cell = &column.cell;
-            if cell.is_editable() && !cell.bound() && !cell.can_view_column().await? {
+            if (cell.is_editable() && !cell.bound() || cell.is_pivot())
+                && !cell.can_view_column().await?
+            {
                 list.deny_column(column);
             }
         }
@@ -2313,7 +2330,7 @@ impl<M: Model + Serialize, A> ListQuery<M, A> {
         self.scope.first().await
     }
 
-    pub(super) fn checked(&self, model: &M) -> laravel::Result<Record<M::Key>> {
+    pub(crate) fn checked(&self, model: &M) -> laravel::Result<Record<M::Key>> {
         let mut record = project(model, &self.attributes)?;
         if self
             .required

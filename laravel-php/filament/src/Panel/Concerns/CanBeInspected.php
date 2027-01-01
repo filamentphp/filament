@@ -329,6 +329,6 @@ trait CanBeInspected
     {
         return $middleware === []
             ? Inspection::none()
-            : Inspection::unknown('Filament can\'t tell what [' . implode(', ', $middleware) . '] checks.');
+            : Inspection::unknown("Filament can't tell what [" . implode(', ', $middleware) . '] checks.');
     }
 }

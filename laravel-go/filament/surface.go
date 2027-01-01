@@ -60,6 +60,7 @@ func surfacesOf(component Component) (surfaceSet, error) {
 		if provider, ok := owner.(HasDefaultActions); ok {
 			return fieldSurfaces(nil, provider)
 		}
+
 		return owner.base().surfaces, nil
 	case baseComponent:
 		return withProvidedSurfaces(component, owner.componentBase().surfaces)
@@ -434,6 +435,7 @@ func (s surfaceSet) method(method string) (Method, bool) {
 	if len(s) == 0 {
 		return Method{}, false
 	}
+
 	return surfaceMethod(method, func(*Context) (surfaceSet, error) { return s, nil })
 }
 

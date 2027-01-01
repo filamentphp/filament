@@ -3328,3 +3328,115 @@ test('an action drawn as a badge keeps its label, icon and operation', async (co
     await expect(page.getByRole('tooltip')).toHaveText('Change status')
     await assertAccessible(page)
 })
+
+test('popup actions keep the popup open while they run and after they fail', async (context) => {
+    const { build } = await import('esbuild')
+    const { chromium } = await import('playwright')
+    const browser = await chromium.launch()
+    context.after(() => browser.close())
+    const page = await browser.newPage()
+    const bundle = await build({
+        stdin: {
+            resolveDir: 'ui',
+            loader: 'tsx',
+            contents: `
+                import { createRoot } from 'react-dom/client'
+                import { Notifications, sendNotification } from './react/index'
+                createRoot(document.getElementById('root')).render(<Notifications duration={1500} />)
+                window.tracked = []
+                window.addEventListener('trackOrder', (event) => window.tracked.push(event.detail))
+                window.ship = () => sendNotification({
+                    title: 'Order shipped',
+                    actions: [
+                        { name: 'track', label: 'Track', trigger: 'link', size: 'sm', dispatch: { event: 'trackOrder', data: { order: 5 } } },
+                        { name: 'unship', label: 'Unship', trigger: 'link', size: 'sm', page: { url: '/dashboard', action: 'unship' }, close: true },
+                        { name: 'refund', label: 'Refund', trigger: 'link', size: 'sm', page: { url: '/dashboard', action: 'refund' }, close: true },
+                        { name: 'elsewhere', label: 'Elsewhere', trigger: 'link', size: 'sm', page: { url: 'https://evil.test/dashboard', action: 'unship' }, close: true },
+                    ],
+                })
+            `,
+        },
+        bundle: true,
+        write: false,
+        jsx: 'automatic',
+    })
+    const calls = []
+    const refunding = Promise.withResolvers()
+    await page.route('http://filament.test/dashboard', async (route) => {
+        if (route.request().method() === 'GET')
+            return route.fulfill({
+                contentType: 'text/html',
+                body: '<!doctype html><html lang="en"><title>Dashboard</title><main id="root"></main></html>',
+            })
+        const request = route.request().postDataJSON()
+        assert.equal(request.method, 'filament:notificationAction')
+        calls.push(request.component)
+        if (request.component === 'refund') await refunding.promise
+        return route.fulfill({
+            json:
+                request.component === 'refund'
+                    ? {
+                          result: null,
+                          outcome: 'failure',
+                          message: 'Refunds are closed for this order.',
+                      }
+                    : {
+                          result: null,
+                          feedback: {
+                              successNotificationTitle: 'Order unshipped',
+                          },
+                      },
+        })
+    })
+    await page.route('https://evil.test/**', (route) => {
+        calls.push('evil')
+        return route.abort()
+    })
+    await page.goto('http://filament.test/dashboard')
+    await addTheme(page)
+    await page.addScriptTag({ content: bundle.outputFiles[0].text })
+    const popup = page.getByRole('listitem', { name: 'Order shipped' })
+    const away = async () => {
+        await page.mouse.move(5, 700)
+        await page.evaluate(() => document.activeElement?.blur())
+    }
+
+    // A failed action, even a slow one, keeps the popup past its duration.
+    await page.evaluate(() => window.ship())
+    await popup.getByRole('button', { name: 'Refund' }).click()
+    await away()
+    await page.waitForTimeout(2000)
+    await expect(popup).toBeVisible()
+    refunding.resolve()
+    await expect(
+        page.getByRole('listitem', {
+            name: 'Refunds are closed for this order.',
+        }),
+    ).toBeVisible()
+    await page.waitForTimeout(2000)
+    await expect(popup).toBeVisible()
+
+    // A cross-origin page is refused before anything changes.
+    await popup.getByRole('button', { name: 'Elsewhere' }).click()
+    await expect(
+        page.getByRole('listitem', {
+            name: 'POST navigation requires a same-origin URL.',
+        }),
+    ).toBeVisible()
+    await expect(popup).toBeVisible()
+
+    // A successful action without `close` lets the popup time out again.
+    await popup.getByRole('button', { name: 'Track' }).click()
+    assert.deepEqual(await page.evaluate(() => window.tracked), [{ order: 5 }])
+    await away()
+    await expect(popup).toHaveCount(0, { timeout: 5000 })
+
+    // A successful action with `close` closes it at once and shows the feedback.
+    await page.evaluate(() => window.ship())
+    await popup.getByRole('button', { name: 'Unship' }).click()
+    await expect(popup).toHaveCount(0)
+    await expect(
+        page.getByRole('listitem', { name: 'Order unshipped' }),
+    ).toBeVisible()
+    assert.deepEqual(calls, ['refund', 'unship'])
+})

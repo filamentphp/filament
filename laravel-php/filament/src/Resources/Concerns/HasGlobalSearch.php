@@ -194,7 +194,7 @@ trait HasGlobalSearch
 
             $page = $panel->getResourcePage($this, $name);
 
-            if (str_contains($page->getSlug(), '{record}') && $panel->canAccessPageDestination($page, (string) $key, record: $row)) {
+            if (str_contains($page->getSlug(), '{record}') && $panel->canAccessPageDestination($page, (string) $key, record: $row, parents: $this->getParentRouteKeys())) {
                 return $this->getUrl($name, ['record' => $key], isAbsolute: false);
             }
         }
@@ -211,7 +211,7 @@ trait HasGlobalSearch
 
             $parameters = ['tableAction' => $name, 'tableActionRecord' => (string) $record->key];
 
-            if ($panel->canAccessPageDestination($panel->getResourcePage($this, 'index'), null, http_build_query($parameters))) {
+            if ($panel->canAccessPageDestination($panel->getResourcePage($this, 'index'), null, http_build_query($parameters), parents: $this->getParentRouteKeys())) {
                 return $this->getUrl(parameters: $parameters, isAbsolute: false);
             }
         }
@@ -245,7 +245,8 @@ trait HasGlobalSearch
     /** @return array{Builder<Model>, array<string, Attribute>, ListSearch}|null */
     private function prepareGlobalSearch(): ?array
     {
-        if (! $this->isGloballySearchable || ! $this->canViewAny()) {
+        // A nested resource only searches the parent of the current page, never every parent's records.
+        if (! $this->isGloballySearchable || ! $this->hasCurrentParentRecord() || ! $this->canViewAny()) {
             return null;
         }
 
@@ -388,7 +389,7 @@ trait HasGlobalSearch
             $readable = $this->visibleAttributes($row, $collections);
             $visible = array_filter($matcher->global, static fn (string | Closure $name): bool => is_string($name) && (isset($record->attributes[$name]) || isset($readable[$name])));
 
-            if (! $visible) {
+            if ($visible === []) {
                 continue;
             }
 

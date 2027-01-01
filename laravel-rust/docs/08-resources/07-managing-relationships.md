@@ -241,6 +241,30 @@ Record selection, bulk actions and reordering are unavailable when duplicate lin
 
 <DynamicSetting language="rust" methods="allow_duplicates()" expressions="server" />
 
+## Listing with pivot attributes
+
+Use `from_pivot_attribute()` to show a value stored on the link to the owner, such as the [role attribute](../actions/relationships#attaching-with-pivot-attributes) of a project's member:
+
+```rust
+use filament::resources::relation_managers::RelationManager;
+use filament::tables::TextColumn;
+
+use crate::models::{MembershipAttribute, Project, User};
+
+RelationManager::<User>::new(Project::members)
+    .table(|table| table
+        .columns((
+            TextColumn::new(User::name),
+            TextColumn::from_pivot_attribute(MembershipAttribute::Role)
+                .sortable(true)
+                .searchable(true),
+        )))
+```
+
+If the caller can't view the role, the column is hidden for every row and the table can't be sorted or searched by it. To change it, use an [edit action](../actions/relationships#editing-with-pivot-attributes).
+
+If the table [allows duplicate records](#allowing-duplicate-records), each row shows the value from its own link. When a user is linked to the project more than once, the table shows the first link's role if the `#[join_row]` declares the join table's `id`.
+
 ## Using a relation page
 
 Register `ManageRelatedRecords` with a `{record}` route and link to it from a [header action](viewing-records). The page doesn't need a corresponding relation manager:

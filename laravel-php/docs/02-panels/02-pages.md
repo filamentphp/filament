@@ -267,6 +267,125 @@ Page::make('checkout')
 
 To keep only the header button, use `submitAction(false)` on the form. The header accepts other components alongside actions, including [custom components](../schemas/custom-components).
 
+## Filtering the page's data
+
+You may add a filters form to a page, such as a dashboard, to filter the data displayed across its [stats](../schemas/stats), [charts](../schemas/charts) and other components. Override `configureFiltersForm()` and add fields to the schema, then read the applied values in a component callback using `$context->getPageFilters()`:
+
+```php
+use App\Models\Project;
+use Filament\Context;
+use Filament\Forms\Components\DatePicker;
+use Filament\Page;
+use Filament\Schema;
+use Filament\Schemas\Components\Stat;
+use Illuminate\Database\Eloquent\Builder;
+
+class Dashboard extends Page
+{
+    public function configureFiltersForm(Schema $schema): Schema
+    {
+        return $schema
+            ->components([
+                DatePicker::make('startDate'),
+                DatePicker::make('endDate'),
+            ]);
+    }
+
+    public function configureContent(Schema $schema): Schema
+    {
+        return $schema
+            ->components([
+                Stat::make('Projects', static function (Context $context): int {
+                    $filters = $context->getPageFilters();
+
+                    return $context->newQuery(Project::class)
+                        ->when($filters['startDate'] ?? null, static fn (Builder $query, string $date) => $query->whereDate('created_at', '>=', $date))
+                        ->when($filters['endDate'] ?? null, static fn (Builder $query, string $date) => $query->whereDate('created_at', '<=', $date))
+                        ->count();
+                }),
+            ]);
+    }
+}
+```
+
+On an inline page, pass the fields to `filtersForm()`. The form appears above the content and applies each change as the user makes it. Filament validates the filters on every request, so `getPageFilters()` returns only valid values. While a value is invalid, the field shows its error and the content keeps the last valid filters.
+
+**Reset** restores each field's default value. Defaults that don't pass validation fill the form without being applied. Filter fields can use browser expressions to depend on each other's values, but they can't search the server or run server callbacks against draft values.
+
+When the filters change, Filament refreshes each component that read them, including in `visible()` or a `schema()` callback. A stat or chart infers its [key](../schemas/overview#setting-component-keys) from its label or heading when its data comes from a callback. Use `key()` if the label is dynamic, HTML or repeated, and on any other read-only component that reads the filters. A component that reads them without a key throws a `LogicException` when the page renders.
+
+Filament validates the values, but you're still responsible for limiting each query to records the current user may access.
+
+### Applying filters with a button
+
+Use `deferFilters()` to apply the filters only when the user clicks **Apply**:
+
+```php
+use Filament\Page;
+
+Page::make('dashboard')
+    ->deferFilters();
+```
+
+<DynamicSetting language="php" methods="deferFilters()" expressions="none" />
+
+### Opening the filters in a dialog
+
+Use `filtersLayout()` with `FiltersLayout::Modal` to open the filters from a button in the page header. The dialog applies the filters when the user clicks **Apply**, and **Cancel** discards their changes. `FiltersLayout::Dropdown` opens them in a dropdown from the same button:
+
+```php
+use Filament\Page;
+use Filament\Tables\Enums\FiltersLayout;
+
+Page::make('dashboard')
+    ->filtersLayout(FiltersLayout::Modal);
+```
+
+Use `filtersTriggerAction()` to customize the button that opens the filters. You may also use the action's [modal](../actions/modals) to change the dialog, which opens as a slide-over by default:
+
+```php
+use Filament\Actions\Action;
+use Filament\Page;
+use Filament\Schemas\Components\Modal;
+use Filament\Tables\Enums\FiltersLayout;
+
+Page::make('dashboard')
+    ->filtersLayout(FiltersLayout::Modal)
+    ->filtersTriggerAction(
+        static fn (Action $action): Action => $action
+            ->label('Date range')
+            ->modal(Modal::make()->slideOver(false)),
+    );
+```
+
+The page supplies the filter fields and footer actions, so you can't add custom modal content or extra footer actions here.
+
+### Changing the number of filter columns
+
+Above the content, the filters display in 2 columns on medium screens, 3 on large screens and 4 on wider screens. Dropdowns and dialogs use one column. Pass a number or a breakpoint map to `filtersFormColumns()` to change this:
+
+```php
+use Filament\Page;
+
+Page::make('dashboard')
+    ->filtersFormColumns(['md' => 2]);
+```
+
+### Persisting filters in the user's session
+
+Filament keeps the applied filters in the user's session, separately for each page, user and [tenant](tenancy). If the form changes so that stored values no longer pass validation, Filament forgets them and applies the defaults. Use `persistFiltersInSession(false)` to start from the defaults on each visit:
+
+```php
+use Filament\Page;
+
+Page::make('dashboard')
+    ->persistFiltersInSession(false);
+```
+
+<DynamicSetting language="php" methods="persistFiltersInSession()" expressions="none" />
+
+Filters never appear in the page URL.
+
 ## Adding a page footer
 
 Override `configureFooter()` or use `footer()` to place a schema below the page content. You can use the same actions and dialogs here as in the header:

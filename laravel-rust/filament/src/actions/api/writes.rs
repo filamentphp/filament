@@ -41,6 +41,10 @@ impl crate::resources::source::SourceResource {
         key: Option<&str>,
         input: Document,
     ) -> laravel::Result<Response> {
+        // A data source has no link to a parent to send values for.
+        if input.pivot.is_some() {
+            return Err(laravel::abort(400));
+        }
         let result = self
             .run_source_action(
                 operation,
@@ -65,7 +69,7 @@ impl crate::resources::source::SourceResource {
                 } else {
                     error
                 };
-                return rejected(failure(error, "/data/attributes", None), false);
+                return rejected(failure(error, "/data/attributes", None, false), false);
             }
         }
         Ok(response(
@@ -85,7 +89,7 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
         let action = self.actions.definition(operation.action()).or_abort(404)?;
         let request = context.request();
         self.authorize_view_any(access).await?;
-        let parent = action.parent(self, context, request.route("parent"))?;
+        let parent = action.parent(self, context, None)?;
         let bound;
         let context = if let Some(parent) = &parent {
             bound = context.for_action_parent((parent.resolve)(access, false).await?.owner);
@@ -163,7 +167,12 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
         let request_id = input.request_id.clone();
         let request = context.request();
         let action = self.actions.definition(operation.action()).or_abort(404)?;
-        let parent = action.parent(self, context, request.route("parent"))?;
+        let parent = action.parent(self, context, None)?;
+        let related = parent.is_some();
+        // Only a related write has a link to the parent to send values for.
+        if !related && input.pivot.is_some() {
+            return Err(laravel::abort(400));
+        }
         let (action, required, attempt) = self.api_write(access, operation, parent)?;
         if input.identifier.is_none()
             && let (Some(rules), Some(id)) = (&required, &input.approval_id)
@@ -198,16 +207,25 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
             Pending::run(pending.as_ref(), run).await
         })
         .await;
-        self.write_response(access, operation, pending.as_deref(), result)
-            .await
+        self.write_response(
+            access,
+            context,
+            operation,
+            pending.as_deref(),
+            result,
+            related,
+        )
+        .await
     }
 
     async fn write_response(
         &self,
         access: &A,
+        context: &Context,
         operation: Write,
         pending: Option<&Pending>,
         result: laravel::Result<Option<M>>,
+        related: bool,
     ) -> laravel::Result<Response> {
         let result = match result {
             Err(error) => {
@@ -240,14 +258,17 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
             Ok(saved) => saved,
             Err(error) => {
                 let fields = (operation == Write::Delete).then(BTreeMap::new);
-                return rejected(failure(error, "/data/attributes", fields.as_ref()), false);
+                return rejected(
+                    failure(error, "/data/attributes", fields.as_ref(), related),
+                    false,
+                );
             }
         };
         let mut body = json!({"meta":{"outcome":"success"}});
         if let Some(saved) = saved {
             // A failed read after commit must never invite a second write.
             match self
-                .saved_for_api(access, M::META.key.get(&saved).clone())
+                .saved_for_api(access, context, M::META.key.get(&saved).clone())
                 .await
             {
                 Ok(Some(data)) => body["data"] = data,
@@ -272,11 +293,12 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
     ) -> laravel::Result<Option<M>> {
         let Document {
             input,
+            pivot,
             identifier,
             approval_id,
             ..
         } = document;
-        let parent = action.parent(self, context, context.request().route("parent"))?;
+        let parent = action.parent(self, context, None)?;
         // The action's own `authorize()` restricts every interface, not just its page.
         let authorize_action = async |context: &Context, record: Option<M>| {
             if action.is_authorized(&context.for_record(record)).await? {
@@ -289,7 +311,7 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
             self.authorize_create(access).await?;
             authorize_action(context, None).await?;
             return self
-                .save_api_attributes(access, context, action, None, input)
+                .save_api_attributes(access, context, action, None, input, pivot)
                 .await
                 .map(Some);
         }
@@ -366,7 +388,7 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
             self.authorize_edit(access, &record).await?;
             authorize_action(context, Some(record.clone())).await?;
             check_read(&record)?;
-            self.save_api_attributes(access, context, action, Some(record), input)
+            self.save_api_attributes(access, context, action, Some(record), input, pivot.clone())
                 .await
                 .map(Some)
         })

@@ -54,9 +54,9 @@ class CreateAction extends RecordAction
         return $this->resource?->inspectAuthorization($inspection, 'create');
     }
 
-    protected function writeSource(DataSource $source, ?Record $record, mixed $data, ?Model $tenant): Record
+    protected function writeSource(DataSource $source, ?Record $record, mixed $data, ?Model $tenant, ?Model $parentRecord): Record
     {
-        return $source->create($this->formData($data), $tenant);
+        return $source->create($this->formData($data), $tenant, $parentRecord);
     }
 
     protected function recordAccess(Model | Record | null $record): Response

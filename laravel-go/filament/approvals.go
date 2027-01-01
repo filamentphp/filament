@@ -572,6 +572,11 @@ func (a *Approvals[T]) PendingInboxItems(ctx *Context) ([]inbox.Approval, error)
 	if auth.ID(ctx) == "" {
 		return nil, nil
 	}
+	// A nested resource's requests belong to a parent record, so only pages under it list them.
+	nested := a.resource.parentRegistration() != nil
+	if nested && !hasCurrentParent(ctx, a.resource) {
+		return nil, nil
+	}
 	if allowed, err := a.resource.CanViewAny(ctx); err != nil || !allowed {
 		return nil, err
 	}
@@ -579,7 +584,8 @@ func (a *Approvals[T]) PendingInboxItems(ctx *Context) ([]inbox.Approval, error)
 	for _, name := range slices.Sorted(maps.Keys(a.resource.actionRegistry)) {
 		registered := a.resource.actionRegistry[name]
 		// A child resource's requests belong to a parent record, which only its own pages identify.
-		if registered.template.approval == nil || registered.approvals == nil || registered.approvals.bound == nil || registered.template.parentRelationship() != nil {
+		// A nested resource's own actions belong to the parent the request names.
+		if registered.template.approval == nil || registered.approvals == nil || registered.approvals.bound == nil || registered.template.parentRelationship() != nil && !nested {
 			continue
 		}
 		var rounds []approvalRound

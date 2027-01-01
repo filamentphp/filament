@@ -45,20 +45,79 @@ Load panel CSS through the theme, never through React imports. See the [shared t
 
 To replace Filament's default icons, pass `iconAliases` to the Filament Vite plugin, as the [Icons UI documentation](../../../ui/docs/10-icons.md#replacing-the-default-icons) describes.
 
-## Supporting dark mode
+## Dark mode
 
-Filament's components follow the `dark` class on `<html>`. To follow the user's operating system, add this script to your root view's `<head>`:
+By default, people can choose a light, dark or system appearance for each panel from the theme switcher in the [user menu](user-menu). Their browser remembers the choice for that panel, and `filamentVite` applies it before the first paint. Pages outside a panel keep their own appearance.
 
-```html
-<script>
-    (() => {
-        const query = matchMedia('(prefers-color-scheme: dark)')
-        const apply = () => document.documentElement.classList.toggle('dark', query.matches)
+Filament's components follow the `dark` class on `<html>`, so your own styles and components can use it too.
 
-        apply()
-        query.addEventListener('change', apply)
-    })()
-</script>
+### Disabling dark mode
+
+To always show a panel in light mode, pass `false` to `DarkMode()`:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewPanel("admin").
+	DarkMode(false)
 ```
 
-If your application manages its own preference, use it to set the `dark` class instead.
+<DynamicSetting language="go" methods="DarkMode() DarkModeForced()" expressions="none" />
+
+### Hiding the theme switcher
+
+To keep dark mode but stop people choosing, pass `false` to `ThemeSwitcher()`. The panel then always uses the [default theme mode](#changing-the-default-theme-mode), ignoring any choice made earlier:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewPanel("admin").
+	ThemeSwitcher(false)
+```
+
+<DynamicSetting language="go" methods="ThemeSwitcher()" expressions="none" />
+
+### Forcing dark mode
+
+To always show a panel in dark mode, use `DarkModeForced()`. This also hides the theme switcher:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewPanel("admin").
+	DarkModeForced(true)
+```
+
+### Changing the default theme mode
+
+The panel follows the operating system's appearance until someone chooses one. To start in light or dark mode instead, pass `filament.ThemeModeLight` or `filament.ThemeModeDark` to `DefaultThemeMode()`:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewPanel("admin").
+	DefaultThemeMode(filament.ThemeModeLight)
+```
+
+<DynamicSetting language="go" methods="DefaultThemeMode()" expressions="none" />
+
+If your application stores each user's preference, hide the theme switcher and return the preference from a callback:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"go.laravel.com/auth"
+
+	"app/models"
+)
+
+filament.NewPanel("admin").
+	ThemeSwitcher(false).
+	DefaultThemeMode(func(ctx *filament.Context) (filament.ThemeMode, error) {
+		if user := auth.User[models.User](ctx); user != nil && user.PrefersDark {
+			return filament.ThemeModeDark, nil
+		}
+
+		return filament.ThemeModeLight, nil
+	})
+```

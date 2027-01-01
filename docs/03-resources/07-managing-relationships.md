@@ -203,6 +203,8 @@ public function table(Table $table): Table
 
 Please ensure that any pivot attributes are listed in the `withPivot()` method of the relationship *and* inverse relationship.
 
+If the related table has a column with the same name, `TextColumn::make('role')` displays the related record's attribute. Use `TextColumn::make('pivot.role')` to display the pivot attribute instead. If the relationship customizes the accessor using `as()`, replace `pivot` with its name. [Editable columns](../tables/columns/overview) display and save the pivot attribute with either name.
+
 ### Persisting table state for each owner record
 
 When a relation manager [persists its table state in the user's session](../tables/overview#persisting-the-table-state-in-the-users-session), such as its filters, the same state is restored for every owner record. To remember separate state for each owner record, include its key in the [table identifier](../tables/overview#identifying-tables):

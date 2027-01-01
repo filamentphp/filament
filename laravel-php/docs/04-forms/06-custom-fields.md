@@ -171,7 +171,7 @@ Your field inherits `fromAttribute()`, so `Rating::fromAttribute()` builds it fr
 
 ## Linking existing records
 
-Extend `Select` to reuse its [relationship options](select#integrating-with-an-eloquent-relationship), search and authorization. For a different field, override `getAssociation(): ?\Filament\Persistence\Association` and return a configured relationship select or your own implementation. Filament loads and saves the links using the custom field's state path.
+Extend `Select` or `CheckboxList` to reuse its relationship options and authorization, as described for [selects](select#integrating-with-an-eloquent-relationship) and [checkbox lists](checkbox-list#integrating-with-an-eloquent-relationship). For a different field, override `getAssociation(): ?\Filament\Persistence\Association` and return a configured relationship select or checkbox list, or your own implementation. Filament loads and saves the links using the custom field's state path.
 
 For a `BelongsToMany` relationship, return the keys the user may manage from `getLinkedOptionKeys()`. Return `null` instead of a partial list if the field cannot edit all those links. Filament checks again before syncing and leaves the links and pivot data untouched if the method returns `null`.
 

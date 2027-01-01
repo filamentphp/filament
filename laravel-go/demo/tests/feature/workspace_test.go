@@ -5,7 +5,9 @@ import (
 	"net/url"
 	"testing"
 
+	"github.com/filamentphp/filament-laravel-go/filamenttest"
 	"go.laravel.com/db"
+	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
 
 	"app/database/factories"
@@ -45,6 +47,101 @@ func TestResourceListsShareTemplatesAndOnlyShowAdministratorsTheirOwnWorkspaces(
 	}).AssertOK().AssertJSONPath("result", page.Request.Root()+"/workspace/south/projects/list")
 }
 
+func TestWorkspaceOwnersCanAttachAdministratorsWithoutGrantingTenantAccess(t *testing.T) {
+	client := tests.New(t, laraveltest.Env(map[string]string{"APP_LOCALE": "ar"}))
+	owner := client.Create(factories.User.State(factories.Admin))
+	admin := client.Create(factories.User.State(factories.Admin))
+	user := client.Create(factories.User)
+	workspace := client.Create(factories.Organization.For(owner, "user"))
+	page := filamenttest.Page(t, client.ActingAs(&owner), "/app/organizations").AssertOK().
+		MountAction(filamenttest.NewTestAction("attach").Table(workspace))
+	page.Response.AssertOK().AssertJSONPath("result.heading", "إرفاق عضو").
+		AssertJSONPath("result.schema.0.schema.0.props.label", "العضو").
+		AssertJSONPath("result.schema.0.schema.1.props.label", "الدور").
+		AssertJSONPath("result.schema.0.schema.1.props.options.0.label", "مدير").
+		AssertJSONPath("result.schema.0.schema.1.props.options.1.label", "مساهم")
+	page.FillForm(map[string]any{"recordId": user.AuthIdentifier(), "role": "manager"}).
+		CallMountedAction().AssertHasActionErrors("recordId").
+		FillForm(map[string]any{"recordId": admin.AuthIdentifier(), "role": "owner"}).
+		CallMountedAction().AssertHasActionErrors("role").
+		FillForm(map[string]any{"recordId": admin.AuthIdentifier(), "role": "manager"}).
+		CallMountedAction().AssertActionOutcome("success")
+	client.AssertDatabaseCount("organization_user", 1).
+		AssertDatabaseHas("organization_user", db.Values{"organization_id": workspace.ID, "user_id": admin.ID, "role": "manager"})
+	client.ActingAs(&admin).Get("/workspace/" + workspace.Slug + "/projects").AssertNotFound()
+}
+
+func TestWorkspaceMembershipRolesStaySeparateFromWorkspaceAccess(t *testing.T) {
+	client := tests.New(t)
+	client.Seed("admin")
+	admin, err := model.Query[models.User]().WhereEq("email", "admin@example.com").Sole(client.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	colleague, err := model.Query[models.User]().WhereEq("email", "colleague@example.com").Sole(client.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := client.ActingAs(&admin)
+	workspaces := map[string]models.Organization{}
+	for _, slug := range []string{"north", "south"} {
+		workspace, err := model.Query[models.Organization]().WhereEq("slug", slug).Sole(client.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		workspaces[slug] = workspace
+		filamenttest.Page(t, owner, "/app/organizations").AssertOK().
+			MountAction(filamenttest.NewTestAction("attach").Table(workspace)).
+			FillForm(map[string]any{"recordId": colleague.AuthIdentifier(), "role": "manager"}).
+			CallMountedAction().AssertActionOutcome("success")
+		client.AssertDatabaseHas("organization_user", db.Values{"organization_id": workspace.ID, "user_id": colleague.ID, "role": "manager"})
+	}
+	client.ActingAs(&colleague).Get("/workspace/north/projects").AssertNotFound()
+
+	path := fmt.Sprintf("/app/organizations/%d", workspaces["south"].ID)
+	page := owner.Get(path).AssertOK().
+		AssertProp("page.schema.1.schema.0.props.columns.0.name", "name").
+		AssertProp("page.schema.1.schema.0.props.columns.1.name", "pivot.role").
+		AssertProp("page.schema.1.schema.0.props.records.0.cells.1.props.state", "manager")
+	table := page.Prop[string]("page.schema.1.schema.0.key")
+	key := colleague.AuthIdentifier()
+	edit := func(method string, arguments map[string]any) map[string]any {
+		return map[string]any{
+			"component": fmt.Sprintf("%s.recordActions-%x.edit", table, key), "method": method, "arguments": arguments,
+			"table": map[string]any{"component": table, "key": key},
+		}
+	}
+	// The shared account's name belongs to every workspace, so the edit only changes the role.
+	open := owner.PostJSON(path, edit("prepareSurface", map[string]any{"surface": "modal"})).AssertOK().
+		AssertJSONPath("result.schema.0.props.state", map[string]any{"pivot.role": "manager"})
+	request := map[string]any{
+		"component": "form", "method": "submit", "arguments": map[string]any{},
+		"state": map[string]any{"pivot.role": "contributor"},
+		"editBaseline": open.JSON[struct {
+			Result struct {
+				Schema []struct {
+					Props struct {
+						EditBaseline string `json:"editBaseline"`
+					} `json:"props"`
+				} `json:"schema"`
+			} `json:"result"`
+		}]().Result.Schema[0].Props.EditBaseline,
+	}
+	owner.PostJSON(path, edit("applySurface", map[string]any{"surface": "modal", "key": "modal", "request": request})).
+		AssertOK().AssertJSONPath("result.completion.close", true)
+	client.AssertDatabaseHas("organization_user", db.Values{"organization_id": workspaces["south"].ID, "user_id": colleague.ID, "role": "contributor"}).
+		AssertDatabaseHas("organization_user", db.Values{"organization_id": workspaces["north"].ID, "user_id": colleague.ID, "role": "manager"}).
+		AssertDatabaseHas("users", db.Values{"id": colleague.ID, "name": "Demo Colleague"})
+
+	owner.PostJSON(path, map[string]any{"component": "headerActions.attach", "method": "applySurface", "arguments": map[string]any{
+		"surface": "modal", "key": "modal", "request": map[string]any{
+			"component": "form", "method": "submit", "arguments": map[string]any{},
+			"state": map[string]any{"recordId": admin.AuthIdentifier(), "role": "manager"},
+		},
+	}}).AssertOK().AssertJSONPath("result.completion.close", true)
+	client.AssertDatabaseHas("organization_user", db.Values{"organization_id": workspaces["south"].ID, "user_id": admin.ID, "role": "manager"})
+}
+
 func TestWorkspaceRegistrationOpensTheProjectListAndRenamingKeepsTheURL(t *testing.T) {
 	client := tests.New(t)
 	user := client.Create(factories.User)
@@ -52,7 +149,7 @@ func TestWorkspaceRegistrationOpensTheProjectListAndRenamingKeepsTheURL(t *testi
 	member.Get("/workspace").AssertRedirect("/workspace/new")
 	page := member.Get("/workspace/new").AssertOK().
 		AssertProp("page.title", "Create workspace").
-		AssertProp("panel.actions.0.key", "logout")
+		AssertProp("panel.userMenu.groups.0.0.key", "logout")
 	response := member.PostJSON(page.Prop[string]("page.methodsUrl"), map[string]any{"name": "Harbour", "slug": "forged", "user_id": 0})
 	organization, err := model.Query[models.Organization]().WhereBelongsTo(&user, "user").Sole(client.Context())
 	if err != nil {
@@ -165,9 +262,53 @@ func TestWorkspaceSharesTemplatesButKeepsProjectsAndBriefsPrivate(t *testing.T) 
 		response.AssertJSONPath("actionSuccess.redirectUrl", editor)
 		client.Get(editor).AssertOK().AssertProp("page.title", "Edit "+created.Name).
 			AssertProp("page.headerActions.0.props.label", "Refresh").
-			AssertProp("page.schema.0.props.state", map[string]any{"name": created.Name, "brief.summary": "New brief"})
+			AssertProp("page.schema.0.props.state", map[string]any{"name": created.Name, "brief.summary": "New brief", "labels": []any{}, "templates": []any{}})
 		client.AssertDatabaseHas("project_briefs", db.Values{"project_id": created.ID, "summary": "New brief"})
 	}
 	other := client.Create(factories.Organization)
 	client.Get("/workspace/" + other.Slug + "/projects").AssertNotFound()
+}
+
+func TestWorkspaceProjectsSaveCheckedLabelsAndTemplatesButNeverTheUrgentLabel(t *testing.T) {
+	client := tests.New(t)
+	client.Seed("admin")
+	client.Post("/workspace/login", url.Values{"email": {"admin@example.com"}, "password": {"password"}}).AssertAuthenticated()
+	template, err := model.Query[models.ProjectTemplate]().WhereEq("name", "Design review").Sole(client.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const fields = "page.schema.0.schema.0.schema."
+	methods := client.Get("/workspace/north/projects").AssertOK().
+		AssertProp(fields+"2.type", "checkbox-list").
+		AssertProp(fields+"2.props.label", "Labels").
+		AssertPropCount(fields+"2.props.options", 8).
+		AssertProp(fields+"2.props.options.7.label", "Urgent").
+		AssertProp(fields+"2.props.options.7.disabled", true).
+		AssertProp(fields+"2.props.searchable", true).
+		AssertProp(fields+"2.props.bulkToggleable", true).
+		AssertProp(fields+"2.props.columns", map[string]int{"lg": 4}).
+		AssertProp(fields+"3.props.label", "Templates").
+		AssertPropCount(fields+"3.props.options", 3).
+		AssertProp(fields+"3.props.columns", map[string]int{"md": 3}).
+		Prop[string]("page.methodsUrl")
+	state := map[string]any{"name": "Harbour", "brief.summary": "Pier", "labels": []string{"bug", "urgent"}, "templates": []string{}}
+	client.PostJSON(methods, projectSubmission(state)).AssertOK().AssertJSONPath("errors.labels", "The selected labels is invalid.")
+	state["labels"], state["templates"] = []string{"bug", "design"}, []string{fmt.Sprint(template.ID)}
+	client.PostJSON(methods, projectSubmission(state)).AssertOK().AssertJSONMissingPath("errors")
+	client.Get("/workspace/north/projects").AssertOK().
+		AssertProp("page.schema.0.schema.0.props.state.labels", []string{"bug", "design"}).
+		AssertProp("page.schema.0.schema.0.props.state.templates", []string{fmt.Sprint(template.ID)})
+	client.AssertDatabaseHas("project_project_template", db.Values{"project_template_id": template.ID})
+}
+
+func TestWorkspaceProjectLabelsAndTemplatesUseArabicTranslations(t *testing.T) {
+	arabic := tests.New(t, laraveltest.Env(map[string]string{"APP_LOCALE": "ar"}))
+	arabic.Seed("admin")
+	arabic.Post("/workspace/login", url.Values{"email": {"admin@example.com"}, "password": {"password"}}).AssertAuthenticated()
+	const fields = "page.schema.0.schema.0.schema."
+	arabic.Get("/workspace/north/projects").AssertOK().
+		AssertProp(fields+"2.props.label", "التصنيفات").
+		AssertProp(fields+"2.props.options.0.label", "خلل").
+		AssertProp(fields+"2.props.helperText", "يحدّد فريق المناوبة تصنيف «عاجل».").
+		AssertProp(fields+"3.props.label", "القوالب")
 }

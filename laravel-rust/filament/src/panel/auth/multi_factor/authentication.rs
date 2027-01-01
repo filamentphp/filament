@@ -480,7 +480,7 @@ impl<User: Authenticatable> Authentication<User> {
                 "filament-panels::auth/multi-factor/email/provider.login_form.code.notifications.sent.title"
             }))
             .success()
-            .send(request)
+            .send(request).await
     }
 }
 

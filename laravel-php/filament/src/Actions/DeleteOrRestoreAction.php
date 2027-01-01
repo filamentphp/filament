@@ -2,6 +2,7 @@
 
 namespace Filament\Actions;
 
+use Closure;
 use Filament\Context;
 use Filament\Heroicon;
 use Filament\Localization;
@@ -24,6 +25,9 @@ abstract class DeleteOrRestoreAction extends RecordAction
     protected const string SUBMIT_ACTION = 'delete';
 
     protected bool $requiresRecordLock = true;
+
+    /** @var (Closure(Model): Response) | null */
+    private ?Closure $authorizeRecordUsing = null;
 
     abstract public static function getDefaultName(): string;
 
@@ -55,7 +59,31 @@ abstract class DeleteOrRestoreAction extends RecordAction
             return Response::denyAsNotFound(Localization::get('filament-actions::action.errors.record_unavailable'));
         }
 
+        if ($this->authorizeRecordUsing !== null && $record instanceof Model) {
+            return ($this->authorizeRecordUsing)($record);
+        }
+
         return $this->records()->authorization(static::getDefaultName(), $record);
+    }
+
+    /** @internal */
+    public function getRecordAccess(Model $record): Response
+    {
+        return $this->recordAccess($record);
+    }
+
+    /**
+     * Replaces the record's delete, restore or force delete access for a bulk action.
+     *
+     * @param  (Closure(Model): Response) | null  $authorization
+     *
+     * @internal
+     */
+    public function authorizeRecordUsing(?Closure $authorization): static
+    {
+        $this->authorizeRecordUsing = $authorization;
+
+        return $this;
     }
 
     protected function process(Context $context, array $parameters, bool &$started = false, ?ActionReceipt $receipt = null): mixed

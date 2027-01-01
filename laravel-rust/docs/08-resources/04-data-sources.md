@@ -196,6 +196,10 @@ Filament checks record access before paging a vector of results. If you return a
 
 On a [tenant panel](../panels/tenancy), use `context.tenant::<Organization>()?` in every read and write callback to restrict records to the verified tenant. A standalone route doesn't inherit the resource's access checks.
 
+### Nesting a source under a parent
+
+A source resource nested under a [parent resource](nesting#nesting-a-data-source-resource) must use `context.parent_record::<Course>()?` in each read and write callback and scope the service request to it.
+
 ## Writing through a source
 
 Define `create_using()`, `update_using()` and `delete_using()` independently. Remove a callback with `without_create_using()`, `without_update_using()` or `without_delete_using()`.

@@ -149,7 +149,10 @@ trait CanSearchRecords
     private function resolveSearch(Context $context, ListSelection $selection, array $available, array $arguments): ListSearch
     {
         $attributes = $selection->attributes;
-        $global = $individual = $split = $aggregateColumns = [];
+        $global = [];
+        $individual = [];
+        $split = [];
+        $aggregateColumns = [];
         $columnSearches = $arguments['columnSearches'] ?? [];
         $denied = $this->records === null ? [] : array_diff_key($this->getBoundAttributes(), $attributes);
         $allowed = fn (string $name): bool => $this->records !== null
@@ -178,14 +181,15 @@ trait CanSearchRecords
                 continue;
             }
 
-            if ($column->getAttribute() === null && ! $column->canViewAttribute()) {
+            // A visible pivot column passed its owner's check.
+            if ($column->getAttribute() === null && ! $column->isPivotAttribute() && ! $column->canViewAttribute()) {
                 continue;
             }
 
             $callback = $column->getSearchQuery();
             $targets = $callback === null ? array_filter($column->getSearchColumns(), $allowed) : [$this->searchCallback($context, $callback, $column)];
 
-            if (! $targets) {
+            if ($targets === []) {
                 continue;
             }
 

@@ -13,6 +13,7 @@ use Filament\Actions\ViewAction;
 use Filament\Context;
 use Filament\Localization;
 use Filament\Page as BasePage;
+use Filament\Pages\Enums\SubNavigationPosition;
 use Filament\Panel;
 use Filament\Resources\Record;
 use Filament\Resources\Resource;
@@ -27,6 +28,8 @@ class Page extends BasePage
 
     private ?string $name = null;
 
+    private ?string $routePrefix = null;
+
     public static function route(string $path): static
     {
         $page = static::make();
@@ -36,7 +39,7 @@ class Page extends BasePage
     }
 
     /** @internal */
-    final public function registerOnResource(Resource $resource, string $name): static
+    final public function registerOnResource(Resource $resource, string $name, ?Panel $panel = null): static
     {
         if (! preg_match('~\A[\w-]+\z~', $name)) {
             throw new LogicException("Invalid resource page name [{$name}].");
@@ -44,8 +47,9 @@ class Page extends BasePage
 
         $this->resource = $resource;
         $this->name = $name;
+        $this->routePrefix = $resource->isNested() ? $resource->getRoutePath($panel) : null;
 
-        $slug = $this->getSlug();
+        $slug = rtrim($resource->getSlug() . '/' . ltrim($this->getRoutePath(), '/'), '/');
 
         if ($this instanceof RecordPage && ! str_contains($slug, '{record}')) {
             throw new LogicException('A record page path must include `{record}`.');
@@ -75,7 +79,7 @@ class Page extends BasePage
 
     public function getSlug(): string
     {
-        return rtrim($this->getResource()->getSlug() . '/' . ltrim($this->getRoutePath(), '/'), '/');
+        return rtrim(($this->routePrefix ?? $this->getResource()->getSlug()) . '/' . ltrim($this->getRoutePath(), '/'), '/');
     }
 
     /** @internal */
@@ -88,7 +92,19 @@ class Page extends BasePage
             return false;
         }
 
-        return array_all($segments, fn ($segment, $index) => ! ($segment !== '{record}' && $otherSegments[$index] !== '{record}' && $segment !== $otherSegments[$index]));
+        $matchesSame = array_all($segments, static fn (string $segment, int $index): bool => ($segment === $otherSegments[$index]) || str_starts_with($segment, '{') || str_starts_with($otherSegments[$index], '{'));
+
+        if (! $matchesSame || (str_contains($this->getSlug(), '{record}') === str_contains($other->getSlug(), '{record}'))) {
+            return $matchesSame;
+        }
+
+        // A page without a record registers first, so it may share URLs with a record page only where it is more specific, such as `create` beside `{record}`.
+        [$first, $second] = str_contains($this->getSlug(), '{record}') ? [$otherSegments, $segments] : [$segments, $otherSegments];
+        $isLiteral = static fn (string $segment): bool => ! str_starts_with($segment, '{');
+        $isNeverLessSpecific = array_all($first, static fn (string $segment, int $index): bool => ($segment === $second[$index]) || ! $isLiteral($second[$index]));
+        $isSometimesMoreSpecific = array_any($first, static fn (string $segment, int $index): bool => $isLiteral($segment) && ! $isLiteral($second[$index]));
+
+        return ! ($isNeverLessSpecific && $isSometimesMoreSpecific);
     }
 
     public function getTitle(): string
@@ -106,12 +122,36 @@ class Page extends BasePage
     {
         $resource = $this->getResource();
         $panel = Panel::fromRequest(request());
+        $context = app(Context::class, ['request' => request()]);
+        $breadcrumbs = $resource->getParentBreadcrumbs($context);
+        $url = match (true) {
+            $resource->isNested() => $resource->getAccessibleListUrl($context, isAbsolute: false),
+            $resource->hasPage('index') && $panel->getPageAuthorizationResponse($panel->getResourcePage($resource, 'index'))->allowed() => $resource->getUrl(isAbsolute: false),
+            default => null,
+        };
 
-        if ($resource->hasPage('index') && $panel->getPageAuthorizationResponse($panel->getResourcePage($resource, 'index'))->allowed()) {
-            return [$resource->getUrl(isAbsolute: false) => $resource->getBreadcrumb(), $this->getBreadcrumb()];
+        if ($url === null) {
+            $breadcrumbs[] = $resource->getBreadcrumb();
+        } else {
+            $breadcrumbs[$url] = $resource->getBreadcrumb();
         }
 
-        return [$resource->getBreadcrumb(), $this->getBreadcrumb()];
+        $breadcrumbs[] = $this->getBreadcrumb();
+
+        return $breadcrumbs;
+    }
+
+    public function getProps(Context $context, string $url): array
+    {
+        $props = parent::getProps($context, $url);
+        $resource = $this->getResource();
+
+        // The browser title names the parent, so tabs under different parents stay distinguishable.
+        if (blank($this->title) && ($registration = $resource->resolveParentRegistration()) !== null) {
+            $props['title'] = $this->getTitle() . ' - ' . $registration->getParentResource()->getRecordTitle($resource->getParentRecord() ?? abort(404));
+        }
+
+        return $props;
     }
 
     protected function getErrorNotificationDefaults(): Resource
@@ -208,22 +248,26 @@ class Page extends BasePage
 
     public function shouldRegisterNavigation(): bool
     {
-        return ($this->getName() === 'index') && parent::shouldRegisterNavigation() && $this->getResource()->shouldRegisterNavigation();
+        return parent::shouldRegisterNavigation() && (($this->getName() !== 'index') || ((! $this->getResource()->isNested()) && $this->getResource()->shouldRegisterNavigation()));
     }
 
     public function getNavigationLabel(): string
     {
-        return filled($this->navigationLabel) ? $this->navigationLabel : $this->getResource()->getNavigationLabel();
+        if (filled($this->navigationLabel) || ($this->getName() !== 'index')) {
+            return parent::getNavigationLabel();
+        }
+
+        return $this->getResource()->getNavigationLabel();
     }
 
     public function getNavigationIcon(): string | BackedEnum | null
     {
-        return parent::getNavigationIcon() ?? $this->getResource()->getNavigationIcon();
+        return parent::getNavigationIcon() ?? ($this->getName() === 'index' ? $this->getResource()->getNavigationIcon() : null);
     }
 
     public function getActiveNavigationIcon(): string | BackedEnum | null
     {
-        if (filled($this->activeNavigationIcon) || filled($this->navigationIcon)) {
+        if (filled($this->activeNavigationIcon) || filled($this->navigationIcon) || ($this->getName() !== 'index')) {
             return parent::getActiveNavigationIcon();
         }
 
@@ -232,11 +276,16 @@ class Page extends BasePage
 
     public function getNavigationGroup(): string | UnitEnum | null
     {
-        return parent::getNavigationGroup() ?? $this->getResource()->getNavigationGroup();
+        return parent::getNavigationGroup() ?? ($this->getName() === 'index' ? $this->getResource()->getNavigationGroup() : null);
     }
 
     public function getNavigationSort(): ?int
     {
-        return parent::getNavigationSort() ?? $this->getResource()->getNavigationSort();
+        return parent::getNavigationSort() ?? ($this->getName() === 'index' ? $this->getResource()->getNavigationSort() : null);
+    }
+
+    public function getSubNavigationPosition(): SubNavigationPosition
+    {
+        return $this->subNavigationPosition ?? $this->getResource()->getSubNavigationPosition();
     }
 }

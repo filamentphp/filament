@@ -321,13 +321,19 @@ class ExportColumn
             : implode(', ', array_map(fn (mixed $value): string => $this->stringify($value) ?? '', $values));
     }
 
+    /** @return ($value is null ? null : string) */
     private function stringify(mixed $value): ?string
     {
         if ($value !== null && ! is_scalar($value)) {
             throw new LogicException('Expected an export value that can be displayed as text.');
         }
 
-        return $value === null ? null : (string) $value;
+        return match ($value) {
+            null => null,
+            // Casting `false` to a string would leave the cell empty, like a blank value.
+            false => '0',
+            default => (string) $value,
+        };
     }
 
     /**
@@ -361,22 +367,22 @@ class ExportColumn
         }
 
         if ($limit = $context->evaluate($this->characterLimit, parameters: $parameters)) {
-            $state = Str::limit((string) $state, $limit, $context->evaluate($this->characterLimitEnd, parameters: $parameters) ?? '');
+            $state = Str::limit($this->stringify($state), $limit, $context->evaluate($this->characterLimitEnd, parameters: $parameters) ?? '');
         }
 
         if ($words = $context->evaluate($this->wordLimit, parameters: $parameters)) {
-            $state = Str::words((string) $state, $words, $context->evaluate($this->wordLimitEnd, parameters: $parameters) ?? '');
+            $state = Str::words($this->stringify($state), $words, $context->evaluate($this->wordLimitEnd, parameters: $parameters) ?? '');
         }
 
         $prefix = $context->evaluate($this->prefix, parameters: $parameters);
         $suffix = $context->evaluate($this->suffix, parameters: $parameters);
 
         if (filled($prefix)) {
-            $state = $prefix . $state;
+            $state = $prefix . $this->stringify($state);
         }
 
         if (filled($suffix)) {
-            $state .= $suffix;
+            $state = $this->stringify($state) . $suffix;
         }
 
         return $state;

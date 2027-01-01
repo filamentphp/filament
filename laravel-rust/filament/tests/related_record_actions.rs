@@ -12,20 +12,21 @@ use std::future::{Ready, ready};
 use std::sync::Arc;
 
 use filament::actions::{
-    Action, ActionFailed, ActionReceipts, Approval, ApprovalContext, ApprovalRounds, CreateAction,
-    DeleteAction, EditAction, ViewAction,
+    Action, ActionFailed, ActionReceipts, Approval, ApprovalContext, ApprovalRounds, AttachAction,
+    CreateAction, DeleteAction, EditAction, ViewAction,
 };
-use filament::forms::{Select, TextInput};
+use filament::forms::{CheckboxList, Select, TextInput};
 use filament::resources::pages::EditRecord;
 use filament::resources::{Api, Attribute, Resource};
 use filament::schemas::Method;
-use filament::{Context, HasTenants, Page, Panel, Subject};
+use filament::{Attributes, Context, HasTenants, Page, Panel, Subject};
 use laravel::Application;
-use laravel::auth;
-use laravel::db::{self, values};
+use laravel::auth::{self, Access};
+use laravel::db::{self, Json, col, values};
 use laravel::hash::PasswordHash;
-use laravel::model::{BelongsTo, BelongsToMany, HasMany, Users, model};
+use laravel::model::{BelongsTo, BelongsToMany, HasMany, Users, join_row, model};
 use laravel::testing::prelude::*;
+use laravel::validation::Rule;
 use serde_json::Value;
 
 db::migrations!(fn migrations = "tests/fixtures/related_record_actions");
@@ -48,7 +49,25 @@ struct Team {
     #[has_many]
     reports: HasMany<Member>,
     #[belongs_to_many]
-    members: BelongsToMany<Member>,
+    members: BelongsToMany<Member, Membership>,
+    #[belongs_to_many(filter = col("member_team.role").ne("viewer"))]
+    leads: BelongsToMany<Member, Membership>,
+    #[belongs_to_many]
+    guests: BelongsToMany<Member>,
+    #[belongs_to_many]
+    developers: BelongsToMany<Member, Skills>,
+}
+
+#[join_row(table = "member_team")]
+struct Membership {
+    id: u64,
+    role: Option<String>,
+}
+
+/// Stores a list of languages on each link.
+#[join_row(table = "member_team")]
+struct Skills {
+    languages: Option<Json<Vec<String>>>,
 }
 
 #[model]
@@ -328,7 +347,7 @@ async fn related_edits_enforce_child_attributes_and_authorize_with_the_owner() {
 }
 
 #[laravel::test]
-async fn registering_a_parent_for_writes_does_not_require_one_to_view_a_member() {
+async fn a_view_action_reads_a_nested_member_under_its_route_parent() {
     let teams = Resource::<_, Editor>::new(Team::query);
     let members = members()
         .parent_resource(teams.as_parent().relationship(Team::reports))
@@ -338,10 +357,11 @@ async fn registering_a_parent_for_writes_does_not_require_one_to_view_a_member()
         .resources([teams])
         .resources([members.pages([("details", page)])]));
     app.scope(async || {
-        let member = Member::create().name("Ada").await?;
+        seed().await?;
+        let member = Member::create().name("Ada").team_id(7_u64).await?;
         let mut request = open();
         request["component"] = json!("view");
-        app.post(format!("/admin/members/{}", member.id))
+        app.post(format!("/admin/teams/7/members/{}", member.id))
             .acting_as(&editor(1))
             .json(request)
             .await
@@ -364,7 +384,7 @@ async fn an_inline_action_cannot_replace_its_hosts_registered_parent() {
     let app = app(Panel::new("admin").resources([teams]).resources([members]));
     app.scope(async || {
         seed().await?;
-        app.post("/admin/members/custom")
+        app.post("/admin/teams/7/members/custom")
             .acting_as(&editor(1))
             .json(submit("create", fixture()["create"].clone(), None))
             .await
@@ -926,6 +946,709 @@ async fn a_shared_parent_does_not_expose_other_tenants_children() {
                 .team_id,
             Some(12)
         );
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+}
+
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize, laravel::Enum)]
+enum MembershipAttribute {
+    Role,
+}
+
+// Editors 2 to 4 have resource restrictions, so editor 8 and the read case's `hiddenFrom` may
+// not view roles and editor 9 may not change them on the first team.
+impl Attributes for MembershipAttribute {
+    fn attribute(self) -> filament::Attribute {
+        filament::Attribute::new("role")
+            .rules([Rule::required()])
+            .options([
+                ("manager", "Manager"),
+                ("contributor", "Contributor"),
+                ("viewer", "Viewer"),
+            ])
+            .authorize_view(|context: Context| async move {
+                let user = context.request().user::<Editor>().await?;
+                let hidden = [
+                    8,
+                    fixture()["pivot"]["read"]["hiddenFrom"].as_u64().unwrap(),
+                ];
+                Ok(Access::from(
+                    user.is_none_or(|user| !hidden.contains(&user.id)),
+                ))
+            })
+            .authorize_update(|context: Context| async move {
+                let user = context.request().user::<Editor>().await?;
+                let team = context.subject::<Team>()?;
+                Ok(
+                    if user.is_some_and(|user| user.id == 9)
+                        && team.is_some_and(|team| team.id == 7)
+                    {
+                        Access::deny("Role locked.")
+                    } else {
+                        Access::allow()
+                    },
+                )
+            })
+    }
+}
+
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize, laravel::Enum)]
+enum SkillAttribute {
+    Languages,
+}
+
+impl Attributes for SkillAttribute {
+    fn attribute(self) -> filament::Attribute {
+        // The join row's field type tells Filament that the column holds a list.
+        filament::Attribute::field("languages", |row: &Skills| &row.languages).options([
+            ("php", "PHP"),
+            ("go", "Go"),
+            ("rust", "Rust"),
+        ])
+    }
+}
+
+fn pivot_actions(schema: bool) -> (CreateAction<Member>, EditAction<Member>) {
+    let create = CreateAction::new().allow_pivot_attributes([MembershipAttribute::Role]);
+    let edit = EditAction::new().allow_pivot_attributes([MembershipAttribute::Role]);
+    if !schema {
+        return (create, edit);
+    }
+    let fields = || {
+        (
+            TextInput::new(Member::name).required(true),
+            Select::from_pivot_attribute(MembershipAttribute::Role),
+        )
+    };
+    (create.schema(fields()), edit.schema(fields()))
+}
+
+async fn links() -> laravel::Result<Vec<(u64, u64, Option<String>)>> {
+    let rows = || db::table("member_team").order_by(col("id").asc());
+    let teams = rows().pluck::<u64>("team_id").await?;
+    let members = rows().pluck::<u64>("member_id").await?;
+    let roles = rows().pluck::<Option<String>>("role").await?;
+    Ok(teams
+        .into_iter()
+        .zip(members)
+        .zip(roles)
+        .map(|((team, member), role)| (team, member, role))
+        .collect())
+}
+
+async fn link(team: u64, member: u64, role: &str) -> laravel::Result<()> {
+    db::table("member_team")
+        .insert(values! {team_id: team, member_id: member, role: role})
+        .await?;
+    Ok(())
+}
+
+fn input(values: &Value) -> serde_json::Map<String, Value> {
+    values.as_object().unwrap().clone()
+}
+
+fn with_pivot(name: &str, values: &Value) -> serde_json::Map<String, Value> {
+    let mut input = input(&json!({"name": name}));
+    for (key, value) in values.as_object().unwrap() {
+        input.insert(format!("pivot.{key}"), value.clone());
+    }
+    input
+}
+
+#[laravel::test]
+async fn a_members_role_stays_separate_on_each_team_when_creating_and_editing() {
+    let teams = Resource::<_, Editor>::new(Team::query);
+    let (create, edit) = pivot_actions(true);
+    let members = Arc::new(
+        members()
+            .parent_resource(teams.as_parent().relationship(Team::members))
+            .actions([&create, &edit]),
+    );
+    let child =
+        Subject::of::<Member>().resolve_using(|_| async { Member::query().first_or_fail().await });
+    let owner = Arc::clone(&members);
+    let run = Action::new("run").action(Method::write(move |context, _: Value| {
+        let create = create.clone();
+        let members = Arc::clone(&owner);
+        async move {
+            let pivot = &fixture()["pivot"];
+            create
+                .for_parent(12)
+                .run(&members, &context, with_pivot("Dee", &pivot["edit"]))
+                .await
+        }
+    }));
+    let view = Page::route("/{record}").content([
+        members.action("create").unwrap(),
+        members.action("edit").unwrap().subject(child),
+        run,
+    ]);
+    let app = app(Panel::new("admin")
+        .resources([teams.pages([("view", view)])])
+        .resources([members]));
+    app.scope(async || {
+        seed().await?;
+        let pivot = &fixture()["pivot"];
+        let member = Member::create().name("Ada").await?;
+        link(12, member.id, pivot["create"]["role"].as_str().unwrap()).await?;
+        let send = async |team: u64, body| {
+            app.post(format!("/admin/teams/{team}"))
+                .acting_as(&editor(1))
+                .json(body)
+                .await
+        };
+        let opened = send(12, open()).await.assert_ok().json();
+        let props = &opened["result"]["schema"][0]["props"];
+        assert_eq!(
+            props["state"],
+            json!({"name":"Ada", "pivot.role":pivot["create"]["role"]}),
+            "{opened}"
+        );
+        let state = json!({"name":"Bea", "pivot.role":pivot["edit"]["role"]});
+        send(
+            12,
+            submit("edit", state, Some(props["editBaseline"].clone())),
+        )
+        .await
+        .assert_ok()
+        .assert_json_path("result.completion.close", true);
+        let state = json!({"name":"Cy", "pivot.role":pivot["create"]["role"]});
+        send(7, submit("create", state, None))
+            .await
+            .assert_ok()
+            .assert_json_path("result.completion.close", true);
+        // An explicit parent wins over the parent that the page's route verified.
+        send(7, common::call("run", "action", json!({}), json!({})))
+            .await
+            .assert_ok();
+        let id = async |name: &str| {
+            Member::query()
+                .filter(Member::name.eq(name))
+                .first_or_fail()
+                .await
+                .map(|member| member.id)
+        };
+        let role = |key: &str| Some(pivot[key]["role"].as_str().unwrap().to_owned());
+        assert_eq!(
+            links().await?,
+            [
+                (12, member.id, role("edit")),
+                (7, id("Cy").await?, role("create")),
+                (12, id("Dee").await?, role("edit")),
+            ]
+        );
+        assert_eq!(Member::find_or_fail(member.id).await?.name, "Bea");
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+}
+
+#[laravel::test]
+async fn a_checkbox_list_creates_and_edits_a_list_of_languages_on_each_link() {
+    let teams = Resource::<_, Editor>::new(Team::query);
+    let fields = || {
+        (
+            TextInput::new(Member::name).required(true),
+            CheckboxList::from_pivot_attribute(SkillAttribute::Languages),
+        )
+    };
+    let create = CreateAction::new()
+        .allow_pivot_attributes([SkillAttribute::Languages])
+        .schema(fields());
+    let edit = EditAction::new()
+        .allow_pivot_attributes([SkillAttribute::Languages])
+        .schema(fields());
+    let members = members()
+        .parent_resource(teams.as_parent().relationship(Team::developers))
+        .actions([&create, &edit]);
+    let child =
+        Subject::of::<Member>().resolve_using(|_| async { Member::query().first_or_fail().await });
+    let view = Page::route("/{record}").content([
+        members.action("create").unwrap(),
+        members.action("edit").unwrap().subject(child),
+    ]);
+    let app = app(Panel::new("admin")
+        .resources([teams.pages([("view", view)])])
+        .resources([members]));
+    app.scope(async || {
+        seed().await?;
+        let member = Member::create().name("Ada").await?;
+        db::table("member_team")
+            .insert(values! {team_id: 7, member_id: member.id, languages: r#"["rust"]"#})
+            .await?;
+        let send = async |body| {
+            app.post("/admin/teams/7")
+                .acting_as(&editor(1))
+                .json(body)
+                .await
+        };
+        let opened = send(open()).await.assert_ok().json();
+        let form = &opened["result"]["schema"][0];
+        assert_eq!(
+            form["props"]["state"],
+            json!({"name": "Ada", "pivot.languages": ["rust"]}),
+            "{opened}"
+        );
+        assert_eq!(
+            form["schema"][1]["props"]["options"],
+            json!([
+                {"value": "php", "label": "PHP"},
+                {"value": "go", "label": "Go"},
+                {"value": "rust", "label": "Rust"},
+            ])
+        );
+        let state = json!({"name": "Ada", "pivot.languages": ["go", "php"]});
+        send(submit(
+            "edit",
+            state,
+            Some(form["props"]["editBaseline"].clone()),
+        ))
+        .await
+        .assert_ok()
+        .assert_json_path("result.completion.close", true);
+        let state = json!({"name": "Cy", "pivot.languages": ["php", "go"]});
+        send(submit("create", state, None))
+            .await
+            .assert_ok()
+            .assert_json_path("result.completion.close", true);
+        let state = json!({"name": "Dee", "pivot.languages": ["cobol"]});
+        send(submit("create", state, None))
+            .await
+            .assert_ok()
+            .assert_json_path(
+                "result.errors",
+                json!({"pivot.languages": "The selected languages is invalid."}),
+            );
+
+        let rows = || db::table("member_team").order_by(col("id").asc());
+        let members = rows().pluck::<u64>("member_id").await?;
+        let languages = rows().pluck::<String>("languages").await?;
+        let cy = Member::query()
+            .filter(Member::name.eq("Cy"))
+            .first_or_fail()
+            .await?;
+        assert_eq!(
+            members.into_iter().zip(languages).collect::<Vec<_>>(),
+            [
+                (member.id, r#"["go","php"]"#.to_owned()),
+                (cy.id, r#"["php","go"]"#.to_owned()),
+            ]
+        );
+        assert!(
+            !Member::query()
+                .filter(Member::name.eq("Dee"))
+                .exists()
+                .await?
+        );
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+}
+
+#[laravel::test]
+async fn a_role_changed_since_the_edit_opened_merges_and_conflicts_like_the_members_name() {
+    let teams = Resource::<_, Editor>::new(Team::query);
+    let (_, edit) = pivot_actions(true);
+    let members = members()
+        .parent_resource(teams.as_parent().relationship(Team::members))
+        .actions([&edit]);
+    let child =
+        Subject::of::<Member>().resolve_using(|_| async { Member::query().first_or_fail().await });
+    let view = Page::route("/{record}").content([members.action("edit").unwrap().subject(child)]);
+    let app = app(Panel::new("admin")
+        .resources([teams.pages([("view", view)])])
+        .resources([members]));
+    app.scope(async || {
+        seed().await?;
+        let member = Member::create().name("Ada").await?;
+        link(7, member.id, "manager").await?;
+        let send = async |body| {
+            app.post("/admin/teams/7")
+                .acting_as(&editor(1))
+                .json(body)
+                .await
+                .assert_ok()
+                .json()
+        };
+        let baseline =
+            async || send(open()).await["result"]["schema"][0]["props"]["editBaseline"].clone();
+        let set_role = async |role: &str| {
+            db::table("member_team")
+                .update(values! {role: role})
+                .await
+                .map(drop)
+        };
+        let role = |role: &str| vec![(7, member.id, Some(role.to_owned()))];
+
+        // A role the editor left alone takes the saved one, as a name the editor left alone does.
+        let opened = baseline().await;
+        set_role("contributor").await?;
+        let state = json!({"name":"Bea", "pivot.role":"manager"});
+        let saved = send(submit("edit", state, Some(opened))).await;
+        assert_eq!(saved["result"]["completion"]["close"], true, "{saved}");
+        assert_eq!(Member::find_or_fail(member.id).await?.name, "Bea");
+        assert_eq!(links().await?, role("contributor"));
+
+        // A changed role conflicts with a concurrent change, as a changed name does, and the
+        // save writes neither the member nor its link.
+        let opened = baseline().await;
+        Member::find_or_fail(member.id)
+            .await?
+            .update()
+            .name("Cy")
+            .await?;
+        let state = json!({"name":"Dee", "pivot.role":"contributor"});
+        let conflict = send(submit("edit", state, Some(opened))).await;
+        assert_eq!(
+            conflict["result"]["conflict"]["fields"][0]["path"], "name",
+            "{conflict}"
+        );
+        let opened = baseline().await;
+        set_role("owner").await?;
+        let state = json!({"name":"Dee", "pivot.role":"manager"});
+        let conflict = send(submit("edit", state.clone(), Some(opened.clone()))).await;
+        let fields = &conflict["result"]["conflict"]["fields"];
+        assert_eq!(fields.as_array().map(Vec::len), Some(1), "{conflict}");
+        assert_eq!(fields[0]["path"], "pivot.role");
+        assert!(fields[0]["token"].is_string(), "{conflict}");
+        // A select's conflict doesn't show the two values, whether it edits the record or its link.
+        assert!(fields[0].get("draft").is_none() && fields[0].get("saved").is_none());
+        assert!(conflict["result"].get("completion").is_none());
+        assert_eq!(Member::find_or_fail(member.id).await?.name, "Cy");
+        assert_eq!(links().await?, role("owner"));
+
+        // Keeping the draft resolves the conflict against the saved role and writes both values.
+        let mut resolved = submit("edit", state, Some(opened));
+        resolved["arguments"]["request"]["resolutions"] =
+            json!({"pivot.role":{"choice":"draft", "token":fields[0]["token"]}});
+        let saved = send(resolved).await;
+        assert_eq!(saved["result"]["completion"]["close"], true, "{saved}");
+        assert_eq!(Member::find_or_fail(member.id).await?.name, "Dee");
+        assert_eq!(links().await?, role("manager"));
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+}
+
+#[laravel::test]
+async fn an_invalid_role_saves_neither_the_member_nor_its_link() {
+    let teams = Resource::<_, Editor>::new(Team::query);
+    let (create, edit) = pivot_actions(false);
+    let members = Arc::new(
+        members()
+            .parent_resource(teams.as_parent().relationship(Team::members))
+            .actions([&create, &edit]),
+    );
+    let owner = Arc::clone(&members);
+    let run = Action::new("run").action(Method::write(move |context, _: Value| {
+        let (create, edit) = (create.clone(), edit.clone());
+        let members = Arc::clone(&owner);
+        async move {
+            let member = Member::query().first_or_fail().await?;
+            for values in fixture()["pivot"]["invalid"].as_array().unwrap() {
+                let created = create
+                    .for_parent(7)
+                    .run(&members, &context, with_pivot("Bea", values))
+                    .await;
+                assert_eq!(created.unwrap_err().status(), 422, "{values}");
+                let edited = edit
+                    .for_parent(7)
+                    .run(&members, &context, member.id, with_pivot("Bea", values))
+                    .await;
+                assert_eq!(edited.unwrap_err().status(), 422, "{values}");
+            }
+            let failing = EditAction::<Member>::new()
+                .relationship(Team::members, |_| async { Team::find_or_fail(7).await })
+                .record(member)
+                .allow_pivot_attributes([MembershipAttribute::Role])
+                .schema([TextInput::new(Member::name)])
+                .after(|_, _| async { Err(ActionFailed.into()) });
+            let failed = failing
+                .run_standalone(&context, with_pivot("Bea", &json!({"role":"contributor"})))
+                .await;
+            assert!(failed.unwrap_err().is::<ActionFailed>());
+            Ok(())
+        }
+    }));
+    let app = app(Panel::new("admin")
+        .resources([teams])
+        .resources([members])
+        .pages([Page::new("direct").content([run])]));
+    app.scope(async || {
+        seed().await?;
+        let member = Member::create().name("Ada").await?;
+        link(7, member.id, "manager").await?;
+        app.post("/admin/direct")
+            .acting_as(&editor(1))
+            .json(common::call("run", "action", json!({}), json!({})))
+            .await
+            .assert_ok();
+        assert_eq!(db::table("members").pluck::<String>("name").await?, ["Ada"]);
+        assert_eq!(links().await?, [(7, member.id, Some("manager".to_owned()))]);
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+}
+
+#[laravel::test]
+async fn a_direct_role_stays_out_when_its_field_is_hidden_or_disabled() {
+    for disabled in [false, true] {
+        let teams = Resource::<_, Editor>::new(Team::query);
+        let fields = || {
+            let role = Select::from_pivot_attribute(MembershipAttribute::Role);
+            let role = if disabled {
+                role.disabled(true)
+            } else {
+                role.hidden(true)
+            };
+            (TextInput::new(Member::name), role)
+        };
+        let create = CreateAction::new()
+            .allow_pivot_attributes([MembershipAttribute::Role])
+            .schema(fields());
+        let edit = EditAction::new()
+            .allow_pivot_attributes([MembershipAttribute::Role])
+            .schema(fields());
+        let members = Arc::new(
+            members()
+                .parent_resource(teams.as_parent().relationship(Team::members))
+                .actions([&create, &edit]),
+        );
+        let owner = Arc::clone(&members);
+        let run = Action::new("run").action(Method::write(move |context, _: Value| {
+            let (create, edit) = (create.clone(), edit.clone());
+            let members = Arc::clone(&owner);
+            async move {
+                let member = Member::query().first_or_fail().await?;
+                // Without the role, the attribute's required rule rejects the new link.
+                let created = create
+                    .for_parent(7)
+                    .run(
+                        &members,
+                        &context,
+                        with_pivot("Bea", &json!({"role":"manager"})),
+                    )
+                    .await;
+                assert_eq!(created.unwrap_err().status(), 422);
+                edit.for_parent(7)
+                    .run(
+                        &members,
+                        &context,
+                        member.id,
+                        with_pivot("Cy", &json!({"role":"contributor"})),
+                    )
+                    .await?;
+                Ok(())
+            }
+        }));
+        let app = app(Panel::new("admin")
+            .resources([teams])
+            .resources([members])
+            .pages([Page::new("direct").content([run])]));
+        app.scope(async || {
+            seed().await?;
+            let member = Member::create().name("Ada").await?;
+            link(7, member.id, "manager").await?;
+            app.post("/admin/direct")
+                .acting_as(&editor(1))
+                .json(common::call("run", "action", json!({}), json!({})))
+                .await
+                .assert_ok();
+            assert_eq!(db::table("members").pluck::<String>("name").await?, ["Cy"]);
+            assert_eq!(links().await?, [(7, member.id, Some("manager".to_owned()))]);
+            Ok::<_, laravel::Error>(())
+        })
+        .await
+        .unwrap();
+    }
+}
+
+#[laravel::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "the test checks the role for each caller"
+)]
+async fn a_role_is_hidden_or_locked_for_a_caller_who_may_not_see_or_change_it() {
+    for user in [8, 9] {
+        let hidden = user == 8;
+        let teams = Resource::<_, Editor>::new(Team::query);
+        let (create, edit) = pivot_actions(true);
+        let members = Arc::new(
+            members()
+                .parent_resource(teams.as_parent().relationship(Team::members))
+                .actions([&create, &edit]),
+        );
+        let child = Subject::of::<Member>()
+            .resolve_using(|_| async { Member::query().first_or_fail().await });
+        let view = Page::route("/{record}").content([
+            members.action("create").unwrap(),
+            members.action("edit").unwrap().subject(child),
+        ]);
+        let owner = Arc::clone(&members);
+        let run = Action::new("run").action(Method::write(move |context, _: Value| {
+            let edit = edit.clone();
+            let members = Arc::clone(&owner);
+            async move {
+                let member = Member::query().first_or_fail().await?;
+                let edited = edit
+                    .for_parent(7)
+                    .run(
+                        &members,
+                        &context,
+                        member.id,
+                        with_pivot("Bea", &json!({"role":"contributor"})),
+                    )
+                    .await;
+                assert_eq!(edited.unwrap_err().status(), 422);
+                Ok(())
+            }
+        }));
+        let app = app(Panel::new("admin")
+            .resources([teams.pages([("view", view)])])
+            .resources([members])
+            .pages([Page::new("direct").content([run])]));
+        app.scope(async || {
+            seed().await?;
+            let member = Member::create().name("Ada").await?;
+            link(7, member.id, "manager").await?;
+            let send = async |body| {
+                app.post("/admin/teams/7")
+                    .acting_as(&editor(user))
+                    .json(body)
+                    .await
+                    .assert_ok()
+                    .json()
+            };
+            let assert_restricted = |content: &Value| {
+                let field = &content["result"]["schema"][0]["schema"][1];
+                if hidden {
+                    assert_eq!(field["hidden"], true, "{content}");
+                } else {
+                    assert_eq!(field["props"]["disabled"], true, "{content}");
+                }
+            };
+            let mut prepare = open();
+            prepare["component"] = json!("create");
+            assert_restricted(&send(prepare).await);
+            let forged = json!({"name":"Bea", "pivot.role":"contributor"});
+            let rejected = send(submit("create", forged.clone(), None)).await;
+            assert!(
+                rejected["result"]["errors"]["pivot.role"].is_string(),
+                "{rejected}"
+            );
+            let opened = send(open()).await;
+            assert_restricted(&opened);
+            let props = &opened["result"]["schema"][0]["props"];
+            let filled = if hidden {
+                json!({"name":"Ada"})
+            } else {
+                json!({"name":"Ada", "pivot.role":"manager"})
+            };
+            assert_eq!(props["state"], filled, "{opened}");
+            let baseline = props["editBaseline"].clone();
+            let rejected = send(submit("edit", forged, Some(baseline.clone()))).await;
+            assert!(
+                rejected["result"]["errors"]["pivot.role"].is_string(),
+                "{rejected}"
+            );
+            if !hidden {
+                assert_eq!(rejected["result"]["errors"]["pivot.role"], "Role locked.");
+            }
+            assert_eq!(db::table("members").pluck::<String>("name").await?, ["Ada"]);
+            assert_eq!(links().await?, [(7, member.id, Some("manager".to_owned()))]);
+            app.post("/admin/direct")
+                .acting_as(&editor(user))
+                .json(common::call("run", "action", json!({}), json!({})))
+                .await
+                .assert_ok();
+            let mut state = filled;
+            state["name"] = json!("Cy");
+            let saved = send(submit("edit", state, Some(baseline))).await;
+            assert_eq!(saved["result"]["completion"]["close"], true, "{saved}");
+            let saved = send(submit("create", json!({"name":"Dee"}), None)).await;
+            assert_eq!(saved["result"]["completion"]["close"], true, "{saved}");
+            assert_eq!(Member::find_or_fail(member.id).await?.name, "Cy");
+            let roles: Vec<_> = links().await?.into_iter().map(|link| link.2).collect();
+            assert_eq!(roles, [Some("manager".to_owned()), None]);
+            Ok::<_, laravel::Error>(())
+        })
+        .await
+        .unwrap();
+    }
+}
+
+#[laravel::test]
+async fn a_role_field_needs_a_related_action_that_allows_the_role_on_a_many_to_many_relationship() {
+    let unlisted =
+        "allow pivot attribute [pivot.role] on the action using `allow_pivot_attributes()`";
+    let role = || Select::from_pivot_attribute(MembershipAttribute::Role);
+    let create = CreateAction::new().schema((TextInput::new(Member::name), role()));
+    let attach = AttachAction::<Team, Member>::new()
+        .relationship(Team::members, Member::name)
+        .authorize_option_using(|_, _| async { Ok(true) });
+    let picker = attach.get_record_select();
+    let attach = attach.schema([picker, role()]);
+    let teams = Arc::new(Resource::<_, Editor>::new(Team::query).actions([&attach]));
+    let members = Arc::new(
+        members()
+            .parent_resource(teams.as_parent().relationship(Team::members))
+            .actions([&create]),
+    );
+    let owner = Arc::clone(&members);
+    let run = Action::new("run").action(Method::write(move |context, _: Value| {
+        let create = create.clone();
+        let members = Arc::clone(&owner);
+        async move {
+            let member = Member::query().first_or_fail().await?;
+            let created = create
+                .for_parent(7)
+                .run(
+                    &members,
+                    &context,
+                    with_pivot("Bea", &json!({"role":"manager"})),
+                )
+                .await;
+            assert!(created.unwrap_err().to_string().contains(unlisted));
+            let outside = EditAction::<Member>::new()
+                .record(member)
+                .allow_pivot_attributes([MembershipAttribute::Role])
+                .schema((TextInput::new(Member::name), role()))
+                .run_standalone(&context, with_pivot("Bea", &json!({"role":"manager"})))
+                .await;
+            assert!(outside.unwrap_err().to_string().contains(unlisted));
+            let reports = CreateAction::<Member>::new()
+                .relationship(Team::reports, |_| async { Team::find_or_fail(7).await })
+                .allow_pivot_attributes([MembershipAttribute::Role])
+                .schema([TextInput::new(Member::name)])
+                .run_standalone(&context, input(&json!({"name":"Bea"})))
+                .await;
+            assert!(reports.unwrap_err().to_string().contains("many-to-many"));
+            Ok(())
+        }
+    }));
+    let app = app(Panel::new("admin")
+        .resources([Arc::clone(&teams)])
+        .resources([members])
+        .pages([Page::new("direct").content([run])]));
+    app.scope(async || {
+        seed().await?;
+        let member = Member::create().name("Ada").await?;
+        app.post("/admin/direct")
+            .acting_as(&editor(1))
+            .json(common::call("run", "action", json!({}), json!({})))
+            .await
+            .assert_ok();
+        let data = input(&json!({"recordId":[member.id.to_string()], "pivot.role":"manager"}));
+        let attached = attach.run(&teams, &editor(1), 7, data).await;
+        assert!(attached.unwrap_err().to_string().contains(unlisted));
+        assert_eq!(db::table("members").pluck::<String>("name").await?, ["Ada"]);
+        assert_eq!(links().await?, []);
         Ok::<_, laravel::Error>(())
     })
     .await

@@ -22,6 +22,9 @@ class ListFilters
 
     public bool $withTrashed = false;
 
+    /** The trashed filter's value: `null` hides deleted records, `'1'` includes them and `'0'` shows only them. */
+    public ?string $trashed = null;
+
     /**
      * @param  list<BaseFilter>  $definitions
      * @param  array<string, BaseFilter>  $comparisons
@@ -85,6 +88,7 @@ class ListFilters
 
         if ($filter instanceof TrashedFilter && is_array($value) && in_array($value['value'] ?? null, ['1', '0'], true)) {
             $this->withTrashed = true;
+            $this->trashed = $value['value'];
         }
     }
 

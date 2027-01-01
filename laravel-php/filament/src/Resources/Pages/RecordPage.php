@@ -5,10 +5,12 @@ namespace Filament\Resources\Pages;
 use Closure;
 use Filament\Context;
 use Filament\Http\UploadRequest;
+use Filament\Navigation\NavigationItem;
 use Filament\Resources\Resource;
 use Filament\Subject\SubjectScope;
 use Filament\Upload;
 use Illuminate\Auth\Access\Response;
+use LogicException;
 
 class RecordPage extends Page
 {
@@ -29,6 +31,40 @@ class RecordPage extends Page
         $record = $this->getRecord();
 
         return $this->getResource()->canView($record) && ! Resource::isRecordTrashed($record) ? Response::allow() : Response::denyAsNotFound();
+    }
+
+    public function getSubNavigation(): array
+    {
+        $resource = $this->getResource();
+        $record = $this->getRecord();
+        $panel = $resource->resolvePagePanel();
+        $items = [];
+
+        foreach ($resource->getRecordSubNavigation($this) as $entry) {
+            if ($entry instanceof NavigationItem) {
+                $items[] = $entry->withRecord($record);
+
+                continue;
+            }
+
+            $page = $panel->getResourcePage($resource, $entry);
+
+            if (! $page instanceof self) {
+                throw new LogicException("Record sub-navigation page [{$entry}] must be a record page.");
+            }
+
+            $page = $page->withRecord($record);
+
+            if (! $page->shouldRegisterNavigation() || ! $resource->canAccessRecordPage($entry, $record)) {
+                continue;
+            }
+
+            $items[] = NavigationItem::fromPage($page, $resource->getUrl($entry, ['record' => $record], isAbsolute: false), null)
+                ->key($entry)
+                ->activeWhen(fn (): bool => $entry === $this->getName());
+        }
+
+        return $items;
     }
 
     protected function getDefaultBreadcrumbs(): array

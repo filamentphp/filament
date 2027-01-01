@@ -27,6 +27,10 @@ pub(crate) struct Picker {
 impl Picker {
     // The provider's page boundaries and cursors include denied records. Scan its original
     // pages until the eligible window is full, then protect the new position as usual.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the scan filters each provider page and paginates the eligible records"
+    )]
     pub(super) async fn provider_page(
         &self,
         context: &Context,
@@ -37,7 +41,7 @@ impl Picker {
         mut wanted: Option<BTreeSet<String>>,
     ) -> laravel::Result<Records> {
         let size = options.per_page;
-        let mode = options.pagination_mode;
+        let pagination_mode = options.pagination_mode;
         let offset = match options.cursor.take() {
             Some(value) => value
                 .parse::<u64>()
@@ -56,7 +60,7 @@ impl Picker {
             {
                 return Err(invalid_selection("page"));
             }
-            let more = match (&records.pagination, mode, options.is_paginated) {
+            let more = match (&records.pagination, pagination_mode, options.is_paginated) {
                 (None, _, false) => false,
                 (Some(Pagination::Counted(count)), PaginationMode::Default, true) => {
                     options.page.saturating_mul(size) < *count
@@ -112,19 +116,19 @@ impl Picker {
                 total += 1;
                 if !options.is_paginated || (total > offset && (rows.len() as u64) < size) {
                     rows.push(record);
-                } else if mode != PaginationMode::Default && total > offset {
+                } else if pagination_mode != PaginationMode::Default && total > offset {
                     break 'pages;
                 }
             }
             if !more {
                 break;
             }
-            if mode != PaginationMode::Cursor {
+            if pagination_mode != PaginationMode::Cursor {
                 options.page += 1;
             }
         }
         let more = total > offset.saturating_add(size);
-        let pagination = options.is_paginated.then(|| match mode {
+        let pagination = options.is_paginated.then(|| match pagination_mode {
             PaginationMode::Default => Pagination::Counted(total),
             PaginationMode::Simple => Pagination::Simple(more),
             PaginationMode::Cursor => Pagination::Cursor {
@@ -163,9 +167,7 @@ impl PickerSource {
                             mode,
                         )
                         .await?;
-                    table
-                        .picker_result(context, context, arguments, selection)
-                        .await
+                    Box::pin(table.picker_result(context, context, arguments, selection)).await
                 })
             },
         }
@@ -194,6 +196,8 @@ impl<A: Sync + 'static> Table<A> {
         self.tabs = None;
         self.record_actions = RecordActions::default();
         for column in &mut self.columns {
+            // A picker row selects its record, so its cells have no click targets.
+            column.cell.click = None;
             if let Some(edit) = &mut column.cell.editable {
                 edit.disabled = true.into();
             }
@@ -243,7 +247,7 @@ impl<A: Sync + 'static> Table<A> {
             .select(&context, &access, &mut arguments)
             .await
             .map_err(selection_error)?;
-        self.picker_result(&context, &access, arguments, selection)
+        Box::pin(self.picker_result(&context, &access, arguments, selection))
             .await
             .map_err(selection_error)
     }

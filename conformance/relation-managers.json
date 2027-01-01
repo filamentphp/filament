@@ -20,6 +20,14 @@
     ],
     "visibleKeys": ["11", "13", "14"],
     "descendingLinks": ["31", "29", "25", "23", "21"],
+    "roles": {
+        "31": "manager",
+        "21": "contributor",
+        "27": "contributor",
+        "25": "contributor",
+        "29": "manager",
+        "23": "manager"
+    },
     "viewTab": "View",
     "arabicViewTab": "عرض",
     "pageTitle": "Manage Atlas Tasks",

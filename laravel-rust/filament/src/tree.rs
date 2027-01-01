@@ -25,7 +25,7 @@ use crate::forms::{
     get_path, item_keys, join, written_items,
 };
 use crate::infolists::{EntryScope, LazyLoadedState, LoadedState};
-use crate::page::ResourcePage;
+use crate::page::{Frame, PageState, ResourcePage};
 use crate::props::{Prop, Props, attributes};
 use crate::realtime::{Realtime, Subscription};
 use crate::schemas::display_items;
@@ -36,6 +36,8 @@ use crate::schemas::{
 use crate::subject::{Scope, Subjects};
 use crate::support::boxed;
 use crate::support::state::{LazyLoadedStateGroup, sha256_hex};
+#[cfg(feature = "database")]
+use crate::tables::ActionTable;
 use crate::tables::TableRequest;
 use crate::upload::UploadTarget;
 use crate::{Context, Schema, Upload};
@@ -127,11 +129,19 @@ pub(crate) struct Entry {
     field_restriction: Option<&'static str>,
     #[cfg(feature = "database")]
     table_has_bulk_actions: bool,
+    /// For a bulk action, the table whose selection it runs on.
+    #[cfg(feature = "database")]
+    slot_table: Option<Arc<dyn ActionTable>>,
     /// Whether this collection or one around it could opt into submission while hidden.
     pub(crate) may_submit_when_hidden: bool,
     // Construction lacks settled item paths, so final withholding evaluates
     // visibility separately with its complete expression context.
     hidden_by_closure: Option<((usize, u64), bool)>,
+    /// Page state that resolving it read, such as a schema callback reading page filters,
+    /// which it follows when it renders.
+    page_state_reads: Mutex<Vec<String>>,
+    /// Visibility dependencies survive cached flags without including schema or disabled reads.
+    visibility_reads: Mutex<Vec<String>>,
 }
 
 impl Entry {
@@ -167,8 +177,30 @@ impl Entry {
             field_restriction: None,
             #[cfg(feature = "database")]
             table_has_bulk_actions: false,
+            #[cfg(feature = "database")]
+            slot_table: None,
             may_submit_when_hidden: false,
             hidden_by_closure: None,
+            page_state_reads: Mutex::default(),
+            visibility_reads: Mutex::default(),
+        }
+    }
+
+    fn remember_page_state_reads(&self, paths: Vec<String>) {
+        let mut reads = lock(&self.page_state_reads);
+        for path in paths {
+            if !reads.contains(&path) {
+                reads.push(path);
+            }
+        }
+    }
+
+    fn remember_visibility_reads(&self, paths: Vec<String>) {
+        let mut reads = lock(&self.visibility_reads);
+        for path in paths {
+            if !reads.contains(&path) {
+                reads.push(path);
+            }
         }
     }
 
@@ -602,6 +634,40 @@ pub(crate) struct Tree {
     /// What each `hidden()` closure returned for `values`, by entry, so working out the
     /// withheld paths doesn't run them again.
     hidden_by_closure: HashMap<usize, bool>,
+    /// The tables in the page's own schema, which its components' callbacks can read.
+    #[cfg(feature = "database")]
+    page_tables: Option<Arc<PageTables>>,
+}
+
+/// The tables in the page's own schema, outside forms, modals and other tables.
+#[cfg(feature = "database")]
+#[derive(Debug)]
+pub(crate) struct PageTables(pub(crate) Vec<PageTable>);
+
+#[cfg(feature = "database")]
+#[derive(Debug)]
+pub(crate) struct PageTable {
+    /// The table's absolute key.
+    pub(crate) key: String,
+    pub(crate) table: Arc<dyn crate::tables::ActionTable>,
+    /// The context the table reads its records with.
+    pub(crate) context: Context,
+    pub(crate) hidden: bool,
+    /// The table and the components around it, which can't read it.
+    pub(crate) containers: Vec<usize>,
+}
+
+/// The page tables a component's callbacks can read.
+#[cfg(feature = "database")]
+#[derive(Clone, Debug, Default)]
+pub(crate) enum PageTableReader {
+    /// Outside a page, or on a page without tables.
+    #[default]
+    None,
+    /// Inside a form or a modal.
+    Refused,
+    /// The component at the index in the page's tree.
+    Page(Arc<PageTables>, usize),
 }
 
 impl Tree {
@@ -646,6 +712,10 @@ impl Tree {
             _ => None,
         }
         .map(Arc::from);
+        #[cfg(feature = "database")]
+        {
+            context.slot_table.clone_from(&entry.slot_table);
+        }
         if entry
             .surfaces()
             .is_some_and(|surfaces| !surfaces.is_empty())
@@ -683,6 +753,16 @@ impl Tree {
             Some((action, group)) => context.with_default_triggers(action.clone(), group.clone()),
             None => context.without_default_triggers(),
         };
+        #[cfg(feature = "database")]
+        {
+            context.page_table_reader = if context.form_key.is_some() || context.is_mounted() {
+                PageTableReader::Refused
+            } else if let Some(tables) = &self.page_tables {
+                PageTableReader::Page(Arc::clone(tables), index)
+            } else {
+                PageTableReader::None
+            };
+        }
         context.in_menu((entry.parent.is_none() && context.in_menu) || self.in_menu(index))
     }
 
@@ -867,6 +947,28 @@ impl Tree {
     /// The entry with the absolute key `key`.
     pub(crate) fn index_of(&self, key: &str) -> Option<usize> {
         self.by_key.get(key).copied()
+    }
+
+    /// The only action with the absolute key `name` or, failing that, the local key `name`.
+    pub(crate) fn find_action(&self, name: &str) -> Option<(usize, &CustomComponent)> {
+        let action = |index: usize| match self.entries[index]
+            .component
+            .as_ref()
+            .map(|component| &*component.0)
+        {
+            Some(Inner::Node(node)) if node.is_action && node.kind == "button" => {
+                Some((index, node))
+            }
+            _ => None,
+        };
+        if let Some(index) = self.index_of(name) {
+            return action(index);
+        }
+        let mut matches = (0..self.entries.len())
+            .filter_map(action)
+            .filter(|(_, node)| node.key.as_deref() == Some(name));
+        let found = matches.next()?;
+        matches.next().is_none().then_some(found)
     }
 
     /// The fields, each with its index and state path, in definition order.
@@ -1173,9 +1275,12 @@ impl Tree {
                 .cloned()
                 .unwrap_or_default();
 
+            // Ancestors own their reads; rendering a child must not claim them.
+            let reads = context.memo().page_state.enter();
             for ancestor in self.ancestors(index) {
                 inherited.include(self.own(ancestor, context, state).await?);
             }
+            reads.leave();
 
             if remembered {
                 lock(&self.inherited).insert(index, inherited.clone());
@@ -1200,25 +1305,19 @@ impl Tree {
         state: &FormState,
     ) -> laravel::Result<OwnFlags> {
         let entry = &self.entries[index];
-        let (hidden, disabled) = match entry.component.as_ref().map(|component| &*component.0) {
-            Some(Inner::Field(field)) => (&field.base().hidden, &field.base().disabled),
-            Some(Inner::Node(node)) => (&node.hidden, &node.disabled),
-            Some(Inner::Form(form)) => (&form.hidden, &form.disabled),
-            None => return Ok(OwnFlags::default()),
-        };
-
-        let (authorized, attribute) = match entry.component.as_ref().map(|component| &*component.0)
-        {
-            Some(Inner::Node(node)) => (node.authorized.as_ref(), None),
-            Some(Inner::Field(field)) => (
-                None,
-                field
-                    .base()
-                    .attribute_case()
-                    .filter(|attribute| attribute.restricts_access()),
-            ),
-            _ => (None, None),
-        };
+        let (hidden, disabled, authorized) =
+            match entry.component.as_ref().map(|component| &*component.0) {
+                Some(Inner::Field(field)) => (&field.base().hidden, &field.base().disabled, None),
+                Some(Inner::Node(node)) => {
+                    (&node.hidden, &node.disabled, node.authorized.as_deref())
+                }
+                Some(Inner::Form(form)) => (&form.hidden, &form.disabled, None),
+                None => return Ok(OwnFlags::default()),
+            };
+        let attribute = entry
+            .field()
+            .and_then(|field| field.base().attribute_case())
+            .filter(|attribute| attribute.restricts_access());
         #[cfg(feature = "database")]
         let selection = if let Some(association) = entry
             .field()
@@ -1251,54 +1350,59 @@ impl Tree {
         }
 
         let context = self.at(context, index);
-        let flags = if let Some(authorized) = authorized
-            && !authorized.resolve_in(&context, state).await?
-        {
-            OwnFlags {
-                hidden: true,
-                ..OwnFlags::default()
-            }
-        } else {
-            let mut flags = OwnFlags {
-                hidden: match self.hidden_by_closure.get(&index) {
-                    Some(hidden) if remembered => *hidden,
-                    // A closure runs without the withheld paths, as `browser_paths()` runs it, since
-                    // they depend on it. An expression reads them as the browser does.
-                    _ if !hidden.is_expression() => {
-                        let without = context.with_paths(Arc::clone(&self.items), None);
-                        hidden.resolve_in(&without, state).await?
-                    }
-                    _ => hidden.resolve_in(&context, state).await?,
-                },
-                disabled: disabled.resolve_in(&context, state).await?,
-                update_denied: false,
-                persisted_selection: selection,
-                hidden_when: hidden.expression_at(&entry.container),
-                disabled_when: disabled.expression_at(&entry.container),
+        let own_reads = context.memo().page_state.enter();
+        let reads = context.memo().page_state.enter();
+        let is_authorized = match authorized {
+            Some(authorized) => authorized.resolve_in(&context, state).await?,
+            None => true,
+        };
+        let mut flags = OwnFlags {
+            hidden: !is_authorized,
+            ..OwnFlags::default()
+        };
+        if is_authorized {
+            flags.hidden = match self.hidden_by_closure.get(&index) {
+                Some(hidden) if remembered => *hidden,
+                // Closures run without withheld paths, since the paths depend on visibility.
+                _ if !hidden.is_expression() => {
+                    let without = context.with_paths(Arc::clone(&self.items), None);
+                    hidden.resolve_in(&without, state).await?
+                }
+                _ => hidden.resolve_in(&context, state).await?,
             };
-            if flags
-                .persisted_selection
-                .as_deref()
-                .is_some_and(Value::is_null)
+            flags.hidden_when = hidden.expression_at(&entry.container);
+            // Attribute decisions apply on the server, so an expression can't lift them.
+            if let Some(attribute) = attribute
+                && !attribute.view_access(&context).await?.allowed()
+            {
+                flags.hidden = true;
+                flags.hidden_when = None;
+            }
+        }
+        let paths = reads.leave();
+        entry.remember_visibility_reads(paths.clone());
+        context.memo().page_state.propagate(paths);
+
+        if is_authorized {
+            flags.persisted_selection = selection;
+            flags.disabled = disabled.resolve_in(&context, state).await?;
+            flags.disabled_when = disabled.expression_at(&entry.container);
+            if flags.persisted_selection.as_deref() == Some(&Value::Null) {
+                flags.disabled = true;
+                flags.update_denied = true;
+                flags.disabled_when = None;
+            }
+            if let Some(attribute) = attribute
+                && !attribute.update_access(&context).await?.allowed()
             {
                 flags.disabled = true;
                 flags.update_denied = true;
                 flags.disabled_when = None;
             }
-            // The attribute's decisions apply on the server, so an expression can't lift them.
-            if let Some(attribute) = attribute {
-                if !attribute.view_access(&context).await?.allowed() {
-                    flags.hidden = true;
-                    flags.hidden_when = None;
-                }
-                if !attribute.update_access(&context).await?.allowed() {
-                    flags.disabled = true;
-                    flags.update_denied = true;
-                    flags.disabled_when = None;
-                }
-            }
-            flags
-        };
+        }
+        let paths = own_reads.leave();
+        entry.remember_page_state_reads(paths.clone());
+        context.memo().page_state.propagate(paths);
 
         if remembered {
             lock(&self.flags).insert(index, flags.clone());
@@ -1883,13 +1987,86 @@ impl Tree {
         state: &FormState,
     ) -> laravel::Result<Node> {
         let index = self.index_of(key).ok_or_else(|| laravel::abort(404))?;
-        if !self.entries[index].has_polling_configuration()
-            || !self.usable(index, context, state, false).await?
-        {
+        let read_only = self.read_only_subtree(index);
+        // Checking usability must not claim ancestors' reads for the refreshed component.
+        let reads = context.memo().page_state.enter();
+        let usable = self.usable(index, context, state, false).await;
+        reads.leave();
+        let mut visibility_reads = Vec::new();
+        // Visibility resolved earlier in the request, such as while the tree was resolved,
+        // isn't resolved again, but its reads are kept on the entries.
+        for ancestor in self.with_ancestors(index) {
+            for path in lock(&self.entries[ancestor].visibility_reads).iter() {
+                if !visibility_reads.contains(path) {
+                    visibility_reads.push(path.clone());
+                }
+            }
+        }
+        if !usable? {
+            // A component the page state hides keeps following it, so it can show again.
+            let entry = &self.entries[index];
+            if visibility_reads.is_empty() || entry.key.is_none() || !read_only {
+                return Err(laravel::abort(404));
+            }
+            return Ok(Node {
+                page_state: visibility_reads,
+                ..entry.hidden_node()
+            });
+        }
+        if !(self.entries[index].has_polling_configuration() || read_only) {
             return Err(laravel::abort(404));
         }
-        self.render_node(index, context, state, None, true, None)
-            .await
+        let node = self
+            .render_node(index, context, state, None, true, None)
+            .await?;
+        // A component that follows page state refreshes when it changes, even without polling.
+        if !self.entries[index].has_polling_configuration() && node.page_state.is_empty() {
+            return Err(laravel::abort(404));
+        }
+        Ok(node)
+    }
+
+    /// Finds the tables in the page's own schema, outside forms and other tables. Forms and
+    /// modals resolve their own trees, whose tables aren't the page's.
+    #[cfg(feature = "database")]
+    async fn with_page_tables(mut self, mode: Mode<'_>) -> laravel::Result<Self> {
+        let Mode::Live { context, state, .. } = mode else {
+            return Ok(self);
+        };
+        if context.form_key.is_some() || context.is_mounted() {
+            return Ok(self);
+        }
+        let is_table = |index: usize| {
+            matches!(self.entries[index].component.as_ref().map(|component| &*component.0),
+                Some(Inner::Node(node)) if node.table.is_some())
+        };
+        let mut tables = Vec::new();
+        for (index, entry) in self.entries.iter().enumerate() {
+            let Some(Inner::Node(node)) = entry.component.as_ref().map(|component| &*component.0)
+            else {
+                continue;
+            };
+            let (Some(key), Some(owner)) = (&entry.key, &node.table) else {
+                continue;
+            };
+            let mut containers = self.ancestors(index);
+            if containers
+                .iter()
+                .any(|&ancestor| is_table(ancestor) || self.entries[ancestor].form().is_some())
+            {
+                continue;
+            }
+            containers.push(index);
+            tables.push(PageTable {
+                key: key.clone(),
+                table: Arc::clone(owner),
+                context: self.at(context, index),
+                hidden: self.hidden_disabled(index, context, state).await?.0,
+                containers,
+            });
+        }
+        self.page_tables = (!tables.is_empty()).then(|| Arc::new(PageTables(tables)));
+        Ok(self)
     }
 
     /// Renders a deferred component, or with `components` and `group` arguments, the members
@@ -2412,6 +2589,52 @@ impl Tree {
         loaded: bool,
         loaded_state: Option<Arc<LoadedState>>,
     ) -> RenderFuture<'f> {
+        Box::pin(async move {
+            let reads = &context.memo().page_state;
+            let frame = reads.enter();
+            let node = self
+                .render_node_content(index, context, state, updates, loaded, loaded_state)
+                .await;
+            let mut paths = lock(&self.entries[index].page_state_reads).clone();
+            for path in lock(&self.entries[index].visibility_reads).iter() {
+                if !paths.contains(path) {
+                    paths.push(path.clone());
+                }
+            }
+            for path in frame.leave() {
+                if !paths.contains(&path) {
+                    paths.push(path);
+                }
+            }
+            let mut node = node?;
+            if paths.is_empty() {
+                return Ok(node);
+            }
+
+            // The nearest component the browser can refresh on its own follows the page state
+            // it and its descendants read, even while hidden, so it can reappear.
+            if node.key.is_some() && self.read_only_subtree(index) {
+                node.page_state = paths;
+            } else {
+                reads.propagate(paths);
+            }
+            Ok(node)
+        })
+    }
+
+    #[expect(
+        clippy::too_many_lines,
+        reason = "a node resolves its flags, placeholder, content and subscriptions in order"
+    )]
+    fn render_node_content<'f>(
+        &'f self,
+        index: usize,
+        context: &'f Context,
+        state: &'f FormState,
+        updates: Option<Subscription>,
+        loaded: bool,
+        loaded_state: Option<Arc<LoadedState>>,
+    ) -> RenderFuture<'f> {
         // Keep the form renderer's stack frame out of every enclosing layout and repeater item.
         let entry = &self.entries[index];
         let Some(component) = &entry.component else {
@@ -2421,6 +2644,7 @@ impl Tree {
         match &*component.0 {
             Inner::Node(node) => Box::pin(async move {
                 let mut at = self.at(context, index);
+                at.rendered_key = entry.key.as_deref().map(Arc::from);
                 let mut own = self.own(index, context, state).await?;
 
                 // The browser hides and shows a component an `Expression` hides, so it needs its
@@ -2591,6 +2815,10 @@ impl Tree {
     ) -> laravel::Result<(Props, Vec<Node>, SchemaLayout, Option<String>)> {
         if let NodeProps::Invalid(error) = &node.props {
             return Err(laravel::Error::msg(*error));
+        }
+        #[cfg(feature = "database")]
+        {
+            at.can_read_page_table = true;
         }
         let entry = &self.entries[index];
         let children = if slots_only {
@@ -2863,6 +3091,13 @@ pub(crate) async fn root(schema: &Schema, context: &Context) -> laravel::Result<
 
 /// Resolves `children`, inside components whose absolute key has the levels `keys` and whose
 /// state path has the levels `state_path`.
+#[cfg_attr(
+    feature = "database",
+    expect(
+        clippy::too_many_lines,
+        reason = "a live page also finds its tables once the tree is complete"
+    )
+)]
 pub(crate) async fn resolve<'a>(
     children: impl Into<Children<'a>>,
     keys: &[String],
@@ -2929,7 +3164,7 @@ pub(crate) async fn resolve<'a>(
         }
     }
 
-    let (paths, hidden_by_closure) = match mode {
+    let (paths, hidden_by_closure, reads) = match mode {
         Mode::Live { context, state, .. } => {
             for &index in &derived_fields {
                 let path = entries[index].path.as_deref().expect("field path");
@@ -2946,6 +3181,9 @@ pub(crate) async fn resolve<'a>(
         }
         Mode::Static(_) => Default::default(),
     };
+    for (index, paths) in reads {
+        entries[index].remember_visibility_reads(paths);
+    }
 
     let tree = Tree {
         entries,
@@ -2963,6 +3201,8 @@ pub(crate) async fn resolve<'a>(
         paths: Arc::new(paths),
         items: Arc::new(items),
         hidden_by_closure,
+        #[cfg(feature = "database")]
+        page_tables: None,
     };
     for (index, entry) in tree.entries.iter().enumerate() {
         if matches!(entry.component.as_ref().map(|component| &*component.0), Some(Inner::Node(node)) if node.lazy_loaded.is_some())
@@ -2973,6 +3213,8 @@ pub(crate) async fn resolve<'a>(
             ));
         }
     }
+    #[cfg(feature = "database")]
+    let tree = boxed(|| tree.with_page_tables(mode)).await?;
     Ok(tree)
 }
 
@@ -2984,7 +3226,7 @@ async fn browser_paths(
     items: &BTreeMap<String, Option<String>>,
     context: &Context,
     state: &FormState,
-) -> laravel::Result<(BrowserPaths, HashMap<usize, bool>)> {
+) -> laravel::Result<(BrowserPaths, HashMap<usize, bool>, PageStateReads)> {
     // A tree without fields, such as a page's, withholds nothing, so its components'
     // `hidden()` closures don't run for it.
     if by_path.is_empty() {
@@ -3017,6 +3259,7 @@ async fn browser_paths(
     let items = Arc::new(items.clone());
     let mut hidden = vec![false; entries.len()];
     let mut by_closure = HashMap::new();
+    let mut reads = HashMap::new();
     let mut selectors = BTreeMap::new();
 
     // Each entry comes after the components around it.
@@ -3033,7 +3276,12 @@ async fn browser_paths(
                     *fixed
                 } else {
                     let at = entry.context(context).with_paths(Arc::clone(&items), None);
+                    let frame = context.memo().page_state.enter();
                     let resolved = prop.resolve_in(&at, state).await?;
+                    let paths = frame.leave();
+                    if !paths.is_empty() {
+                        reads.insert(index, paths);
+                    }
                     by_closure.insert(index, resolved);
                     resolved
                 }
@@ -3089,8 +3337,11 @@ async fn browser_paths(
         selectors,
     };
 
-    Ok((paths, by_closure))
+    Ok((paths, by_closure, reads))
 }
+
+/// The page state that each entry's visibility read, by the entry's index.
+type PageStateReads = HashMap<usize, Vec<String>>;
 
 /// Walks the components into `entries` and returns the values they were walked for. A walk
 /// keys items a callback set, which a `schema()` callback before them read unkeyed, so
@@ -3180,6 +3431,10 @@ fn push(entries: &mut Vec<Entry>, mut entry: Entry) -> usize {
     index
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "the walk resolves each kind of schema entry in one place"
+)]
 fn walk<'f>(
     entries: &'f mut Vec<Entry>,
     children: &'f Children<'_>,
@@ -3551,6 +3806,7 @@ async fn walk_node(
         inner_keys.push(format!("display-{}", entries[index].location));
     }
 
+    let reads = page_state_frame(mode);
     let schema = match (node.schema.value(), mode) {
         (Some(schema), _) => schema.clone(),
         (None, Mode::Static(_)) => Schema::default(),
@@ -3568,6 +3824,9 @@ async fn walk_node(
                 .await?
         }
     };
+    if let Some(reads) = reads {
+        entries[index].remember_page_state_reads(reads.leave());
+    }
     entries[index].schema_layout = schema.layout.clone();
     if let Some(path) = state_path
         && entries[index].subject.is_some()
@@ -3613,7 +3872,9 @@ fn register_bulk_action(
         {
             return Err(laravel::Error::msg("bulk actions require a table query"));
         }
+        let table = table.table.clone();
         entries[owner].table_has_bulk_actions = true;
+        entries[index].slot_table = table;
     }
     Ok(())
 }
@@ -3650,7 +3911,9 @@ async fn walk_record_actions(
             }
             let mut here = entries[index].context(context);
             here.component_key = Some(Arc::from(request.table.as_str()));
-            schema.subject = match actions.subject.resolve_in(&here, values).await? {
+            let row = actions.row.resolve_in(&here, values).await?;
+            schema = actions.for_row(&row);
+            schema.subject = match row.subject {
                 Some(subject) => Some(subject),
                 // Only a guarded receipt read can outlive its row. Never inherit a page subject.
                 #[cfg(feature = "database")]
@@ -3703,6 +3966,15 @@ async fn walk_record_actions(
     Ok(())
 }
 
+/// Starts collecting the page state that resolving one entry reads, during a request.
+fn page_state_frame(mode: Mode<'_>) -> Option<Frame<'_>> {
+    match mode {
+        Mode::Live { context, .. } => Some(context.memo().page_state.enter()),
+        Mode::Static(_) => None,
+    }
+}
+
+/// Whether a closure hides the entry at `index` or one around it.
 async fn hidden_while_resolving(
     entries: &mut [Entry],
     index: usize,
@@ -3734,7 +4006,12 @@ async fn hidden_while_resolving(
             let version = state.version();
             let resolved = match entry.hidden_by_closure {
                 Some((cached, hidden)) if cached == version => hidden,
-                _ => hidden.resolve_in(&entry.context(context), state).await?,
+                _ => {
+                    let reads = context.memo().page_state.enter();
+                    let resolved = hidden.resolve_in(&entry.context(context), state).await?;
+                    entry.remember_visibility_reads(reads.leave());
+                    resolved
+                }
             };
             entries[index].hidden_by_closure = Some((version, resolved));
             if resolved {
@@ -3813,9 +4090,7 @@ async fn walk_field(
         );
         walk(entries, &children, &keys, container, Some(index), mode).await?;
     }
-    let Some(schema) = field.item_schema() else {
-        return Ok(());
-    };
+    // Fields without items, such as a checkbox list's bulk toggle buttons, can have slots too.
     let slots = entries[index].field_slots(field, mode, None);
     if !slots.is_empty() {
         let mut children = Children::new(
@@ -3827,6 +4102,9 @@ async fn walk_field(
         children.offset = wrapper.len();
         walk(entries, &children, &keys, &state, Some(index), mode).await?;
     }
+    let Some(schema) = field.item_schema() else {
+        return Ok(());
+    };
     walk_items(entries, index, field, schema, &keys, &state, mode).await
 }
 
@@ -3872,6 +4150,10 @@ async fn item_subject(
         .subject)
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "each item resolves its subject, schema and page state reads before it is walked"
+)]
 async fn walk_items(
     entries: &mut Vec<Entry>,
     index: usize,
@@ -3935,6 +4217,7 @@ async fn walk_items(
         #[cfg(feature = "database")]
         let subject =
             item_subject(entries, index, field, mode, keys, &item_state, position).await?;
+        let reads = page_state_frame(mode);
         let schema = match (schema.value(), mode) {
             (Some(schema), _) => schema.clone(),
             (None, Mode::Static(_)) => alternatives[position].clone(),
@@ -3952,6 +4235,9 @@ async fn walk_items(
                     .await?
             }
         };
+        if let Some(reads) = reads {
+            entries[index].remember_page_state_reads(reads.leave());
+        }
         let slots = entries[index].field_slots(field, mode, Some((&item, position, count)));
         let children = Children::new(&slots, &schema, &inherited, may_submit_when_hidden);
         let item_index = push(
@@ -4042,9 +4328,19 @@ pub(crate) struct Memo {
     remembered: Mutex<HashMap<RememberKey, Remembered>>,
     /// The fields with items of each form, by state path, which convert what callbacks read.
     collections: Mutex<HashMap<String, HashMap<String, Component>>>,
+    /// Shared with the detached contexts of filter forms, which read the same request.
+    pub(crate) page_state: Arc<PageState>,
 }
 
 impl Memo {
+    /// A fresh memo that reads and records the same page state.
+    pub(crate) fn sharing_page_state(&self) -> Self {
+        Self {
+            page_state: Arc::clone(&self.page_state),
+            ..Self::default()
+        }
+    }
+
     /// The filled values of the form whose absolute key is `form`, once loaded.
     pub(crate) fn fill(&self, form: &str) -> Option<CachedFill> {
         lock(&self.fills).get(form).cloned()

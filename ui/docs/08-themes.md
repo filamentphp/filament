@@ -217,7 +217,7 @@ To use near-black in light mode and white in dark mode, set a pair for `primary`
 
 ## Supporting dark mode
 
-Dark mode follows the `dark` class on `<html>`, which your app sets. An override on `:root` also applies in dark mode, so add a `:root.dark` override whenever the dark value should differ:
+Dark mode follows the `dark` class on `<html>`, which each panel sets from its appearance settings. An override on `:root` also applies in dark mode, so add a `:root.dark` override whenever the dark value should differ:
 
 ```css
 :root {

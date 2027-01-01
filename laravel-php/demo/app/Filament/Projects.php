@@ -4,6 +4,7 @@ namespace App\Filament;
 
 use App\Models\Project;
 use App\Models\ProjectBrief;
+use App\Models\User;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Expression;
@@ -12,6 +13,7 @@ use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
 use Filament\Heroicon;
 use Filament\History;
+use Filament\Notifications\Notification;
 use Filament\Page;
 use Filament\Persistence\ModelPersistence;
 use Filament\Persistence\Operation;
@@ -44,6 +46,12 @@ class Projects extends Page
             Section::make('Your project')
                 ->description('Create a project and its tasks. Changes are saved to the database for this browser session.')
                 ->schema(static function (Request $request) use ($shared): array {
+                    $user = $request->user();
+
+                    if (! $user instanceof User) {
+                        abort(403);
+                    }
+
                     $owner = $request->session()->get('project-owner');
 
                     if (! is_string($owner)) {
@@ -53,7 +61,16 @@ class Projects extends Page
                     $mapping = ModelPersistence::make()
                         ->authorizeUsing(static fn (?Project $subject): bool => $subject === null || ($subject->organization_id === null && $subject->owner === $owner))
                         ->value('owner', $owner)
-                        ->afterSave(static fn (Project $subject) => $request->session()->put('project-id', $subject->getKey()));
+                        ->afterSave(static fn (Project $subject) => $request->session()->put('project-id', $subject->getKey()))
+                        ->afterCreate(static fn (Project $subject) => Notification::make()
+                            ->title('New project')
+                            ->icon(Heroicon::OutlinedFolder)
+                            ->body("{$subject->name} is ready for its tasks.")
+                            ->actions([
+                                Action::make('view')
+                                    ->url('/admin/projects'),
+                            ])
+                            ->sendToDatabase($user));
                     $selected = $request->session()->get('project-id');
                     $projects = Project::onWriteConnection()->where('organization_id', null)->where('owner', $owner);
 

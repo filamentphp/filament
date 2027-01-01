@@ -8,6 +8,7 @@ import (
 	"github.com/filamentphp/filament-laravel-go/schemas"
 	"go.laravel.com/auth"
 	"go.laravel.com/db"
+	"go.laravel.com/lang"
 	"go.laravel.com/model"
 	"go.laravel.com/str"
 
@@ -83,6 +84,20 @@ func projectFields() *filament.Schema {
 	return filament.NewSchema(
 		forms.NewTextInput("name").Label("Project name").Required(true).MaxLength(100),
 		briefSection(),
+		forms.NewCheckboxListFromAttribute(ProjectLabels).
+			HelperText(func(ctx *filament.Context) (string, error) {
+				return lang.Get(ctx, "Urgent is set by the on-call team."), nil
+			}).
+			DisableOptionWhen(func(_ *filament.Context, value, _ string) (bool, error) { return value == "urgent", nil }).
+			Searchable(true).
+			BulkToggleable(true).
+			Columns(4),
+		forms.NewCheckboxList("templates").
+			Label(func(ctx *filament.Context) (string, error) { return lang.Get(ctx, "Templates"), nil }).
+			Relationship[models.Project, models.ProjectTemplate]("Templates", "name").
+			// Every template is shared across workspaces.
+			AuthorizeOptionUsing(func(*filament.Context, *models.ProjectTemplate) error { return nil }).
+			Columns(filament.Columns{"md": 3}),
 	)
 }
 

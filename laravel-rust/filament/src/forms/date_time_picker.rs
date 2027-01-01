@@ -215,6 +215,15 @@ impl<const KIND: u8> Picker<KIND> {
         super::from_attribute(case, Self::new)
     }
 
+    /// Creates a picker for a value stored on the link to the owner of a related record action,
+    /// as [`from_pivot_attribute`](super::from_pivot_attribute) describes. Its state path is
+    /// `pivot.` and the attribute's name.
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn from_pivot_attribute(case: impl Attributes) -> Self {
+        super::from_pivot_attribute(case, Self::new)
+    }
+
     setting!(
         placeholder,
         String,

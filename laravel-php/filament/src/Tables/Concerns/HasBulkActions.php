@@ -181,7 +181,7 @@ trait HasBulkActions
         } else {
             $available = $picker !== null ? array_intersect_key($targets, $records) : RecordSelection::collectTargets($resource, $query, array_keys($records), false, $selectable);
 
-            if ($changes) {
+            if ($changes !== []) {
                 if (! $snapshot || ($maximum === 1 && isset($changes['select']))) {
                     $snapshot = TableSelection::capture($list, $pagination, [], false);
                 }

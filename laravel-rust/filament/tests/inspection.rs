@@ -9,7 +9,8 @@ use std::fs;
 use std::sync::{Arc, Mutex};
 
 use filament::actions::{
-    Action, ActionGroup, Approval, ApprovalContext, BulkAction, DeleteAction, ResultContext,
+    Action, ActionGroup, Approval, ApprovalContext, BulkAction, DeleteAction, DeleteBulkAction,
+    RegisteredAction, ResultContext,
 };
 use filament::forms::{Select, TextInput};
 use filament::history::Tracking;
@@ -494,6 +495,79 @@ async fn reports_a_bulk_placement_on_its_table_resource_and_different_settings_a
         })
         .await
         .unwrap();
+}
+
+#[laravel::test]
+async fn reports_a_bulk_delete_that_skips_the_registered_delete_as_unknown() {
+    let own = "The bulk action runs its own write with `using()`, `before()`, `after()` or `authorize_individual_records()`, without the registered action's hooks or approval.";
+    let fast = "without_fetching_selected_records() deletes the selection with one query, without per-record checks or model events: Projects have no observers.";
+    let fails =
+        "The bulk delete fails because the registered action [delete] isn't a DeleteAction.";
+    let bulk = DeleteBulkAction::<Project, User>::new();
+    // Each case: whether the resource registers a `DeleteAction`, the bulk action, whether
+    // inspection attaches it to the registered `delete`, and the handler it reports.
+    let cases = vec![
+        (true, bulk.clone(), true, None),
+        (true, bulk.clone().key("deleteSelected"), true, None),
+        (
+            true,
+            bulk.clone()
+                .before(|_: &User, _: Project| async { Ok::<_, laravel::Error>(()) }),
+            true,
+            Some(own),
+        ),
+        (
+            true,
+            bulk.clone()
+                .without_fetching_selected_records("Projects have no observers."),
+            true,
+            Some(fast),
+        ),
+        (
+            true,
+            bulk.clone().action(|_, _: Vec<Project>| async { Ok(()) }),
+            false,
+            None,
+        ),
+        (false, bulk.clone(), true, Some(fails)),
+    ];
+    for (is_delete_action, bulk, attached, reason) in cases {
+        let delete = DeleteAction::<Project, User>::new();
+        let other = Action::new("delete")
+            .record_handler(async |_: &User, _: Project| Ok::<_, laravel::Error>(()));
+        let registered: &dyn RegisteredAction<Resource<Project, User>> =
+            if is_delete_action { &delete } else { &other };
+        let projects = Arc::new(Resource::new(Project::query).actions([registered]).table(
+            move |table: Table<User>| {
+                table
+                    .columns([TextColumn::new("name")])
+                    .toolbar_actions([bulk.clone()])
+            },
+        ));
+        let overview = Page::new("overview").content([projects.get_table()]);
+        let panel = Panel::new("staff")
+            .resources([Arc::clone(&projects)])
+            .pages([overview]);
+        app(panel.clone())
+            .scope(async || {
+                let inspection = panel.inspect().await?;
+                let ui = "resources.projects.actions.delete.ui";
+                let pages = fact(&inspection, &format!("{ui}.pages"));
+                if attached {
+                    assert_eq!(pages, Some(&json!(["overview"])));
+                } else {
+                    assert_eq!(pages, None);
+                }
+                let handler = reason.map(|reason| json!({"state": "unknown", "reason": reason}));
+                assert_eq!(
+                    fact(&inspection, &format!("{ui}.handler")),
+                    handler.as_ref()
+                );
+                Ok::<_, laravel::Error>(())
+            })
+            .await
+            .unwrap();
+    }
 }
 
 #[laravel::test]

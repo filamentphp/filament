@@ -134,7 +134,7 @@ class DisplaySubject
         } else {
             $paths = array_values(array_diff($paths, array_keys($this->requested)));
 
-            if (! $paths) {
+            if ($paths === []) {
                 return;
             }
 

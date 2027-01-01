@@ -1,6 +1,7 @@
 package filament
 
 import (
+	"context"
 	"errors"
 	"maps"
 	"net/http"
@@ -89,7 +90,7 @@ type apiWriteRoute struct {
 }
 
 func (a API) writeRoutes(resource ResourceReader) []apiWriteRoute {
-	path := "/" + resource.resourceSlug()
+	path := "/" + routePath(resource)
 	var routes []apiWriteRoute
 	if a.create {
 		routes = append(routes, apiWriteRoute{http.MethodPost, path, "create", abilityCreate, resource.action("create")})
@@ -100,17 +101,12 @@ func (a API) writeRoutes(resource ResourceReader) []apiWriteRoute {
 	if a.delete {
 		routes = append(routes, apiWriteRoute{http.MethodDelete, path + "/{key}", "delete", abilityDelete, resource.action("delete")})
 	}
-	for i, route := range routes {
-		if template := route.action.template; template != nil && template.parentRelationship() != nil {
-			routes[i].path = "/" + template.parentRelationship().resource.resourceSlug() + "/{parent}" + route.path
-		}
-	}
 
 	return routes
 }
 
 func (a resourceAPI) routes() []apiRoute {
-	path := "/" + a.resource.resourceSlug()
+	path := "/" + routePath(a.resource)
 	var routes []apiRoute
 	if a.record {
 		routes = append(routes, apiRoute{path: path + "/{key}", operation: "show"})
@@ -135,7 +131,7 @@ func (p *Panel) registerAPIRoutes(route *routing.Router, routes *inspectedRoutes
 		return next(r)
 	})
 	protected := func(response web.MiddlewareFunc) *routing.Router {
-		router := route.Middleware(response, web.MiddlewareFunc(p.identifyPanel)).Middleware(p.apiMiddleware...).Middleware(requireUser).Middleware(p.middleware...)
+		router := route.Middleware(response, web.MiddlewareFunc(p.identifyPanel), web.MiddlewareFunc(markAPIRequest)).Middleware(p.apiMiddleware...).Middleware(requireUser).Middleware(p.middleware...)
 		if p.auth != nil {
 			router = router.Middleware(p.auth.protect("api"))
 		}
@@ -151,29 +147,30 @@ func (p *Panel) registerAPIRoutes(route *routing.Router, routes *inspectedRoutes
 	reads := protected(jsonAPIResponse)
 	for _, api := range p.apis {
 		slug := api.resource.resourceSlug()
-		registerResult := func(router *routing.Router, base, name string, action registeredAction) {
+		base := "/" + routePath(api.resource)
+		registerResult := func(router *routing.Router, name string, action registeredAction) {
 			if action.receipts != nil {
 				path := actionResultsPath(base, name)
-				routes.add(slug+".results."+name, path, router.Get(path, api.result(action)))
+				routes.add(slug+".results."+name, path, router.Get(path, withCurrentResource(api.resource, api.result(action))))
 			}
 		}
 		for _, endpoint := range api.writes {
 			router := protected(writeAPIResponse)
-			routes.add(slug+".actions."+endpoint.name, endpoint.path, router.Match([]string{endpoint.method}, endpoint.path, api.run(endpoint.action)))
-			registerResult(router, strings.TrimSuffix(endpoint.path, "/{key}"), endpoint.name, endpoint.action)
+			routes.add(slug+".actions."+endpoint.name, endpoint.path, router.Match([]string{endpoint.method}, endpoint.path, withCurrentResource(api.resource, api.run(endpoint.action))))
+			registerResult(router, endpoint.name, endpoint.action)
 		}
 		for name, action := range api.actions {
 			router := protected(action.template.api.response)
-			path := actionPath("/"+slug, name)
-			routes.add(slug+".actions."+name, path, router.Post(path, api.run(action)))
-			registerResult(router, "/"+slug, name, action)
+			path := actionPath(base, name)
+			routes.add(slug+".actions."+name, path, router.Post(path, withCurrentResource(api.resource, api.run(action))))
+			registerResult(router, name, action)
 		}
 		for _, endpoint := range api.routes() {
 			handler := api.list(endpoint.list)
 			if endpoint.operation == "show" {
 				handler = api.find
 			}
-			routes.add(api.resource.resourceSlug()+"."+endpoint.operation, endpoint.path, reads.Get(endpoint.path, handler))
+			routes.add(api.resource.resourceSlug()+"."+endpoint.operation, endpoint.path, reads.Get(endpoint.path, withCurrentResource(api.resource, handler)))
 		}
 	}
 }
@@ -192,14 +189,20 @@ func (a resourceAPI) findRecord(r *web.Request, key, query string) *web.Response
 
 	// Laravel's Find parses the route text as the model's key type, including
 	// custom text unmarshallers, and treats unparseable keys as not found.
-	record, err := a.resource.apiReader().Find(a.panel.withMemo(r, nil), key, intersectAllowed(a.only, a.recordOnly)...)
+	ctx := a.panel.withMemo(r, nil)
+	reader := a.resource.apiReader()
+	record, err := reader.Find(ctx, key, intersectAllowed(a.only, a.recordOnly)...)
 	if err != nil {
 		return web.Fail(err)
 	}
 	if record == nil {
 		return localization.Abort(r.Context(), http.StatusNotFound)
 	}
-	data, err := a.object(*record, selection.fields)
+	pivot, err := a.pivotValues(ctx, reader, *record)
+	if err != nil {
+		return web.Fail(err)
+	}
+	data, err := a.object(*record, selection.fields, pivot)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -221,7 +224,9 @@ func (a resourceAPI) listRecords(r *web.Request, name, query string) *web.Respon
 	selection.List = name
 	read := a.listRead(name)
 	read.summaries = selection.summaries
-	page, list, err := a.resource.apiReader().paginate(a.panel.withMemo(r, nil), read, selection.ListOptions)
+	ctx := a.panel.withMemo(r, nil)
+	reader := a.resource.apiReader()
+	page, list, err := reader.paginate(ctx, read, selection.ListOptions)
 	if invalid, ok := errors.AsType[InvalidSelection](err); ok {
 		return invalidAPISelection(apiParameter(string(invalid)))
 	}
@@ -230,9 +235,13 @@ func (a resourceAPI) listRecords(r *web.Request, name, query string) *web.Respon
 	}
 
 	items := page.Items()
+	pivot, err := a.pivotValues(ctx, reader, items...)
+	if err != nil {
+		return web.Fail(err)
+	}
 	data := make([]apiObject, len(items))
 	for index, record := range items {
-		data[index], err = a.object(record, selection.fields)
+		data[index], err = a.object(record, selection.fields, pivot)
 		if err != nil {
 			return web.Fail(err)
 		}
@@ -253,7 +262,20 @@ type apiObject struct {
 	Meta       map[string]any `json:"meta,omitempty"`
 }
 
-func (a resourceAPI) object(record Record, fields map[string]bool) (apiObject, error) {
+// pivotValues reads, by record ID, the values on each record's link to the
+// request's parent that the caller may view, in one query for the page.
+func (a resourceAPI) pivotValues(ctx context.Context, reader ResourceReader, records ...Record) (map[string]map[string]any, error) {
+	recordKeys := make([]any, len(records))
+	for index, record := range records {
+		recordKeys[index] = record.Key
+	}
+
+	return reader.parentPivotValues(ctx, recordKeys)
+}
+
+// object returns the record's resource object. Its meta.pivot holds its
+// values in pivot, which sparse fieldsets don't affect.
+func (a resourceAPI) object(record Record, fields map[string]bool, pivot map[string]map[string]any) (apiObject, error) {
 	// Narrow the projected record, not the attributes available to sorts and filters.
 	maps.DeleteFunc(record.Attributes, func(name string, _ any) bool {
 		return !isJSONAPIAttribute(name) || fields != nil && !fields[name]
@@ -270,6 +292,9 @@ func (a resourceAPI) object(record Record, fields map[string]bool) (apiObject, e
 	}
 	if record.Group != nil {
 		object.Meta["group"] = record.Group
+	}
+	if values := pivot[id]; len(values) != 0 {
+		object.Meta["pivot"] = values
 	}
 
 	return object, nil

@@ -72,6 +72,7 @@ impl<A: Send + Sync + 'static> From<ManageRelatedRecords<A>> for Page {
         let mut page = RecordPage::route(definition.path);
         page.managers.related = Some(RelatedPage {
             label: label.clone(),
+            icon: table.resource.as_ref().and_then(|(.., icon)| icon.clone()),
             authorize: Arc::new(move |context| {
                 (relationship.authorize)(context, identity.as_ref())
             }),
@@ -90,7 +91,9 @@ type BuildTable = Arc<dyn Fn(&Context) -> BoxFuture<'_, Component> + Send + Sync
 
 #[derive(Clone)]
 pub(crate) struct RelatedPage {
-    pub(super) label: String,
+    pub(crate) label: String,
+    /// The related resource's navigation icon.
+    pub(crate) icon: Option<String>,
     pub(crate) authorize: Authorize,
     table: BuildTable,
 }

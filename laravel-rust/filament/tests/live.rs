@@ -474,6 +474,7 @@ async fn a_fields_settings_can_read_the_forms_state() {
                 "name": "contact",
                 "label": "Email address",
                 "type": "email",
+                "mask": null,
                 "placeholder": "email",
                 "helperText": null,
                 "prefix": null,

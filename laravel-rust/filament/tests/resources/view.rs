@@ -110,17 +110,6 @@ fn stale() -> Subject {
 async fn seed() -> laravel::Result<Value> {
     let fixture: Value =
         serde_json::from_str(include_str!("../../../../conformance/view-action.json"))?;
-    db::default_connection()?
-        .schema()
-        .create("view_projects", |table| {
-            table.id();
-            table.big_integer("organization_id");
-            table.string("name");
-            table.string("notes");
-            table.string("cost");
-            table.big_integer("owner_id");
-        })
-        .await?;
     let project = &fixture["project"];
     db::table("view_projects")
         .insert(values! {
@@ -348,7 +337,7 @@ async fn view_pages_recheck_access_for_every_action() -> laravel::Result<()> {
 #[laravel::test]
 async fn view_pages_respect_explicit_row_urls_actions_and_opt_out() -> laravel::Result<()> {
     let projects = projects().pages([("view", ViewRecord::route("/{record}"))]);
-    let page = Page::new("details").content([
+    let page = Page::new("details").content(vec![
         projects.get_table().key("linked").record_url("/elsewhere"),
         projects.get_table().key("disabled").without_record_url(),
         projects
@@ -561,6 +550,7 @@ async fn view_pages_reload_after_a_registered_edit_and_bind_dynamic_content_to_t
         .action("edit")?
         .key("rename")
         .label("Rename")
+        .modal(Modal::new())
         .success_redirect_url(|context: Context| async move { Ok(context.request().full_url()) });
     let page = page.header_actions([
         ActionGroup::new("tools").actions([ActionGroup::new("more").actions([edit])])

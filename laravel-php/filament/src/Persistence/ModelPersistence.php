@@ -5,6 +5,7 @@ namespace Filament\Persistence;
 use Closure;
 use Filament\Actions\ActionRecords;
 use Filament\Actions\ActionTrigger;
+use Filament\Actions\ParentRelationship;
 use Filament\Context;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Form;
@@ -34,6 +35,10 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Database\Eloquent\Relations\HasOneOrMany;
+use Illuminate\Database\Eloquent\Relations\MorphMany;
+use Illuminate\Database\Eloquent\Relations\MorphOne;
+use Illuminate\Database\Eloquent\Relations\MorphOneOrMany;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Illuminate\Database\Eloquent\Relations\Pivot;
 use Illuminate\Http\Request;
@@ -50,6 +55,7 @@ use Throwable;
  *
  * @phpstan-type LoadedAssociation array{name: string, keys: mixed, value: int|string|list<int|string>|null}
  * @phpstan-type Associations array<string, array{field: Association, context: Context, loaded?: LoadedAssociation}>
+ * @phpstan-type OwnedRelationship HasOne<Model, Model> | HasMany<Model, Model> | MorphOne<Model, Model> | MorphMany<Model, Model>
  * @phpstan-type Relationships array<string, array{name: string, many: bool, mapping: self, component: Component, condition: Closure(): bool, relatedModel: Closure(): ?string}>
  */
 class ModelPersistence
@@ -489,6 +495,11 @@ class ModelPersistence
         try {
             return $this->transaction($context, $connection, function () use ($context, $record, $submit): array {
                 $fresh = $this->editRecords?->resolveActionRecord($this->recordKey($record), $this->editRecords->scopedQuery(), lock: true) ?? $context->newQuery($record)->whereKey($record->getKey())->lockForUpdate()->firstOrFail();
+
+                if ($fresh instanceof Model) {
+                    ParentRelationship::keepLink($record, $fresh);
+                }
+
                 $writing = $context->writingSubjects();
                 $writing->replaceSubject($fresh);
                 $writing->publishSubjects();
@@ -818,16 +829,16 @@ class ModelPersistence
     }
 
     /**
-     * @param  HasOne<Model, Model> | HasMany<Model, Model> | BelongsTo<Model, Model>  $relationship
+     * @param  OwnedRelationship | BelongsTo<Model, Model>  $relationship
      * @return list<Model>
      */
-    protected function loadedRecords(Context $context, HasOne | HasMany | BelongsTo $relationship): array
+    protected function loadedRecords(Context $context, HasOneOrMany | BelongsTo $relationship): array
     {
         if ($relationship instanceof BelongsTo && ($relationship->getParentKey() === null || $this->model === Model::class)) {
             return [];
         }
 
-        if (! $relationship instanceof HasMany) {
+        if (! self::holdsMany($relationship)) {
             $records = $relationship->limit(1)->get();
         } else {
             if ($this->orderColumn !== null) {
@@ -966,10 +977,10 @@ class ModelPersistence
 
     /**
      * @param  array<array-key, mixed>  $data
-     * @param  HasOne<Model, Model> | HasMany<Model, Model> | null  $owner
+     * @param  OwnedRelationship | null  $owner
      * @param  array<string, array<string, array<int, bool>>>  $submitted
      */
-    protected function write(Context $parent, ?Model $record, array $data, Connection $connection, ?Tree $tree, HasOne | HasMany | null $owner = null, ?Context $source = null, array $submitted = [], ?int $position = null): Model
+    protected function write(Context $parent, ?Model $record, array $data, Connection $connection, ?Tree $tree, ?HasOneOrMany $owner = null, ?Context $source = null, array $submitted = [], ?int $position = null): Model
     {
         $context = $this->recordContext($parent->at(new FormState($data)), $record);
         $this->authorize($context, $record === null ? Operation::Create : Operation::Update);
@@ -1348,8 +1359,8 @@ class ModelPersistence
                 }
                 $collection = $this->relationship($context, $saved, $configuration, modified: false);
 
-                if (! $collection instanceof HasMany) {
-                    throw new LogicException('A collection requires a HasMany relationship.');
+                if (! $collection instanceof HasMany && ! $collection instanceof MorphMany) {
+                    throw new LogicException('A collection requires a HasMany or MorphMany relationship.');
                 }
                 $child = $mapping->write($context, $existing, $item, $connection, $sourceKey === null ? null : $tree, $collection, $childSource, $submitted, $index + 1);
                 $retained[$mapping->recordKey($child)] = true;
@@ -1637,6 +1648,9 @@ class ModelPersistence
                 ];
             } elseif ($component instanceof Field && ($association = $component->getAssociation()) !== null) {
                 $associations[$path] = ['field' => $association, 'context' => $entry->context($source, $source->state)];
+            } elseif ($component instanceof Field && $component->isPivotAttribute()) {
+                // The related record action saves pivot values on the link.
+                continue;
             } elseif ($component instanceof Field) {
                 $column = $component->getAttribute();
 
@@ -1805,6 +1819,9 @@ class ModelPersistence
                         }
                     }
                 }
+            } elseif ($component instanceof Field && $component->isPivotAttribute()) {
+                // The related record action loads and saves pivot values on the link.
+                continue;
             } elseif ($component instanceof Field) {
                 if (($items = $component->getItemSchema()) !== null) {
                     $this->mapping(schema: $items, insideAttributeCollection: true);
@@ -1892,14 +1909,14 @@ class ModelPersistence
 
     /**
      * @param  array{name: string, many: bool, mapping: self}  $configuration
-     * @return HasOne<Model, Model> | HasMany<Model, Model> | BelongsTo<Model, Model>
+     * @return OwnedRelationship | BelongsTo<Model, Model>
      */
-    private function validatedRelationship(Model $record, array $configuration): HasOne | HasMany | BelongsTo
+    private function validatedRelationship(Model $record, array $configuration): HasOneOrMany | BelongsTo
     {
         $relationship = static::resolveRelationship($record, $configuration['name']);
 
-        if ($configuration['many'] !== ($relationship instanceof HasMany)) {
-            throw new LogicException('A collection requires HasMany and a layout requires HasOne, BelongsTo or MorphTo.');
+        if ($configuration['many'] !== self::holdsMany($relationship)) {
+            throw new LogicException('A collection requires HasMany or MorphMany, and a layout requires HasOne, MorphOne, BelongsTo or MorphTo.');
         }
 
         if ($relationship instanceof MorphTo && $record->getAttribute($relationship->getMorphType()) !== null) {
@@ -1924,9 +1941,9 @@ class ModelPersistence
 
     /**
      * @param  array{name: string, many: bool, mapping: self}  $configuration
-     * @return HasOne<Model, Model> | HasMany<Model, Model> | BelongsTo<Model, Model>
+     * @return OwnedRelationship | BelongsTo<Model, Model>
      */
-    protected function relationship(Context $context, Model $record, array $configuration, bool $modified = true): HasOne | HasMany | BelongsTo
+    protected function relationship(Context $context, Model $record, array $configuration, bool $modified = true): HasOneOrMany | BelongsTo
     {
         $relationship = $this->validatedRelationship($record, $configuration);
 
@@ -1952,10 +1969,13 @@ class ModelPersistence
             app()->call($modify, ['query' => $relationship]);
 
             // Eloquent groups the modifier's `orWhere()` clauses before applying a scope.
-            $relationship->getQuery()->withGlobalScope('filament_relationship', static fn (Builder $query) => $query->where(
-                $relationship->getQualifiedForeignKeyName(),
-                $relationship->getParentKey(),
-            ));
+            $relationship->getQuery()->withGlobalScope('filament_relationship', static function (Builder $query) use ($relationship): void {
+                $query->where($relationship->getQualifiedForeignKeyName(), $relationship->getParentKey());
+
+                if ($relationship instanceof MorphOneOrMany) {
+                    $query->where($relationship->getQualifiedMorphType(), $relationship->getMorphClass());
+                }
+            });
 
             // The modifier may have removed global scopes.
             if ($ownership !== null) {
@@ -1966,8 +1986,8 @@ class ModelPersistence
         return $relationship;
     }
 
-    /** @return HasOne<Model, Model> | HasMany<Model, Model> | BelongsTo<Model, Model> */
-    protected static function resolveRelationship(Model $record, string $name): HasOne | HasMany | BelongsTo
+    /** @return OwnedRelationship | BelongsTo<Model, Model> */
+    protected static function resolveRelationship(Model $record, string $name): HasOneOrMany | BelongsTo
     {
         $method = method_exists($record, $name) ? new ReflectionMethod($record, $name) : null;
         $type = $method?->getReturnType();
@@ -1976,16 +1996,22 @@ class ModelPersistence
             || ! $method->getDeclaringClass()->isSubclassOf(Model::class)
             || $method->getNumberOfRequiredParameters() !== 0
             || ! $type instanceof ReflectionNamedType
-            || (! is_a($type->getName(), HasOne::class, true) && ! is_a($type->getName(), HasMany::class, true) && ! is_a($type->getName(), BelongsTo::class, true))) {
-            throw new LogicException('A relationship must be a public model method with a declared HasOne, HasMany, BelongsTo or MorphTo return type and no required parameters.');
+            || ! array_any([HasOne::class, HasMany::class, MorphOne::class, MorphMany::class, BelongsTo::class], static fn (string $class): bool => is_a($type->getName(), $class, true))) {
+            throw new LogicException('A relationship must be a public model method with a declared HasOne, HasMany, MorphOne, MorphMany, BelongsTo or MorphTo return type and no required parameters.');
         }
 
         $relationship = $record->{$name}();
 
-        if (! $relationship instanceof HasOne && ! $relationship instanceof HasMany && ! $relationship instanceof BelongsTo) {
-            throw new LogicException('ModelPersistence requires a native HasOne, HasMany, BelongsTo or MorphTo relationship.');
+        if (! $relationship instanceof HasOne && ! $relationship instanceof HasMany && ! $relationship instanceof MorphOne && ! $relationship instanceof MorphMany && ! $relationship instanceof BelongsTo) {
+            throw new LogicException('ModelPersistence requires a native HasOne, HasMany, MorphOne, MorphMany, BelongsTo or MorphTo relationship.');
         }
 
         return $relationship;
+    }
+
+    /** @param  OwnedRelationship | BelongsTo<Model, Model>  $relationship */
+    private static function holdsMany(HasOneOrMany | BelongsTo $relationship): bool
+    {
+        return $relationship instanceof HasMany || $relationship instanceof MorphMany;
     }
 }

@@ -225,6 +225,7 @@ The build fails if an alias is already defined. Components in your app pass icon
 | `forms::components.builder.actions.move-down` | `heroicon-m-arrow-down` | Button to move a block down |
 | `forms::components.builder.actions.move-up` | `heroicon-m-arrow-up` | Button to move a block up |
 | `forms::components.builder.actions.reorder` | `heroicon-m-arrows-up-down` | Handle to reorder a block |
+| `forms::components.checkbox-list.search-field` | `heroicon-m-magnifying-glass` | Search input in a checkbox list |
 | `forms::components.date-time-picker.calendar` | `heroicon-m-calendar` | Button to open the calendar in a date or date-time picker |
 | `forms::components.date-time-picker.clock` | `heroicon-m-clock` | Button to open the time controls in a time picker |
 | `forms::components.date-time-picker.previous-month` | `heroicon-m-chevron-left` | Button to show the previous month in a date picker |
@@ -326,6 +327,8 @@ The build fails if an alias is already defined. Components in your app pass icon
 | `forms::components.text-input.actions.hide-password` | `heroicon-c-eye-slash` | Button to hide the password in a text input |
 | `forms::components.text-input.actions.increment` | `heroicon-c-plus` | Button to increase the value of a numeric text input |
 | `forms::components.text-input.actions.show-password` | `heroicon-c-eye` | Button to show the password in a text input |
+| `forms::components.toggle-buttons.boolean.false` | `heroicon-m-x-mark` | False option of boolean toggle buttons |
+| `forms::components.toggle-buttons.boolean.true` | `heroicon-m-check` | True option of boolean toggle buttons |
 | `forms::review` | `heroicon-o-arrows-right-left` | Heading when reviewing changes to a form |
 | `infolists::components.icon-entry.false` | `heroicon-o-x-circle` | False value in a boolean icon entry |
 | `infolists::components.icon-entry.true` | `heroicon-o-check-circle` | True value in a boolean icon entry |
@@ -343,6 +346,7 @@ The build fails if an alias is already defined. Components in your app pass icon
 | `panels::topbar.group.toggle-button` | `heroicon-m-chevron-down` | Button to open a navigation group in the topbar |
 | `panels::topbar.open-sidebar-button` | `heroicon-o-bars-3` | Button to open the navigation drawer |
 | `query-builder::add-rule-action` | `heroicon-m-plus` | Button to add a rule |
+| `query-builder::constraints.date` | `heroicon-m-calendar` | Date constraint in the query builder |
 | `query-builder::constraints.text` | `heroicon-m-language` | Text constraint in the query builder |
 | `query-builder::or-group.add-group-action` | `heroicon-m-rectangle-stack` | Button to add a group of rules |
 | `schema::components.callout.danger` | `heroicon-o-x-circle` | Danger callout |

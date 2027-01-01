@@ -3,7 +3,8 @@ use std::sync::{Arc, Mutex};
 use filament::actions::{Action, ActionGroup, ActionGroupItem};
 use filament::forms::{Form, Radio, Select, TextInput};
 use filament::infolists::TextEntry;
-use filament::resources::filters::SelectFilter;
+use filament::query_builder::DateConstraint;
+use filament::resources::filters::{QueryBuilder, SelectFilter};
 use filament::resources::{
     Attribute as ResourceAttribute, AttributeName, DataSource, Record, RecordList, Resource,
 };
@@ -13,8 +14,12 @@ use filament::tables::{
     HeaderActionsPosition, Heading, Pagination, Panel, RecordActionsPosition, Split, Stack, Table,
     TextColumn, Toolbar, ToolbarActions,
 };
-use filament::{Attribute, Attributes, Color, Context, HasLabel, Page};
+use filament::{
+    Attribute, Attributes, Color, Context, FontFamily, FontWeight, HasLabel, IconPosition, Page,
+    TextSize,
+};
 use laravel::pagination::Paginator;
+use laravel::str::Str;
 use laravel::validation::Rule;
 use laravel::{Enum, OrAbort};
 use serde::de::IgnoredAny;
@@ -343,6 +348,69 @@ pub(super) fn record_actions() -> Page {
         .record_action("edit")])
 }
 
+pub(super) fn cell_targets() -> Page {
+    let change_status = Action::new("changeStatus")
+        .requires_confirmation(true)
+        .action(Method::write(|context, _: IgnoredAny| async move {
+            let record = context.subject::<Record<String>>()?.or_abort(404)?;
+            Ok(format!(
+                "Changed {}",
+                record.attributes["number"].as_str().unwrap()
+            ))
+        }));
+    Page::new("cell-targets").content([Table::new()
+        .key("orders")
+        .columns([
+            TextColumn::new("number"),
+            TextColumn::new("customer")
+                .url(|_, record: Record<String>| async move {
+                    Ok(record
+                        .attributes
+                        .get("customer")
+                        .and_then(Value::as_str)
+                        .map(|customer| format!("/customers/{customer}")))
+                })
+                .open_url_in_new_tab(true),
+            TextColumn::new("status")
+                .hidden(|_, record: Option<Record<String>>| async move {
+                    Ok(record.is_some_and(|record| record.key == "o2"))
+                })
+                .action(change_status),
+            TextColumn::new("notes").url("/notes").disabled_click(true),
+            TextColumn::new("secret")
+                .url("/secret")
+                .toggleable(true)
+                .toggled_hidden_by_default(true),
+        ])
+        .records(|_, _| async {
+            Ok(vec![
+                Record::new(
+                    "o1".to_owned(),
+                    [
+                        ("number", "1001".into()),
+                        ("customer", "Ada".into()),
+                        ("status", "Open".into()),
+                        ("notes", "Rush".into()),
+                        ("secret", "x".into()),
+                    ],
+                ),
+                Record::new(
+                    "o2".to_owned(),
+                    [
+                        ("number", "1002".into()),
+                        ("customer", Value::Null),
+                        ("status", "Paid".into()),
+                        ("notes", "None".into()),
+                        ("secret", "y".into()),
+                    ],
+                ),
+            ])
+        })
+        .record_url(
+            |_, record: Record<String>| async move { Ok(format!("/orders/{}", record.key)) },
+        )])
+}
+
 pub(super) fn live_tasks() -> Page {
     Page::new("live-tasks").content([Table::new()
         .key("tasks")
@@ -487,6 +555,45 @@ pub(super) fn filters() -> Page {
         })])
 }
 
+pub(super) fn dates() -> Page {
+    Page::new("table-dates").content([Table::new()
+        .key("orders")
+        .columns([TextColumn::new("placed_on"), TextColumn::new("placed_at")])
+        .filters([QueryBuilder::new().constraints([
+            DateConstraint::new("placed_on").nullable(true),
+            DateConstraint::new("placed_at")
+                .time(true)
+                .timezone("Europe/Chisinau"),
+        ])])
+        // Each record key describes one rule, including those in a nested group, as the records
+        // callback receives it.
+        .records(|_, options| async move {
+            let rules = options
+                .filters
+                .get("queryBuilder")
+                .and_then(|group| group["rules"].as_array())
+                .into_iter()
+                .flatten()
+                .flat_map(|rule| match rule["rules"].as_array() {
+                    Some(rules) => rules.clone(),
+                    None => vec![rule.clone()],
+                });
+            Ok(rules
+                .map(|rule| {
+                    let key = if rule["month"].is_null() {
+                        let bound = |side: &str| {
+                            rule["range"][side].as_str().unwrap_or_default().to_owned()
+                        };
+                        format!("range|{}|{}", bound("from"), bound("until"))
+                    } else {
+                        format!("month|{}", rule["month"])
+                    };
+                    Record::new(key, Vec::<(String, Value)>::new())
+                })
+                .collect::<Vec<_>>())
+        })])
+}
+
 pub(super) fn page() -> Page {
     Page::new("tables").title("Tables").content([Table::new()
         .key("recent")
@@ -505,4 +612,107 @@ pub(super) fn page() -> Page {
         .record_url(
             |_, record: Record<String>| async move { Ok(format!("/projects/{}", record.key)) },
         )])
+}
+
+pub(super) fn text_columns() -> Page {
+    Page::new("text-columns").content([Table::new()
+        .key("invoices")
+        .columns([
+            TextColumn::new("number")
+                .copyable(true)
+                .copy_message("Number copied")
+                .font_family(FontFamily::Mono)
+                .weight(FontWeight::Medium),
+            TextColumn::new("customer")
+                .requires(["email"])
+                .description(|context: Context| async move {
+                    let record = context.column_record().expect("the row");
+                    Ok(record.attributes["email"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_owned())
+                })
+                .placeholder("Guest"),
+            TextColumn::new("total").money("eur").money_divide_by(100),
+            TextColumn::new("due_at")
+                .date()
+                .date_time_tooltip()
+                .date_time_tooltip_format("%Y-%m-%d %H:%M")
+                .timezone("America/New_York"),
+            TextColumn::new("notes")
+                .limit(10)
+                .wrap(true)
+                .line_clamp(2)
+                .placeholder("No notes"),
+            TextColumn::new("tags")
+                .separator(",")
+                .badge(true)
+                .list_with_line_breaks(true)
+                .limit_list(1)
+                .expandable_limited_list(true)
+                .color(|context: Context| async move {
+                    Ok(if context.column_state() == "urgent" {
+                        Color::Danger
+                    } else {
+                        Color::Gray
+                    })
+                }),
+            TextColumn::new("lines").bulleted(true).limit_list(1),
+            TextColumn::new("status")
+                .format_state_using(|_, state: Value| async move {
+                    Ok(state.as_str().unwrap_or_default().upper_first())
+                })
+                .copyable(true)
+                .copyable_state(|context: Context| async move {
+                    Ok(format!(
+                        "#{}",
+                        context.column_state().as_str().unwrap_or_default()
+                    ))
+                }),
+            TextColumn::new("summary").markdown(true),
+            TextColumn::new("reference")
+                .state("A42")
+                .icon("heroicon-o-check")
+                .icon_color(Color::Success)
+                .icon_position(IconPosition::After)
+                .size(TextSize::Large)
+                .tooltip("Reference")
+                .description_above("Draft")
+                .description_above("Internal")
+                .description("Reviewed"),
+        ])
+        .records(|_, _| async {
+            Ok(vec![
+                Record::new(
+                    "inv-1".to_owned(),
+                    [
+                        ("number", json!("INV-1")),
+                        ("customer", json!("Northwind")),
+                        ("email", json!("billing@northwind.test")),
+                        ("total", json!(123_456)),
+                        ("due_at", json!("2026-03-04 05:06:07")),
+                        ("notes", json!("The quick brown fox jumps")),
+                        ("tags", json!("urgent,net30")),
+                        ("lines", json!(["Design", "Hosting"])),
+                        ("status", json!("draft")),
+                        ("summary", json!("**Bold**")),
+                    ],
+                ),
+                Record::new(
+                    "inv-2".to_owned(),
+                    [
+                        ("number", json!("INV-2")),
+                        ("customer", Value::Null),
+                        ("email", json!("guest@example.test")),
+                        ("total", json!(0)),
+                        ("due_at", Value::Null),
+                        ("notes", json!("   ")),
+                        ("tags", Value::Null),
+                        ("lines", json!([])),
+                        ("status", json!("paid")),
+                        ("summary", Value::Null),
+                    ],
+                ),
+            ])
+        })])
 }

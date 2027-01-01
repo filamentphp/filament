@@ -2,47 +2,31 @@
 
 namespace Filament\Infolists\Components;
 
-use BackedEnum;
 use Closure;
 use DateTimeInterface;
 use Filament\Color;
-use Filament\Concerns\CanFormatDates;
-use Filament\Concerns\CanFormatNumbers;
+use Filament\Concerns\CanFormatText;
 use Filament\Context;
 use Filament\EnumPresentation;
 use Filament\Expression;
-use Filament\FontFamily;
-use Filament\FontWeight;
 use Filament\Forms\Components\RichEditor\RichContent;
-use Filament\Html;
-use Filament\IconPosition;
 use Filament\Infolists\Concerns\CanAggregateRelatedModels;
-use Filament\Infolists\Concerns\CanBeCopied;
 use Filament\Infolists\Concerns\CanListWithLineBreaks;
 use Filament\Infolists\Concerns\HasColor;
+use Filament\Infolists\Concerns\HasEntryList;
 use Filament\Infolists\Concerns\HasIcon;
-use Filament\Infolists\Concerns\HasSeparatedEntryList;
 use Filament\Schemas\Components\Component;
-use Filament\Schemas\Concerns\HasTextSize;
-use Filament\TextSize;
-use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\HtmlString;
-use Illuminate\Support\Str;
-use LogicException;
-use Stringable;
 use UnitEnum;
 
 class TextEntry extends Entry
 {
     use CanAggregateRelatedModels;
-    use CanBeCopied;
-    use CanFormatDates;
-    use CanFormatNumbers;
+    use CanFormatText;
     use CanListWithLineBreaks;
     use HasColor;
+    use HasEntryList;
     use HasIcon;
-    use HasSeparatedEntryList;
-    use HasTextSize;
 
     protected const array DEFAULT_TEXT_PROPS = [
         'items' => null, 'color' => null, 'icon' => null, 'iconColor' => null, 'iconPosition' => 'before',
@@ -54,49 +38,9 @@ class TextEntry extends Entry
 
     protected ?Closure $formatStateUsing = null;
 
-    protected int | Closure | null $characterLimit = null;
-
-    protected string | Closure | null $characterLimitEnd = null;
-
-    protected int | Closure | null $wordLimit = null;
-
-    protected string | Closure | null $wordLimitEnd = null;
-
-    protected string | Closure | null $prefix = null;
-
-    protected string | Closure | null $suffix = null;
-
-    protected bool | Closure $isHtml = false;
-
     protected ?RichContent $richContent = null;
 
-    protected bool | Closure $isMarkdown = false;
-
     protected bool | Expression | Closure $isProse = false;
-
-    /** @var string | BackedEnum | Expression<string | BackedEnum | null> | Closure(mixed ...): (string | BackedEnum | null) | null */
-    protected string | BackedEnum | Expression | Closure | null $iconColor = null;
-
-    /** @var IconPosition | string | Expression<IconPosition | string> | Closure(mixed ...): (IconPosition | string) */
-    protected IconPosition | string | Expression | Closure $iconPosition = IconPosition::Before;
-
-    /** @var bool | Expression<bool> | Closure(mixed ...): bool */
-    protected bool | Expression | Closure $isBadge = false;
-
-    /** @var FontWeight | string | Expression<FontWeight | string | null> | Closure(mixed ...): (FontWeight | string | null) | null */
-    protected FontWeight | string | Expression | Closure | null $weight = null;
-
-    /** @var FontFamily | string | Expression<FontFamily | string | null> | Closure(mixed ...): (FontFamily | string | null) | null */
-    protected FontFamily | string | Expression | Closure | null $fontFamily = null;
-
-    protected int | Closure | null $lineClamp = null;
-
-    /** @var bool | Expression<bool> | Closure(mixed ...): bool */
-    protected bool | Expression | Closure $isBulleted = false;
-
-    protected int | Closure | null $listLimit = null;
-
-    protected bool | Closure $isLimitedListExpandable = false;
 
     public function getType(): string
     {
@@ -106,36 +50,6 @@ class TextEntry extends Entry
     public function formatStateUsing(?Closure $callback): static
     {
         $this->formatStateUsing = $callback;
-
-        return $this;
-    }
-
-    public function limit(int | Closure | null $length = 100, string | Closure | null $end = '...'): static
-    {
-        $this->characterLimit = $length;
-        $this->characterLimitEnd = $end;
-
-        return $this;
-    }
-
-    public function words(int | Closure | null $words = 100, string | Closure | null $end = '...'): static
-    {
-        $this->wordLimit = $words;
-        $this->wordLimitEnd = $end;
-
-        return $this;
-    }
-
-    public function prefix(string | Closure | null $prefix): static
-    {
-        $this->prefix = $prefix;
-
-        return $this;
-    }
-
-    public function suffix(string | Closure | null $suffix): static
-    {
-        $this->suffix = $suffix;
 
         return $this;
     }
@@ -174,23 +88,9 @@ class TextEntry extends Entry
         return $this;
     }
 
-    public function html(bool | Closure $condition = true): static
-    {
-        $this->isHtml = $condition;
-
-        return $this;
-    }
-
     public function richContent(?RichContent $content): static
     {
         $this->richContent = $content;
-
-        return $this;
-    }
-
-    public function markdown(bool | Closure $condition = true): static
-    {
-        $this->isMarkdown = $condition;
 
         return $this;
     }
@@ -203,75 +103,6 @@ class TextEntry extends Entry
         return $this;
     }
 
-    /** @param string | BackedEnum | Expression<string | BackedEnum | null> | Closure | null $color */
-    public function iconColor(string | BackedEnum | Expression | Closure | null $color): static
-    {
-        $this->iconColor = $color;
-
-        return $this;
-    }
-
-    /** @param IconPosition | string | Expression<IconPosition | string> | Closure $position */
-    public function iconPosition(IconPosition | string | Expression | Closure $position): static
-    {
-        $this->iconPosition = $position;
-
-        return $this;
-    }
-
-    /** @param bool | Expression<bool> | Closure $condition */
-    public function badge(bool | Expression | Closure $condition = true): static
-    {
-        $this->isBadge = $condition;
-
-        return $this;
-    }
-
-    /** @param FontWeight | string | Expression<FontWeight | string | null> | Closure | null $weight */
-    public function weight(FontWeight | string | Expression | Closure | null $weight): static
-    {
-        $this->weight = $weight;
-
-        return $this;
-    }
-
-    /** @param FontFamily | string | Expression<FontFamily | string | null> | Closure | null $family */
-    public function fontFamily(FontFamily | string | Expression | Closure | null $family): static
-    {
-        $this->fontFamily = $family;
-
-        return $this;
-    }
-
-    public function lineClamp(int | Closure | null $lineClamp): static
-    {
-        $this->lineClamp = $lineClamp;
-
-        return $this;
-    }
-
-    /** @param bool | Expression<bool> | Closure $condition */
-    public function bulleted(bool | Expression | Closure $condition = true): static
-    {
-        $this->isBulleted = $condition;
-
-        return $this;
-    }
-
-    public function limitList(int | Closure | null $limit = 3): static
-    {
-        $this->listLimit = $limit;
-
-        return $this;
-    }
-
-    public function expandableLimitedList(bool | Closure $condition = true): static
-    {
-        $this->isLimitedListExpandable = $condition;
-
-        return $this;
-    }
-
     protected function normalizeResolvedState(mixed $state, Context $context): mixed
     {
         if ($this->richContent !== null) {
@@ -280,7 +111,7 @@ class TextEntry extends Entry
                 : null;
         }
 
-        return $this->normalizeList($this->splitState($state, $context));
+        return $this->normalizeList($this->splitSeparatedText($state, $context, []));
     }
 
     protected function normalizeItem(mixed $state): mixed
@@ -294,10 +125,12 @@ class TextEntry extends Entry
 
     protected function canDisplayStateInBrowser(): bool
     {
-        return ! $this->default instanceof UnitEnum && ($this->richContent === null)
-            && ($this->formatStateUsing === null) && ($this->separator === null)
-            && ($this->characterLimit === null) && ($this->wordLimit === null)
-            && ($this->prefix === null) && ($this->suffix === null) && ($this->copyableState === null);
+        return ! $this->default instanceof UnitEnum && ($this->richContent === null) && (! $this->needsTextFormatting());
+    }
+
+    protected function resolveTextProp(string $prop, mixed $setting, Context $context, array $parameters): mixed
+    {
+        return $context->prop($prop, $setting, $this, $parameters);
     }
 
     protected function getValueProps(Context $context, mixed $state, array $parameters): array
@@ -310,16 +143,11 @@ class TextEntry extends Entry
             $context->setEntryStateExpression(null);
         }
 
-        $isBadge = $this->evaluateBoolean($this->isBadge, $context, 'badge', $parameters);
         $isListWithLineBreaks = $this->evaluateBoolean($this->isListWithLineBreaks, $context, 'listWithLineBreaks', $parameters);
         $isBulleted = $this->evaluateBoolean($this->isBulleted, $context, 'bulleted', $parameters);
         $isHtml = ($this->richContent !== null) || $this->evaluate($this->isHtml, $context->inside(''), $parameters);
         $isMarkdown = ($this->richContent === null) && $this->evaluate($this->isMarkdown, $context->inside(''), $parameters);
-        $listLimit = $isList ? $this->evaluate($this->listLimit, $context->inside(''), $parameters) : null;
-
-        if (($listLimit !== null) && ((! is_int($listLimit)) || ($listLimit < 1))) {
-            throw new LogicException('A list limit must be a positive integer.');
-        }
+        $isCopyable = $this->evaluateBoolean($this->isCopyable, $context, 'copyable', $parameters);
 
         $props = [
             ...($isList ? [
@@ -330,28 +158,24 @@ class TextEntry extends Entry
             'color' => $isList ? null : $this->getColor($context, $state, $case),
             'icon' => $isList ? null : $this->getIcon($context, $state, $case),
             'iconColor' => $isList ? null : $this->resolveColor($this->iconColor, $context, 'iconColor', $parameters),
-            'iconPosition' => $this->resolveOption($this->iconPosition, $context, 'iconPosition', $parameters, array_column(IconPosition::cases(), 'value'), 'icon position') ?? 'before',
-            'badge' => $isBadge,
-            'size' => TextSize::resolve($this->size, $context, 'size', $this, $parameters),
-            'weight' => FontWeight::resolve($this->weight, $context, 'weight', $this, $parameters),
-            'fontFamily' => $this->resolveOption($this->fontFamily, $context, 'fontFamily', $parameters, array_column(FontFamily::cases(), 'value'), 'font family'),
-            'lineClamp' => $this->resolvePositiveInteger($this->lineClamp, $context, $parameters, 'line clamp'),
+            'badge' => $this->evaluateBoolean($this->isBadge, $context, 'badge', $parameters),
+            ...$this->getTextStyleProps($context, $parameters),
             'wrap' => $this->evaluateBoolean($this->canWrap, $context, 'wrap', $parameters),
             'html' => $isHtml || $isMarkdown,
             ...($this->richContent !== null ? ['richContent' => true] : []),
             'markdown' => $isMarkdown,
             'prose' => $this->evaluateBoolean($this->isProse, $context, 'prose', $parameters),
-            ...$this->getCopyProps($context, $parameters),
+            'copyable' => $isCopyable,
+            'copyMessage' => $this->resolveCopyMessage($isCopyable, $context, $parameters),
             'listWithLineBreaks' => $isListWithLineBreaks,
             'bulleted' => $isBulleted,
+            'limitList' => null,
+            'moreListItemsCount' => null,
         ];
 
-        $hiddenCount = ($listLimit !== null) ? max(0, count($state) - $listLimit) : 0;
-        $canBreakLines = $isListWithLineBreaks || $isBulleted || $this->isListWithLineBreaks instanceof Expression || $this->isBulleted instanceof Expression;
-        $isExpandable = $hiddenCount && $canBreakLines && $this->evaluate($this->isLimitedListExpandable, $context->inside(''), $parameters);
-
-        if ($hiddenCount && (! $isExpandable)) {
-            $state = array_slice($state, 0, $listLimit);
+        if ($isList) {
+            $canBreakLines = $isListWithLineBreaks || $isBulleted || $this->isListWithLineBreaks instanceof Expression || $this->isBulleted instanceof Expression;
+            [$state, $props['limitList'], $props['moreListItemsCount']] = $this->limitTextList($state, $canBreakLines, $context, $parameters);
         }
 
         $props['items'] = match (true) {
@@ -373,9 +197,6 @@ class TextEntry extends Entry
         if ($props['items'] !== null) {
             $props['state'] = null;
         }
-
-        $props['limitList'] = $isExpandable ? $listLimit : null;
-        $props['moreListItemsCount'] = ($hiddenCount && (! $isExpandable)) ? $hiddenCount : null;
 
         // Text settings are optional props, sent only when they differ from the default.
         foreach (static::DEFAULT_TEXT_PROPS as $name => $default) {
@@ -406,55 +227,9 @@ class TextEntry extends Entry
     /** @return array{prefix: ?string, text: string | array{html: string, plain: string}, suffix: ?string, copyableState: ?string} */
     protected function formatItem(Context $context, mixed $item, bool $isHtml, ?UnitEnum $case): array
     {
-        $parameters = ['state' => $item];
-        $context = $context->inside('');
-        $text = match (true) {
-            $this->formatStateUsing !== null => $this->evaluate($this->formatStateUsing, $context, $parameters),
-            ($this->richContent !== null) && is_string($item) => new HtmlString($item),
-            default => $case ?? $item,
-        };
-        $text = $text instanceof Htmlable ? Html::content($text) : $this->stringify($text);
+        $isRichText = ($this->formatStateUsing === null) && ($this->richContent !== null) && is_string($item);
 
-        if (! $isHtml && is_string($text)) {
-            if ($limit = $this->evaluateInteger($this->characterLimit, $context, $parameters)) {
-                $text = Str::limit($text, $limit, $this->evaluateString($this->characterLimitEnd, $context, $parameters) ?? '');
-            }
-
-            if ($limit = $this->evaluateInteger($this->wordLimit, $context, $parameters)) {
-                $text = Str::words($text, $limit, $this->evaluateString($this->wordLimitEnd, $context, $parameters) ?? '');
-            }
-        }
-
-        return [
-            'prefix' => $this->resolveText($this->prefix, $context, $parameters),
-            'text' => $text,
-            'suffix' => $this->resolveText($this->suffix, $context, $parameters),
-            'copyableState' => $this->resolveText($this->copyableState, $context, $parameters),
-        ];
-    }
-
-    protected function stringify(mixed $value): string
-    {
-        return match (true) {
-            $value === null => '',
-            is_bool($value) => $value ? 'true' : 'false',
-            $value instanceof UnitEnum => EnumPresentation::label($value),
-            $value instanceof DateTimeInterface => $value->format('Y-m-d H:i:s'),
-            is_scalar($value) || $value instanceof Stringable => (string) $value,
-            default => throw new LogicException('A formatted entry value must be a string, number, boolean, enum, date or null.'),
-        };
-    }
-
-    /** @param array<string, mixed> $parameters */
-    protected function resolveText(string | Expression | Closure | null $setting, Context $context, array $parameters): ?string
-    {
-        $text = $this->evaluate($setting, $context, $parameters);
-
-        if (($text !== null) && (! is_scalar($text)) && (! $text instanceof Stringable)) {
-            throw new LogicException('A text entry setting expected text.');
-        }
-
-        return ($text === null) || ($text === '') ? null : (string) $text;
+        return $this->formatTextItem($context, $item, $isHtml, $case, text: $isRichText ? new HtmlString($item) : null);
     }
 
     /** @param array<string, mixed> $parameters */
@@ -463,41 +238,5 @@ class TextEntry extends Entry
         $color = $prop === null ? $this->evaluate($setting, $context, $parameters) : $context->prop($prop, $setting, $this, $parameters);
 
         return $color === null ? null : Color::resolveName($color, 'text entry');
-    }
-
-    /**
-     * @param  array<string, mixed>  $parameters
-     * @param  list<string>  $options
-     */
-    protected function resolveOption(mixed $setting, Context $context, string $prop, array $parameters, array $options, string $name): ?string
-    {
-        $normalize = static function (mixed $value) use ($options, $name): ?string {
-            $value = $value instanceof BackedEnum ? $value->value : $value;
-
-            if (($value !== null) && (! in_array($value, $options, true))) {
-                throw new LogicException(sprintf('Unsupported %s [%s].', $name, var_export($value, true)));
-            }
-
-            return $value;
-        };
-
-        // Check every result an expression could send to the browser.
-        if ($setting instanceof Expression) {
-            $setting = $setting->mapResults($normalize);
-        }
-
-        return $normalize($context->prop($prop, $setting, $this, $parameters));
-    }
-
-    /** @param array<string, mixed> $parameters */
-    protected function resolvePositiveInteger(int | Closure | null $setting, Context $context, array $parameters, string $name): ?int
-    {
-        $value = $this->evaluate($setting, $context->inside(''), $parameters);
-
-        if (($value !== null) && ((! is_int($value)) || ($value < 1))) {
-            throw new LogicException("A {$name} must be a positive integer.");
-        }
-
-        return $value;
     }
 }

@@ -1,0 +1,38 @@
+{
+    "label": "Delete selected",
+    "heading": "Delete selected Projects",
+    "submit": "Delete",
+    "color": "danger",
+    "notification": "Deleted",
+    "projects": [1, 2, 3, 4, 5, 6],
+    "locked": [2, 5],
+    "cases": [
+        {
+            "except": [3],
+            "results": [
+                { "key": "1", "status": "completed" },
+                { "key": "2", "status": "rejected" },
+                { "key": "4", "status": "completed" },
+                { "key": "5", "status": "rejected" },
+                { "key": "6", "status": "completed" }
+            ],
+            "messages": {
+                "en": "Deleted 3 of 5. You don't have permission to delete 2.",
+                "ar": "تم حذف 3 سجلات من 5. ليس لديك إذن لحذف سجلين."
+            },
+            "remaining": [2, 3, 5]
+        },
+        {
+            "select": [2, 5],
+            "results": [
+                { "key": "2", "status": "rejected" },
+                { "key": "5", "status": "rejected" }
+            ],
+            "messages": {
+                "en": "Failed to delete. You don't have permission to delete 2.",
+                "ar": "لم يتم حذف أي شيء. ليس لديك إذن لحذف سجلين."
+            },
+            "remaining": [1, 2, 3, 4, 5, 6]
+        }
+    ]
+}

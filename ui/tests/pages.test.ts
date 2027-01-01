@@ -1,9 +1,19 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { registerHooks } from 'node:module'
 import { test } from 'node:test'
 
+import { transformSync } from 'esbuild'
+
 registerHooks({
     resolve: (specifier, context, nextResolve) => {
+        // These resolver tests don't start Inertia's browser router.
+        if (specifier === '@inertiajs/react')
+            return {
+                url: 'data:text/javascript,export const router = {}',
+                shortCircuit: true,
+            }
+
         try {
             return nextResolve(specifier, context)
         } catch (error) {
@@ -14,7 +24,25 @@ registerHooks({
                 throw error
             }
 
-            return nextResolve(`${specifier}.ts`, context)
+            try {
+                return nextResolve(`${specifier}.ts`, context)
+            } catch {
+                return nextResolve(`${specifier}.tsx`, context)
+            }
+        }
+    },
+    load: (url, context, nextLoad) => {
+        if (!new URL(url).pathname.endsWith('.tsx'))
+            return nextLoad(url, context)
+
+        return {
+            format: 'module',
+            source: transformSync(readFileSync(new URL(url), 'utf8'), {
+                loader: 'tsx',
+                jsx: 'automatic',
+                format: 'esm',
+            }).code,
+            shortCircuit: true,
         }
     },
 })
@@ -29,7 +57,13 @@ let visits: string[] = []
 const location = Object.assign(new URL('https://filament.test/'), {
     assign: (url: string) => visits.push(url),
 })
-Object.assign(globalThis, { location, window: { location } })
+Object.assign(globalThis, {
+    location,
+    window: Object.assign(new EventTarget(), {
+        location,
+        navigator: { userAgent: 'Node' },
+    }),
+})
 
 let instance = 0
 

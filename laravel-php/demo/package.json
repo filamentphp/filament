@@ -12,16 +12,16 @@
     "dependencies": {
         "@inertiajs/react": "^3.12.0",
         "@inertiajs/vite": "^3.12.0",
-        "@tiptap/core": "3.35.1",
-        "@tiptap/extension-details": "3.35.1",
-        "@tiptap/extension-highlight": "3.35.1",
-        "@tiptap/extension-subscript": "3.35.1",
-        "@tiptap/extension-superscript": "3.35.1",
-        "@tiptap/extension-table": "3.35.1",
-        "@tiptap/extension-text-align": "3.35.1",
-        "@tiptap/pm": "3.35.1",
-        "@tiptap/react": "3.35.1",
-        "@tiptap/starter-kit": "3.35.1",
+        "@tiptap/core": "3.35.3",
+        "@tiptap/extension-details": "3.35.3",
+        "@tiptap/extension-highlight": "3.35.3",
+        "@tiptap/extension-subscript": "3.35.3",
+        "@tiptap/extension-superscript": "3.35.3",
+        "@tiptap/extension-table": "3.35.3",
+        "@tiptap/extension-text-align": "3.35.3",
+        "@tiptap/pm": "3.35.3",
+        "@tiptap/react": "3.35.3",
+        "@tiptap/starter-kit": "3.35.3",
         "@types/react": "^19.3.4",
         "@types/react-dom": "^19.3.0",
         "@ui-sdk/core": "0.1.0-beta.24",
@@ -36,7 +36,7 @@
         "react": "^19.3.1",
         "react-dom": "^19.3.1",
         "typescript": "^7.1.2",
-        "vite": "npm:@voidzero-dev/vite-plus-core@8.4.4001"
+        "vite": "npm:@voidzero-dev/vite-plus-core@8.4.5000"
     },
     "devDependencies": {
         "@filament-hq/ui-vite-plugin": "file:../../ui/vite-plugin",
@@ -47,7 +47,7 @@
         "vite-plus": "1.12.0"
     },
     "overrides": {
-        "vite": "npm:@voidzero-dev/vite-plus-core@8.4.4001"
+        "vite": "npm:@voidzero-dev/vite-plus-core@8.4.5000"
     },
     "engines": {
         "node": "^22.18.0 || ^24.11.0 || >=26.0.0"

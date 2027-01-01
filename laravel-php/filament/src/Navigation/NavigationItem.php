@@ -9,14 +9,19 @@ use Filament\Page;
 use Filament\Resources\Concerns\EvaluatesResourceCallbacks;
 use Filament\Resources\Pages\Page as ResourcePage;
 use Illuminate\Contracts\Support\Arrayable;
+use Illuminate\Database\Eloquent\Model;
 use LogicException;
 use UnitEnum;
 
 class NavigationItem
 {
-    use EvaluatesResourceCallbacks;
+    use EvaluatesResourceCallbacks {
+        evaluate as evaluateCallback;
+    }
 
     private ?Page $page = null;
+
+    private ?Model $record = null;
 
     private bool $isResolved = false;
 
@@ -92,6 +97,15 @@ class NavigationItem
             ->badgeTooltip($page->getNavigationBadgeTooltip(...));
         $item->page = $page;
         $item->isActive = $page === $current || ($page instanceof ResourcePage && $current instanceof ResourcePage && $page->getResource() === $current->getResource());
+
+        return $item;
+    }
+
+    /** @internal */
+    public function withRecord(Model $record): static
+    {
+        $item = clone $this;
+        $item->record = $record;
 
         return $item;
     }
@@ -344,6 +358,18 @@ class NavigationItem
         }
 
         return $attributes;
+    }
+
+    /**
+     * @template TResult = mixed
+     *
+     * @param  Closure(mixed ...): TResult  $callback
+     * @param  array<string, mixed>  $context
+     * @return TResult
+     */
+    protected function evaluate(Closure $callback, array $context = []): mixed
+    {
+        return $this->evaluateCallback($callback, $this->record === null ? $context : ['record' => $this->record, ...$context]);
     }
 
     /** @internal */

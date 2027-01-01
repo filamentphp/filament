@@ -1,0 +1,28 @@
+.fi-theme-switcher {
+    @apply grid grid-flow-col gap-1;
+}
+
+/* The chosen appearance takes the accent in its icon, on a raised fill. */
+.fi-theme-switcher-btn {
+    @apply rounded-fi-option text-fi-muted flex cursor-pointer justify-center p-2;
+
+    outline: none;
+    transition:
+        background-color var(--fi-motion-duration) var(--fi-motion-easing),
+        color var(--fi-motion-duration) var(--fi-motion-easing);
+
+    &[data-highlighted] {
+        color: var(--fi-label-color);
+        background-color: var(--fi-hover-fill);
+    }
+
+    &:focus-visible {
+        outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+        outline-offset: calc(-1 * var(--fi-focus-width));
+    }
+
+    &[data-checked] {
+        color: var(--fi-selected-indicator-color);
+        background-color: var(--fi-selected-fill);
+    }
+}

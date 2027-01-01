@@ -14,7 +14,7 @@ use laravel::db::Direction;
 use laravel::http::{IntoResponse, Json, Request, Response};
 use laravel::model::Model;
 use laravel::routing::Router;
-use laravel::validation::{InvalidInput, Rules, ValidationError};
+use laravel::validation::InvalidInput;
 use laravel_http::routing::parse_params;
 use percent_encoding::percent_decode_str;
 use serde::Serialize;
@@ -36,7 +36,7 @@ use crate::panel::inspection::ResourceExposure;
 use crate::persistence::ModelPersistence;
 use crate::persistence::model::ColumnBinding;
 use crate::tables::ResolveAccess;
-use crate::{Context, Schema};
+use crate::{Context, Schema, attribute};
 
 pub(crate) const MEDIA_TYPE: &str = "application/vnd.api+json";
 
@@ -260,24 +260,13 @@ type Describe<M, A> = for<'a> fn(
 // don't require an authenticated user type or a serializable model at registration.
 pub(super) struct Exposure<M: ResourceRecord, A> {
     settings: Api<A>,
-    access: ResolveAccess<A>,
+    pub(super) access: ResolveAccess<A>,
     read: Read<M, A>,
     write: WriteHandler<M, A>,
     describe: Describe<M, A>,
 }
 
 impl<M: Model, A> Resource<M, A> {
-    pub(super) fn api_write_path(&self, action: &Action) -> String {
-        let Some(parent) = action.parent_slug(self) else {
-            return format!("/{}", self.slug);
-        };
-        assert!(
-            valid_segment(&parent),
-            "invalid parent API resource slug [{parent}]"
-        );
-        format!("/{parent}/{{parent}}/{}", self.slug)
-    }
-
     pub(super) async fn api_record_fields(
         &self,
         access: &A,
@@ -446,8 +435,16 @@ impl<M: ResourceRecord, A> Resource<M, A> {
             summaries,
         } = selection(list, query, &self.slug)?;
 
-        // Sparse fieldsets must not narrow the attributes available for sorting and filtering.
-        let object = |record| self.api_object(record, fields.as_ref());
+        // Sparse fieldsets must not narrow the attributes available for sorting and filtering,
+        // or the values of each record's link to its parent.
+        let objects = async |records| {
+            let objects = self
+                .with_parent_pivot(context, records, false)
+                .await?
+                .into_iter()
+                .map(|(record, pivot)| self.api_object(record, fields.as_ref()).with_pivot(pivot));
+            Ok::<_, laravel::Error>(objects.collect::<Vec<_>>())
+        };
         if let Some(list) = list {
             let (page, summaries) = list
                 .with_context(context)
@@ -462,11 +459,7 @@ impl<M: ResourceRecord, A> Resource<M, A> {
             }
             return Ok(serde_json::to_value(Payload {
                 meta: Some(meta),
-                data: page
-                    .into_items()
-                    .into_iter()
-                    .map(object)
-                    .collect::<Vec<_>>(),
+                data: objects(page.into_items()).await?,
             })?);
         }
 
@@ -475,8 +468,9 @@ impl<M: ResourceRecord, A> Resource<M, A> {
             |error| format!("the `key` route parameter doesn't fit the model key: {error}"),
         )?;
         let lookup = self.api_lookup(access, key)?;
+        let record = lookup.await?.or_abort(404)?;
         Ok(serde_json::to_value(Payload {
-            data: object(lookup.await?.or_abort(404)?),
+            data: objects(vec![record]).await?.pop(),
             meta: None,
         })?)
     }
@@ -489,12 +483,17 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
         context: &Context,
         action: &Action,
         record: Option<M>,
-        input: Map<String, Value>,
+        mut input: Map<String, Value>,
+        pivot: Option<Map<String, Value>>,
     ) -> laravel::Result<M> {
         let mut mapping = self
             .validate_api_attributes(access, context, record.as_ref(), &input)
             .await?;
-        if let Some(parent) = action.parent(self, context, context.request().route("parent"))? {
+        // The save validates values for the link to the parent against that link.
+        if let Some(pivot) = pivot {
+            input.insert("pivot".to_owned(), Value::Object(pivot));
+        }
+        if let Some(parent) = action.parent(self, context, None)? {
             let owner = context.resource_by_identity::<M, A>(&self.identity)?;
             let resolve = self.api.as_ref().or_abort(404)?.access;
             mapping.parent = Some(Arc::new(move |context, record, operation| {
@@ -548,46 +547,17 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
         }
 
         let context = context.with_state(input.clone());
-        let mut rules = Rules::new();
-        for (name, (binding, case)) in writable {
+        let mut attributes = Vec::new();
+        for (&name, (binding, case)) in &writable {
             if let Some(value) = input.get(name) {
-                mapping.bind_attribute(name, &binding, value)?;
-                if !value.is_null()
-                    && let Some(options) = case.as_ref().and_then(|case| case.option_list())
-                {
-                    let options = options.resolve(&context).await?;
-                    if !options
-                        .iter()
-                        .filter(|option| !option.is_disabled())
-                        .flat_map(|option| {
-                            option
-                                .options()
-                                .unwrap_or_else(|| std::slice::from_ref(option))
-                        })
-                        .any(|option| !option.is_disabled() && option.key() == value)
-                    {
-                        return Err(InvalidInput::new()
-                            .with(
-                                name,
-                                crate::localization::get(
-                                    "filament-forms::validation.select.invalid_option",
-                                ),
-                            )
-                            .into());
-                    }
-                }
+                mapping.bind_attribute(name, binding, value)?;
             }
-            if let Some(case) = case {
-                rules = rules
-                    .field(name, case.resolve_rules(&context).await?)
-                    .nullable(name);
+            if let Some(case) = case.as_deref() {
+                attributes.push(case);
             }
         }
-        match rules.validate(input).await {
-            Ok(()) => Ok(mapping),
-            Err(ValidationError::Invalid(errors)) => Err(errors.into()),
-            Err(ValidationError::Failed(error)) => Err(error),
-        }
+        attribute::validate_input(&context, &attributes, input).await?;
+        Ok(mapping)
     }
 
     /// The declared attributes the caller may write, in declaration order. An update with a
@@ -663,13 +633,20 @@ impl<M: ResourceRecord, A> Resource<M, A> {
 }
 
 impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
+    /// The saved record's resource object, with the values of its saved link to the parent.
     pub(crate) async fn saved_for_api(
         &self,
         access: &A,
+        context: &Context,
         key: M::Key,
     ) -> laravel::Result<Option<Value>> {
         let saved = self.api_lookup(access, key)?.use_write_connection().await?;
-        Ok(saved.map(|record| serde_json::json!(self.api_object(record, None))))
+        let saved = self
+            .with_parent_pivot(context, saved.into_iter().collect(), true)
+            .await?;
+        Ok(saved.into_iter().next().map(|(record, pivot)| {
+            serde_json::json!(self.api_object(record, None).with_pivot(pivot))
+        }))
     }
 }
 
@@ -708,6 +685,17 @@ pub(crate) struct ResourceObject<'a> {
     attributes: Map<String, Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     meta: Option<Value>,
+}
+
+impl ResourceObject<'_> {
+    /// Adds the values the caller may view on the record's link to its parent as `meta.pivot`.
+    fn with_pivot(mut self, pivot: Map<String, Value>) -> Self {
+        if !pivot.is_empty() {
+            self.meta.get_or_insert_with(|| Value::Object(Map::new()))["pivot"] =
+                Value::Object(pivot);
+        }
+        self
+    }
 }
 
 #[derive(Serialize)]
@@ -768,7 +756,6 @@ pub(crate) trait Definition: Any + fmt::Debug + Send + Sync {
 
 trait ApiResource {
     fn validate_source(&self) {}
-    fn write_path(&self, action: &Action) -> String;
     fn facts<'a>(
         &'a self,
         inspector: &'a Inspector,
@@ -790,10 +777,6 @@ trait ApiResource {
 }
 
 impl<M: Model, A: 'static> ApiResource for Resource<M, A> {
-    fn write_path(&self, action: &Action) -> String {
-        self.api_write_path(action)
-    }
-
     fn facts<'a>(
         &'a self,
         inspector: &'a Inspector,
@@ -911,24 +894,25 @@ where
             return;
         };
         let read = api.read;
-        let base = format!("{prefix}/{}", self.slug);
+        let base = format!("{prefix}/{}", self.route_path());
+        let record = format!("{base}/{{key}}");
         for operation in api.settings.writes(self.attributes.is_some()) {
             let name = operation.action();
             let action = self.actions.definition(name).expect("registered action");
-            let base = &format!("{prefix}{}", self.write_path(action));
-            let record = format!("{base}/{{key}}");
             let resource = Arc::clone(&self);
             let panel = Arc::clone(panel);
             let write = api.write;
             let access = api.access;
             let handle = move |request: Request| async move {
-                write(&resource, &Context::new(request, panel), access, operation).await
+                let context = Context::new(request, panel);
+                resource.resolve_parents(&context, true).await?;
+                write(&resource, &context, access, operation).await
             };
             if action.result_guard.is_some() {
-                route.get(&action_results_path(base, name), handle.clone());
+                route.get(&action_results_path(&base, name), handle.clone());
             }
             match operation {
-                Write::Create => route.post(base, handle),
+                Write::Create => route.post(&base, handle),
                 Write::Update => route.patch(&record, handle),
                 Write::Delete => route.delete(&record, handle),
             };
@@ -947,6 +931,7 @@ where
             let access = api.access;
             let handle = move |request: Request| async move {
                 let context = Context::new(request, panel);
+                resource.resolve_parents(&context, true).await?;
                 (exposed.endpoint)(&resource, &context, access, &action).await
             };
             if has_results {
@@ -958,7 +943,9 @@ where
             let resource = Arc::clone(&self);
             let panel = Arc::clone(panel);
             route.get(&path, move |request: Request| async move {
-                read(&resource, &Context::new(request, panel), endpoint).await
+                let context = Context::new(request, panel);
+                resource.resolve_parents(&context, true).await?;
+                read(&resource, &context, endpoint).await
             });
         }
     }
@@ -970,7 +957,7 @@ where
         prefix: &str,
     ) -> BoxFuture<'a, Map<String, Value>> {
         if let Some(api) = self.api.as_ref().filter(|api| api.settings.reads.enabled) {
-            let base = format!("{prefix}/{}", self.slug);
+            let base = format!("{prefix}/{}", self.route_path());
             let routes = api.settings.routes(&base, self);
             if !routes.is_empty() || self.actions.iter().any(|(_, action)| action.api.is_some()) {
                 return (api.describe)(self, context, panel, base, routes);

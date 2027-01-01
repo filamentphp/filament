@@ -355,6 +355,21 @@ Panel::make('app')
 
 <DynamicSetting language="php" methods="topNavigation()" expressions="none" />
 
+## Setting the sub-navigation position
+
+[Resource record pages](../resources/overview#resource-sub-navigation) show their sub-navigation at the start of the page by default. To change the position for every page in the panel, use `subNavigationPosition()`. Use `SubNavigationPosition::End`, or `SubNavigationPosition::Top` to show it as tabs above the content:
+
+```php
+use Filament\Pages\Enums\SubNavigationPosition;
+use Filament\Panel;
+
+Panel::make('admin')
+    ->subNavigationPosition(SubNavigationPosition::End)
+    ->register();
+```
+
+<DynamicSetting language="php" methods="subNavigationPosition()" expressions="none" />
+
 ## Registering custom navigation items
 
 Use `navigationItems()` to add relative, HTTP(S), `mailto:` or `tel:` links alongside your pages. Custom links open in the browser and come before pages with the same sort:

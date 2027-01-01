@@ -46,7 +46,15 @@ func (r *modelRecords[T]) bindDelete(template *Action) registeredAction {
 		panic("filament: Using must match the resource's model type")
 	}
 
+	authorizeRecord, ok := action.authorizeRecord.(func(context.Context, *T) error)
+	if !ok && action.authorizeRecord != nil {
+		panic("filament: AuthorizeIndividualRecords must match the table's model type")
+	}
+
 	return r.bindResourceAction(template, func(ctx context.Context, record *T) error {
+		if authorizeRecord != nil {
+			return authorizeRecord(ctx, record)
+		}
 		if r.host == nil {
 			return nil
 		}

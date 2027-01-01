@@ -267,6 +267,17 @@ func (r *modelRecords[T]) bindSave(template *Action) registeredAction {
 				button := form.saveAction
 				if button.fill == nil && button.fillUsing == nil {
 					mapping.mutateFill = button.mutateRecordDataUsing
+					if len(action.pivotAttributes) != 0 {
+						mutate := mapping.mutateFill
+						mapping.mutateFill = func(ctx *Context, data map[string]any) (map[string]any, error) {
+							data, err := action.fillPivot(ctx, data)
+							if err != nil || mutate == nil {
+								return data, err
+							}
+
+							return mutate(ctx, data)
+						}
+					}
 				}
 			}
 		} else if using != nil {
@@ -409,6 +420,16 @@ func (f *formSettings) checkSaveArguments(ctx *Context, request *methodRequest) 
 // to map fields and relationships; API state already uses attribute names.
 func (a *Action) prepareSave(ctx *Context, form *formSettings, declared []Component, saved func(*Context)) {
 	settings := a.save
+	// Pivot values belong to the link to the parent, not to the related record.
+	var pivotInput any
+	var pivotSupplied bool
+	if a.resourceAction.parent != nil {
+		data := ctx.State.All()
+		if pivotInput, pivotSupplied = data[pivotState]; pivotSupplied {
+			delete(data, pivotState)
+			ctx.State = NewFormState(data)
+		}
+	}
 	reconciled := copyState(ctx.State)
 	before := a.before
 	a.before = func(ctx *Context) error {
@@ -452,6 +473,13 @@ func (a *Action) prepareSave(ctx *Context, form *formSettings, declared []Compon
 				return nil, err
 			}
 		}
+		var pivot db.Values
+		if a.resourceAction.parent != nil || len(a.resourceAction.pivotAttributes) != 0 {
+			var err error
+			if pivot, err = a.pivotData(writing, pivotInput, pivotSupplied); err != nil {
+				return nil, err
+			}
+		}
 		var mapping *persistentForm
 		switch {
 		case form == nil:
@@ -476,11 +504,22 @@ func (a *Action) prepareSave(ctx *Context, form *formSettings, declared []Compon
 
 		if parent := a.resourceAction.parent; parent != nil {
 			key := parent.childKey(instance.instance)
-			if a.create != nil && parent.read.linked {
+			switch {
+			case a.create != nil && parent.read.linked && len(a.resourceAction.pivotAttributes) != 0:
+				// Insert the link with its values, or update the link a custom write made.
+				if err := parent.savePivot(writing, instance.parent.instance, instance.instance, pivot, true); err != nil {
+					return nil, err
+				}
+			case a.create != nil && parent.read.linked:
 				if err := parent.attach(writing, instance.parent.instance, key); err != nil {
 					return nil, err
 				}
+			case len(pivot) != 0:
+				if err := parent.savePivot(writing, instance.parent.instance, instance.instance, pivot, false); err != nil {
+					return nil, err
+				}
 			}
+
 			return checkRelationshipOwnership(func() error {
 				owner, err := parent.resolve(writing, true)
 				if err != nil {
@@ -503,6 +542,26 @@ func (f *formSettings) submitSave(ctx *Context, source *FormState, declared []Co
 		}
 	}
 	another := action.create != nil && request.Arguments["another"] == true
+	if action.resourceAction.parent != nil {
+		// A hidden or disabled field drops its value, so remember what was sent.
+		// A direct run may also supply pivot values without a field, as
+		// attaching does.
+		input := &pivotInput{paths: requestPaths(request.State), direct: response == nil}
+		if input.direct {
+			input.values, input.supplied = pivotValues(request.State)
+			// Never restore a value that a field's submission rules excluded.
+			if values, ok := input.values.(map[string]any); ok {
+				unfielded := map[string]any{}
+				for name, value := range values {
+					if ctx.where.tree == nil || len(ctx.where.tree.fieldsAt(relatedPivotPath(name))) == 0 {
+						unfielded[name] = value
+					}
+				}
+				input.values, input.supplied = unfielded, len(unfielded) != 0
+			}
+		}
+		withPivotInput(ctx, input)
+	}
 	var saved *Context
 	action.prepareSave(ctx, f, declared, func(writing *Context) { saved = writing })
 	if response == nil {

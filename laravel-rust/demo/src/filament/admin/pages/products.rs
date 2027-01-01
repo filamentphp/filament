@@ -3,17 +3,20 @@ use std::sync::Arc;
 use filament::actions::exports::{ExportColumn, Exporter};
 use filament::actions::imports::{ImportColumn, ImportRecord, ImportRow, Importer};
 use filament::actions::{
-    Action, Approval, ApprovalContext, Approvals, ExportAction, ExportBulkAction, ImportAction,
+    Action, ActionGroupItem, Approval, ApprovalContext, Approvals, DeleteBulkAction, ExportAction,
+    ExportBulkAction, ImportAction,
 };
 use filament::forms::TextInput;
 use filament::infolists::TextEntry;
-use filament::resources::filters::Filter;
+use filament::query_builder::{DateConstraint, TextConstraint};
+use filament::resources::filters::{Filter, QueryBuilder};
 use filament::resources::{Record, Resource};
-use filament::schemas::{Section, Timeline};
+use filament::schemas::{Breakpoint, Grid, Section, Stat, Timeline};
 use filament::tables::TextColumn;
-use filament::{Attribute, Attributes, Context, Page, Subject};
+use filament::{Attribute, Attributes, Context, FontWeight, Page, Subject};
 use laravel::db::Builder;
 use laravel::numeric::Decimal;
+use laravel::time::civil::Date;
 use laravel::validation::Rule;
 use laravel::{Enum, OrAbort};
 use serde::{Deserialize, Serialize};
@@ -31,6 +34,7 @@ enum ProductAttribute {
     Name,
     Price,
     Stock,
+    PublishedAt,
 }
 
 impl Attributes for ProductAttribute {
@@ -39,6 +43,7 @@ impl Attributes for ProductAttribute {
             Self::Name => Attribute::new(Product::name).sortable(true),
             Self::Price => Attribute::new(Product::price),
             Self::Stock => Attribute::new(Product::stock).label("In stock"),
+            Self::PublishedAt => Attribute::new(Product::published_at),
         }
     }
 }
@@ -183,18 +188,31 @@ pub fn resource_and_page() -> (Arc<Resource<Product, User>>, Page) {
                     .heading("Product inventory")
                     .description("Review prices and stock levels.")
                     .columns([
-                        TextColumn::new(Product::name).sortable(true),
-                        TextColumn::from_attribute(ProductAttribute::Price).format_state_using(
-                            |_, state| async move {
-                                let price: Decimal = serde_json::from_value(state)?;
-                                Ok(json!(format!("£{price:.2}")))
-                            },
-                        ),
-                        TextColumn::from_attribute(ProductAttribute::Stock),
+                        TextColumn::new(Product::name)
+                            .sortable(true)
+                            .weight(FontWeight::Medium),
+                        TextColumn::from_attribute(ProductAttribute::Price).money("GBP"),
+                        TextColumn::from_attribute(ProductAttribute::Stock).numeric(),
+                        TextColumn::new(Product::published_at)
+                            .label("Publishing date")
+                            .format_state_using(|_, state| async move {
+                                let published: Option<Date> = serde_json::from_value(state)?;
+                                Ok(json!(
+                                    published.map(|date| date.strftime("%b %-d, %Y").to_string())
+                                ))
+                            }),
                     ])
-                    .filters([Filter::new("available")
-                        .label("In stock")
-                        .query(|_, query: Builder<Product>, _| query.filter(Product::stock.gt(0)))])
+                    .filters((
+                        Filter::new("available").label("In stock").query(
+                            |_, query: Builder<Product>, _| query.filter(Product::stock.gt(0)),
+                        ),
+                        QueryBuilder::new().constraints([
+                            TextConstraint::new(Product::name),
+                            DateConstraint::new(Product::published_at)
+                                .label("Publishing date")
+                                .nullable(true),
+                        ]),
+                    ))
             }),
     );
 
@@ -204,10 +222,38 @@ pub fn resource_and_page() -> (Arc<Resource<Product, User>>, Page) {
             products.action("import").expect("registered import action"),
             products.action("export").expect("registered export action"),
         ])
-        .toolbar_actions([products
-            .action("exportSelected")
-            .expect("registered selected export action")]);
-    let page = Page::new("products").content((table, Section::new(|context: Context| async move {
+        .toolbar_actions([
+            products
+                .action("exportSelected")
+                .expect("registered selected export action")
+                .into(),
+            ActionGroupItem::from(
+                DeleteBulkAction::<Product, User>::new()
+                    .authorize_individual_records(|_: &User, product: &Product| product.stock == 0),
+            ),
+        ]);
+    let stats = Grid::new().columns([(Breakpoint::Md, 3)]).schema([
+        Stat::new("Total products", |context: Context| async move {
+            context.page_table_query::<Product>().await?.count().await
+        }),
+        Stat::new("Units in stock", |context: Context| async move {
+            let stock = context
+                .page_table_query::<Product>()
+                .await?
+                .sum::<i64>(Product::stock)
+                .await?;
+            Ok(stock.unwrap_or_default())
+        }),
+        Stat::new("Average price", |context: Context| async move {
+            context
+                .page_table_query::<Product>()
+                .await?
+                .avg(Product::price)
+                .await
+        })
+        .money("GBP"),
+    ]);
+    let page = Page::new("products").content((stats, table, Section::new(|context: Context| async move {
         Ok(context.subject::<Product>()?.or_abort(404)?.name.clone())
     })
     .key("product")

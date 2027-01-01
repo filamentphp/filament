@@ -546,7 +546,8 @@ async fn serve<User: HasTenants<T>, T: Model>(
                     "filament-panels::pages/tenancy/edit-tenant-profile.notifications.saved.title",
                 ))
                 .success()
-                .send(context.request())?;
+                .send(context.request())
+                .await?;
         }
         location = match &handler.redirect {
             Some(redirect) => {

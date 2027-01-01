@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"reflect"
@@ -172,6 +173,7 @@ func (h *recordHandler[T, Input, Result]) checkedBinding(resource *Resource[T], 
 				if approved != nil {
 					ctx = approved.mark(ctx)
 				}
+
 				return h.invoke(ctx, &record, *request.Input)
 			}, nil
 		},
@@ -225,6 +227,8 @@ type receiptScope struct {
 	RequesterType            string `json:",omitempty"`
 	TenantType               string `json:",omitempty"`
 	Parent                   string `json:",omitempty"`
+	// Parents holds a nested resource's parent route keys, sorted by parameter.
+	Parents string `json:",omitempty"`
 }
 
 type receiptIdentity struct {
@@ -343,6 +347,16 @@ func actionReceiptIdentity(ctx context.Context, resource ResourceReader, templat
 		}
 	}
 
+	if resource != nil && resource.parentRegistration() != nil {
+		// A request under one parent never replays a result recorded under another.
+		parents, err := parentRouteKeys(ctx, resource)
+		if err != nil {
+			return identity, err
+		}
+		if len(parents) > 0 {
+			scope.Parents = fmt.Sprint(parents)
+		}
+	}
 	identity.Scope, identity.Action = scope, template.GetKey()
 
 	return identity, nil

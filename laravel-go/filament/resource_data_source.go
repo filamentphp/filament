@@ -367,7 +367,7 @@ func parseKey(keyType reflect.Type, text string) (any, bool) {
 func (p *Panel) dataRoutes(route *routing.Router, path string, routes *inspectedRoutes) {
 	for _, registered := range p.dataSources {
 		slug := registered.resource.resourceSlug()
-		data := route.Post(strings.TrimSuffix(path, "/")+"/_data/"+slug, func(r *web.Request) *web.Response {
+		data := route.Post(strings.TrimSuffix(path, "/")+"/_data/"+routePath(registered.resource), withCurrentResource(registered.resource, func(r *web.Request) *web.Response {
 			// A public panel may have no authentication guard at all.
 			if auth.ID(r) == "" {
 				return web.Fail(&web.Error{Status: http.StatusUnauthorized})
@@ -376,7 +376,7 @@ func (p *Panel) dataRoutes(route *routing.Router, path string, routes *inspected
 			return serveData(r, func(request dataRequest) (any, error) {
 				return registered.resource.readData(p.withMemo(r, nil), registered.DataSource, request)
 			})
-		}).Name("filament." + p.id + ".data." + strings.ReplaceAll(slug, "/", ".")).Limits(web.Limits{Body: maxDataBody})
+		})).Name("filament." + p.id + ".data." + strings.ReplaceAll(slug, "/", ".")).Limits(web.Limits{Body: maxDataBody})
 		if routes != nil {
 			routes.byName["data."+slug] = data
 		}

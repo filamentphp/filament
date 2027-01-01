@@ -9,6 +9,7 @@ import (
 	"github.com/filamentphp/filament-laravel-go/internal/fields"
 	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
+	"go.laravel.com/db"
 	"go.laravel.com/str"
 	"go.laravel.com/validation"
 	"go.laravel.com/web"
@@ -90,6 +91,14 @@ func (r *modelRecords[T]) bindRelationshipAction(template *Action, parent reflec
 	if template.actionSchema == nil {
 		template.Schema(NewSchema(field))
 	}
+	if attributes := picker.PivotAttributes.([]*Attribute); len(attributes) != 0 {
+		picker.ValidatePivotData = func(ctx context.Context, join any, data map[string]any) (db.Values, error) {
+			here := ctx.(*Context)
+
+			// An attach form puts pivot values beside the record select.
+			return validatedPivotData(here, here.subjectInstance(), join, attributes, data, func(name string) string { return name }, here.actionInputPaths, false)
+		}
+	}
 	action := template.resourceAction
 	action.picker = picker
 	registered := r.bindResourceAction(template, r.authorizeView, Method{writes: true, call: func(ctx *Context, data map[string]any) (any, error) {
@@ -103,7 +112,7 @@ func (r *modelRecords[T]) bindRelationshipAction(template *Action, parent reflec
 			}
 		}
 		parent := *ctx.subjectInstance().(*T)
-		checkRelated, err := picker.Change(ctx, data["recordId"], action.using)
+		checkRelated, err := picker.Change(ctx, data, action.using)
 		if errors.Is(err, ErrInvalidOption) {
 			var invalid validation.Errors
 			invalid.Add("recordId", localization.Get(ctx, picker.InvalidOptionKey()))
@@ -214,6 +223,18 @@ func (button *Action) submitRelationship[T any](ctx context.Context, registered 
 		}
 		form := NewForm("form").Subject(NewSubject[T]().ResolveUsing(func(*Context) (*T, error) { return record, nil })).Schema(schema).SubmitDirectly(true)
 		form.submitUsing = func(ctx *Context) (any, error) {
+			// Direct calls can supply allowed pivot attributes without building a
+			// field. Never put back a value filtered out by an actual field.
+			for _, attribute := range template.resourceAction.picker.PivotAttributes.([]*Attribute) {
+				value, supplied := data[attribute.name]
+				if _, submitted := ctx.State.values()[attribute.name]; !supplied || submitted {
+					continue
+				}
+				if output != nil || len(ctx.where.tree.fieldsAt(attribute.name)) != 0 {
+					return nil, wire.InvalidArguments(attribute.name, localization.Get(ctx, "filament-forms::validation.form.unauthorized"))
+				}
+				ctx.State.Set(attribute.name, value)
+			}
 			here.State = ctx.State
 			if output != nil {
 				output.started = true

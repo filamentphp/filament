@@ -1,6 +1,7 @@
 use laravel::model::model;
 use laravel::numeric::Decimal;
 use laravel::time::Timestamp;
+use laravel::time::civil::Date;
 
 #[model]
 pub struct Product {
@@ -8,6 +9,7 @@ pub struct Product {
     pub name: String,
     pub price: Decimal,
     pub stock: i64,
+    pub published_at: Option<Date>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }

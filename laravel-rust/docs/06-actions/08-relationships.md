@@ -79,7 +79,7 @@ fn staff() -> laravel::Result<Panel> {
 }
 ```
 
-Register both resources on the panel with the same database connection. The native relationship is required, and both resources must use the same user type. Use `without_parent_resource()` to remove the registration.
+Register both resources on the panel with the same database connection. The native relationship is required, and both resources must use the same user type. The task resource's pages and API routes then [nest under each project](../resources/nesting). Use `without_parent_resource()` to remove the registration.
 
 You may name the inverse relationship and the parent page on the registration, for example `projects.as_parent().relationship(Project::tasks).inverse_relationship("project").page("work")`. Use `without_inverse_relationship()` or `without_page()` to clear an override. These names don't change which records the action may write: Filament checks membership through `Project::tasks`.
 
@@ -238,6 +238,207 @@ Filament checks each option before showing it and checks every selected record a
 A tenant-scoped resource requires a verified tenant. If a change would remove the current tenant's ownership of the parent or a selected record, Filament rolls it back.
 
 Detaching removes only the link. It doesn't require permission to delete the user. If the user no longer belongs to the project, the action reports that the record is no longer related.
+
+## Attaching with pivot attributes
+
+A user may manage one project and contribute to another. Declare `role` on the `members` relationship's join row and describe the role as an [attribute](../resources/attributes):
+
+```rust
+use filament::{Attribute, Attributes, Context};
+use laravel::auth::Access;
+use laravel::model::{BelongsToMany, join_row, model};
+use laravel::validation::Rule;
+
+use crate::models::User;
+
+#[join_row(table = "project_user")]
+struct Membership {
+    role: Option<String>,
+}
+
+#[model]
+struct Project {
+    id: u64,
+    owner_id: u64,
+    #[belongs_to_many]
+    members: BelongsToMany<User, Membership>,
+}
+
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize, laravel::Enum)]
+enum MembershipAttribute {
+    Role,
+}
+
+impl Attributes for MembershipAttribute {
+    fn attribute(self) -> Attribute {
+        let owns_project = |context: Context| async move {
+            let project = context.subject::<Project>()?;
+            let user = context.request().user::<User>().await?;
+            Ok(Access::from(
+                project
+                    .zip(user)
+                    .is_some_and(|(project, user)| project.owner_id == user.id),
+            ))
+        };
+        Attribute::new("role")
+            .label("Role")
+            .rules([Rule::required()])
+            .options([("manager", "Manager"), ("contributor", "Contributor")])
+            .authorize_view(owns_project)
+            .authorize_update(owns_project)
+    }
+}
+```
+
+Pass the attribute to `allow_pivot_attributes()` and add its field alongside the record select. Filament checks the attribute's view and update access on the parent project, not on the user:
+
+```rust
+use filament::actions::AttachAction;
+use filament::forms::Select;
+
+use crate::models::{MembershipAttribute, Project, User};
+
+let attach = AttachAction::new()
+    .relationship(Project::members, User::name)
+    .authorize_option_using(|_, member: User| async move { Ok(member.editor) })
+    .allow_pivot_attributes([MembershipAttribute::Role]);
+let picker = attach.get_record_select();
+
+attach.schema([
+    picker,
+    Select::from_attribute(MembershipAttribute::Role),
+])
+```
+
+Define the role options on the attribute. A caller who can't assign roles can still attach a user without one, so check that permission in `authorize_option_using()` if every member needs a role.
+
+Call `multiple(true)` before `get_record_select()` to apply the same validated role to every selected user. For an [API action](../resources/api#exposing-a-record-action), send `role` beside `recordId` in `meta.input`, or in the data given to `run()`. A custom `using()` callback reads the role with `context.get("role")`.
+
+## Creating with pivot attributes
+
+Allow the same attributes on a related [create action](create) and add a field for each one with `from_pivot_attribute()`. Filament attaches the new user to the project with the validated role in the same transaction:
+
+```rust
+use filament::actions::CreateAction;
+use filament::forms::{Select, TextInput};
+use filament::resources::relation_managers::RelationManager;
+
+use crate::models::{MembershipAttribute, Project, User};
+
+RelationManager::<User>::new(Project::members)
+    .table(|table| table
+        .header_actions([CreateAction::<User>::new()
+            .allow_pivot_attributes([MembershipAttribute::Role])
+            .schema((
+                TextInput::new(User::name)
+                    .required(true),
+                Select::from_pivot_attribute(MembershipAttribute::Role),
+            ))]))
+```
+
+`Select`, `Radio`, `ToggleButtons`, [`CheckboxList`](../forms/checkbox-list#saving-pivot-data-to-the-relationship), `TextInput`, `Textarea`, `Checkbox`, `Toggle`, `Hidden` and `DateTimePicker` have `from_pivot_attribute()`, and `filament::forms::from_pivot_attribute()` builds a [custom field](../forms/custom-fields) the same way. Selects, radios and checkbox lists take their options from the attribute. A checkbox list stores a list of values, so declare the column on the relationship's `#[join_row]` as `Option<Json<Vec<String>>>` and define the attribute with `Attribute::field()` from that field.
+
+Filament writes only the attributes passed to `allow_pivot_attributes()`, and only on a `BelongsToMany` relationship. A pivot field whose attribute the action doesn't allow returns an error.
+
+## Editing with pivot attributes
+
+Allow the same attributes on a related [edit action](edit). Editing fills the role from the user's link to the project and saves it on that link, and an omitted role keeps its current value:
+
+```rust
+use filament::actions::EditAction;
+use filament::forms::Select;
+use filament::resources::relation_managers::RelationManager;
+
+use crate::models::{MembershipAttribute, Project, User};
+
+RelationManager::<User>::new(Project::members)
+    .table(|table| table
+        .record_actions([EditAction::<User>::new()
+            .allow_pivot_attributes([MembershipAttribute::Role])
+            .schema([Select::from_pivot_attribute(MembershipAttribute::Role)])]))
+```
+
+If the caller can't view the role, the field is hidden and Filament rejects a submitted value. If they can't update it, the field is disabled. The caller also needs permission to edit the user.
+
+In a table that [allows duplicate records](../resources/managing-relationships#allowing-duplicate-records), the edit action changes the row's link. If a user has several links to the project and the row doesn't identify one, the action fails without writing.
+
+On either action, pass `pivot.role` in the data given to `run()`. After a custom `using()` callback saves the user, Filament writes the role on their link.
+
+## Sending pivot attributes through the API
+
+For a [related API write](#exposing-related-actions-through-the-api), allow the pivot attributes on the create and edit actions of the resource registered under the parent:
+
+```rust
+use filament::actions::{CreateAction, EditAction};
+use filament::resources::{Api, Resource};
+
+use crate::models::{MembershipAttribute, Project, User};
+
+let projects = Resource::<_, User>::new(Project::query);
+
+Resource::<_, User>::new(User::query)
+    .slug("members")
+    .parent_resource(projects.as_parent().relationship(Project::members))
+    .actions([
+        &CreateAction::new()
+            .allow_pivot_attributes([MembershipAttribute::Role]),
+        &EditAction::new()
+            .allow_pivot_attributes([MembershipAttribute::Role]),
+    ])
+    .api(Api::new().create(true).update(true))
+```
+
+Send pivot values in `data.meta.pivot`, not in `data.attributes`:
+
+```json
+{
+    "data": {
+        "type": "members",
+        "id": "7",
+        "attributes": { "name": "Ada Lovelace" },
+        "meta": { "pivot": { "role": "manager" } }
+    }
+}
+```
+
+Send this body to `PATCH /api/staff/projects/42/members/7`, or leave out `data.id` and send it to `POST /api/staff/projects/42/members`. Errors point to the value, such as `/data/meta/pivot/role`. An edit that sends pivot values for a user linked to the project more than once fails without writing.
+
+[Resource tools](../panels/agents#offering-resource-tools) on the nested resource take the same values in `meta.pivot`.
+
+## Reading pivot attributes through the API
+
+To read pivot values from the nested [resource API](../resources/api), allow them on the parent registration. This list is separate from the actions' `allow_pivot_attributes()`, so a create or edit response shows a value only when the registration allows it too:
+
+```rust
+use filament::resources::{Api, Resource};
+
+use crate::models::{MembershipAttribute, Project, User};
+
+let projects = Resource::<_, User>::new(Project::query);
+
+Resource::<_, User>::new(User::query)
+    .slug("members")
+    .parent_resource(
+        projects
+            .as_parent()
+            .relationship(Project::members)
+            .allow_pivot_attributes([MembershipAttribute::Role]),
+    )
+    .api(Api::new())
+```
+
+Each record from `GET /api/staff/projects/42/members` or `GET /api/staff/projects/42/members/7` then carries the values of the user's link to that project in `meta.pivot`. Create and edit responses carry the saved link's values the same way:
+
+```json
+{
+    "type": "members",
+    "id": "7",
+    "attributes": { "name": "Ada Lovelace" },
+    "meta": { "pivot": { "role": "manager" } }
+}
+```
+
+Filament leaves out each value the caller can't view on the project, and leaves out `meta.pivot` when none remain.
 
 ## Associating and dissociating records
 

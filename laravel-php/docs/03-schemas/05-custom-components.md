@@ -185,6 +185,41 @@ To [preview](../infolists/repeatable-entry#previewing-a-repeater) a collection f
 
 Both factories accept a `limit:`, `100` by default, and throw a `LogicException` beyond it. To check each item's number of immediate components against the props, override `validateItemSchema(int $componentCount, array $props)`.
 
+### Reading the page's filters
+
+A custom component may read the [page's filters](../panels/pages#filtering-the-pages-data) in `getProps()` using `$context->getPageFilters()`. Give it a `key()` so Filament can refresh it when the filters change:
+
+```php
+use App\Models\Order;
+use Filament\Context;
+use Filament\Schemas\Components\Component;
+use Illuminate\Database\Eloquent\Builder;
+
+class RevenueCard extends Component
+{
+    public function getType(): string
+    {
+        return 'revenue-card';
+    }
+
+    public function getProps(Context $context): array
+    {
+        $filters = $context->getPageFilters();
+
+        return [
+            'total' => $context->newQuery(Order::class)
+                ->when($filters['startDate'] ?? null, static fn (Builder $query, string $date) => $query->whereDate('created_at', '>=', $date))
+                ->sum('total'),
+        ];
+    }
+}
+
+app(RevenueCard::class)
+    ->key('revenue');
+```
+
+The component must be read-only. Its React renderer receives the new props after each refresh, so it doesn't need to read the filters itself.
+
 ### Adding server methods
 
 You may add methods that the React renderer calls on the server using `methods()`. `Method::make()` only reads the form's state and returns a result:

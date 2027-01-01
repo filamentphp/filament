@@ -350,7 +350,9 @@ class Conversations
             $sources[$this->current->key] = $this->current;
         }
 
-        $reads = $coverage = $toolNames = [];
+        $reads = [];
+        $coverage = [];
+        $toolNames = [];
         $draft = $input['draft'] ?? [];
         $thread['choices'] = $input['choices'] ?? [];
         abort_if($thread['readers'] && $thread['choices'], 422);
@@ -415,14 +417,16 @@ class Conversations
 
         $origin = $thread['origin'];
         $prompt = $input['question'];
-        $read = $reads ? new ReadContext($reads) : null;
+        $read = $reads !== [] ? new ReadContext($reads) : null;
 
         if (isset($row)) {
             // The SDK can persist even a failed turn. Never resume an unverified extension of the history.
             abort_unless($this->query()->where('id', $row->id)->where('revision', $row->revision)->update(['revision' => 0]) === 1, 409);
         }
 
-        $suggest = $edit = $show = null;
+        $suggest = null;
+        $edit = null;
+        $show = null;
         $response = ComponentOrigin::resolvePage($this->context, $thread['locations'][$origin], function (Context $context, Page $page) use ($thread, $prompt, $origin, $draft, $read, &$suggest, &$edit, &$show): ?AgentResponse {
             $source = AgentSource::resolve($context, $page);
 
@@ -430,7 +434,8 @@ class Conversations
                 return null;
             }
 
-            $targets = $editable = [];
+            $targets = [];
+            $editable = [];
 
             foreach ($thread['choices'] as $key) {
                 foreach ($source->targets($key) as $name => $target) {
@@ -450,8 +455,8 @@ class Conversations
                 }
             }
 
-            $suggest = $targets ? new SuggestChange($targets) : null;
-            $edit = $editable ? new SuggestChange($editable, edit: true) : null;
+            $suggest = $targets !== [] ? new SuggestChange($targets) : null;
+            $edit = $editable !== [] ? new SuggestChange($editable, edit: true) : null;
             $show = ! $thread['readers'] && $source->views ? new ShowView($source->views) : null;
             $agent = clone app($source->agent->getAgent());
 
@@ -544,7 +549,7 @@ class Conversations
             }
         }
 
-        return $editable ? $result + ['edits' => $editable] : $result;
+        return $editable !== [] ? $result + ['edits' => $editable] : $result;
     }
 
     /** @param ViewRequest $request */

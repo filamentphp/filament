@@ -28,6 +28,10 @@ name = "conformance"
 required-features = ["database"]
 
 [[test]]
+name = "date_constraints"
+required-features = ["database"]
+
+[[test]]
 name = "persistence"
 required-features = ["database"]
 
@@ -97,3 +101,10 @@ laravel = { version = "0.7", package = "laravel-rust", default-features = false,
 proc-macro2 = { version = "1", features = ["span-locations"] }
 tokio = { version = "1", features = ["net", "rt", "sync"] }
 zip = { version = "9", default-features = false, features = ["deflate"] }
+
+# Match the demo so shared dependencies are reused without full debug data filling CI's disk.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false

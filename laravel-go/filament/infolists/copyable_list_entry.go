@@ -7,8 +7,7 @@ import (
 	"github.com/filamentphp/filament-laravel-go/internal/fields"
 )
 
-// copyableListEntry holds the separator and copy settings that text and color
-// entries apply to each item of a list.
+// copyableListEntry holds the separator and per-swatch copy settings.
 type copyableListEntry[Self any] struct {
 	owner            Self
 	separator        filament.Prop[string]
@@ -48,8 +47,14 @@ func (e *copyableListEntry[Self]) CopyMessage[V string | func(ctx *filament.Cont
 	return e.owner
 }
 
+func (e *copyableListEntry[Self]) hasSeparator() bool {
+	value, fixed := e.separator.Value()
+
+	return !fixed || value != ""
+}
+
 func (e *copyableListEntry[Self]) separateState(ctx *filament.Context, state any) (any, error) {
-	if text, ok := state.(string); ok && isSet(e.separator) {
+	if text, ok := state.(string); ok && e.hasSeparator() {
 		separator, err := e.separator.Resolve(ctx)
 		if err != nil {
 			return nil, err

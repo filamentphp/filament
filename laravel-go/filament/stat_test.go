@@ -170,7 +170,7 @@ func TestStatSettersReplaceEarlierCallsAndRestoreDefaults(t *testing.T) {
 			Chart(unusedChart).WithoutChart().Color(filament.ColorDanger).DescriptionColor(filament.ColorInfo),
 		revenue,
 	).Get(editPage).AssertOK().
-		AssertPropMissing("page.schema.0.key").
+		AssertProp("page.schema.0.key", "visits::stat").
 		AssertProp("page.schema.0.props.label", "Visits").AssertProp("page.schema.0.props.value", nil).
 		AssertProp("page.schema.0.props.placeholder", "No data").AssertProp("page.schema.0.props.description", nil).
 		AssertProp("page.schema.0.props.descriptionIcon", nil).AssertProp("page.schema.0.props.descriptionIconPosition", "after").

@@ -258,6 +258,51 @@ class ListProjects extends ListRecords
 }
 ```
 
+## Showing stats for the listed records
+
+Use `$context->getPageTableQuery()` in a [stat](../schemas/stats) on the list page to read the records its table lists. The query covers every matching record, not just the current page, with the table's active tab, filters, searches, and resource access and tenant restrictions. It isn't sorted:
+
+```php
+use Filament\Context;
+use Filament\Resources\Pages\ListRecords;
+use Filament\Schema;
+use Filament\Schemas\Components\Grid;
+use Filament\Schemas\Components\Stat;
+
+class ListOrders extends ListRecords
+{
+    public function configureContent(Schema $schema): Schema
+    {
+        return $schema->components([
+            Grid::make(['md' => 3])->schema([
+                Stat::make('Orders', static fn (Context $context): int => $context->getPageTableQuery()->count()),
+                Stat::make('Open orders', static fn (Context $context): int => $context->getPageTableQuery()
+                    ->whereIn('status', ['new', 'processing'])
+                    ->count()),
+                Stat::make('Average order value', static fn (Context $context): ?float => $context->getPageTableQuery()->avg('total_price'))
+                    ->money('USD'),
+            ]),
+            $this->getTable(),
+        ]);
+    }
+}
+```
+
+The query doesn't check each record's `view()` policy.
+
+Read the page table in a stat's value, description or chart, not in `visible()` or `hidden()`. A stat takes its key from a fixed label, so give a stat with a dynamic label its own `key()`. Hide the stats whenever you hide the table, since reading a hidden table fails with a 404.
+
+### Reading one of several tables
+
+When the page has several tables, pass the key of the one to read:
+
+```php
+use Filament\Context;
+use Filament\Schemas\Components\Stat;
+
+Stat::make('Open invoices', static fn (Context $context): int => $context->getPageTableQuery('invoices')->count());
+```
+
 ## Generating URLs to resource pages
 
 Give each page a name in `getPages()`. For example, a [record page](custom-pages#using-a-resource-record) takes a record key in its path:

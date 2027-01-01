@@ -65,12 +65,14 @@ class UpdateCustomer
 beforeEach(function (): void {
     (require __DIR__ . '/../database/migrations/2026_01_01_000000_create_filament_history_table.php')->up();
     DB::statement('create table customers (id integer primary key, address text, phone text, code text, active integer default 0, created_at datetime, updated_at datetime, deleted_at datetime, generation integer default 0)');
-    $this->case = $case = json_decode(file_get_contents(__DIR__ . '/../../../conformance/recovery.json'), true, flags: JSON_THROW_ON_ERROR);
-    $this->customer = $customer = Customer::create($case['original']);
+    $this->case = json_decode(file_get_contents(__DIR__ . '/../../../conformance/recovery.json'), true, flags: JSON_THROW_ON_ERROR);
+    $case = $this->case;
+    $this->customer = Customer::create($case['original']);
+    $customer = $this->customer;
     $this->tracking = Tracking::make()->fields(['address', 'phone'])->withoutValues(['code']);
     FilamentHistory::observe(Customer::class, $this->tracking);
     $customer->update($case['change']);
-    $this->resource = $resource = Resource::make(Customer::class)->attributes([
+    $this->resource = Resource::make(Customer::class)->attributes([
         Attribute::make('address')->readable(static fn (): bool => ! request()->hasHeader('X-Hide-Address')),
         Attribute::make('phone'),
         Attribute::make('code'),
@@ -83,6 +85,7 @@ beforeEach(function (): void {
             Toggle::make('active'),
         ])->action(UpdateCustomer::class),
     ]);
+    $resource = $this->resource;
     Panel::make('admin')->resources([$resource])->pages([Page::make('customer')->content([
         Timeline::make()->subject(static fn (): Customer => $customer)->sources([
             History::record('customers')->recoveryAction('update')->authorizeUsing(static fn (): bool => ! request()->hasHeader('X-Hide-History')),
@@ -92,7 +95,8 @@ beforeEach(function (): void {
     $this->actingAs(new GenericUser(['id' => 17]));
     $this->timeline = fn () => $this->postJson('/admin/customer', ['component' => 'timeline', 'method' => 'getTimeline'])->assertOk()->json('result.sources.0');
     $source = ($this->timeline)();
-    $this->target = $target = ['scope' => $source['props']['scope'], 'id' => $source['entries'][0]['id']];
+    $this->target = ['scope' => $source['props']['scope'], 'id' => $source['entries'][0]['id']];
+    $target = $this->target;
     $this->preview = fn (array $arguments = []) => $this->postJson('/admin/customer', ['component' => 'timeline', 'method' => 'history:previewRecovery', 'arguments' => $arguments + $target]);
     $this->recover = fn (array $arguments, array $headers = []) => $this->postJson('/admin/customer', ['component' => 'timeline', 'method' => 'history:recover', 'arguments' => $arguments + $target], $headers);
 });

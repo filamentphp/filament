@@ -63,8 +63,7 @@ type Panel struct {
 	profile                  bool
 	simpleProfilePage        bool
 	profilePage              func(*ProfilePage)
-	profileAction            func(*Action)
-	profileActionPage        *Page
+	editProfilePage          *Page
 	emailChangeVerification  *Prop[bool]
 	emailChangePrefix        string
 	emailChangeSlug          string
@@ -75,9 +74,7 @@ type Panel struct {
 	requiresVerification     *bool
 	revealablePasswords      Prop[bool]
 	loginPage                func(*LoginPage)
-	logoutAction             func(*Action)
-	actions                  *Schema
-	logoutOnly               *Schema
+	userMenu                 userMenuSettings
 	registrationPage         func(*RegistrationPage)
 	requestPasswordResetPage func(*RequestPasswordResetPage)
 	resetPasswordPage        func(*ResetPasswordPage)
@@ -101,6 +98,8 @@ type Panel struct {
 	sidebarFullyCollapsibleOnDesktop Prop[bool]
 	collapsibleNavigationGroups      Prop[bool]
 	unsavedChangesAlerts             Prop[bool]
+	subNavigationPosition            Prop[SubNavigationPosition]
+	darkMode                         darkModeSettings
 }
 
 // NewPanel returns a panel served at /{id}, with the app's name as its brand
@@ -231,6 +230,15 @@ func (p *Panel) TopNavigation[V bool | func(*Context) (bool, error)](condition V
 	return p
 }
 
+// SubNavigationPosition sets where wide screens show the sub-navigation of
+// the panel's pages, unless a resource or page sets its own. It is
+// [SubNavigationPositionStart] by default.
+func (p *Panel) SubNavigationPosition[V SubNavigationPosition | func(*Context) (SubNavigationPosition, error)](position V) *Panel {
+	p.subNavigationPosition = NewProp[SubNavigationPosition](position)
+
+	return p
+}
+
 // UnsavedChangesAlerts asks before navigation discards unsaved edits on
 // create and edit pages, and in modals that don't set
 // UnsavedChangesAlert themselves.
@@ -357,7 +365,11 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 	for _, plugin := range p.plugins {
 		p.pages = append(p.pages, plugin.pages...)
 	}
+	var recordPages []*Page
 	for _, resource := range p.orderedResources {
+		if err := resource.checkParent(p); err != nil {
+			return location{"panel", p.id}.and("resource", resource.resourceSlug()).problem(strings.TrimPrefix(err.Error(), "filament: "))
+		}
 		if record, field, err := resource.listOwner(p); err == nil {
 			laravel.Builder[subjects.Lists](app).Register(record, field)
 		}
@@ -365,8 +377,18 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		if err != nil {
 			return err
 		}
-		p.pages = append(p.pages, pages...)
+		for _, page := range pages {
+			if strings.Contains(page.slug, "{record}") {
+				recordPages = append(recordPages, page)
+			} else {
+				p.pages = append(p.pages, page)
+			}
+		}
 	}
+	// Pages without a record come first, so a literal segment, such as a
+	// nested create page's, wins over a record key wherever Filament matches
+	// a URL to a page.
+	p.pages = append(p.pages, recordPages...)
 	for _, slug := range p.realtimeNavigationBadges {
 		if p.resources[slug] == nil {
 			return location{"panel", p.id}.problem(fmt.Sprintf("RealtimeNavigationBadges names no resource with slug %q", slug))
@@ -402,34 +424,14 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		screens, registerAuthRoutes = p.auth.authScreens(cmp.Or(p.brandName, app.Config().App.Name))
 	}
 	var profileScreen authScreen
-	var actions []Component
 	for _, screen := range screens {
 		if screen.name == "profile" {
 			profileScreen = screen
-			p.profileActionPage = screen.page
-			profile := NewAction("profile").Label(func(ctx *Context) (string, error) { return screen.page.localizedTitle(ctx), nil }).Color(ColorGray).URL(p.ProfileURL())
-			if p.profileAction != nil {
-				p.profileAction(profile)
-			}
-			if !isPanelURLAction(profile) {
-				return location{"panel", p.id}.problem("ProfileAction must be a URL action without a modal or other surfaces")
-			}
-			actions = append(actions, profile)
+			p.editProfilePage = screen.page
 		}
 	}
-	if p.login {
-		logout := NewAction("logout").Label(translated("filament-panels::layout.actions.logout.label")).Color(ColorGray).URL(p.authURL("logout")).PostToURL(true)
-		if p.logoutAction != nil {
-			p.logoutAction(logout)
-		}
-		if !isPanelURLAction(logout) {
-			return location{"panel", p.id}.problem("LogoutAction must be a URL action without a modal or other surfaces")
-		}
-		p.logoutOnly = NewSchema(logout)
-		actions = append(actions, logout)
-	}
-	if len(actions) > 0 {
-		p.actions = NewSchema(actions...)
+	if err := p.bootUserMenu(); err != nil {
+		return err
 	}
 	uploadLimits, err := p.check(app.Config().Filesystems, screens)
 	if err != nil {
@@ -495,7 +497,7 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 			// Inertia renders the root view with the request this middleware
 			// passes on, so filamentVite reads the panel's assets from it.
 			pageRoute.Middleware(assets).Get(url, func(r *web.Request) *web.Response {
-				return p.renderPage(r, page, pageView{url: methodsURL(r, tenantSignature(r)), current: page, actions: p.actions})
+				return p.renderPage(r, page, pageView{url: methodsURL(r, tenantSignature(r)), current: page})
 			}).Name(pageName)
 
 			// A method request holds a form's state, which needs far less
@@ -606,7 +608,7 @@ func isPanelURLAction(action *Action) bool {
 
 func (p *Panel) assets() web.Middleware {
 	return web.MiddlewareFunc(func(r *web.Request, next web.Next) *web.Response {
-		return next(r.WithContext(context.WithValue(r.Context(), panelThemeKey{}, cmp.Or(p.viteTheme, defaultTheme))))
+		return next(r.WithContext(context.WithValue(r.Context(), panelAssetsKey{}, &panelAssets{theme: cmp.Or(p.viteTheme, defaultTheme)})))
 	})
 }
 
@@ -721,7 +723,7 @@ type panelProps struct {
 	RealtimeNavigation     []*realtimeSubscription    `json:"realtimeNavigationBadges,omitempty"`
 	GlobalSearch           *globalSearchProps         `json:"globalSearch,omitempty"`
 	Agent                  *agentProps                `json:"agent,omitempty"`
-	Actions                []wireNode                 `json:"actions,omitempty"`
+	UserMenu               *userMenuProps             `json:"userMenu,omitempty"`
 
 	TopNavigation                    bool              `json:"topNavigation,omitzero"`
 	SidebarCollapsibleOnDesktop      bool              `json:"sidebarCollapsibleOnDesktop,omitzero"`
@@ -733,7 +735,6 @@ type panelProps struct {
 type pageView struct {
 	url     string
 	current *Page
-	actions *Schema
 }
 
 func (p *Panel) renderPage(r *web.Request, page *Page, view pageView) *web.Response {
@@ -798,25 +799,16 @@ func (p *Panel) renderPage(r *web.Request, page *Page, view pageView) *web.Respo
 			}
 		}
 	}
-	if view.actions == p.actions && p.profileActionPage != nil {
-		allowed, err := p.profileActionPage.CanAccess(ctx)
-		if err != nil {
-			return web.Fail(err)
-		}
-		if !allowed {
-			view.actions = p.logoutOnly
-		}
+	mode, err := p.themeMode(newContext(ctx, nil))
+	if err != nil {
+		return web.Fail(err)
 	}
-	if view.actions != nil {
-		state := NewFormState(nil)
-		resolved, err := resolveTree(view.actions, nil, resolveMode{live: true, ctx: ctx, state: state})
-		if err != nil {
-			return web.Fail(err)
-		}
-		panel.Actions, err = resolved.renderRoots(ctx, state)
-		if err != nil {
-			return web.Fail(err)
-		}
+	if assets, ok := ctx.Value(panelAssetsKey{}).(*panelAssets); ok {
+		assets.themeMode = &mode
+	}
+	panel.UserMenu, err = p.userMenuProps(newContext(ctx, nil), view.current, mode)
+	if err != nil {
+		return web.Fail(err)
 	}
 
 	var pending []popup
@@ -866,7 +858,7 @@ func (p *Panel) redirectToFirstPage(r *web.Request) *web.Response {
 	destination := firstPageURL(navigation)
 	if destination == "" {
 		for _, page := range p.pages {
-			if page.resource != nil && page.name != "index" {
+			if page.resource != nil && (page.name != "index" || page.resource.parentRegistration() != nil) {
 				continue
 			}
 			allowed, err := resourceAllowed(page.authorize(ctx))
@@ -898,7 +890,14 @@ func (p *Panel) redirectToFirstPage(r *web.Request) *web.Response {
 	return web.Redirect(destination)
 }
 
-type panelThemeKey struct{}
+type panelAssetsKey struct{}
+
+// panelAssets is what the root view loads on a panel page. The page fills in
+// its appearance once it resolves it.
+type panelAssets struct {
+	theme     string
+	themeMode *themeMode
+}
 
 // requireJSON fails a request whose body isn't JSON. A JSON body that isn't
 // an object, or an empty one, reads as an empty object.
@@ -1097,7 +1096,7 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 
 				destination := pageURL(p.requestPath(r), page)
 				if page.resource != nil {
-					destination = strings.Replace(destination, "{record}", url.PathEscape(r.PathValue("record")), 1)
+					destination = fillPagePath(destination, r.PathValue)
 				}
 
 				return web.Redirect(withQuery(r, destination))
@@ -1194,7 +1193,7 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 		// A late hook, render or encoding failure must not invite a retry
 		// after a save or an action that may already have written data.
 		var notifications []popup
-		if body.Method == submit || body.Method == "action" || body.Method == "surface" || body.Method == "readSurface" || body.Method == "applySurface" {
+		if body.Method == submit || body.Method == "action" || body.Method == "filament:notificationAction" || body.Method == "surface" || body.Method == "readSurface" || body.Method == "applySurface" {
 			defer func() {
 				request, depth := body.innermost()
 				if !request.saved && !request.applied && request.terminal == nil {
@@ -1227,7 +1226,9 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 			}()
 		}
 
-		response, found, err := page.call(p.withMemo(r, page), &body)
+		ctx := p.withMemo(r, page)
+		memoOf(ctx).pageState.request = r
+		response, found, err := page.call(ctx, &body)
 		if err != nil {
 			return web.Fail(err)
 		}

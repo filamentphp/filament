@@ -392,9 +392,9 @@ abstract class Surface
                 $request,
                 $entry->isDisabled($mounted, $mounted->state),
                 $readOnly,
-                $isApply ? function (array $data, mixed $result, Closure $save) use ($context, $mount, $owner, $entry): mixed {
+                $isApply ? function (array $data, mixed $result, Closure $save) use ($context, $mount, $owner, $entry, $request): mixed {
                     $action = clone $context;
-                    $action->actionForm = ['schema' => $entry->component->getSchema(), 'save' => $save];
+                    $action->actionForm = ['schema' => $entry->component->getSchema(), 'save' => $save, 'inputPaths' => array_keys($request['state'])];
 
                     return $this->applyUsing?->call($action, $mount, $owner, ['data' => $data, 'result' => $result]);
                 } : null,

@@ -4,11 +4,11 @@ use serde::Serialize;
 
 use super::{HasTenants, Panel, Settings, TenantRoute};
 use crate::actions::Action;
+use crate::panel::menu::{self, MenuItems};
 use crate::props::Prop;
 use crate::resources::attribute_value;
 use crate::schemas::Node;
-use crate::tree::{self, Mode};
-use crate::{Context, Heroicon, Page, Schema};
+use crate::{Context, Heroicon};
 
 impl Action {
     /// Places the built-in tenant profile link in a specific menu group.
@@ -60,27 +60,6 @@ impl Action {
     }
 }
 
-/// URL actions or groups of URL actions for the tenant menu. `Kind` is inferred.
-pub trait TenantMenuItems<Kind> {
-    #[doc(hidden)]
-    fn append_to(self, groups: &mut Vec<Vec<Action>>);
-}
-
-impl<I: IntoIterator<Item = Action>> TenantMenuItems<()> for I {
-    fn append_to(self, groups: &mut Vec<Vec<Action>>) {
-        if groups.is_empty() {
-            groups.push(Vec::new());
-        }
-        groups.last_mut().unwrap().extend(self);
-    }
-}
-
-impl<G: IntoIterator<Item = Action>, I: IntoIterator<Item = G>> TenantMenuItems<(G,)> for I {
-    fn append_to(self, groups: &mut Vec<Vec<Action>>) {
-        groups.extend(self.into_iter().map(|group| group.into_iter().collect()));
-    }
-}
-
 impl<User, T: Model> Panel<User, T> {
     /// Shows or hides the tenant menu, including its actions.
     #[must_use]
@@ -112,7 +91,7 @@ impl<User, T: Model> Panel<User, T> {
 
     /// Appends actions to the last group, or adds new groups.
     #[must_use]
-    pub fn tenant_menu_items<Kind>(mut self, items: impl TenantMenuItems<Kind>) -> Self {
+    pub fn tenant_menu_items<Kind>(mut self, items: impl MenuItems<Kind>) -> Self {
         items.append_to(&mut self.tenancy_mut().menu.groups);
         self
     }
@@ -184,17 +163,8 @@ impl Menu {
         panel: &Settings,
         problems: &mut Vec<String>,
     ) -> laravel::Result<()> {
-        for group in self.groups(panel, None).await? {
-            let schema = Schema::new(group.into_iter().map(Action::url_only).collect::<Vec<_>>());
-            let tree = tree::resolve(&schema, &[], &[], Mode::Static(false)).await?;
-            for problem in Page::tree_problems(&tree, None).await? {
-                problems.push(format!(
-                    "panel \"{}\", tenant_menu_items(){problem}",
-                    panel.id
-                ));
-            }
-        }
-        Ok(())
+        let location = format!("panel \"{}\", tenant_menu_items()", panel.id);
+        menu::problems(self.groups(panel, None).await?, &location, problems).await
     }
 }
 
@@ -267,7 +237,17 @@ pub(super) async fn render<User: HasTenants<T>, T: Model>(
     };
     let mut tenants = Vec::new();
     if menu.switcher.resolve(context).await? {
-        let index = context.resource_slug().and_then(|slug| {
+        // A nested resource's parent belongs to the current tenant, so switch to the list of
+        // its outermost ancestor instead.
+        let slug = context.resource_slug().map(|slug| {
+            panel
+                .resources
+                .iter()
+                .find(|resource| resource.slug == slug)
+                .and_then(|resource| resource.ancestors.first())
+                .map_or(slug, |ancestor| ancestor.resource.slug.as_str())
+        });
+        let index = slug.and_then(|slug| {
             panel.pages.iter().find(|page| {
                 page.resource
                     .as_ref()
@@ -305,7 +285,7 @@ pub(super) async fn render<User: HasTenants<T>, T: Model>(
                 items.push((sort, action));
             }
         }
-        let nodes = render_items(items, context).await?;
+        let nodes = menu::render_items(items, context).await?;
         if !nodes.is_empty() {
             groups.push(nodes);
         }
@@ -314,32 +294,9 @@ pub(super) async fn render<User: HasTenants<T>, T: Model>(
         current: identity(tenant, None)?,
         tenants,
         searchable,
-        before: render_items(before, context).await?,
+        before: menu::render_items(before, context).await?,
         groups,
     }))
-}
-
-async fn render_items(
-    mut items: Vec<(i32, Action)>,
-    context: &Context,
-) -> laravel::Result<Vec<Node>> {
-    if items.is_empty() {
-        return Ok(Vec::new());
-    }
-    items.sort_by_key(|(sort, _)| *sort);
-    let schema = Schema::new(
-        items
-            .into_iter()
-            .map(|(_, action)| action.url_only())
-            .collect::<Vec<_>>(),
-    );
-    let context = context.in_menu(true);
-    let tree = tree::root(&schema, &context).await?;
-    let mut nodes = tree
-        .render_all(&tree.roots, &context, context.state())
-        .await?;
-    nodes.retain(|node| !node.hidden);
-    Ok(nodes)
 }
 
 impl Context {

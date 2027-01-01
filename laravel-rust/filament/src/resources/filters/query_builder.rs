@@ -6,6 +6,10 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 #[cfg(feature = "database")]
+use jiff::civil::{Date, DateTime};
+#[cfg(feature = "database")]
+use jiff::{Timestamp, ZonedDateTime};
+#[cfg(feature = "database")]
 use laravel::db::{self, Builder, Condition};
 #[cfg(feature = "database")]
 use laravel::model::Model;
@@ -16,9 +20,9 @@ use super::{Filter, Indicator};
 use crate::Context;
 use crate::forms::BoxFuture;
 use crate::props::Prop;
-#[cfg(feature = "database")]
-use crate::query_builder::TextConstraint;
 use crate::query_builder::{Constraint, Operator, OperatorContext};
+#[cfg(feature = "database")]
+use crate::query_builder::{DateConstraint, TextConstraint};
 #[cfg(feature = "database")]
 use crate::resources::SelectedField;
 use crate::resources::record_list::filter_error;
@@ -41,7 +45,8 @@ pub struct QueryBuilder<A = Context> {
 }
 
 impl<A> QueryBuilder<A> {
-    /// Infers constraints from the list's readable, typed string attributes without options.
+    /// Infers constraints from the list's readable, typed string and date attributes without
+    /// options.
     #[must_use]
     pub fn new() -> Self {
         Self::named("queryBuilder")
@@ -192,12 +197,24 @@ impl<A> QueryBuilder<A> {
                     let kind = case
                         .and_then(|case| case.value_type())
                         .or(field.value_type)?;
-                    if (kind != TypeId::of::<String>() && kind != TypeId::of::<Option<String>>())
-                        || case.is_some_and(|case| case.option_list().is_some())
-                    {
+                    if case.is_some_and(|case| case.option_list().is_some()) {
                         return None;
                     }
-                    let mut constraint = TextConstraint::new(field.column.field).nullable(true);
+                    let is = |types: [TypeId; 2]| types.contains(&kind);
+                    let name = field.column.field;
+                    let mut constraint = if is(type_ids::<String>()) {
+                        TextConstraint::new(name)
+                    } else if is(type_ids::<Date>()) {
+                        DateConstraint::new(name)
+                    } else if is(type_ids::<Timestamp>())
+                        || is(type_ids::<ZonedDateTime>())
+                        || is(type_ids::<DateTime>())
+                    {
+                        DateConstraint::new(name).time(true)
+                    } else {
+                        return None;
+                    }
+                    .nullable(true);
                     if let Some(case) = case {
                         constraint = constraint.with_case(case.clone());
                     }
@@ -226,12 +243,12 @@ impl<A> QueryBuilder<A> {
             {
                 continue;
             }
-            let operators: Vec<_> = constraint
+            let operators = constraint
                 .operators
                 .iter()
                 .filter(|operator| operator.is_visible(access, constraint))
-                .cloned()
-                .collect();
+                .map(|operator| constraint.resolve_operator(access, operator))
+                .collect::<laravel::Result<Vec<_>>>()?;
             if !operators.is_empty() {
                 self.available.push(Available {
                     constraint: constraint.clone(),
@@ -376,11 +393,12 @@ impl<A> QueryBuilder<A> {
                 } else if !settings.is_empty() {
                     return Err(invalid());
                 }
-                if let Some(message) = operator.text_error(&leaf["settings"]) {
+                if let Some((field, message)) = operator.settings_error(&leaf["settings"]) {
                     if !table {
                         return Err(invalid());
                     }
-                    let field = format!("arguments.filters.{}.{prefix}settings.text", self.name());
+                    let field =
+                        format!("arguments.filters.{}.{prefix}settings.{field}", self.name());
                     return Err(InvalidInput::new().with(field, message).into());
                 }
                 validated.push(leaf);
@@ -411,13 +429,18 @@ impl<A> QueryBuilder<A> {
             if self.filter.query.is_some() {
                 continue;
             }
-            let column = attributes
+            let field = attributes
                 .iter()
-                .map(|field| field.column)
-                .find(|column| column.field == selected.attribute)
+                .find(|field| field.column.field == selected.attribute)
                 .ok_or_else(|| laravel::Error::msg("unavailable resource attribute"))?;
-            let expression = db::col(format!("{}.{}", M::META.table, column.name));
-            conditions.push(operator.condition(access, scope, mode, expression, &selected)?);
+            let expression = db::col(format!("{}.{}", M::META.table, field.column.name));
+            let value_type = field
+                .case
+                .as_ref()
+                .and_then(|case| case.value_type())
+                .or(field.value_type);
+            conditions
+                .push(operator.condition(access, scope, mode, expression, value_type, &selected)?);
         }
         Ok(if conditions.is_empty() {
             None
@@ -427,6 +450,28 @@ impl<A> QueryBuilder<A> {
         } else {
             Some(db::any(conditions))
         })
+    }
+
+    /// Adds each operator's description to a validated rule tree for data sources other than
+    /// models.
+    pub(crate) fn describe(&self, group: &Value) -> Value {
+        let rules: Vec<_> = group["rules"]
+            .as_array()
+            .expect("validated group")
+            .iter()
+            .map(|rule| {
+                if rule.get("rules").is_some() {
+                    return self.describe(rule);
+                }
+                let (operator, selected) = self.operator(rule).expect("validated rule");
+                let mut described = rule.clone();
+                if let Value::Object(fields) = &mut described {
+                    fields.extend(operator.describe(selected.settings));
+                }
+                described
+            })
+            .collect();
+        json!({"boolean": group["boolean"], "rules": rules})
     }
 
     pub(crate) async fn render(
@@ -545,4 +590,9 @@ struct Available<A> {
     constraint: Arc<Constraint<A>>,
     attribute: &'static str,
     operators: Vec<Operator<A>>,
+}
+
+#[cfg(feature = "database")]
+fn type_ids<T: 'static>() -> [TypeId; 2] {
+    [TypeId::of::<T>(), TypeId::of::<Option<T>>()]
 }

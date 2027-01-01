@@ -2,6 +2,7 @@
 
 namespace Filament\Resources\Pages;
 
+use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Context;
 use Filament\Localization;
@@ -25,6 +26,16 @@ class ViewRecord extends RecordPage
     public function getTitle(): string
     {
         return filled($this->title) ? $this->title : Localization::get('filament-panels::resources/pages/view-record.title', ['label' => $this->getRecordTitle()]);
+    }
+
+    public function getNavigationLabel(): string
+    {
+        return filled($this->navigationLabel) ? $this->navigationLabel : Localization::get('filament-panels::resources/pages/view-record.navigation_label');
+    }
+
+    public function getNavigationIcon(): string | BackedEnum | null
+    {
+        return parent::getNavigationIcon() ?? 'panels::resources.pages.view-record.navigation-item';
     }
 
     public function getBreadcrumb(): string

@@ -20,6 +20,7 @@ use serde::Serialize;
 use crate::props::Prop;
 pub use crate::schemas::EmptyStateContent;
 pub use crate::schemas::flex::Toolbar;
+pub use crate::support::text::FormattedState;
 #[cfg(feature = "database")]
 pub use aggregate::{IntoNumericColumn, IntoOrderedColumn};
 pub use checkbox_column::CheckboxColumn;
@@ -44,7 +45,11 @@ pub use layout::{Grid, IntoLayoutSetting, Layout, Panel, RowLoop, Split, Stack, 
 pub use record_actions::RecordActionsPosition;
 pub(crate) use record_actions::{RecordActionRequest, RecordActionSchema};
 pub use search::{IntoSearchable, IntoTableSearchable};
+#[cfg(feature = "database")]
+pub(crate) use table::TablePivot;
 pub(crate) use table::{ActionTable, TableRequest};
+#[cfg(feature = "database")]
+pub(crate) use table::{BulkSelection, InlineRun, RecordAuthorization};
 #[cfg(feature = "database")]
 pub(crate) use table::{Caller, Picker, PickerSource, Reordering, ResolveAccess};
 pub use table::{ListOptions, Records, Table};

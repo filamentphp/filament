@@ -7,10 +7,8 @@ use Illuminate\Support\Facades\Vite;
 
 it('renders the shared panel page and only loads its selected theme', function (): void {
     $response = $this->get('/admin/dashboard')->assertOk()
-        ->assertViewHas('filament', [
-            'theme' => 'resources/css/filament/admin/theme.css',
-            'page' => 'node_modules/@filament-hq/ui/react/pages/page.tsx',
-        ])
+        ->assertViewHas('filament.theme', 'resources/css/filament/admin/theme.css')
+        ->assertViewHas('filament.page', 'node_modules/@filament-hq/ui/react/pages/page.tsx')
         ->assertSee(Vite::asset('resources/css/filament/admin/theme.css'), escape: false)
         ->assertDontSee(Vite::asset('resources/css/app.css'), escape: false);
 
@@ -39,10 +37,8 @@ it('loads an application theme when the panel selects it with `viteTheme()`', fu
         ->register();
 
     $this->get('/branded/dashboard')->assertOk()
-        ->assertViewHas('filament', [
-            'theme' => 'resources/css/app.css',
-            'page' => 'node_modules/@filament-hq/ui/react/pages/page.tsx',
-        ])
+        ->assertViewHas('filament.theme', 'resources/css/app.css')
+        ->assertViewHas('filament.page', 'node_modules/@filament-hq/ui/react/pages/page.tsx')
         ->assertSee(Vite::asset('resources/css/app.css'), escape: false)
         ->assertDontSee(Vite::asset('node_modules/@filament-hq/ui/core/theme.css'), escape: false);
 });
@@ -107,18 +103,18 @@ it('searches reviewers and saves only valid publication choices to the session',
         'component' => 'publishing.reviewer', 'method' => 'search', 'arguments' => ['search' => 'Grace'],
     ])->assertOk()->assertExactJson(['result' => [['value' => '3', 'label' => 'Grace Hopper']]]);
 
-    $data = ['status' => 'review', 'country' => 'fr', 'city' => 'paris', 'topics' => ['guides', 'news'], 'reviewer' => '3'];
+    $data = ['status' => 'review', 'visibility' => 'unlisted', 'country' => 'fr', 'city' => 'paris', 'topics' => ['guides', 'news'], 'reviewer' => '3'];
     $this->postJson('/admin/publishing', [
-        'component' => 'publishing', 'method' => 'submit', 'state' => [...$data, 'status' => 'published', 'city' => 'london', 'reviewer' => '99'],
+        'component' => 'publishing', 'method' => 'submit', 'state' => [...$data, 'status' => 'published', 'visibility' => 'secret', 'city' => 'london', 'reviewer' => '99'],
     ])->assertOk()->assertJsonPath('errors', [
-        'status' => 'The selected status is invalid.', 'city' => 'The selected city is invalid.', 'reviewer' => 'The selected reviewer is invalid.',
+        'status' => 'The selected status is invalid.', 'visibility' => 'The selected visibility is invalid.', 'city' => 'The selected city is invalid.', 'reviewer' => 'The selected reviewer is invalid.',
     ])->assertSessionMissing('publication');
 
     $this->postJson('/admin/publishing', ['component' => 'publishing', 'method' => 'submit', 'state' => $data])
         ->assertOk()->assertJsonMissingPath('errors')->assertSessionHas('publication', $data);
     $this->get('/admin/publishing', ['X-Inertia' => 'true', 'X-Inertia-Version' => $page->viewData('page')['version']])->assertOk()
         ->assertJsonPath('props.page.schema.0.schema.0.props.state', $data)
-        ->assertJsonPath('props.page.schema.0.schema.0.schema.4.props.optionLabels.3', 'Grace Hopper');
+        ->assertJsonPath('props.page.schema.0.schema.0.schema.5.props.optionLabels.3', 'Grace Hopper');
 });
 
 it('saves nested teams as ordered lists and reloads them with fresh item keys', function (): void {
@@ -164,7 +160,7 @@ it('opens the product selected in global search', function (): void {
         ->assertJsonPath('result.0.results.1.details.0.value', '0')
         ->json('result.0.results.1.url');
 
-    expect(data_get($this->get($url)->assertOk()->viewData('page'), 'props.page.schema.1.props.heading'))->toBe('Felt desk mat');
+    expect(data_get($this->get($url)->assertOk()->viewData('page'), 'props.page.schema.2.props.heading'))->toBe('Felt desk mat');
 });
 
 it('applies a product correction with a decimal price and zero stock', function (): void {
@@ -188,7 +184,7 @@ it('applies a product correction with a decimal price and zero stock', function 
     $this->assertDatabaseHas('products', ['name' => 'Oak desk lamp', 'price' => 89, 'stock' => 24]);
 
     $this->actingAs(User::where('email', 'admin@example.com')->sole());
-    $source = data_get($this->get('/admin/products')->assertOk()->viewData('page'), 'props.page.schema.1.schema.3.props.sources.0');
+    $source = data_get($this->get('/admin/products')->assertOk()->viewData('page'), 'props.page.schema.2.schema.3.props.sources.0');
     $correct('product.timeline', 'applyApproval', 'approval', ['id' => $source['entries'][0]['id']]);
     $this->assertDatabaseHas('products', ['name' => 'Oak desk lamp', 'price' => 0.01, 'stock' => 0]);
 });

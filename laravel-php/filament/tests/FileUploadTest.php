@@ -669,7 +669,7 @@ it('uses a default `file-upload` policy scoped to the signed-in user and denies 
         ->postJson('/admin/edit', ['component' => 'files.cover', 'reference' => $reference], ['X-Filament-Upload' => 'metadata'])->assertNotFound();
 });
 
-it('applies a field `maxSize()` and `acceptedFileTypes()` instead of its policy\'s', function (): void {
+it("applies a field `maxSize()` and `acceptedFileTypes()` instead of its policy's", function (): void {
     $upload = Upload::make('documents')->scopeUsing(static fn (): string => 'member')->acceptedFileTypes(['image/png'])->maxSize(1);
     $form = Form::make('files')->schema([
         FileUpload::make('document')->upload($upload)->acceptedFileTypes(['application/pdf'])->maxSize(2),

@@ -72,9 +72,19 @@ type ResourceReader interface {
 	resourcePages() ([]*Page, error)
 	resolvePageRecord(*Context) (any, error)
 	authorizeRecordPage(*Context) error
+	recordSubNavigation(ctx *Context, current *Page) ([]*navigationItem, error)
+	navigationIcon() string
 	recordPageKey(*Context, string) (string, error)
 	registerPanel(*Panel)
 	verifiedTenant(context.Context) (*identifiedTenant, error)
+	parentRegistration() *ParentResourceRegistration
+	verifiedParent(context.Context) (any, error)
+	parentPivotValues(ctx context.Context, recordKeys []any) (map[string]map[string]any, error)
+	lookupParent(ctx context.Context, request routeLookup, param string, key any) (any, error)
+	parentRecordTitle(ctx context.Context, record any) (string, error)
+	breadcrumbLabel() string
+	checkParent(*Panel) error
+	canViewAnyWithoutParent(context.Context) (bool, error)
 	resourcePanels() []*Panel
 	tenantScopedModel() reflect.Type
 	participantChecks() (reflect.Type, map[string]*participantAuthorization)
@@ -97,6 +107,8 @@ type Resource[T any] struct {
 	breadcrumb          string
 	titleCaseModelLabel bool
 	navigation          pageNavigation
+	subNavigation       []any
+	subNavigationUsing  func(*Context, *T) ([]any, error)
 	errorNotifications  errorNotifications
 	protectsEditors     bool
 	agent               agentRegistration
@@ -225,6 +237,10 @@ func (r *Resource[T]) AuthorizeViewAny(ctx context.Context) error {
 	if _, err := r.verifiedTenant(ctx); err != nil {
 		return err
 	}
+	// A nested resource needs an accessible parent before anything else about it.
+	if _, err := r.verifiedParent(ctx); err != nil {
+		return err
+	}
 	if r.authorizeResource == nil {
 		return nil
 	}
@@ -235,6 +251,18 @@ func (r *Resource[T]) AuthorizeViewAny(ctx context.Context) error {
 // CanViewAny reports whether the caller may access the resource.
 func (r *Resource[T]) CanViewAny(ctx context.Context) (bool, error) {
 	return resourceAllowed(r.AuthorizeViewAny(ctx))
+}
+
+// The API document describes a nested resource's routes without naming a parent.
+func (r *Resource[T]) canViewAnyWithoutParent(ctx context.Context) (bool, error) {
+	if _, err := r.verifiedTenant(ctx); err != nil {
+		return false, err
+	}
+	if r.authorizeResource == nil {
+		return true, nil
+	}
+
+	return resourceAllowed(r.authorizeResource(ctx))
 }
 
 // AuthorizeView checks a loaded record independently of the resource check and query.
@@ -422,6 +450,7 @@ func (r *Resource[T]) GetTableForList(name string) *Table {
 			if read.key != "" {
 				request.Page, request.Cursor = 1, ""
 			}
+
 			return resource.sourcePage(ctx, read, request)
 		}
 		list := resource.listDefinition(listName)
@@ -1072,6 +1101,14 @@ func (r *Resource[T]) query(ctx context.Context, lookup any, listModifiers []any
 		return nil, err
 	}
 	query := ownership.newQuery()
+	parent, err := r.parentScope(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if parent != nil {
+		// Compare keys so the relationship's own constraints can't combine with the requested record's conditions.
+		query = restrictQuery(query, parent, r.key.Column, mode)
+	}
 	for _, modify := range r.modifiers {
 		scope := modify(ctx, ownership.newQuery())
 		// Keep a single lookup from materializing every key in the scope on SQLite.

@@ -4,24 +4,30 @@ namespace Filament;
 
 use BackedEnum;
 use Closure;
+use Filament\Actions\Action;
 use Filament\Agents\AgentContext;
 use Filament\Agents\Concerns\HasAgent;
 use Filament\Collaboration\PresenceSession;
 use Filament\Forms\Components\Form;
 use Filament\Forms\FormState;
 use Filament\Http\UploadRequest;
+use Filament\Navigation\NavigationItem;
 use Filament\Pages\Concerns\HasErrorNotifications;
+use Filament\Pages\Concerns\HasFilters;
 use Filament\Pages\Concerns\HasUnsavedDataChangesAlert;
+use Filament\Pages\Enums\SubNavigationPosition;
 use Filament\Resources\Concerns\EvaluatesResourceCallbacks;
 use Filament\Resources\Pages\Page as ResourcePage;
 use Filament\Resources\Pages\RecordPage;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Flex;
+use Filament\Schemas\PageStateReads;
 use Filament\Schemas\Tree;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\Str;
+use LogicException;
 use ReflectionMethod;
 use UnitEnum;
 
@@ -30,6 +36,7 @@ class Page
     use EvaluatesResourceCallbacks;
     use HasAgent;
     use HasErrorNotifications;
+    use HasFilters;
     use HasUnsavedDataChangesAlert;
 
     /** @var Response | (Closure(mixed ...): Response) | null */
@@ -84,6 +91,8 @@ class Page
 
     /** @var bool | (Closure(mixed ...): bool) */
     protected bool | Closure $shouldRegisterNavigation = true;
+
+    protected ?SubNavigationPosition $subNavigationPosition = null;
 
     /** @var list<Component | string | Htmlable> | Schema */
     protected array | Schema $content = [];
@@ -431,6 +440,53 @@ class Page
         return $this->shouldRegisterNavigation instanceof Closure ? $this->evaluate($this->shouldRegisterNavigation) : $this->shouldRegisterNavigation;
     }
 
+    public function subNavigationPosition(?SubNavigationPosition $position): static
+    {
+        $this->subNavigationPosition = $position;
+
+        return $this;
+    }
+
+    public function getSubNavigationPosition(): SubNavigationPosition
+    {
+        return $this->subNavigationPosition ?? Panel::fromRequest(request())->getSubNavigationPosition();
+    }
+
+    /** @return array<NavigationItem> */
+    public function getSubNavigation(): array
+    {
+        return [];
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function getSubNavigationProps(): array
+    {
+        $items = [];
+
+        foreach ($this->getSubNavigation() as $item) {
+            if ($item->isVisible()) {
+                $items[] = $item->resolve();
+            }
+        }
+
+        // A page without sub-navigation can render outside a panel.
+        if ($items === []) {
+            return [];
+        }
+
+        $navigation = Panel::fromRequest(request())->groupNavigation($items);
+        $count = 0;
+
+        foreach ($navigation as $group) {
+            foreach ($group['items'] as $item) {
+                $count += (filled($item->getUrl()) ? 1 : 0) + count($item->getChildItems());
+            }
+        }
+
+        // One remaining entry has nowhere else to go.
+        return $count > 1 ? Panel::serializeNavigation($navigation) : [];
+    }
+
     /** @param list<Component | string | Htmlable> | Schema $components */
     public function content(array | Schema $components): static
     {
@@ -527,6 +583,12 @@ class Page
             abort_if($request instanceof UploadRequest || in_array($request['method'], ['action', 'prepareSurface', 'readSurface', 'surface', 'applySurface'], true), 403);
         }
 
+        if (is_array($request) && $request['component'] === 'filament:pageFilters') {
+            abort_if($readOnly || $this->isSimple(), 404);
+
+            return ['result' => $this->applyFilters($context, $request['method'], $request['arguments'])];
+        }
+
         $state = new FormState;
         $tree = new Tree($this->getPageSchema(), $context, $state);
         $component = $request instanceof UploadRequest ? $request->component : $request['component'];
@@ -545,6 +607,23 @@ class Page
             return ['result' => $request['method'] === 'filament:refreshSubject'
                 ? $tree->renderNode($entry, $context, $state, updates: $updates)
                 : app(Realtime::class)->authorize($updates['channel'], $request['arguments']['socketId'] ?? null)];
+        }
+
+        if (is_array($request) && $request['method'] === 'filament:notificationAction') {
+            // A notification button names an action on this page, which checks access as its own button would.
+            $entry = $tree->findAction($component);
+            $action = $entry?->component;
+
+            if (! $action instanceof Action || filled($form) || $tree->formFor($entry->key) !== null || $entry->isHidden($context, $state) || ! $action->canRunFromNotification()) {
+                abort(404);
+            }
+
+            $feedback = $action->getNotificationFeedback($entry->context($context, $state));
+
+            return [
+                ...$this->call($context, ['component' => $entry->key, 'method' => 'action', 'arguments' => [], 'state' => [], 'updated' => [], 'old' => []], $readOnly),
+                ...$feedback !== [] ? ['feedback' => $feedback] : [],
+            ];
         }
 
         // Dotted keys can share a prefix across forms. Resolve only the requested form.
@@ -608,6 +687,9 @@ class Page
             }
         }
 
+        $filters = $this->isSimple() ? [] : $this->getFiltersProps($context);
+        $reads = PageStateReads::of($context->request);
+        $reads->takeUnclaimed();
         $tree = new Tree($page, $context, $context->state);
 
         foreach ($tree->entries as $entry) {
@@ -632,6 +714,21 @@ class Page
             }
         }
 
+        $subNavigation = $this->isSimple() ? [] : $this->getSubNavigationProps();
+
+        if ($subNavigation !== []) {
+            $props['subNavigation'] = $subNavigation;
+            $position = $this->getSubNavigationPosition();
+
+            if ($position !== SubNavigationPosition::Start) {
+                $props['subNavigationPosition'] = $position->value;
+            }
+        }
+
+        if ($reads->takeUnclaimed() !== []) {
+            throw new LogicException('A component that reads page state, such as page filters, needs a key() and must be read-only, so it can refresh when the state changes.');
+        }
+
         return [
             'title' => $this->getTitle(),
             ...($this->isSimple() ? ['simple' => true] : []),
@@ -639,6 +736,7 @@ class Page
             'heading' => is_string($heading) && filled($heading) ? $heading : $this->getTitle(),
             ...(is_string($subheading) ? ['subheading' => $subheading] : []),
             ...$props,
+            ...$filters,
             'methodsUrl' => $url,
             'schema' => $schema,
             ...$content->getLayoutProps($context),

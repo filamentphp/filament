@@ -1,0 +1,77 @@
+{
+    "orders": [
+        { "id": 1, "number": "A-1", "status": "shipped", "total": 100, "hidden": false },
+        { "id": 2, "number": "A-2", "status": "shipped", "total": 40, "hidden": false },
+        { "id": 3, "number": "B-3", "status": "new", "total": 300, "hidden": false },
+        { "id": 4, "number": "B-4", "status": "shipped", "total": 900, "hidden": true },
+        { "id": 5, "number": "A-5", "status": "shipped", "total": 250, "hidden": false }
+    ],
+    "table": "orders",
+    "stats": ["orders::stat", "revenue::stat"],
+    "unrelated": "everyone::stat",
+    "initial": {
+        "values": ["4", "690", "5"],
+        "pageState": ["pageTables.orders"]
+    },
+    "cases": [
+        {
+            "name": "an empty state reads the default tab",
+            "table": {},
+            "values": ["4", "690"]
+        },
+        {
+            "name": "a tab narrows the records",
+            "table": { "tab": "large" },
+            "values": ["3", "650"]
+        },
+        {
+            "name": "the page, sort and page size don't narrow the records",
+            "table": { "tab": "large", "filters": { "status": "shipped" }, "page": 2, "perPage": 1, "sort": "total", "direction": "desc" },
+            "values": ["2", "350"]
+        },
+        {
+            "name": "a search narrows the records",
+            "table": { "search": "A-" },
+            "values": ["3", "390"]
+        },
+        {
+            "name": "a column search narrows the records",
+            "table": { "columnSearches": { "number": "B-" } },
+            "values": ["1", "300"]
+        },
+        {
+            "name": "a missing entry reads the initial state",
+            "table": null,
+            "values": ["4", "690"]
+        },
+        {
+            "name": "an unknown tab",
+            "table": { "tab": "secret" },
+            "status": 404
+        },
+        {
+            "name": "an unknown filter",
+            "table": { "filters": { "hidden": "1" } },
+            "status": 422,
+            "errorField": "pageTables.orders.filters.hidden"
+        },
+        {
+            "name": "a filter value the filter doesn't offer",
+            "table": { "filters": { "status": "gone" } },
+            "status": 422,
+            "errorField": "pageTables.orders.filters.status"
+        },
+        {
+            "name": "filters that aren't an object",
+            "table": { "filters": "shipped" },
+            "status": 422,
+            "errorField": "pageTables.orders"
+        },
+        {
+            "name": "an entry that isn't an object",
+            "table": ["shipped"],
+            "status": 422,
+            "errorField": "pageTables.orders"
+        }
+    ]
+}

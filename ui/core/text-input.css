@@ -42,3 +42,13 @@
         @apply sr-only;
     }
 }
+
+/* Masked digits and codes read in their own direction, so a card number's groups keep their order in a right-to-left panel. */
+.fi-input.fi-masked {
+    unicode-bidi: plaintext;
+
+    /* Plaintext would align by the value's direction, so typing would move it away from the panel's edge. */
+    [dir='rtl'] & {
+        @apply text-right;
+    }
+}

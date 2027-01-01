@@ -83,6 +83,17 @@ return [
             'search_prompt' => 'Search blocks',
         ],
     ],
+    'checkbox_list' => [
+        'actions' => [
+            'deselect_all' => [
+                'label' => 'Deselect all',
+            ],
+            'select_all' => [
+                'label' => 'Select all',
+            ],
+        ],
+        'relationship_limit_message' => 'This list has more than :limit options, so you can’t change it here. Saving other changes leaves its links unchanged.',
+    ],
     'date_range_picker' => [
         'placeholder' => 'Select a date range',
         'validation' => [
@@ -304,7 +315,7 @@ return [
             'invalid' => 'Choose a :types file up to :limit.',
             'name' => 'Choose a shorter file name without slashes or control characters.',
             'preview' => 'Preview unavailable.',
-            'rejected' => 'The server didn\'t accept this file.',
+            'rejected' => "The server didn't accept this file.",
             'retry_after' => 'Try again in :delay.',
             'too_large' => 'File exceeds :size.',
             'too_many_files' => 'Choose up to :count files.',
@@ -740,5 +751,11 @@ return [
         ],
         'max_length' => 'Use at most :count characters.',
         'min_length' => 'Use at least :count characters.',
+    ],
+    'toggle_buttons' => [
+        'boolean' => [
+            'false' => 'No',
+            'true' => 'Yes',
+        ],
     ],
 ];

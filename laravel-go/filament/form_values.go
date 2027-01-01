@@ -98,6 +98,9 @@ func (f *formSettings) fillMissing(ctx context.Context, key string, values *Form
 	var edited *FormState
 	plainLists := map[string]int{}
 	var filledItemPaths []string
+	// withheld holds the paths filled while their field couldn't list its
+	// options for the values filled so far, as before a sibling it filters by.
+	withheld := map[string]bool{}
 	var draftEdits map[string]draftEdit
 	if f.openingArgument != "" && !convert {
 		draftEdits = map[string]draftEdit{}
@@ -185,6 +188,7 @@ func (f *formSettings) fillMissing(ctx context.Context, key string, values *Form
 					if resolved.entries[other].itemSchema() != nil {
 						index = resolved.collectionSource(other)
 						entry = &resolved.entries[index]
+
 						break
 					}
 				}
@@ -201,7 +205,13 @@ func (f *formSettings) fillMissing(ctx context.Context, key string, values *Form
 
 			var value any
 			var fromItems bool
-			if current, present := getPath(values, entry.path); present {
+			current, present := getPath(values, entry.path)
+			if present && withheld[entry.path] && !entry.field.linksUnavailable {
+				// Fill it again now that it lists every option.
+				present = false
+				delete(withheld, entry.path)
+			}
+			if present {
 				_, plain := plainLists[entry.path]
 				edit, supplied := draftEdits[entry.path]
 				sameRows := !supplied || edit.sameRows(entry.field)
@@ -406,6 +416,9 @@ func (f *formSettings) fillMissing(ctx context.Context, key string, values *Form
 			}
 			if err != nil {
 				return nil, err
+			}
+			if field.linksUnavailable && (!item.ok || item.fill) {
+				withheld[entry.path] = true
 			}
 
 			if field.ItemSchema() != nil && (!item.ok || item.fill) {
@@ -956,6 +969,7 @@ func argumentSource(ctx context.Context, input map[string]any) fieldSource {
 		if key, _ := field.MapItem(); value != nil && !list && (key == "" || !object) {
 			return &argumentValue{value: Items{}, err: badSurfaceArguments(ctx)}, true, nil
 		}
+
 		return &argumentValue{value: value, items: func() (Items, error) {
 			rows, err := field.FilledItems(value)
 			if err != nil {
@@ -1238,6 +1252,7 @@ type initialValues struct {
 // A schema callback can select even a literal default from the browser's draft.
 func (e *entry) hasFixedDefault(ctx context.Context) bool {
 	memo := memoOf(ctx)
+
 	return (memo == nil || !memo.dynamicSurfaceSchema) && !e.fromDynamicSchema && e.field.fillUsing == nil &&
 		(e.field.hasFixedItemDefaults || e.field.hasDefault && !e.field.fieldDefault.dynamic())
 }
@@ -1526,7 +1541,9 @@ func (f *formSettings) filledValues(ctx context.Context, key string) (map[string
 	if f.saveAction != nil {
 		fillUsing = f.saveAction.fillUsing
 		override := f.saveAction.fill != nil || fillUsing != nil
-		if f.persistence != nil && f.persistence.load != nil && (override || f.saveAction.mutateRecordDataUsing != nil) {
+		// Pivot values come from the link, not from a field of the record.
+		pivot := f.saveAction.resourceAction != nil && len(f.saveAction.resourceAction.pivotAttributes) != 0
+		if f.persistence != nil && f.persistence.load != nil && (override || pivot || f.saveAction.mutateRecordDataUsing != nil) {
 			// An override replaces the draft, not the evidence for conflict checks.
 			values, err := f.persistence.load(newContext(ctx, nil))
 			if err != nil || !override {

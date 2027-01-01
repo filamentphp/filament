@@ -267,8 +267,7 @@ fn project_api_panels() -> ApplicationBuilder {
                     .paginated([2])
             })
             .api(Api::new().only([Project::name]));
-        providers.add(
-            panel("staff").path("work").resources([
+        providers.add(panel("staff").path("work").resources(vec![
                 projects().api(|api: Api<Caller>| {
                     api.lists(["active"])
                         .only([Project::name, Project::status])
@@ -286,8 +285,7 @@ fn project_api_panels() -> ApplicationBuilder {
                     .lists([("active", RecordList::new())])
                     .without_attributes()
                     .api(Api::new().lists(["active"])),
-            ]),
-        );
+            ]));
         providers.add(panel("office").resources([projects().api(true)]));
     })
 }
@@ -1993,7 +1991,7 @@ async fn api_requests_enforce_verification_and_preserve_policy_denials_and_failu
                     .can_access_panel(true)
                     .email_verification()
                     .api_middleware(Authenticate::via::<Tokens>())
-                    .resources([
+                    .resources(vec![
                         projects()
                             .api(Api::new().record(false))
                             .api(Api::new().only([]).without_only()),

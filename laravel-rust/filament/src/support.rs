@@ -3,6 +3,7 @@
 pub(crate) mod date;
 pub(crate) mod format;
 pub mod state;
+pub(crate) mod text;
 
 use std::future::Future;
 use std::pin::Pin;

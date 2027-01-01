@@ -36,12 +36,14 @@ func (citationPlugin) TipTapGoExtensions() []forms.TipTapExtension {
 					}
 				}
 			}
+
 			return nil, false
 		}, RenderHTML: func(node map[string]any, content string) string {
 			attributes, _ := node["attrs"].(map[string]any)
 			if color, ok := attributes["color"].(string); ok {
 				return `<mark data-color="` + color + `" style="background-color: ` + color + `;">` + content + `</mark>`
 			}
+
 			return "<mark>" + content + "</mark>"
 		}},
 		{Name: "raw", RenderHTML: func(map[string]any, string) string {
@@ -194,6 +196,7 @@ func TestRichEditorResolvesPluginsAndDropdownsWithoutMutatingSharedSettings(t *t
 		if ctx.String("format") == "essay" {
 			return []string{"h1", "h2"}, nil
 		}
+
 		return []string{"h2"}, nil
 	}).Icon("heading").TextualButtons(true)
 	editor := forms.NewRichEditor("body").RichContent(forms.NewRichContent().Plugins([]forms.RichContentPlugin{citationPlugin{}})).
@@ -203,6 +206,7 @@ func TestRichEditorResolvesPluginsAndDropdownsWithoutMutatingSharedSettings(t *t
 			if ctx.String("format") != "essay" {
 				return nil, nil
 			}
+
 			return []forms.FloatingToolbar{
 				{Node: "paragraph", Buttons: forms.Buttons("italic")},
 				{Node: "heading", Buttons: forms.ToolbarButtons{headings}},
@@ -213,8 +217,11 @@ func TestRichEditorResolvesPluginsAndDropdownsWithoutMutatingSharedSettings(t *t
 	client := newPage(t, forms.NewForm("form").Schema(filament.NewSchema(forms.NewTextInput("format").Default("essay"), editor)))
 	const props = "page.schema.0.schema.1.props."
 	client.Get(editPage).AssertOK().AssertProp(props+"toolbarButtons", [][]any{
-		{"italic", "link"}, {map[string]any{"label": "Heading", "buttons": []string{"h1"}, "icon": "heading", "textualButtons": true}},
-		{"insertCitation"}, {"bold"}, {"strike"},
+		{"italic", "link"},
+		{map[string]any{"label": "Heading", "buttons": []string{"h1"}, "icon": "heading", "textualButtons": true}},
+		{"insertCitation"},
+		{"bold"},
+		{"strike"},
 	}).AssertProp(props+"floatingToolbars.0.node", "paragraph").AssertProp(props+"floatingToolbars.1.node", "heading").
 		AssertProp(props+"floatingToolbars.1.buttons.0.buttons", []string{"h1", "h2"})
 	client.PostJSON(methodsURL, update("format", map[string]any{"format": "note", "body": nil})).AssertOK().
@@ -235,15 +242,18 @@ func TestRichEditorRechecksDynamicPluginsWhenApplyingModalActions(t *testing.T) 
 		if ctx.String("format") == "essay" {
 			return []forms.RichContentPlugin{citationPlugin{}}, nil
 		}
+
 		return nil, nil
 	}).Surface("formatQuote", schemas.NewModal().Heading("Quote"))
 	client := newPage(t, forms.NewForm("form").Schema(filament.NewSchema(forms.NewTextInput("format").Default("essay"), editor)))
 	const path = "page.schema.0.schema.1."
 	client.Get(editPage).AssertOK().AssertProp(path+"props.tools", []map[string]any{
 		{"name": "insertCitation", "label": "Insert citation", "action": "citation"},
-		{"name": "formatQuote", "label": "Format quote", "action": "formatQuote", "icon": "quote", "iconAlias": "quote-alias",
+		{
+			"name": "formatQuote", "label": "Format quote", "action": "formatQuote", "icon": "quote", "iconAlias": "quote-alias",
 			"activeKey": "blockquote", "activeOptions": map[string]any{"format": "essay"}, "toggle": true, "disabledWhenNotActive": true,
-			"activeStyling": false, "hiddenLabel": false, "extraAttributes": map[string]any{"class": "quote custom"}},
+			"activeStyling": false, "hiddenLabel": false, "extraAttributes": map[string]any{"class": "quote custom"},
+		},
 	}).AssertProp(path+"props.extensions", []string{"citation"}).AssertProp(path+"surfaces.citation.props.heading", "Citation")
 	state := map[string]any{"format": "essay", "body": nil}
 	request := call("form.body", "applySurface", map[string]any{

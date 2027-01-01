@@ -279,14 +279,20 @@ func TestIndependentPageFormsReuseNoRegistryAndLinkToOtherPages(t *testing.T) {
 	client := newClient(t, filament.NewPanel("app").Resources(projects)).ActingAs(&projectUser{ID: 1})
 	const index = "/app/projects"
 	const create = index + "/new"
-	const view = index + "/1"
-	const edit = view + "/edit"
 	page := client.Get(index).AssertOK()
 	root := page.Request.Root()
 	page.AssertProp("page.headerActions.0.props.url", root+create).AssertPropMissing("page.headerActions.0.props.surface").
 		AssertProp("page.headerActions.1.props.surface", "modal")
 	request := call("create", "submit", map[string]any{"requestId": "new-project"}, map[string]any{"name": "Atlas"})
-	client.PostJSON(create, request).AssertOK().AssertJSONPath("actionSuccess.redirectUrl", root+edit)
+	created := client.PostJSON(create, request).AssertOK()
+	// Other databases don't reset their key sequences between tests.
+	record, err := model.Query[project]().First(client.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	view := fmt.Sprintf("%s/%d", index, record.ID)
+	edit := view + "/edit"
+	created.AssertJSONPath("actionSuccess.redirectUrl", root+edit)
 	client.PostJSON(create, request).AssertOK()
 	client.AssertDatabaseCount("projects", 1)
 	client.PostJSON(index, call("projects", "getRecords", nil, nil)).AssertOK().AssertJSONPath("result.records.0.recordActions.0.props.url", root+edit)
@@ -372,17 +378,24 @@ func TestIndependentListPageHeaderModalsReloadTheCurrentListOnlyAfterSaving(t *t
 			response.AssertJSONMissingPath("result.actionSuccess.redirectUrl")
 		}
 	}
+	// Other databases don't reset their key sequences between tests.
+	first, err := model.Query[project]().OrderBy("id").First(client.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	record.ID = first.ID
+	key := fmt.Sprint(first.ID)
 	const header = "headerActions.edit"
 	baseline := editActionBaseline(t, client.PostJSON(path, call(header, "prepareSurface", map[string]any{"surface": "modal"}, nil)).AssertOK())
 	client.PostJSON(path, saveEditAction(header, baseline, map[string]any{"name": "Updated"})).AssertOK().AssertJSONPath("result.actionSuccess.redirectUrl", current)
-	const row = "projects.recordActions-31.edit"
+	row := fmt.Sprintf("projects.recordActions-%x.edit", key)
 	open := call(row, "prepareSurface", map[string]any{"surface": "modal"}, nil)
-	open["table"] = map[string]any{"component": "projects", "key": "1"}
+	open["table"] = map[string]any{"component": "projects", "key": key}
 	baseline = editActionBaseline(t, client.PostJSON(path, open).AssertOK())
 	save := saveEditAction(row, baseline, map[string]any{"name": "Revised"})
 	save["table"] = open["table"]
 	client.PostJSON(path, save).AssertOK().AssertJSONPath("result.completion.close", true).AssertJSONMissingPath("result.actionSuccess.redirectUrl")
-	client.AssertDatabaseHas("projects", db.Values{"id": 1, "name": "Revised"})
+	client.AssertDatabaseHas("projects", db.Values{"id": first.ID, "name": "Revised"})
 }
 
 func TestIndependentActionsKeepExplicitRecordsAndRedirectOnlyForThePageHeaderRecord(t *testing.T) {

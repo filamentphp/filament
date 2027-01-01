@@ -932,8 +932,8 @@ func (p *Panel) decodeUploadState(limits map[*Page]int64) web.Middleware {
 	var recordPaths []*regexp.Regexp
 	for page := range limits {
 		path := p.url(page)
-		if before, after, ok := strings.Cut(path, "{record}"); ok {
-			recordPaths = append(recordPaths, regexp.MustCompile("^"+regexp.QuoteMeta(before)+"[^/]+"+regexp.QuoteMeta(after)+"$"))
+		if strings.Contains(path, "{") {
+			recordPaths = append(recordPaths, pagePathPattern(path))
 		} else {
 			paths[path] = true
 		}
@@ -1312,6 +1312,9 @@ func (u *Upload) binding(ctx *Context, scope, purpose string) string {
 	identity := fmt.Appendf(nil, "filament:%q:%q:%q:%q:%q:%q:%q:%q:%q:%q", purpose, memo.panel.id, memo.page.slug, form, ctx.where.key, u.name, scope, u.temporaryDisk, disk.Bucket, disk.Endpoint)
 	if memo.page.resource != nil {
 		identity = fmt.Appendf(identity, ":%q", memo.request.PathValue("record"))
+		if parents := routeParents(memo.request); len(parents) > 0 {
+			identity = fmt.Appendf(identity, ":%q", fmt.Sprint(parents))
+		}
 	}
 	if tenant, ok := ctx.Value(tenantKey{}).(*identifiedTenant); ok {
 		identity = fmt.Appendf(identity, ":%q", tenant.signature)

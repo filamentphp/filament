@@ -1,0 +1,304 @@
+{
+    "description": "Text columns format each row's value on the server with the text entry's formatting: money, dates in the request locale and time zone, limits, copying, descriptions, placeholders, lists and styles. A plain value is sent as it is, and settings at their defaults are left out.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/text-columns",
+                "headers": {
+                    "X-Inertia": "true"
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "type": "table",
+                                    "props": {
+                                        "$etc": true,
+                                        "records": [
+                                            {
+                                                "key": "inv-1",
+                                                "cells": [
+                                                    {
+                                                        "type": "text-column",
+                                                        "props": {
+                                                            "state": "INV-1",
+                                                            "fontFamily": "mono",
+                                                            "weight": "medium",
+                                                            "copyable": true,
+                                                            "copyMessage": "Number copied"
+                                                        }
+                                                    },
+                                                    {
+                                                        "type": "text-column",
+                                                        "props": {
+                                                            "state": "Northwind",
+                                                            "descriptionBelow": "billing@northwind.test"
+                                                        }
+                                                    },
+                                                    {
+                                                        "type": "text-column",
+                                                        "props": {
+                                                            "state": "€1,234.56"
+                                                        }
+                                                    },
+                                                    {
+                                                        "type": "text-column",
+                                                        "props": {
+                                                            "state": "Mar 4, 2026",
+                                                            "tooltip": "2026-03-04 00:06"
+                                                        }
+                                                    },
+                                                    {
+                                                        "type": "text-column",
+                                                        "props": {
+                                                            "state": "The quick...",
+                                                            "wrap": true,
+                                                            "lineClamp": 2
+                                                        }
+                                                    },
+                                                    {
+                                                        "type": "text-column",
+                                                        "props": {
+                                                            "state": null,
+                                                            "items": [
+                                                                {
+                                                                    "state": "urgent",
+                                                                    "color": "danger"
+                                                                },
+                                                                {
+                                                                    "state": "net30",
+                                                                    "color": "gray"
+                                                                }
+                                                            ],
+                                                            "badge": true,
+                                                            "listWithLineBreaks": true,
+                                                            "limitList": 1
+                                                        }
+                                                    },
+                                                    {
+                                                        "type": "text-column",
+                                                        "props": {
+                                                            "state": null,
+                                                            "items": [
+                                                                {
+                                                                    "state": "Design"
+                                                                }
+                                                            ],
+                                                            "bulleted": true,
+                                                            "moreListItemsCount": 1
+                                                        }
+                                                    },
+                                                    {
+                                                        "type": "text-column",
+                                                        "props": {
+                                                            "state": "Draft",
+                                                            "copyableState": "#draft",
+                                                            "copyable": true,
+                                                            "copyMessage": "Copied"
+                                                        }
+                                                    },
+                                                    {
+                                                        "type": "text-column",
+                                                        "props": {
+                                                            "state": "**Bold**",
+                                                            "html": true,
+                                                            "markdown": true
+                                                        }
+                                                    },
+                                                    {
+                                                        "type": "text-column",
+                                                        "props": {
+                                                            "state": "A42",
+                                                            "icon": "heroicon-o-check",
+                                                            "iconColor": "success",
+                                                            "iconPosition": "after",
+                                                            "size": "lg",
+                                                            "tooltip": "Reference",
+                                                            "descriptionAbove": "Internal",
+                                                            "descriptionBelow": "Reviewed"
+                                                        }
+                                                    }
+                                                ]
+                                            },
+                                            {
+                                                "key": "inv-2",
+                                                "cells": [
+                                                    {
+                                                        "type": "text-column",
+                                                        "props": {
+                                                            "state": "INV-2",
+                                                            "fontFamily": "mono",
+                                                            "weight": "medium",
+                                                            "copyable": true,
+                                                            "copyMessage": "Number copied"
+                                                        }
+                                                    },
+                                                    {
+                                                        "type": "text-column",
+                                                        "props": {
+                                                            "state": null,
+                                                            "placeholder": "Guest"
+                                                        }
+                                                    },
+                                                    {
+                                                        "type": "text-column",
+                                                        "props": {
+                                                            "state": "€0.00"
+                                                        }
+                                                    },
+                                                    {
+                                                        "type": "text-column",
+                                                        "props": {
+                                                            "state": null
+                                                        }
+                                                    },
+                                                    {
+                                                        "type": "text-column",
+                                                        "props": {
+                                                            "state": null,
+                                                            "placeholder": "No notes"
+                                                        }
+                                                    },
+                                                    {
+                                                        "type": "text-column",
+                                                        "props": {
+                                                            "state": null
+                                                        }
+                                                    },
+                                                    {
+                                                        "type": "text-column",
+                                                        "props": {
+                                                            "state": null
+                                                        }
+                                                    },
+                                                    {
+                                                        "type": "text-column",
+                                                        "props": {
+                                                            "state": "Paid",
+                                                            "copyableState": "#paid",
+                                                            "copyable": true,
+                                                            "copyMessage": "Copied"
+                                                        }
+                                                    },
+                                                    {
+                                                        "type": "text-column",
+                                                        "props": {
+                                                            "state": null
+                                                        }
+                                                    },
+                                                    {
+                                                        "type": "text-column",
+                                                        "props": {
+                                                            "state": "A42",
+                                                            "icon": "heroicon-o-check",
+                                                            "iconColor": "success",
+                                                            "iconPosition": "after",
+                                                            "size": "lg",
+                                                            "tooltip": "Reference",
+                                                            "descriptionAbove": "Internal",
+                                                            "descriptionBelow": "Reviewed"
+                                                        }
+                                                    }
+                                                ]
+                                            }
+                                        ]
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/text-columns",
+                "headers": {
+                    "X-Inertia": "true",
+                    "X-Locale": "ar"
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "type": "table",
+                                    "props": {
+                                        "$etc": true,
+                                        "records": [
+                                            {
+                                                "key": "inv-1",
+                                                "cells": [
+                                                    {
+                                                        "$etc": true
+                                                    },
+                                                    {
+                                                        "$etc": true
+                                                    },
+                                                    {
+                                                        "$etc": true
+                                                    },
+                                                    {
+                                                        "type": "text-column",
+                                                        "props": {
+                                                            "state": "مارس 4, 2026",
+                                                            "tooltip": "2026-03-04 00:06"
+                                                        }
+                                                    },
+                                                    {
+                                                        "$etc": true
+                                                    },
+                                                    {
+                                                        "$etc": true
+                                                    },
+                                                    {
+                                                        "$etc": true
+                                                    },
+                                                    {
+                                                        "type": "text-column",
+                                                        "props": {
+                                                            "state": "Draft",
+                                                            "copyableState": "#draft",
+                                                            "copyable": true,
+                                                            "copyMessage": "تم النسخ"
+                                                        }
+                                                    },
+                                                    {
+                                                        "$etc": true
+                                                    },
+                                                    {
+                                                        "$etc": true
+                                                    }
+                                                ]
+                                            },
+                                            {
+                                                "$etc": true
+                                            }
+                                        ]
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        }
+    ]
+}

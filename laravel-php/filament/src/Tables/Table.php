@@ -4,6 +4,7 @@ namespace Filament\Tables;
 
 use Closure;
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Actions\ActionRecords;
 use Filament\Auth\ModelAuthorization;
 use Filament\Color;
@@ -35,8 +36,8 @@ use Filament\Schema;
 use Filament\Schemas\Columns;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\EmptyState;
-use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Method;
+use Filament\Schemas\ResolvedComponent;
 use Filament\Schemas\Slot;
 use Filament\Schemas\Tree;
 use Filament\Subject\SubjectScope;
@@ -274,6 +275,36 @@ class Table extends Component
     public function getResourceSlug(): ?string
     {
         return $this->resourceSlug;
+    }
+
+    /**
+     * The trashed filter's value on the records this request last read: `null` hides deleted records, `'1'` includes them and `'0'` shows only them.
+     *
+     * @internal
+     */
+    public function getTrashedFilterState(Context $context): ?string
+    {
+        $key = $this->trashedFilterStateKey();
+        $table = $context->wireRequest->table ?? null;
+
+        // An action request checks visibility before it reads the table, so read the submitted filters first.
+        $owner = array_find($context->getResolvedComponent()->ancestors ?? [], fn (ResolvedComponent $ancestor): bool => $ancestor->component === $this);
+
+        if (! $context->request->attributes->has($key) && $table instanceof stdClass && $owner !== null && ($table->component ?? null) === $owner->key) {
+            $table = json_decode(json_encode($table, JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR);
+            assert(is_array($table));
+            unset($table['key'], $table['selection']);
+            $this->selectedRecords($this->tableActionContext($context->forComponent($this), $table), $table, controlsOnly: true);
+        }
+
+        $state = $context->request->attributes->get($key);
+
+        return is_string($state) ? $state : null;
+    }
+
+    private function trashedFilterStateKey(): string
+    {
+        return 'filament.tables.trashed.' . spl_object_id($this);
     }
 
     /** @internal */
@@ -768,8 +799,12 @@ class Table extends Component
 
                 return $result;
             }),
-            ...$this->recordActions === [] ? [] : ['getRecord' => Method::make($this->getRecord(...))],
+            ...$this->getRowActions() === [] ? [] : ['getRecord' => Method::make($this->getRecord(...))],
             'openRecord' => Method::make(function (Context $context, array $arguments): string {
+                if (array_key_exists('column', $arguments)) {
+                    return $this->openCellUrl($context, $arguments);
+                }
+
                 $view = $this->opensViewPage($context);
                 [$records, , $selection, $subjects, $resource] = $this->selectedRecords($context, $arguments, true, withSubjects: $view || $this->hasRelationshipRecordUrl());
                 $key = $arguments['key'] ?? null;
@@ -795,28 +830,99 @@ class Table extends Component
             throw new LogicException('Bulk actions and list tabs require a table query.');
         }
 
-        if ($context->request->hasSession() && $this->persistsFiltersInSession($context)) {
-            $session = $context->request->session();
-            $key = $this->getTableSessionKey($context) . '.filters';
+        if (($filters = $this->getSessionFilters($context)) !== null) {
+            // Query builder rules need both the original JSON objects and the decoded arrays.
+            $restored = clone $context;
+            $restored->wireRequest = (object) ['arguments' => (object) ['filters' => (object) $filters]];
 
-            if (is_array($filters = $session->get($key))) {
-                // Query builder rules need both the original JSON objects and the decoded arrays.
-                $restored = clone $context;
-                $restored->wireRequest = (object) ['arguments' => (object) ['filters' => (object) $filters]];
-
-                try {
-                    return $this->read($restored, ['filters' => json_decode(json_encode($filters, JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR)]);
-                } catch (ValidationException $exception) {
-                    if (! array_all(array_keys($exception->errors()), static fn (string $field): bool => str_starts_with($field, 'arguments.filters'))) {
-                        throw $exception;
-                    }
-
-                    $session->forget($key);
+            try {
+                return $this->read($restored, ['filters' => json_decode(json_encode($filters, JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR)]);
+            } catch (ValidationException $exception) {
+                if (! self::rejectsOnlyFilters($exception)) {
+                    throw $exception;
                 }
+
+                $context->request->session()->forget($this->getTableSessionKey($context) . '.filters');
             }
         }
 
         return $this->read($context, []);
+    }
+
+    /** @return array<array-key, mixed> | null */
+    private function getSessionFilters(Context $context): ?array
+    {
+        $filters = $context->request->hasSession() && $this->persistsFiltersInSession($context)
+            ? $context->request->session()->get($this->getTableSessionKey($context) . '.filters')
+            : null;
+
+        return is_array($filters) ? $filters : null;
+    }
+
+    private static function rejectsOnlyFilters(ValidationException $exception): bool
+    {
+        return array_all(array_keys($exception->errors()), static fn (string $field): bool => str_starts_with($field, 'arguments.filters'));
+    }
+
+    /**
+     * Resolves a cell's URL when it is clicked, after checking that the row and column are still shown.
+     *
+     * @param  array<array-key, mixed>  $arguments
+     */
+    private function openCellUrl(Context $context, array $arguments): string
+    {
+        $key = $arguments['key'] ?? null;
+        $name = $arguments['column'];
+        $column = is_string($name) ? ($this->getColumns()[$name] ?? null) : null;
+
+        if (! is_string($key) || ! $column?->hasUrl() || (($arguments['reordering'] ?? false) === true) || ($this->pickerLabels !== null)) {
+            abort(404);
+        }
+
+        unset($arguments['columnManager']);
+        $related = $this->tableRelationship !== null;
+        [$records, , $selection, $subjects, , , , , $manager] = $this->selectedRecords($context, $arguments, opening: true, withSubjects: $related, rendering: true);
+
+        if (! isset($records[$key], $manager->visible[$name]) || ($related && ! isset($subjects[$key]))) {
+            abort(404);
+        }
+
+        $targets = $this->getCellTargets($context, $records[$key], $selection, [$column], $this->getHiddenColumns($context, $selection->recordFor($records[$key])));
+
+        return $targets[$name]['url'] ?? abort(404);
+    }
+
+    /**
+     * What clicking each shown cell does instead of the row's URL or action, by column name.
+     *
+     * @param  list<Column>  $columns
+     * @param  array<string, mixed>  $hidden
+     * @return array<string, array{url: string, openUrlInNewTab: bool} | array{action: Action} | array{clickDisabled: true}>
+     */
+    private function getCellTargets(Context $context, Record $record, ListSelection $selection, array $columns, array $hidden): array
+    {
+        $targets = [];
+
+        foreach ($columns as $column) {
+            $name = $column->getName();
+
+            // Editable cells keep their own click.
+            if (isset($hidden[$name]) || $column instanceof EditableColumn) {
+                continue;
+            }
+
+            $display = $selection->recordFor($record, $name);
+
+            if ($column->isClickDisabled($context, $display)) {
+                $targets[$name] = ['clickDisabled' => true];
+            } elseif ($column->hasUrl() && (($url = $column->getUrl($context, $display)) !== null)) {
+                $targets[$name] = ['url' => $url, 'openUrlInNewTab' => $column->shouldOpenUrlInNewTab($context, $display)];
+            } elseif (($action = $column->getAction()) !== null) {
+                $targets[$name] = ['action' => $action];
+            }
+        }
+
+        return $targets;
     }
 
     /**
@@ -1039,24 +1145,39 @@ class Table extends Component
     }
 
     /**
+     * Resolves a row for an action, with the record actions and the actions of the cells the row shows.
+     *
      * @internal
      *
      * @param  array<array-key, mixed>  $table
+     * @return array{Model | Record | null, list<Action | ActionGroup>}
      */
-    public function resolveRecord(Context $context, array $table): Model | Record | null
+    public function resolveRow(Context $context, array $table): array
     {
         abort_if(array_key_exists('selection', $table), 404);
         $key = $table['key'] ?? null;
 
         if (! is_string($key)) {
-            return null;
+            return [null, []];
         }
 
-        [, , , $subjects] = $this->selectedRecords($this->tableActionContext($context, $table), $table, opening: true, withSubjects: true);
+        $cellActions = ($table['reordering'] ?? false) === true ? [] : $this->getCellActions();
+        unset($table['columnManager']);
+        [$records, , $selection, $subjects, , , , , $manager] = $this->selectedRecords($this->tableActionContext($context, $table), $table, opening: true, withSubjects: true, rendering: $cellActions !== []);
 
         $record = $subjects[$key]->instance ?? null;
+        $record = $record instanceof Model || $record instanceof Record ? $record : null;
 
-        return $record instanceof Model || $record instanceof Record ? $record : null;
+        if ($cellActions !== []) {
+            assert($manager instanceof ColumnManager);
+            $visible = array_values(array_intersect_key($manager->visible, $cellActions));
+            // A removed row can still report its action's result, so its cells keep their actions.
+            $cellActions = isset($records[$key])
+                ? array_column(array_filter($this->getCellTargets($context, $records[$key], $selection, $visible, $this->getHiddenColumns($context, $selection->recordFor($records[$key]))), static fn (array $target): bool => isset($target['action'])), 'action')
+                : array_map(static fn (Column $column): ?Action => $column->getAction(), $visible);
+        }
+
+        return [$record, [...$this->getRecordActions(), ...array_values(array_filter($cellActions))]];
     }
 
     private function hasEditableColumns(): bool
@@ -1114,7 +1235,7 @@ class Table extends Component
                 ...$reload,
                 'columns' => array_map(static fn (Column $column): string => $column->getName(), $columns),
                 'record' => [
-                    ...$this->withViewLink($this->renderRecord($context, $records[$key], $selection, $columns, $subjects[$key], $actions === [] ? null : Schema::from($actions), isset($readOnly[$key])), $this->hasRelationshipRecordUrl() || ($this->opensViewPage($context) && $this->hasViewRoute($subjects[$key]))),
+                    ...$this->withViewLink($this->renderRecord($context, $records[$key], $selection, $columns, $subjects[$key], $actions === [] ? null : Schema::from($actions), isset($readOnly[$key]), cellTargets: ($arguments['reordering'] ?? false) !== true), $this->hasRelationshipRecordUrl() || ($this->opensViewPage($context) && $this->hasViewRoute($subjects[$key]))),
                     ...($checkboxes[$key] ?? []),
                 ],
             ];
@@ -1135,7 +1256,9 @@ class Table extends Component
         $schema = $actions === [] ? null : Schema::from($actions);
         $view = ! $controlsOnly && ! $reordering && $this->opensViewPage($context);
         $relationshipUrl = ! $controlsOnly && ! $reordering && $this->hasRelationshipRecordUrl();
-        [$records, $pagination, $selection, $subjects, $resource, $query, $activeTab, $readOnly, $manager] = $this->selectedRecords($context, $arguments, withSubjects: $schema !== null || $view || $relationshipUrl, rendering: true, controlsOnly: $controlsOnly, reordering: $reordering);
+        $cellTargets = ! $controlsOnly && ! $reordering && $this->pickerLabels === null;
+        $cellSubjects = $cellTargets && ($this->getCellActions() !== [] || ($this->tableRelationship !== null && array_any($this->getColumns() ?? [], static fn (Column $column): bool => $column->hasUrl())));
+        [$records, $pagination, $selection, $subjects, $resource, $query, $activeTab, $readOnly, $manager] = $this->selectedRecords($context, $arguments, withSubjects: $schema !== null || $view || $relationshipUrl || $cellSubjects, rendering: true, controlsOnly: $controlsOnly, reordering: $reordering);
         $available = $controlsOnly || $requested ? $reordering : $this->resolveReordering($context, source: $resource ?? $query);
         assert($manager instanceof ColumnManager);
         $columns = array_values($manager->visible);
@@ -1173,7 +1296,7 @@ class Table extends Component
 
         foreach (array_values($records) as $index => $record) {
             $rows[] = [
-                ...$this->withViewLink($this->renderRecord($context, $record, $selection, $columns, $subjects[$record->key] ?? null, $schema, $this->pickerLabels !== null || $this->isRelationshipReadOnly || isset($readOnly[$record->key]), $this->rowLoop($index, count($records))), isset($subjects[$record->key]) && ($relationshipUrl || ($view && $this->hasViewRoute($subjects[$record->key])))),
+                ...$this->withViewLink($this->renderRecord($context, $record, $selection, $columns, $subjects[$record->key] ?? null, $schema, $this->pickerLabels !== null || $this->isRelationshipReadOnly || isset($readOnly[$record->key]), $this->rowLoop($index, count($records)), $cellTargets), isset($subjects[$record->key]) && ($relationshipUrl || ($view && $this->hasViewRoute($subjects[$record->key])))),
                 ...($checkboxes[$record->key] ?? []),
             ];
         }
@@ -1200,7 +1323,7 @@ class Table extends Component
             ...$selection->summaries,
             ...$this->renderFilters($context, $selection),
             ...$this->renderGrouping($context, $selection),
-            ...($sorts ? ['sorts' => $sorts] : []),
+            ...($sorts !== [] ? ['sorts' => $sorts] : []),
             'sort' => $arguments['sort'] ?? null, 'direction' => $arguments['direction'] ?? 'asc',
             ...$pagination,
             'paginationPageOptions' => (($this->records !== null) && ! $this->isPaginated) || ($reordering && ! $reordering->paginated) ? [] : $selection->pageOptions,
@@ -1228,7 +1351,7 @@ class Table extends Component
      * @param  list<Column>  $columns
      * @return array<string, mixed>
      */
-    private function renderRecord(Context $context, Record $record, ListSelection $selection, array $columns, ?SubjectScope $subject, ?Schema $actions, bool $readOnly, ?stdClass $rowLoop = null): array
+    private function renderRecord(Context $context, Record $record, ListSelection $selection, array $columns, ?SubjectScope $subject, ?Schema $actions, bool $readOnly, ?stdClass $rowLoop = null, bool $cellTargets = true): array
     {
         $cells = [];
         $canEdit = null;
@@ -1274,6 +1397,34 @@ class Table extends Component
             $cells[] = $cell;
         }
 
+        $targets = [];
+        $cellActions = [];
+
+        foreach ($cellTargets ? $this->getCellTargets($context, $record, $selection, $columns, $hidden) : [] as $name => $target) {
+            if (! isset($shown[$name])) {
+                continue;
+            }
+
+            if (isset($target['action'])) {
+                if ($subject !== null) {
+                    $cellActions[$name] = $target['action'];
+                }
+            } elseif (isset($target['url'])) {
+                // A relation manager links only the rows the user may view, as its row URLs do.
+                if ($this->tableRelationship === null || $subject !== null) {
+                    $targets[$name] = ['url' => true, ...$target['openUrlInNewTab'] ? ['openUrlInNewTab' => true] : []];
+                }
+            } else {
+                $targets[$name] = $target;
+            }
+        }
+
+        if ($cellActions !== []) {
+            foreach ($this->renderCellActions($context, (string) $record->key, $subject, $cellActions) as $name => $node) {
+                $targets[$name] = ['action' => $node];
+            }
+        }
+
         $columnVisibility = [];
 
         if (! $this->hasColumnsLayout()) {
@@ -1288,7 +1439,8 @@ class Table extends Component
             'key' => (string) $record->key,
             'cells' => $cells,
             ...($record->group === null ? [] : ['group' => $record->group]),
-            ...$columnVisibility ? ['columnVisibility' => (object) $columnVisibility] : [],
+            ...$columnVisibility !== [] ? ['columnVisibility' => (object) $columnVisibility] : [],
+            ...$targets !== [] ? ['cellTargets' => (object) $targets] : [],
             ...$this->hasColumnsLayout() ? ['layout' => $this->renderLayout($this->columnsLayout, $context, $layoutRecord, $rowLoop, $shown)] : [],
             ...($subject !== null && $actions !== null ? $this->renderRecordActions($context, (string) $record->key, $subject, $actions) : []),
         ];
@@ -1319,12 +1471,71 @@ class Table extends Component
                 $this->applyListFilters($query, $selection, true);
             }
             $this->applyListOrder($query, $selection, $selection->direction);
-            $manager = $visibleOnly ? app(ColumnManager::class, compact('context', 'selection') + ['table' => $this, 'arguments' => $state, 'forExport' => true]) : null;
+            $manager = $visibleOnly ? app(ColumnManager::class, ['context' => $context, 'selection' => $selection, 'table' => $this, 'arguments' => $state, 'forExport' => true]) : null;
         } catch (InvalidSelection $exception) {
             throw ValidationException::withMessages(['table.' . $exception->field => $exception->getMessage()]);
         }
 
         return new TableQuery($query, $selection, $registeredTable, $list, $listName, $activeTab, $selected ? $this->selectableRecord($context, $selection) : null, $manager);
+    }
+
+    /**
+     * @internal
+     *
+     * The query of the records the table lists for its tab, filters and searches in `$sent`, or for the filters it restores from the session without one. Errors are reported under `$field`.
+     *
+     * @return Builder<Model>
+     */
+    public function getPageQuery(Context $context, ?stdClass $sent, string $field): Builder
+    {
+        try {
+            if ($sent === null && ($filters = $this->getSessionFilters($context)) !== null) {
+                try {
+                    return $this->readPageQuery($context, (object) ['filters' => (object) $filters]);
+                } catch (ValidationException $exception) {
+                    // The table forgets filters that no longer validate, so read what it shows instead.
+                    if (! self::rejectsOnlyFilters($exception)) {
+                        throw $exception;
+                    }
+                }
+            }
+
+            return $this->readPageQuery($context, (object) array_intersect_key((array) ($sent ?? []), array_flip(['tab', 'filters', 'search', 'columnSearches'])));
+        } catch (ValidationException $exception) {
+            // The table reports errors in its own arguments, which this state replaces.
+            $errors = [];
+
+            foreach ($exception->errors() as $key => $messages) {
+                $errors[str_starts_with($key, 'arguments') ? $field . substr($key, strlen('arguments')) : $key] = $messages;
+            }
+
+            throw ValidationException::withMessages($errors);
+        }
+    }
+
+    /** @return Builder<Model> */
+    private function readPageQuery(Context $context, stdClass $wire): Builder
+    {
+        /** @var array<string, mixed> $state */
+        $state = json_decode(json_encode($wire, JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR);
+        $context = $context->forComponent($this)->withArguments($state);
+        // Query builder rules need the table's original JSON shapes.
+        $context->wireRequest = (object) ['arguments' => $wire];
+        [$filters, , , , , , $activeTab] = $this->selectionInput($context, $state);
+
+        try {
+            [$query, $selection] = $this->resolveQuery($context, $filters, null, 'asc', 1, null, $state, $this->tabs[$activeTab] ?? null);
+
+            if ($query === null) {
+                throw new LogicException('Page table queries require a model-backed table.');
+            }
+
+            $this->applyListFilters($query, $selection, true);
+        } catch (InvalidSelection $exception) {
+            throw ValidationException::withMessages(['arguments.' . $exception->field => $exception->getMessage()]);
+        }
+
+        return $query;
     }
 
     /** @return array{?\Filament\Resources\Resource, RecordList, Table, RecordList, (Closure(bool): Builder<Model>) | null} */
@@ -1416,6 +1627,7 @@ class Table extends Component
         }
 
         $prepared = $this->prepareFilters($list, $context, $filters, $arguments);
+        $context->request->attributes->set($this->trashedFilterStateKey(), $prepared->trashed);
         $query = $getQuery($prepared->withTrashed);
         $model = $query->getModel();
 
@@ -1576,6 +1788,8 @@ class Table extends Component
         }
 
         $declared = [];
+        $pivotColumns = array_filter($columns, static fn (Column $column): bool => $column->isPivotAttribute());
+        $requested = array_diff_key($requested, $pivotColumns);
         $readable = $resource?->readableTableAttributes($model, $registeredTable, $registeredList, $requested, $aggregates, $declared) ?? $this->visibleAttributes($model, $requested);
         $related = [];
 
@@ -1616,6 +1830,16 @@ class Table extends Component
             };
         }
 
+        // Access to a pivot value depends on the owner, so it's the same for every row. A hidden column can't be read, sorted or searched.
+        foreach ($pivotColumns as $name => $column) {
+            if (! $this->canViewPivotColumn($column)) {
+                continue;
+            }
+
+            $readable[$name] = Attribute::make($name);
+            $related[$name] = fn (bool $sort = false): Builder => $this->pivotValueQuery($context, $query, Str::after($name, 'pivot.'));
+        }
+
         return [$readable, $related, $aggregates, $declared];
     }
 
@@ -1637,7 +1861,7 @@ class Table extends Component
 
         if ($this->query !== null) {
             [$query, $selection, $resource, $registeredList, $registeredTable, $bound, $resolvedAggregates, $list] = $this->resolveQuery($context, $filters, $sort, $direction, $page, $perPage, $arguments, $tab, $reordering);
-            $manager = $rendering ? app(ColumnManager::class, compact('context', 'selection', 'arguments') + ['table' => $this]) : null;
+            $manager = $rendering ? app(ColumnManager::class, ['context' => $context, 'selection' => $selection, 'arguments' => $arguments, 'table' => $this]) : null;
 
             if ($controlsOnly) {
                 if ($this->pickerLabels !== null) {
@@ -1683,7 +1907,7 @@ class Table extends Component
                     $needsBoundAttributes = $needsBoundAttributes || $column->needsBoundAttributes();
                     $paths = $column->getRequiredAttributes($context) ?? [];
 
-                    if ($column->readsRelationship() || $column->hasAggregate()) {
+                    if (($column->readsRelationship() || $column->hasAggregate()) && ! $column->isPivotAttribute()) {
                         $paths[] = $name;
                     }
 
@@ -1745,6 +1969,15 @@ class Table extends Component
 
                 if (($relationships !== null && ! in_array($relationship, $relationships, true)) || (isset($inputs->aggregates[$name]) && ! $this->canReadRelatedValue($query, $inputs->aggregates[$name], $resource))) {
                     unset($inputs->attributes[$name], $inputs->aggregates[$name]);
+                }
+            }
+
+            // A visible pivot column reads its row's link through an aliased subquery.
+            foreach ($manager->visible ?? [] as $name => $column) {
+                if ($column->isPivotAttribute() && isset($selection->search->related[$name])) {
+                    $selection->columnInputs[$name][$name] = true;
+                    $inputs->attributes[$name] = Attribute::make($name);
+                    $inputs->pivotColumns[$name] = true;
                 }
             }
 
@@ -1816,7 +2049,7 @@ class Table extends Component
 
             if ($reordering && ! $reordering->paginated) {
                 $this->applyListOrder($query, $inputs, $inputs->direction);
-                $aliases = $this->selectDisplayAttributes($query, $inputs);
+                $aliases = $this->selectDisplayAttributes($query, $inputs, $inputs->search->related ?? []);
                 $rows = array_map(fn (Model $model): Record => $this->toRecord($model, $inputs->attributes, $aliases), $query->get()->all());
 
                 return [array_values($rows), ['page' => 1, 'perPage' => $selection->perPage, 'total' => count($rows)], $selection, $models, $resource, $source, $manager];
@@ -1874,7 +2107,7 @@ class Table extends Component
             groupAttributes: fn (array $requested): array => $this->viewableAttributes(array_intersect_key($this->getBoundAttributes(), $requested) + $requested),
         );
         $selection->search = $this->resolveSearch($context, $selection, [], $arguments);
-        $manager = $rendering ? app(ColumnManager::class, compact('context', 'selection', 'arguments') + ['table' => $this]) : null;
+        $manager = $rendering ? app(ColumnManager::class, ['context' => $context, 'selection' => $selection, 'arguments' => $arguments, 'table' => $this]) : null;
 
         if ($controlsOnly) {
             return [[], [], $selection, [], null, null, $manager];
@@ -1972,7 +2205,7 @@ class Table extends Component
         return [
             'isReordering' => $reordering,
             'isPaginated' => $paginated,
-            'filters' => $unfiltered ? [] : $selection->values,
+            'filters' => $unfiltered ? [] : $selection->describedValues(),
             'search' => $unfiltered ? null : $search->search,
             'columnSearches' => $unfiltered ? [] : $search->columnSearches,
             'searchWords' => $unfiltered ? [] : $search->searchWords,
@@ -2124,28 +2357,7 @@ class Table extends Component
             throw new LogicException('Return the filters trigger action or nothing.');
         }
 
-        $triggerContext = $context->inside('');
-        $trigger = ['props' => $action->getTriggerProps($triggerContext)];
-
-        if ($attributes = $action->getExtraAttributes($triggerContext)) {
-            $trigger['props']['extraAttributes'] = (object) $attributes;
-        }
-        $expressions = $triggerContext->getExpressions();
-
-        if ($disabled = $action->getDisabledExpression()) {
-            $expressions['disabled'] = $disabled->toArray($triggerContext->getContainer());
-        }
-
-        if ($expressions !== []) {
-            $trigger['expressions'] = (object) $expressions;
-        }
-        $modal = $action->getSurfaces()['modal'] ?? null;
-
-        if ($modal instanceof Modal) {
-            $trigger['modal'] = $modal->presentation($triggerContext);
-        }
-
-        return $trigger;
+        return $action->renderStandaloneTrigger($context);
     }
 
     /** @return array<string, mixed> */

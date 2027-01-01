@@ -13,6 +13,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 
+use super::PivotAttributes;
 use super::approval::{
     ApprovalConflict, Guarded, Snapshot, conflict, direct_outcome, ensure_approved,
     request_approval_first, run_approved,
@@ -61,6 +62,7 @@ pub(crate) type Endpoint<M, A> = Box<
 pub struct ActionApi<I, R> {
     fields: Option<BTreeMap<String, String>>,
     input: Option<Input<I>>,
+    pub(super) pivot_attributes: PivotAttributes,
     result: Option<Projection<R>>,
     input_schema: Option<Value>,
     result_schema: Option<Value>,
@@ -73,6 +75,7 @@ impl<I, R> ActionApi<I, R> {
         Self {
             fields: None,
             input: None,
+            pivot_attributes: PivotAttributes::default(),
             result: None,
             input_schema: None,
             result_schema: None,
@@ -264,8 +267,14 @@ impl<I, R> ActionApi<I, R> {
             };
             mapped.insert(field.clone(), value);
         }
+        // Reject forbidden pivot input before the form drops hidden fields.
+        if !self.pivot_attributes.is_empty() {
+            self.pivot_attributes
+                .writable(&context, &mapped, "")
+                .await?;
+        }
         let data = match form {
-            Some(form) => form.action_input(&context, &mapped).await?,
+            Some(form) => form.action_input(&context, &mapped).await?.0,
             None => Value::Object(mapped),
         };
         serde_json::from_value(data).map_err(|_| {
@@ -281,7 +290,7 @@ impl<I, R> ActionApi<I, R> {
     fn respond(&self, result: laravel::Result<Value>) -> laravel::Result<Response> {
         match result {
             Ok(meta) => Ok(response(200, json!({"meta":meta}))),
-            Err(error) => failure(error, "/meta/input", self.fields.as_ref()),
+            Err(error) => failure(error, "/meta/input", self.fields.as_ref(), false),
         }
     }
 
@@ -335,6 +344,7 @@ fn failure(
     error: laravel::Error,
     prefix: &str,
     fields: Option<&BTreeMap<String, String>>,
+    related: bool,
 ) -> laravel::Result<Response> {
     if error.is::<StaleRecord>() {
         return Ok(response(
@@ -358,8 +368,13 @@ fn failure(
             for message in messages {
                 let mut error = json!({"status":"422", "detail":message});
                 if let Some(name) = name {
-                    let name = name.replace('~', "~0").replace('/', "~1");
-                    error["source"] = json!({"pointer":format!("{prefix}/{name}")});
+                    let escape = |name: &str| name.replace('~', "~0").replace('/', "~1");
+                    // A related write sends values for the link to the parent in `data.meta.pivot`.
+                    let pointer = match name.strip_prefix("pivot.").filter(|_| related) {
+                        Some(name) => format!("/data/meta/pivot/{}", escape(name)),
+                        None => format!("{prefix}/{}", escape(name)),
+                    };
+                    error["source"] = json!({"pointer":pointer});
                 }
                 errors.push(error);
             }
@@ -589,6 +604,7 @@ impl<F, A: Send + Sync + 'static, M: Model + Serialize, Args, R: Send + 'static>
                                 mut identifier,
                                 request_id,
                                 approval_id,
+                                ..
                             } = document;
                             let approved = match (&required, &approval_id) {
                                 (Some(_), None)
@@ -620,8 +636,8 @@ impl<F, A: Send + Sync + 'static, M: Model + Serialize, Args, R: Send + 'static>
                                     let Some(rules) = &required else {
                                         return Ok(None);
                                     };
-                                    if !rules.has_input_condition()
-                                        && !(rules.reviewer_applies()
+                                    if !(rules.has_input_condition()
+                                        || rules.reviewer_applies()
                                             && approved.is_none()
                                             && record.is_some())
                                     {
@@ -858,6 +874,8 @@ fn api_attempt<'a, A: Sync + 'static, M: Model + Serialize>(
 
 pub(crate) struct Document {
     input: Map<String, Value>,
+    /// Values for the link to the parent of a related write.
+    pivot: Option<Map<String, Value>>,
     identifier: Option<String>,
     request_id: Option<String>,
     approval_id: Option<String>,
@@ -891,6 +909,7 @@ fn document(
         None if write.is_some() => Map::new(),
         _ => return Err(laravel::abort(400)),
     };
+    let mut pivot = None;
     let input = match write {
         None => match meta.remove("input") {
             Some(Value::Object(input)) => input,
@@ -917,6 +936,16 @@ fn document(
                     return Err(laravel::abort(409));
                 }
             }
+            // A related write may send values for the link to the parent in `data.meta.pivot`.
+            if let Some(record) = data.remove("meta") {
+                let Value::Object(mut record) = record else {
+                    return Err(laravel::abort(400));
+                };
+                let (Some(values), true) = (record.remove("pivot"), record.is_empty()) else {
+                    return Err(laravel::abort(400));
+                };
+                pivot = Some(link_values(values)?);
+            }
             if !data.is_empty() || !valid_input_names(&input) {
                 return Err(laravel::abort(400));
             }
@@ -926,28 +955,42 @@ fn document(
     if !body.is_empty() || request.uri().query().is_some() {
         return Err(laravel::abort(400));
     }
-    document_from(
+    let mut document = document_from(
         input,
         meta,
         retryable,
         approval,
         write.map(|(operation, _)| operation),
-    )
+    )?;
+    document.pivot = pivot;
+    Ok(document)
 }
 
 /// The document of an agent tool's resource write, checked as the API checks a request body.
 #[cfg(feature = "agents")]
 pub(crate) fn tool_document(
     input: Map<String, Value>,
-    meta: Map<String, Value>,
+    mut meta: Map<String, Value>,
     retryable: bool,
     approval: bool,
     operation: Write,
 ) -> laravel::Result<Document> {
+    // A related write's tool takes values for the link to the parent in `meta.pivot`.
+    let pivot = meta.remove("pivot").map(link_values).transpose()?;
     if !valid_input_names(&input) {
         return Err(laravel::abort(400));
     }
-    document_from(input, meta, retryable, approval, Some(operation))
+    let mut document = document_from(input, meta, retryable, approval, Some(operation))?;
+    document.pivot = pivot;
+    Ok(document)
+}
+
+/// The values a related write sends for the link to the parent, which must be an object.
+fn link_values(values: Value) -> laravel::Result<Map<String, Value>> {
+    match values {
+        Value::Object(values) if valid_input_names(&values) => Ok(values),
+        _ => Err(laravel::abort(400)),
+    }
 }
 
 fn valid_input_names(input: &Map<String, Value>) -> bool {
@@ -983,6 +1026,7 @@ fn document_from(
     }
     Ok(Document {
         input,
+        pivot: None,
         identifier,
         request_id,
         approval_id,

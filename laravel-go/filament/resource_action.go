@@ -33,10 +33,16 @@ type resourceAction struct {
 	failure     string
 	file        *fileBinding
 	picker      *fields.RecordSelect
+	// pivotAttributes are the values on the link to the parent that a related create or edit may write.
+	pivotAttributes []*Attribute
 	// builtIn names the constructor of the built-in operation, for inspection.
 	builtIn string
 	// ability is the resource authorization the built-in operation checks.
 	ability resourceAbility
+
+	// authorizeRecord is a func(context.Context, *T) error that replaces the
+	// record's delete access for a delete bulk action.
+	authorizeRecord any
 }
 
 // resourceAbility is the resource authorization a built-in action checks.
@@ -209,28 +215,40 @@ func (a *Action) registeredResourceAction(source ActionSource, key any) (registe
 }
 
 func runResourceAction(ctx context.Context, registered registeredAction, key any, identifier *string, approved *approvedRun) (bool, error) {
+	completed, _, err := runCheckedResourceAction(ctx, registered, key, identifier, approved, nil)
+
+	return completed, err
+}
+
+// runCheckedResourceAction also runs check first in the record's transaction and returns the outcome the action reported.
+func runCheckedResourceAction(ctx context.Context, registered registeredAction, key any, identifier *string, approved *approvedRun, check func(context.Context) error) (bool, string, error) {
 	template := registered.template
 	if template.approval != nil && approved == nil {
 		var target *string
 		if key != nil {
 			value, err := keys.Model(key)
 			if err != nil {
-				return false, err
+				return false, "", err
 			}
 			target = &value
 		}
 		var err error
 		if approved, err = registered.approvals.bound.directRun(ctx, target, identifier); err != nil {
-			return false, err
+			return false, "", err
 		}
 	}
 	if approved != nil {
 		if err := approved.reserve(ctx); err != nil {
-			return false, err
+			return false, "", err
 		}
 	}
 	reported := ""
 	completed, err := template.resourceAction.run(ctx, func(ctx context.Context) (bool, error) {
+		if check != nil {
+			if err := check(ctx); err != nil {
+				return false, err
+			}
+		}
 		here := newContext(ctx, nil)
 		here.actionFeedback = &actionOutcome{}
 		if err := template.resourceAction.prepareRun(here, key, identifier, approved); err != nil {
@@ -252,7 +270,7 @@ func runResourceAction(ctx context.Context, registered registeredAction, key any
 		}
 	}
 
-	return completed, err
+	return completed, reported, err
 }
 
 func (a *resourceAction) prepare(ctx *Context, key any, identifier *string) error {
@@ -467,6 +485,7 @@ func (r *modelRecords[T]) bindResourceAction(template *Action, policy func(conte
 					if db.IsNotFound(err) {
 						return auth.DenyAsNotFound()
 					}
+
 					return err
 				}
 				// The page or table may share the original subject with other actions.

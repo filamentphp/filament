@@ -13,6 +13,7 @@ import (
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/tables"
 	"go.laravel.com/auth"
+	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"go.laravel.com/validation"
@@ -145,17 +146,31 @@ func products() *filament.Resource[models.Product] {
 		GlobalSearchResultURL(func(_ context.Context, record *filament.Record) (string, error) {
 			return fmt.Sprint("/admin/products?product=", record.Key), nil
 		}).
-		Attributes([]filament.ResourceAttribute{filament.NewAttribute("name"), ProductPrice.Attribute(), ProductStock.Attribute()}).
+		Attributes([]filament.ResourceAttribute{filament.NewAttribute("name"), ProductPrice.Attribute(), ProductStock.Attribute(), filament.NewAttribute("published_at")}).
 		Table(tables.NewTable().Columns(
-			tables.NewTextColumn("name").Sortable(true),
-			tables.NewTextColumnFromAttribute(ProductPrice).FormatStateUsing(func(_ *filament.Context, state any) (any, error) {
-				return "£" + strconv.FormatFloat(state.(float64), 'f', 2, 64), nil
+			tables.NewTextColumn("name").Sortable(true).Weight(filament.FontWeightMedium),
+			tables.NewTextColumnFromAttribute(ProductPrice).Money("GBP"),
+			tables.NewTextColumnFromAttribute(ProductStock).Numeric(),
+			tables.NewTextColumn("published_at").Label("Publishing date").FormatStateUsing(func(_ *filament.Context, state any) (any, error) {
+				switch published := state.(type) {
+				case date.Date:
+					return published.Format("Jan 2, 2006"), nil
+				case *date.Date:
+					if published != nil {
+						return published.Format("Jan 2, 2006"), nil
+					}
+				}
+
+				return state, nil
 			}),
-			tables.NewTextColumnFromAttribute(ProductStock),
 		).Filters([]filament.ListFilter{
 			filters.NewFilter("available").Label("In stock").Query[models.Product](func(_ context.Context, query *model.Builder[models.Product]) *model.Builder[models.Product] {
 				return query.Where("stock", ">", 0)
 			}),
+			filters.NewQueryBuilder().Constraints(
+				filters.NewTextConstraint("name"),
+				filters.NewDateConstraint("published_at").Label("Publishing date").Nullable(true),
+			),
 		})).
 		Actions(
 			actions.NewImportAction().Importer(ProductImporter{}).AuthorizeUsing(func(ctx *filament.Context) error {

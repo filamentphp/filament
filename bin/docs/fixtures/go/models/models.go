@@ -76,6 +76,15 @@ type Project struct {
 	SponsorID      int64
 	Sponsor        *Organization `model:"belongs_to"`
 	Tasks          []Task        `model:"has_many"`
+	OwnerID        int64
+	Members        []Membership `model:"belongs_to_many"`
+}
+
+type Membership struct {
+	User
+	Join struct {
+		Role string
+	} `model:"join"`
 }
 
 type ProjectBrief struct {
@@ -91,6 +100,21 @@ type Task struct {
 	Organization   *Organization `model:"belongs_to"`
 }
 
+type Course struct {
+	ID      int64
+	Name    string
+	Lessons []Lesson `model:"has_many"`
+	Units   []Lesson `model:"has_many,foreign_key=course_id"`
+}
+
+type Lesson struct {
+	ID       int64
+	CourseID int64
+	Title    string
+	Course   *Course `model:"belongs_to"`
+	Syllabus *Course `model:"belongs_to,foreign_key=course_id"`
+}
+
 type ProjectTemplate struct {
 	ID   int64
 	Name string
@@ -102,9 +126,19 @@ type User struct {
 	Email           string
 	EmailVerifiedAt *time.Time
 	IsAdmin         bool
+	PrefersDark     bool
 	Password        string
 	RememberToken   *string
 	TwoFactor       *crypt.Encrypted[auth.TwoFactorCredentials] `json:"-"`
+	Roles           []Role                                      `model:"belongs_to_many"`
+}
+
+type Role struct {
+	ID         int64
+	Name       string
+	Summary    string
+	Assignable bool
+	Active     bool
 }
 
 var _ auth.MustVerifyEmail = User{}

@@ -67,6 +67,7 @@ func (s *taskSource) resolveAction(name string, raw map[string]any) (registeredA
 		if action.binding.input != reflect.TypeFor[struct{}]() {
 			return registeredAction{}, nil
 		}
+
 		return action, nil
 	}
 	state := NewFormState(raw)
@@ -184,6 +185,7 @@ func (h *recordHandler[T, Input, Result]) prepareTaskAction(resource *Resource[T
 		if _, invalid := errors.AsType[*web.InputError](err); invalid && t.Task.Confirmation != nil {
 			return nil, ErrStaleRecord
 		}
+
 		return nil, err
 	}
 	mapped, err := approvalInput(ctx, input)
@@ -227,8 +229,10 @@ func (h *recordHandler[T, Input, Result]) prepareTaskAction(resource *Resource[T
 		}
 	}
 	proposal := change.approval != nil && change.approval.definition.appliedByReviewer
-	change.confirmation = taskConfirmation{Action: name, Target: title + " #" + key, Input: encoded, Proposal: proposal,
-		Version: fingerprint([]any{t.Owner, t.Origin, t.Task.Directory, action.handler, key, snapshot, raw, change.identifier, change.approval != nil})}
+	change.confirmation = taskConfirmation{
+		Action: name, Target: title + " #" + key, Input: encoded, Proposal: proposal,
+		Version: fingerprint([]any{t.Owner, t.Origin, t.Task.Directory, action.handler, key, snapshot, raw, change.identifier, change.approval != nil}),
+	}
 	if previous := t.Task.Confirmation; previous != nil && !reflect.DeepEqual(*previous, change.confirmation) {
 		return nil, ErrStaleRecord
 	}

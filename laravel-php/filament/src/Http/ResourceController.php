@@ -46,13 +46,14 @@ class ResourceController
             if ($key !== null) {
                 $record = $resource->findForApi($api, self::recordKey($resource, $key)) ?? abort(404);
 
-                return response()->json(['data' => self::record($record, $slug, $fields)]);
+                return response()->json(['data' => self::record($record, $slug, $fields, $resource->getParentPivotValues([$record->key])[$record->key] ?? [])]);
             }
 
             [$page, $summaries] = $resource->paginateForApi($api, $list, ...$selection);
+            $pivot = $resource->getParentPivotValues(array_map(static fn (Record $record): int | string => $record->key, $page->items()));
 
             return response()->json([
-                'data' => array_map(static fn (Record $record): array => self::record($record, $slug, $fields), $page->items()),
+                'data' => array_map(static fn (Record $record): array => self::record($record, $slug, $fields, $pivot[$record->key] ?? []), $page->items()),
                 'meta' => [...ListSelection::pagination($page), ...($summaries === [] ? [] : ['summaries' => $summaries])],
             ]);
         } catch (InvalidSelection $exception) {
@@ -110,14 +111,16 @@ class ResourceController
 
     /**
      * @param  array<string, true> | null  $fields
-     * @return array{type: string, id: string, attributes: object, meta?: array{readIdentifier?: string, group?: array{id: string, key: ?string, title: string, description?: string}}}
+     * @param  array<string, mixed>  $pivot  The values the caller may view on the record's link to its parent, which sparse fieldsets don't affect.
+     * @return array{type: string, id: string, attributes: object, meta?: array{readIdentifier?: string, group?: array{id: string, key: ?string, title: string, description?: string}, pivot?: array<string, mixed>}}
      */
-    public static function record(Record $record, string $slug, ?array $fields = null): array
+    public static function record(Record $record, string $slug, ?array $fields = null, array $pivot = []): array
     {
         $attributes = $fields === null ? $record->attributes : array_intersect_key($record->attributes, $fields);
         $meta = [
             ...($record->readIdentifier === null ? [] : ['readIdentifier' => $record->readIdentifier]),
             ...($record->group === null ? [] : ['group' => $record->group]),
+            ...($pivot === [] ? [] : ['pivot' => $pivot]),
         ];
 
         return [

@@ -1,3 +1,4 @@
+use laravel::db::Json;
 use laravel::model::{BelongsTo, BelongsToMany, HasMany, HasOne, model};
 use laravel::time::Timestamp;
 
@@ -11,6 +12,7 @@ pub struct Project {
     pub name: String,
     #[default]
     pub follow_up: String,
+    pub labels: Option<Json<Vec<String>>>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 

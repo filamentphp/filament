@@ -2,6 +2,7 @@
 
 namespace Filament\Actions\Imports;
 
+use Filament\Actions\ParentRelationship;
 use Filament\Auth\ModelAuthorization;
 use Filament\Context;
 use Filament\Forms\FormState;
@@ -17,6 +18,8 @@ use Filament\Subject\SubjectScope;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -35,6 +38,9 @@ abstract class Importer
 
     /** @var array<string, string> */
     private array $mappedData = [];
+
+    /** @var HasMany<Model, Model> | BelongsToMany<Model, Model> | null */
+    private HasMany | BelongsToMany | null $parentRelationship = null;
 
     /** @var array<string, mixed> */
     protected array $data = [];
@@ -162,7 +168,8 @@ abstract class Importer
     {
         $this->record = null;
         $this->originalData = $originalData ?? $data;
-        $this->mappedData = $this->data = $data;
+        $this->mappedData = $data;
+        $this->data = $data;
         $context = $context->at(new FormState($data));
         $columns = $this->resolveColumns($context, $resource);
 
@@ -299,8 +306,18 @@ abstract class Importer
             }
         }
 
+        $parentRecord = $this->resource?->getParentRecord();
+        $parentRelationship = $parentRecord === null ? null : $this->resource->resolveParentRegistration()?->getRelationship($parentRecord);
+        // A new row joins the verified parent through its relationship, whatever parent its columns name.
+        $this->parentRelationship = $exists ? null : $parentRelationship;
+
         $this->saveRecord();
         $additionalOwnership?->check($record);
+
+        // A row that moved out of the parent, or was saved elsewhere by a custom `saveRecord()`, is refused.
+        if ($parentRelationship !== null) {
+            ParentRelationship::requireMember($this->context, $parentRelationship, $record, lock: false);
+        }
     }
 
     /** @return Builder<Model> */
@@ -382,7 +399,8 @@ abstract class Importer
 
     public function saveRecord(): void
     {
-        if (! $this->record?->save()) {
+        // A new row on a nested page is saved through the parent relationship, which links it to the parent.
+        if (($this->record === null) || ! ($this->parentRelationship?->save($this->record) ?? $this->record->save())) {
             throw new SaveRejectedException('The model rejected the import.');
         }
 

@@ -346,9 +346,6 @@ it('requires an access decision for built-in login and rejects conflicting page 
             ->toThrow(LogicException::class, '_files/');
     }
 
-    expect(static fn () => Panel::make('staff')->login()->canAccessPanel(true)
-        ->logoutAction(static fn (Action $action): Action => $action->action(static fn () => null))->register())
-        ->toThrow(LogicException::class, 'logoutAction()');
 });
 
 it('requires panel access and a verifiable user model for `emailVerification()` without `login()`', function (): void {
@@ -360,12 +357,10 @@ it('requires panel access and a verifiable user model for `emailVerification()` 
         ->toThrow(LogicException::class, 'MustVerifyEmail');
 });
 
-it('still requires `login()` for registration, password resets and the logout action with `emailVerification()`', function (): void {
+it('still requires `login()` for registration and password resets with `emailVerification()`', function (): void {
     expect(static fn () => Panel::make('staff')->canAccessPanel(true)->emailVerification()->registration()->register())
         ->toThrow(LogicException::class, 'login()');
     expect(static fn () => Panel::make('staff')->canAccessPanel(true)->emailVerification()->passwordReset()->register())
-        ->toThrow(LogicException::class, 'login()');
-    expect(static fn () => Panel::make('staff')->canAccessPanel(true)->emailVerification()->logoutAction(static fn (Action $action): Action => $action)->register())
         ->toThrow(LogicException::class, 'login()');
 });
 

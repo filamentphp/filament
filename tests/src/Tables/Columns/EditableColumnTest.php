@@ -11,14 +11,21 @@ use Filament\Tables\Columns\Column;
 use Filament\Tables\Columns\Summarizers\Sum;
 use Filament\Tables\Columns\TextInputColumn;
 use Filament\Tables\Table;
+use Filament\Tests\Fixtures\Livewire\TicketDepartmentsReorderableTable;
+use Filament\Tests\Fixtures\Models\Department;
+use Filament\Tests\Fixtures\Models\DepartmentTicket;
 use Filament\Tests\Fixtures\Models\Post;
+use Filament\Tests\Fixtures\Models\Ticket;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\Fixtures\Pages\ColumnsBrowserTest;
 use Filament\Tests\Tables\TestCase;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Livewire\Component;
 
@@ -162,6 +169,99 @@ it('encodes the record key and column name in `getTableCellPartialName()` withou
         ->and($getPartialName("a'b", 'title'))->not->toBe($getPartialName('ab', 'title'))
         ->and($getPartialName('1.column.a', 'b'))->not->toBe($getPartialName('1', 'a.column.b'))
         ->and($getPartialName('"<a\\b>`', 'author.name'))->toMatch('/^[\w.%~-]+$/');
+});
+
+describe('pivot attributes', function (): void {
+    beforeEach(function (): void {
+        $this->ticket = Ticket::factory()->create();
+        $this->department = Department::factory()->create(['created_at' => '2026-01-01 00:00:00']);
+        $this->ticket->departments()->attach($this->department, ['quantity' => 3, 'created_at' => '2026-02-02 00:00:00']);
+        $this->otherDepartment = Department::factory()->create();
+        $this->ticket->departments()->attach($this->otherDepartment, ['quantity' => 5]);
+    });
+
+    it('displays the pivot attribute that it saves when the related table has a column with the same name', function (string $columnName, bool $hasPivotModel, bool $hasDuplicates): void {
+        $recordKey = $hasDuplicates
+            ? DB::table('department_ticket')->where('department_id', $this->department->getKey())->value('id')
+            : $this->department->getKey();
+
+        $component = livewire(TestTableWithEditablePivotColumn::class, [
+            'ticketKey' => $this->ticket->getKey(),
+            'columnName' => $columnName,
+            'hasPivotModel' => $hasPivotModel,
+            'duplicates' => $hasDuplicates,
+        ])
+            ->assertTableColumnStateSet($columnName, Carbon::parse('2026-02-02'), $recordKey)
+            ->call('updateTableColumnState', $columnName, (string) $recordKey, '2026-03-03 00:00:00')
+            ->assertReturned('2026-03-03 00:00:00')
+            ->assertTableColumnStateSet($columnName, Carbon::parse('2026-03-03'), $recordKey);
+
+        expect($component->effects['html'])->toContain('2026-03-03 00:00:00')
+            ->and((string) $this->department->fresh()->created_at)->toBe('2026-01-01 00:00:00')
+            ->and((string) $this->ticket->departments()->find($this->department)->pivot->created_at)->toBe('2026-03-03 00:00:00');
+    })->with([
+        'column name' => 'created_at',
+        'column name with the pivot accessor' => 'attachment.created_at',
+    ])->with([
+        'default pivot' => false,
+        'pivot model' => true,
+    ])->with([
+        'unique records' => false,
+        'duplicate records' => true,
+    ]);
+
+    it('saves a pivot attribute when the column name contains the pivot accessor', function (bool $hasPivotModel): void {
+        livewire(TestTableWithEditablePivotColumn::class, [
+            'ticketKey' => $this->ticket->getKey(),
+            'columnName' => 'attachment.quantity',
+            'hasPivotModel' => $hasPivotModel,
+        ])
+            ->assertTableColumnStateSet('attachment.quantity', 3, $this->department)
+            ->call('updateTableColumnState', 'attachment.quantity', (string) $this->department->getKey(), 9)
+            ->assertReturned(9)
+            ->assertTableColumnStateSet('attachment.quantity', 9, $this->department);
+
+        expect(DB::table('department_ticket')->orderBy('id')->pluck('quantity')->map(static fn ($quantity): int => (int) $quantity)->all())->toBe([9, 5]);
+    })->with([
+        'default pivot' => false,
+        'pivot model' => true,
+    ]);
+
+    it('displays the attribute of the related record when `updateStateUsing()` saves it instead of the pivot attribute', function (): void {
+        livewire(TestTableWithEditablePivotColumn::class, [
+            'ticketKey' => $this->ticket->getKey(),
+            'columnName' => 'created_at',
+            'savesRelatedRecord' => true,
+        ])
+            ->assertTableColumnStateSet('created_at', Carbon::parse('2026-01-01'), $this->department)
+            ->call('updateTableColumnState', 'created_at', (string) $this->department->getKey(), '2026-03-03 00:00:00')
+            ->assertTableColumnStateSet('created_at', Carbon::parse('2026-03-03'), $this->department);
+    });
+
+    it('uses the casts of the record when only the pivot table has the column', function (): void {
+        livewire(TestTableWithEditablePivotColumn::class, [
+            'ticketKey' => $this->ticket->getKey(),
+            'columnName' => 'quantity',
+            'recordCasts' => ['quantity' => 'decimal:2'],
+        ])->assertSeeHtml('3.00');
+    });
+
+    it('displays the attribute of the record when the query does not select it for the pivot', function (): void {
+        livewire(TestTableWithEditablePivotColumn::class, [
+            'ticketKey' => $this->ticket->getKey(),
+            'columnName' => 'quantity',
+            'selectedColumns' => ['departments.*', 'department_ticket.quantity'],
+        ])->assertTableColumnStateSet('quantity', 3, $this->department);
+    });
+
+    it('displays and saves an attribute of the related record that is not a pivot attribute', function (): void {
+        livewire(TestTableWithEditablePivotColumn::class, ['ticketKey' => $this->ticket->getKey(), 'columnName' => 'name'])
+            ->assertTableColumnStateSet('name', $this->department->name, $this->department)
+            ->call('updateTableColumnState', 'name', (string) $this->department->getKey(), 'Renamed')
+            ->assertTableColumnStateSet('name', 'Renamed', $this->department);
+
+        expect($this->department->fresh()->name)->toBe('Renamed');
+    });
 });
 
 describe('authorization', function (): void {
@@ -611,5 +711,45 @@ class TestTableWithAuthorizedEditableColumns extends Component implements HasAct
     public function render(): View
     {
         return view('livewire.table');
+    }
+}
+
+class TestTableWithEditablePivotColumn extends TicketDepartmentsReorderableTable
+{
+    public string $columnName;
+
+    public bool $hasPivotModel = false;
+
+    public bool $savesRelatedRecord = false;
+
+    /**
+     * @var array<string, string>
+     */
+    public array $recordCasts = [];
+
+    /**
+     * @var array<string>
+     */
+    public array $selectedColumns = [];
+
+    public function table(Table $table): Table
+    {
+        return parent::table($table)
+            ->relationship(function (): BelongsToMany {
+                $relationship = Ticket::findOrFail($this->ticketKey)
+                    ->belongsToMany(Department::class)
+                    ->withPivot(['id', 'quantity'])
+                    ->withTimestamps()
+                    ->as('attachment');
+
+                return $this->hasPivotModel ? $relationship->using(DepartmentTicket::class) : $relationship;
+            })
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query
+                ->withCasts($this->recordCasts)
+                ->when($this->selectedColumns, fn (Builder $query): Builder => $query->select($this->selectedColumns)))
+            ->columns([
+                TextInputColumn::make($this->columnName)
+                    ->updateStateUsing($this->savesRelatedRecord ? static fn (Department $record, mixed $state) => $record->forceFill(['created_at' => $state])->save() : null),
+            ]);
     }
 }

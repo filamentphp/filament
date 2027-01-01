@@ -223,7 +223,7 @@ fn validate(&self) -> Result<(), Vec<String>> {
 
 ## Linking existing records
 
-Assign a [relationship select's](select#integrating-with-a-model-relationship) `association()` to your `FieldBase` to reuse its loading and saving rules. Map the typed foreign key on the custom field itself, even when the state path differs:
+Assign the `association()` of a [relationship select](select#integrating-with-a-model-relationship) or a [relationship checkbox list](checkbox-list#integrating-with-a-model-relationship) to your `FieldBase` to reuse its options, authorization, loading and saving rules. Map the typed foreign key on the custom field itself, even when the state path differs:
 
 ```rust
 use crate::models::{Post, User};

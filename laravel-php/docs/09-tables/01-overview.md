@@ -47,7 +47,7 @@ class ProjectResource extends Resource
 
 This example lets every caller read all projects. [Restrict the resource](../resources/overview#restricting-records) to the records the caller may see.
 
-Use a [checkbox column](checkbox-column) to let users change a boolean value directly in the table.
+Use a [text column](text-column) to format values, and a [checkbox column](checkbox-column) to let users change a boolean value directly in the table.
 
 You may [group rows](grouping) by a shared value, such as a status, customer or date.
 
@@ -714,32 +714,16 @@ Use `emptyState(null)` to remove a customization and restore the resource or tab
 
 ## Formatting a column
 
-Use `badge()` to display each value as a badge. Use `color()` and `icon()` to style the text with or without a badge:
-
-```php
-use Filament\Heroicon;
-use Filament\Tables\Columns\TextColumn;
-
-TextColumn::make('carrier')
-    ->badge()
-    ->color('info')
-    ->icon(Heroicon::Truck);
-```
-
-<DynamicSetting language="php" methods="badge() color() icon()" expressions="server" />
-
-For a list, `badge()` receives the whole list as `$state`, while `color()`, `icon()` and `formatStateUsing()` receive each item. An [enum](../resources/enums#displaying-enum-values) supplies its own label, color and icon unless you override them. Use `color(false)` or `icon(false)` to hide the enum's color or icon.
-
-By default, `TextColumn` displays `DateTimeInterface` values, including Carbon dates, in the `Y-m-d H:i:s` format. A `formatStateUsing()` callback receives the original date object.
-
-`formatStateUsing()` changes the displayed value without changing the underlying attribute, filters or sort order:
+A [text column](text-column) formats dates, numbers and money, shows badges, icons, descriptions and placeholders, limits long text and lets users copy values:
 
 ```php
 use Filament\Tables\Columns\TextColumn;
 
-TextColumn::make('status')
-    ->formatStateUsing(static fn (string $state): string => ucfirst($state));
+TextColumn::make('price')
+    ->money('EUR', divideBy: 100);
 ```
+
+Formatting changes only what the cell displays. Sorting, searching and filtering still use the stored value.
 
 ## Calculating column state
 
@@ -790,6 +774,79 @@ ProjectResource::make()
 Use `recordUrl(null)` on a page's table to disable a link inherited from the resource.
 
 You may also [add actions to each row](actions) or [open an action when a row is clicked](actions#opening-an-action-when-a-row-is-clicked).
+
+## Making cells clickable
+
+When a cell is clicked, you may open a URL or run an action for its record. A cell's URL or action replaces the row's for that cell only.
+
+### Opening a URL from a cell
+
+To open a URL, use the `url()` method. Filament resolves the URL again when the user clicks the cell, after checking that the record is still in the table and the column is still shown. Return `null` to leave a record's cell without a link:
+
+```php
+use App\Filament\Resources\Projects\ProjectResource;
+use Filament\Resources\Record;
+use Filament\Tables\Columns\TextColumn;
+
+TextColumn::make('project.name')
+    ->requires(['project_id'])
+    ->url(static fn (Record $record): ?string => isset($record->attributes['project_id'])
+        ? ProjectResource::make()->getUrl('edit', ['record' => $record->attributes['project_id']])
+        : null);
+```
+
+Authorize the destination independently. Filament only opens relative and HTTP(S) URLs, but validate destinations that come from user input.
+
+<DynamicSetting language="php" methods="url() openUrlInNewTab()" expressions="none" />
+
+You may also open the URL in a new tab:
+
+```php
+use Filament\Resources\Record;
+use Filament\Tables\Columns\TextColumn;
+
+TextColumn::make('website')
+    ->url(static fn (Record $record): ?string => $record->attributes['website'])
+    ->openUrlInNewTab();
+```
+
+### Running an action from a cell
+
+To run an [action](../actions/overview) when a cell is clicked, pass it to the `action()` method. It runs for the cell's record, with the same authorization and modals as [record actions](actions). A `url()` takes precedence:
+
+```php
+use App\Models\Project;
+use Filament\Actions\Action;
+use Filament\Forms\Components\Select;
+use Filament\Tables\Columns\TextColumn;
+
+TextColumn::make('status')
+    ->action(Action::make('changeStatus')
+        ->fillForm(static fn (Project $record): array => ['status' => $record->status])
+        ->schema([Select::make('status')->options(['open' => 'Open', 'closed' => 'Closed'])->required()])
+        ->action(static function (Project $record, array $data): void {
+            $record->status = $data['status'];
+            $record->save();
+        })
+        ->successNotificationTitle('Status updated'));
+```
+
+Give each cell action a name that differs from the table's other actions.
+
+### Preventing cells from being clicked
+
+You may prevent a cell from being clicked by using the `disabledClick()` method. The cell then opens neither its own URL or action nor the row's:
+
+```php
+use Filament\Tables\Columns\TextColumn;
+
+TextColumn::make('notes')
+    ->disabledClick();
+```
+
+<DynamicSetting language="php" methods="disabledClick()" expressions="none" />
+
+Editable columns, such as the [checkbox column](checkbox-column), keep their own click and don't accept `url()`, `action()` or `disabledClick()`.
 
 ## Displaying records from a query
 

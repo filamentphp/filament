@@ -11,8 +11,8 @@ return [
     'parent_form_required' => 'This action requires a parent form.',
     'partial_success' => 'Only part of the action completed. Check the result before continuing.',
     'refresh_changed' => 'The form to refresh changed.',
-    'refresh_failed' => 'The action succeeded, but the form couldn\'t refresh. Reload the page to see the changes.',
+    'refresh_failed' => "The action succeeded, but the form couldn't refresh. Reload the page to see the changes.",
     'refresh_unavailable' => 'The form to refresh is not mounted.',
     'surface_required' => 'This button must be inside a surface.',
-    'unknown' => 'We couldn\'t confirm what happened. Check the result before making more changes.',
+    'unknown' => "We couldn't confirm what happened. Check the result before making more changes.",
 ];

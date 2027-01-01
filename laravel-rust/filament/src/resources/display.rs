@@ -24,7 +24,7 @@ use crate::persistence::model::{ColumnBinding, RelationshipSubject};
 use crate::props::Prop;
 use crate::schemas::Inner;
 use crate::subject::Instance;
-use crate::tables::{Cell, ResolveAccess, Table};
+use crate::tables::{Cell, ResolveAccess, Table, TablePivot};
 use crate::tree::{Tree, lock};
 use crate::{Context, Subject};
 
@@ -500,6 +500,37 @@ impl<M: Model + Serialize> Relationships<M> {
     }
 }
 
+impl<M> Relationship<M> {
+    /// The links of a many-to-many table's rows to their owner, for sorting and searching only.
+    fn pivot(pivot: Arc<TablePivot>) -> Self {
+        let fields = Arc::clone(&pivot);
+        Self {
+            queryable: true,
+            holds_one: true,
+            load: Box::new(|_, parents, _, _| {
+                let values = vec![Value::Null; parents.len()];
+                Box::pin(async move {
+                    Ok(Loaded {
+                        values,
+                        calculations: Vec::new(),
+                    })
+                })
+            }),
+            field_query: Box::new(move |_, field| {
+                let value = pivot.value(field);
+                Ok(RelatedQuery {
+                    order: value.clone(),
+                    matches: Box::new(move |word| value.clone().contains(word)),
+                })
+            }),
+            validate: |_| Ok(()),
+            has_field: Box::new(move |field| fields.names.contains(field)),
+            fields: BTreeSet::new,
+            project_item: Box::new(|_, _| Ok(Value::Null)),
+        }
+    }
+}
+
 impl<M> Relationships<M> {
     pub(super) fn allows_group(&self, path: &str) -> bool {
         self.for_path(path)
@@ -925,7 +956,8 @@ impl<'a, M: Model + Serialize> DisplayPlan<'a, M> {
             }
             if cell.related() {
                 plan.related_columns.insert(cell.name.name);
-                if let Some(case) = column.attribute_case() {
+                // The owner decides access to a pivot column once for the whole table.
+                if let Some(case) = column.attribute_case().filter(|case| !case.pivot) {
                     plan.column_cases.insert(cell.name.name, case);
                 }
                 if layers.allows(cell.name.name, true) {
@@ -943,11 +975,13 @@ impl<'a, M: Model + Serialize> DisplayPlan<'a, M> {
                 plan.searchable.insert(field.name.to_owned());
             }
         }
-        let allowed: BTreeSet<_> = plan
+        let pivot_names = table.take_pivot_columns(&mut requested);
+        let mut allowed: BTreeSet<_> = plan
             .readable(registered, access, requested, &aggregates)?
             .into_iter()
             .map(|field| field.name)
             .collect();
+        allowed.extend(pivot_names);
         plan.visible.retain(|name| allowed.contains(name));
         plan.searchable
             .retain(|name| allowed.contains(name.as_str()));
@@ -955,6 +989,11 @@ impl<'a, M: Model + Serialize> DisplayPlan<'a, M> {
             Some(source) => source.resource.allowed_relationships(access),
             None => table.query_relationships(access)?,
         };
+        if let Some(pivot) = table.relationship_pivot() {
+            plan.relationships
+                .0
+                .insert("pivot", Relationship::pivot(Arc::clone(pivot)));
+        }
         for name in allowed {
             let aggregate = aggregates.get(name).copied();
             let (relationship, field) = if let Some(aggregate) = aggregate {
@@ -1182,7 +1221,8 @@ impl<'a, M: Model + Serialize> DisplayPlan<'a, M> {
             let cell = cells[index];
             needs_bound |= cell.needs_bound_attributes();
             needed.insert(cell.name.name);
-            if cell.related() && layers.allows(cell.name.name, true) {
+            // The table reads pivot values from each row's link after reading the page.
+            if cell.related() && !cell.is_pivot() && layers.allows(cell.name.name, true) {
                 requested.insert(cell.name.name, cell.name);
             }
             if let Some(requirements) = &cell.requirements {

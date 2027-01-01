@@ -3,10 +3,9 @@
 namespace Filament\Resources\Concerns;
 
 use Closure;
+use Filament\AttributeInput;
 use Filament\Context;
 use Filament\Contracts\HasAttribute;
-use Filament\Forms\Components\Hidden;
-use Filament\Forms\Components\Select;
 use Filament\Http\JsonApi;
 use Filament\Localization;
 use Filament\Models\TenantOwnership;
@@ -19,9 +18,6 @@ use Filament\Tables\Columns\Summarizers\Summarizer;
 use Filament\Tables\Enums\PaginationMode;
 use Filament\Tables\Grouping\Group;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\Validator;
-use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use LogicException;
 
@@ -142,44 +138,7 @@ trait HasApi
             throw ValidationException::withMessages($errors + array_fill_keys(array_keys($unexpected), Localization::get('filament-actions::action.validation.unexpected_input')));
         }
 
-        $rules = [];
-
-        foreach ($writable as $name => $case) {
-            $rules[$name] = $case === null ? ['nullable'] : Hidden::fromAttribute($case)->getRules($context);
-            $attribute = $case?->getAttribute();
-            $type = $model === null ? null : $attribute?->getType($model);
-            $rule = match ($type) {
-                'int' => 'integer:strict',
-                'bool' => 'boolean:strict',
-                'float' => 'numeric:strict',
-                'string' => 'string',
-                'array', 'object', Collection::class => 'array',
-                default => null,
-            };
-
-            if ($rule !== null) {
-                $rules[$name][] = $rule;
-            } elseif (is_array($input[$name] ?? null) && ! $model?->hasCast($name, ['array', 'json', 'object', 'collection'])) {
-                $rules[$name][] = 'string';
-            }
-
-            // Laravel skips non-implicit rules on blank strings. JSON keeps them distinct from `null`.
-            $blank = is_string($input[$name] ?? null) && blank($input[$name]);
-
-            if ($blank && $rule !== null && $rule !== 'string') {
-                $rules[$name][] = 'filled';
-            }
-
-            if (isset($input[$name]) && $case !== null && $attribute?->getOptions($model) !== null) {
-                $select = Select::fromAttribute($case);
-                $options = $select->getEnabledLabels(Select::flattenOptions($select->getOptions($context)));
-                $rules[$name][] = $blank && ! array_key_exists($input[$name], $options) ? 'filled' : Rule::in(array_keys($options));
-            }
-        }
-
-        $validated = Validator::make($input, $rules)->validate();
-
-        return array_intersect_key($input, $validated);
+        return AttributeInput::validate($context, $model, $writable, $input);
     }
 
     /**
@@ -206,7 +165,8 @@ trait HasApi
     {
         $subject = $record instanceof Record ? $record->attributes : $record;
         $model = $record instanceof Model ? $record : ($this->getSource() === null ? app($this->getModel()) : null);
-        $ownership = $resourceOwnership = null;
+        $ownership = null;
+        $resourceOwnership = null;
 
         if ($model !== null) {
             $panel = Panel::fromRequest($context->request);

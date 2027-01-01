@@ -14,7 +14,6 @@ import {
     PopoverTrigger,
 } from '@ui-sdk/react/popover'
 import {
-    Fragment,
     type ReactNode,
     type Ref,
     type RefObject,
@@ -40,7 +39,10 @@ import type {
     SelectFieldProps,
     TableFiltersProps,
     TableProps,
+    TextColumnItem,
     TextColumnProps,
+    TextContent,
+    TextEntryItem,
 } from '../core/contract'
 import { sameValue } from '../core/expression'
 import { ownValue } from '../core/object'
@@ -63,7 +65,6 @@ import {
 } from './call-method'
 import { CheckboxMark } from './checkbox'
 import { ColumnManager, columnState, type ColumnState } from './column-manager'
-import { useComponentColor } from './colors'
 import { useComponentMethod } from './component-methods'
 import { CellContext, useEditableRow } from './editable-column'
 import { EmptyState } from './empty-state'
@@ -83,9 +84,10 @@ import { LocalFields } from './local-fields'
 import { isMethodResponse, MethodError } from './method-error'
 import { Modal, modalFieldSelector } from './modal'
 import { OptionLabel } from './option-label'
+import { getPageState, setPageState } from './page-state'
 import { Pagination } from './pagination'
 import { denied } from './realtime'
-import { useInlineContent } from './rich-content'
+import { sanitizeRichContent, useInlineContent } from './rich-content'
 import { countRules, type Rule } from './rule-builder'
 import {
     RefuseRefreshContext,
@@ -111,56 +113,146 @@ import {
 } from './table-reordering'
 import { type KeyedSummary, SummaryRow, SummaryTable } from './table-summary'
 import { ListTabs } from './tabs'
-import { textColors } from './text'
+import { localizeNumber, TextValues } from './text-values'
 import { withTooltip } from './tooltip'
 import { useTranslations, type Translate, withDetails } from './translations'
 
+/** Displays a cell's value, or list of values, with the text entry's formatting. */
 export function TextColumn({
-    state,
     items,
-    badge,
-    color,
-    icon,
+    placeholder,
+    wrap = false,
+    descriptionAbove,
+    descriptionBelow,
+    ...props
 }: TextColumnProps) {
-    const reference = useComponentColor(badge ? null : color, textColors)
+    const cell = useContext(CellContext)
+    const values = (items ?? [props]).flatMap((item) => {
+        const value = textColumnItem(item)
 
-    if (items) {
-        return (
-            <span
-                className={
-                    badge ? 'fi-ta-text fi-ta-text-has-badges' : 'fi-ta-text'
-                }
-            >
-                {items
-                    .filter(({ state }) => state !== null && state !== '')
-                    .map((item, index) => (
-                        <Fragment key={index}>
-                            {!badge && index > 0 && ', '}
-                            <TextColumn {...item} badge={badge} />
-                        </Fragment>
-                    ))}
-            </span>
-        )
+        return value ? [value] : []
+    })
+    const content = (
+        <TextValues
+            {...props}
+            hook="ta"
+            items={values}
+            wrap={wrap}
+            phrasing={cell?.target}
+            onActivate={cell?.activateRow}
+            empty={
+                placeholder?.trim() ? (
+                    <span className="fi-ta-placeholder">{placeholder}</span>
+                ) : null
+            }
+        />
+    )
+
+    if (descriptionAbove === undefined && descriptionBelow === undefined) {
+        return content
     }
 
-    if (state === null || state === '') return null
-
-    const content = (
+    return (
         <>
-            {icon && <Icon name={icon} className="fi-icon-before" size="sm" />}
-            <span dir="auto">{String(state)}</span>
+            {descriptionAbove !== undefined && (
+                <TextColumnDescription
+                    description={descriptionAbove}
+                    position="above"
+                />
+            )}
+            {content}
+            {descriptionBelow !== undefined && (
+                <TextColumnDescription
+                    description={descriptionBelow}
+                    position="below"
+                />
+            )}
         </>
     )
+}
 
-    return (
-        <span ref={reference} className="fi-ta-text fi-ta-text-item">
-            {badge ? (
-                <Badge color={color ?? 'primary'}>{content}</Badge>
-            ) : (
-                content
-            )}
+function TextColumnDescription({
+    description,
+    position,
+}: {
+    description: TextContent
+    position: 'above' | 'below'
+}) {
+    const className = `fi-ta-text-description fi-ta-text-description-${position}`
+    const html =
+        typeof description === 'string'
+            ? null
+            : sanitizeRichContent(description.html, {
+                  links: false,
+                  applicationHtml: true,
+              }).html
+
+    return html === null ? (
+        <span className={className} dir="auto">
+            {typeof description === 'string' ? description : description.plain}
         </span>
+    ) : (
+        <span
+            className={className}
+            dir="auto"
+            dangerouslySetInnerHTML={{ __html: html }}
+        />
     )
+}
+
+function textColumnItem({
+    state,
+    prefix,
+    suffix,
+    numberLocale,
+    currency,
+    copyableState,
+    color,
+    icon,
+    iconColor,
+    tooltip,
+}: TextColumnItem): TextEntryItem | null {
+    if (state === null || state === '') return null
+
+    return {
+        prefix: prefix ?? null,
+        text: typeof state === 'object' ? state : String(state),
+        numberLocale,
+        currency,
+        suffix: suffix ?? null,
+        copyableState: copyableState ?? null,
+        color: color ?? null,
+        icon: icon ?? null,
+        iconColor: iconColor ?? null,
+        url: null,
+        tooltip: tooltip ?? null,
+    }
+}
+
+/** A text cell's plain text, without its decorations, for naming its row. */
+function textColumnLabel({ items, html, ...props }: TextColumnProps) {
+    // Markup would need sanitizing first, so the next column names the row instead.
+    if (html) return ''
+
+    return (items ?? [props])
+        .flatMap((item) => {
+            const value = textColumnItem(item)
+            if (!value) return []
+            const text =
+                typeof value.text === 'string'
+                    ? value.numberLocale
+                        ? localizeNumber(
+                              value.text,
+                              value.numberLocale,
+                              value.currency,
+                          )
+                        : value.text
+                    : value.text.plain
+
+            return [[value.prefix, text, value.suffix].join('')]
+        })
+        .join(', ')
+        .trim()
 }
 
 type Filters = Record<string, FormValue>
@@ -256,6 +348,7 @@ function bulkFeedback(response: MethodResponse, t: Translate): MethodResponse {
               : 'failure',
         message:
             response.message ??
+            result.message ??
             (statuses.includes('unknown')
                 ? t('filament-tables::table.bulk_actions.feedback.unknown')
                 : t('filament-tables::table.bulk_actions.feedback.incomplete', {
@@ -1463,7 +1556,8 @@ function TableRow({
     loading: boolean
     before: boolean
     showActions: boolean
-    open: () => void
+    /** Opens the row's URL, or a cell's when given its column name. */
+    open: (column?: string, newTab?: boolean) => void
     beginSave: () => () => void
     replace: (
         row: TableProps['records'][number] | null,
@@ -1574,6 +1668,11 @@ function TableRow({
         cells[first].type !== 'checkbox-column'
             ? `${id}-cell`
             : undefined
+    const activateRow = clickable
+        ? (element: HTMLElement) =>
+              hasRecordUrl ? open() : trigger.current?.(element)
+        : undefined
+
     const link = clickable && (
         <ButtonRoot
             className="fi-ta-col"
@@ -1582,9 +1681,7 @@ function TableRow({
                 .join(' ')}
             disabled={loading}
             focusableWhenDisabled
-            onClick={(event) =>
-                hasRecordUrl ? open() : trigger.current?.(event.currentTarget)
-            }
+            onClick={(event) => activateRow?.(event.currentTarget)}
         >
             <span id={`${id}-open`} className="fi-sr-only">
                 {label}:
@@ -1599,6 +1696,81 @@ function TableRow({
         const { name, label: heading } = table.columns[index]
         const cell = cells[index]
         if (layout.isList && !isVisible(cell)) return null
+        const listed = reordering ? undefined : record.cellTargets?.[name]
+        // An action hidden for this record leaves the cell to the row.
+        const target =
+            listed && 'action' in listed && !isVisible(listed.action)
+                ? undefined
+                : listed
+        const action = target && 'action' in target ? target.action : undefined
+        const url = target && 'url' in target ? target : undefined
+        const content = (
+            <CellContext
+                value={{
+                    name,
+                    save,
+                    edit,
+                    busy: busy || loading,
+                    label: t('filament-tables::table.columns.editable.label', {
+                        column: heading || name,
+                        record: labelSuffix,
+                    }),
+                    target: !!(url || action),
+                    activateRow: target ? undefined : activateRow,
+                }}
+            >
+                <Schema schema={[cell]} unwrapped />
+            </CellContext>
+        )
+        // One button per cell, raised above the row's, so the two are never nested.
+        const control = url ? (
+            <ButtonRoot
+                className="fi-ta-cell-target"
+                disabled={loading}
+                focusableWhenDisabled
+                onClick={() => open(name, url.openUrlInNewTab)}
+            >
+                {content}
+            </ButtonRoot>
+        ) : action ? (
+            <TableActionScope
+                table={{ component: componentKey, key, ...selection }}
+                refresh={refresh}
+            >
+                <ButtonScope
+                    value={{
+                        componentKey: action.key,
+                        content,
+                        className: 'fi-ta-cell-target',
+                        shortcutsDisabled: !focused,
+                        busy: loading,
+                    }}
+                >
+                    <Schema schema={[action]} unwrapped />
+                </ButtonScope>
+            </TableActionScope>
+        ) : target ? (
+            <span className="fi-ta-cell-target">{content}</span>
+        ) : (
+            content
+        )
+        const text =
+            index === first &&
+            cellId &&
+            cell.type === 'text-column' &&
+            isVisible(cell)
+                ? (componentProps(cell, values) as unknown as TextColumnProps)
+                : null
+        // A text cell with a copy button, list toggle or description names its
+        // row by its plain text alone, without the names of those extras.
+        const rowLabel =
+            text &&
+            (text.copyable ||
+                text.limitList ||
+                text.descriptionAbove ||
+                text.descriptionBelow)
+                ? textColumnLabel(text)
+                : ''
         return (
             <>
                 {layout.isList && heading && (
@@ -1612,25 +1784,14 @@ function TableRow({
                 )}
                 <div
                     className="fi-ta-col"
-                    id={index === first ? cellId : undefined}
+                    id={index === first && !rowLabel ? cellId : undefined}
                 >
-                    <CellContext
-                        value={{
-                            name,
-                            save,
-                            edit,
-                            busy: busy || loading,
-                            label: t(
-                                'filament-tables::table.columns.editable.label',
-                                {
-                                    column: heading || name,
-                                    record: labelSuffix,
-                                },
-                            ),
-                        }}
-                    >
-                        <Schema schema={[cell]} unwrapped />
-                    </CellContext>
+                    {control}
+                    {rowLabel && (
+                        <span id={cellId} hidden>
+                            {rowLabel}
+                        </span>
+                    )}
                 </div>
             </>
         )
@@ -2071,6 +2232,48 @@ export function Table({
     const { grouping, search, columnSearches } = table
     const groupingDirection = groupDirection(table)
     const conditions = JSON.stringify([columnSearches, filters])
+    // The page's other components read the records the table lists, so they follow its accepted query.
+    const pageTablesUrl =
+        picker || embedded || surface || form ? null : methodsUrl
+    const listed = JSON.stringify(
+        listedQuery(table.activeTab, filters, search, columnSearches),
+    )
+    useEffect(() => {
+        // Components rendered with the page start from its initial query.
+        if (pageTablesUrl)
+            publishListedQuery(
+                pageTablesUrl,
+                componentKey,
+                listedQuery(
+                    initial.activeTab,
+                    initial.appliedFilters ?? emptyFilters,
+                    initial.search,
+                    initial.columnSearches,
+                ),
+                false,
+            )
+    }, [pageTablesUrl, componentKey, initial])
+    useEffect(() => {
+        if (pageTablesUrl)
+            publishListedQuery(
+                pageTablesUrl,
+                componentKey,
+                JSON.parse(listed),
+                true,
+            )
+    }, [pageTablesUrl, componentKey, initial, listed])
+    useEffect(
+        () => () => {
+            if (pageTablesUrl)
+                publishListedQuery(
+                    pageTablesUrl,
+                    componentKey,
+                    undefined,
+                    false,
+                )
+        },
+        [pageTablesUrl, componentKey],
+    )
     useLayoutEffect(() => {
         rangeAnchor.current = null
     }, [
@@ -2504,6 +2707,8 @@ export function Table({
         next: Selection,
         {
             key,
+            column,
+            newTab = false,
             reloading = false,
             change,
             activeTab = table.activeTab,
@@ -2511,6 +2716,9 @@ export function Table({
             debounce,
         }: {
             key?: string
+            /** Opens this column's cell URL instead of the row's. */
+            column?: string
+            newTab?: boolean
             reloading?: boolean
             change?: SelectionChange | { columnManager: ColumnState | null }
             activeTab?: string
@@ -2556,6 +2764,10 @@ export function Table({
         }
         const controller = new AbortController()
         request.current = controller
+        // A tab opened after the URL arrives would no longer count as the user's click.
+        const tab =
+            key !== undefined && newTab ? window.open('', '_blank') : null
+        if (tab) tab.opener = null
         automaticRead.current = reloading
         // A refresh must not interrupt a selection change or a server update to the draft.
         const protectRead =
@@ -2583,7 +2795,11 @@ export function Table({
         async function readPage() {
             signal.throwIfAborted()
             if (key !== undefined)
-                return read('openRecord', { ...next, key }, signal)
+                return read(
+                    'openRecord',
+                    { ...next, key, ...(column !== undefined && { column }) },
+                    signal,
+                )
             const readSignal = refreshing.current
                 ? AbortSignal.any([signal, AbortSignal.timeout(15000)])
                 : signal
@@ -2797,10 +3013,12 @@ export function Table({
             } else {
                 if (typeof result !== 'string' || !isSafeUrl(result))
                     throw new Error()
-                window.location.assign(result)
+                if (tab) tab.location.replace(new URL(result, document.baseURI))
+                else window.location.assign(result)
             }
             return true
         } catch (error) {
+            tab?.close()
             if (signal.aborted) return
             if (
                 (reloading || interrupted) &&
@@ -2899,8 +3117,10 @@ export function Table({
     function recordLabel(record: TableProps['records'][number]) {
         for (const cell of record.cells) {
             if (cell.type !== 'text-column' || !isVisible(cell)) continue
-            const { state } = componentProps(cell, values)
-            if (typeof state === 'string' && state.trim()) return state.trim()
+            const label = textColumnLabel(
+                componentProps(cell, values) as unknown as TextColumnProps,
+            )
+            if (label) return label
         }
         return record.key
     }
@@ -3352,7 +3572,13 @@ export function Table({
             selectionCell={selectionCell(record)}
             before={before}
             showActions={showActions}
-            open={() => void requestRecords(selection, { key: record.key })}
+            open={(column, newTab) =>
+                void requestRecords(selection, {
+                    key: record.key,
+                    column,
+                    newTab,
+                })
+            }
             beginSave={() => holdRefresh('save')}
             replace={(row, label, reload) => {
                 const moved =
@@ -4096,4 +4322,41 @@ export function Table({
               deselect: (key) => choose([key], false),
           })
         : content
+}
+
+/** The applied query that `getPageTableQuery()` reads, without the page, sort or drafts. */
+function listedQuery(
+    tab: string | undefined,
+    filters: Record<string, FormValue>,
+    search: string | undefined,
+    columnSearches: Record<string, string> | undefined,
+): Record<string, FormValue> {
+    return {
+        ...(tab !== undefined && { tab }),
+        filters,
+        ...(search && { search }),
+        ...(columnSearches &&
+            Object.keys(columnSearches).length && { columnSearches }),
+    }
+}
+
+function publishListedQuery(
+    methodsUrl: string,
+    componentKey: string,
+    query: Record<string, FormValue> | undefined,
+    notify: boolean,
+) {
+    const { [componentKey]: _previous, ...tables } =
+        (getPageState(methodsUrl)?.pageTables as
+            Record<string, FormValue> | undefined) ?? {}
+    setPageState(
+        methodsUrl,
+        'pageTables',
+        query === undefined
+            ? Object.keys(tables).length
+                ? tables
+                : undefined
+            : { ...tables, [componentKey]: query },
+        { notify },
+    )
 }

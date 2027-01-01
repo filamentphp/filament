@@ -1134,6 +1134,33 @@ describe('cloning', function (): void {
         expect($builder->isCloneable())->toBeTrue();
     });
 
+    it('hides the clone action of an item when its block has reached `maxItems()`', function (): void {
+        Schema::make(Livewire::make())
+            ->statePath('data')
+            ->components([
+                $builder = Builder::make('content')
+                    ->cloneable()
+                    ->blocks([
+                        Builder\Block::make('heading')->schema([TextInput::make('text')])->maxItems(1),
+                        Builder\Block::make('image')->schema([TextInput::make('url')])->maxItems(2),
+                        Builder\Block::make('paragraph')->schema([TextInput::make('text')]),
+                    ]),
+            ])
+            ->fill(['content' => [
+                ['type' => 'heading', 'data' => ['text' => 'Alpha']],
+                ['type' => 'image', 'data' => ['url' => 'beta.png']],
+                ['type' => 'paragraph', 'data' => ['text' => 'Gamma']],
+            ]]);
+
+        [$headingKey, $imageKey, $paragraphKey] = array_keys($builder->getRawState());
+
+        $cloneAction = $builder->getAction('clone');
+
+        expect($cloneAction(['item' => $headingKey])->isVisible())->toBeFalse()
+            ->and($cloneAction(['item' => $imageKey])->isVisible())->toBeTrue()
+            ->and($cloneAction(['item' => $paragraphKey])->isVisible())->toBeTrue();
+    });
+
     it('returns `false` for `isCloneable()` when disabled', function (): void {
         Schema::make(Livewire::make())
             ->statePath('data')
@@ -1756,6 +1783,22 @@ describe('item actions', function (): void {
             'third' => $items['third'],
             'hidden' => $items['hidden'],
         ]);
+    });
+
+    it('does not clone an item when its block has reached `maxItems()`', function (): void {
+        $items = [
+            'limited' => ['type' => 'limited', 'data' => ['foo' => 'Alpha']],
+            'unlimited' => ['type' => 'one', 'data' => ['foo' => 'Beta']],
+        ];
+        $livewire = livewire(BuilderWithItemActions::class)->set('data.group.items', $items);
+
+        $livewire
+            ->assertActionHidden(TestAction::make('clone')->schemaComponent('group.items')->arguments(['item' => 'limited']))
+            ->call('mountAction', 'clone', ['item' => 'limited'], ['schemaComponent' => 'form.group.items']);
+        expect($livewire->get('data.group.items'))->toBe($items);
+
+        $livewire->callAction(TestAction::make('clone')->schemaComponent('group.items')->arguments(['item' => 'unlimited']));
+        expect($livewire->get('data.group.items'))->toHaveCount(3);
     });
 
     it('can access correct block schema state from action directly in builder schema', function (): void {
@@ -2489,6 +2532,9 @@ class BuilderWithItemActions extends Livewire
                 Builder\Block::make('one')->schema([
                     TextInput::make('foo')->default(fn (): string => 'Draft ' . count($this->data['group']['items'] ?? [])),
                 ]),
+                Builder\Block::make('limited')->schema([
+                    TextInput::make('foo'),
+                ])->maxItems(1),
             ])
             ->blockPreviews($this->hasBlockPreviews);
 

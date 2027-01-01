@@ -12,6 +12,7 @@ use Filament\Actions\ApprovalRequest;
 use Filament\Actions\BulkAction;
 use Filament\Actions\RecordAction;
 use Filament\Actions\StaleRecord;
+use Filament\Auth\ModelAuthorization;
 use Filament\Context;
 use Filament\Localization;
 use Filament\Resources\InvalidSelection;
@@ -19,12 +20,15 @@ use Filament\Resources\RecordSelection;
 use Filament\Resources\Resource;
 use Filament\Schemas\Method;
 use Filament\Subject\SubjectScope;
+use Generator;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Auth\Access\Response;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\LazyCollection;
 use Illuminate\Validation\ValidationException;
 use LogicException;
 use ReflectionMethod;
@@ -38,6 +42,9 @@ trait RunsBulkActions
 
     /** @var class-string | null */
     protected ?string $bulkHandler = null;
+
+    /** @var list<string> */
+    protected array $bulkDeniedKeys = [];
 
     /** @param class-string | null $handler */
     public function bulkHandler(?string $handler): static
@@ -67,29 +74,80 @@ trait RunsBulkActions
 
     /**
      * @param  array<array-key, mixed>  $data
+     * @param  (Closure(Model): Response) | null  $authorizeRecord
+     * @param  positive-int | null  $chunkSize
      * @return list<array{key: string, status: string}>
      */
-    protected function runBulkCallback(Context $context, Method $handler, ?Resource $resource, RecordSelection $selection, array $data): array
+    protected function runBulkCallback(Context $context, Method $handler, ?Resource $resource, RecordSelection $selection, array $data, ?Closure $authorizeRecord = null, ?int $chunkSize = null, bool $trashed = false): array
     {
         try {
             $targets = $selection->targets($resource);
-            $records = $selection->selectedModels($resource);
+            $records = $selection->selectedModels($resource, $chunkSize, $trashed);
         } catch (InvalidSelection) {
             abort(409);
         }
 
-        if ($records) {
+        $this->bulkDeniedKeys = [];
+        $passed = [];
+        $finished = false;
+
+        $checked = (function () use ($records, $authorizeRecord, &$finished): Generator {
+            foreach ($records as $key => $record) {
+                if ($authorizeRecord !== null && $authorizeRecord($record)->denied()) {
+                    $this->bulkDeniedKeys[] = (string) $key;
+
+                    continue;
+                }
+
+                yield $key => $record;
+            }
+
+            $finished = true;
+        })();
+
+        if ($chunkSize === null) {
+            $models = iterator_to_array($checked);
+            $passed = array_fill_keys(array_keys($models), true);
+            $collection = $models === [] ? null : reset($models)->newCollection(array_values($models));
+        } else {
+            // Only start a lazy run when the first record passes its checks.
+            $read = false;
+            $collection = $checked->valid() ? LazyCollection::make(static function () use ($checked, &$read, &$passed): Generator {
+                // Each record is checked and reported once, so the records can only be read once.
+                if ($read) {
+                    throw new LogicException('The selected records can only be read once. Call `collect()` on them to read them again.');
+                }
+
+                $read = true;
+
+                for (; $checked->valid(); $checked->next()) {
+                    $passed[$checked->key()] = true;
+
+                    yield $checked->current();
+                }
+            }) : null;
+        }
+
+        if ($collection !== null) {
             $handler->call($context, $context->getArguments(), $this, [
                 'action' => $this,
                 'data' => $data,
                 'parentData' => $context->getParentData(),
-                'records' => reset($records)->newCollection(array_values($records)),
+                'records' => $collection,
             ]);
         }
 
+        $denied = array_fill_keys($this->bulkDeniedKeys, true);
+
         return array_map(static fn (int | string $key): array => [
             'key' => (string) $key,
-            'status' => isset($records[$key]) ? 'completed' : 'rejected',
+            'status' => match (true) {
+                isset($passed[$key]) => 'completed',
+                isset($denied[$key]) => 'rejected',
+                // @phpstan-ignore match.alwaysTrue (A lazy collection the callback stops reading leaves the generator unfinished.)
+                $finished => 'rejected',
+                default => 'unattempted',
+            },
         ], array_keys($targets));
     }
 
@@ -101,24 +159,32 @@ trait RunsBulkActions
     public function runBulk(RecordSelection $selection, mixed $data = [], ?Closure $continueUsing = null, ?array $filters = null, ?ApprovalRequest $approval = null): array
     {
         $this->ensureRegistered?->__invoke(null);
-        $resource = $this->resource ?? throw new LogicException('Bulk actions require a registered resource action.');
+        // A bulk delete, restore or force delete runs its own record action on the table's query.
+        $isOwnRecordAction = $this instanceof RecordAction && $this->ensureRegistered === null;
+        $resource = $this->resource;
 
-        if ($this->requiresTrashedRecord) {
-            throw new LogicException('Restore and force delete require a single record.');
+        if ($resource === null && ! $isOwnRecordAction) {
+            throw new LogicException('Bulk actions require a registered resource action.');
         }
 
-        if ($this->registeredHandler !== $this->handler) {
+        if (! $isOwnRecordAction && $this->registeredHandler !== $this->handler) {
             throw new LogicException('Bulk actions must use the registered record handler.');
         }
 
+        $this->bulkDeniedKeys = [];
+
         if ($this->bulkHandler === null) {
-            $this->ensureRecordHandler();
+            if (! $isOwnRecordAction) {
+                $this->ensureRecordHandler();
+            }
+
             $registered = clone $this;
         } else {
             if ($continueUsing !== null) {
                 throw new LogicException('`continueUsing` requires a per-record handler.');
             }
 
+            $resource ??= throw new LogicException('Bulk actions require a registered resource action.');
             $this->checkBulkLimit($selection, $resource);
             // A placement can't replace the registered action's record authorization.
             $registered = $resource->getAction($this->registeredName ?? throw new LogicException('Register the bulk action first.'));
@@ -160,11 +226,17 @@ trait RunsBulkActions
         $check = static function (Action $action, Model $record, int | string $key) use ($resource, $selection, $data, $rules, $rounds, $snapshot, $approval): void {
             $currentKey = $record->getKey();
 
-            if ((! is_int($currentKey) && ! is_string($currentKey)) || (string) $currentKey !== (string) $key || Resource::isRecordTrashed($record)) {
+            // Restore and force delete only act on deleted records, and every other action only on active ones.
+            if ((! is_int($currentKey) && ! is_string($currentKey)) || (string) $currentKey !== (string) $key || Resource::isRecordTrashed($record) !== $action->requiresTrashedRecord) {
                 throw new ModelNotFoundException;
             }
 
-            $resource->authorizeView($record);
+            if ($resource !== null) {
+                $resource->authorizeView($record);
+            } else {
+                ModelAuthorization::inspect('view', $record, null)->authorize();
+            }
+
             $selection->ensureSelectable($record);
 
             if ($rounds !== null) {
@@ -185,10 +257,10 @@ trait RunsBulkActions
 
         try {
             if ($this->bulkHandler === null) {
-                $results = $registered->runIndividually($selection, $targets, $check, $data, $approval, $continueUsing, $attempted);
+                $results = $registered->runIndividually($selection, $targets, $check, $data, $approval, $continueUsing, $attempted, $this->bulkDeniedKeys);
             } elseif ($targets !== []) {
                 try {
-                    $registered->runSelection($resource, $selection, $connection, $check, $data, $approval, $attempted);
+                    $registered->runSelection($resource ?? throw new LogicException('Bulk handlers require a resource.'), $selection, $connection, $check, $data, $approval, $attempted);
                     $status = 'completed';
                 } catch (Throwable $exception) {
                     $status = $exception instanceof ApprovalConflict ? 'rejected' : self::bulkExceptionStatus($exception);
@@ -216,9 +288,10 @@ trait RunsBulkActions
      * @param  array<int|string, array{?string, int|string|null}>  $targets
      * @param  Closure(Action, Model, int|string): void  $check
      * @param  Closure(array{key: string, status: string}): bool | null  $continueUsing
+     * @param  list<string>  $denied
      * @return list<array{key: string, status: string}>
      */
-    private function runIndividually(RecordSelection $selection, array $targets, Closure $check, mixed $data, ?ApprovalRequest $approval, ?Closure $continueUsing, bool &$attempted): array
+    private function runIndividually(RecordSelection $selection, array $targets, Closure $check, mixed $data, ?ApprovalRequest $approval, ?Closure $continueUsing, bool &$attempted, array &$denied): array
     {
         $results = [];
         $continue = true;
@@ -243,6 +316,10 @@ trait RunsBulkActions
                 $status = 'completed';
             } catch (Throwable $exception) {
                 $status = self::bulkExceptionStatus($exception);
+
+                if (self::isBulkDenial($exception)) {
+                    $denied[] = (string) $key;
+                }
             }
 
             $results[] = $result = ['key' => (string) $key, 'status' => $status];
@@ -299,7 +376,25 @@ trait RunsBulkActions
         }, $connection);
     }
 
-    private static function bulkExceptionStatus(Throwable $exception): string
+    /**
+     * The keys of records that the last `runBulk()` rejected because the user lacked permission.
+     *
+     * @return list<string>
+     *
+     * @internal
+     */
+    public function getBulkDeniedKeys(): array
+    {
+        return $this->bulkDeniedKeys;
+    }
+
+    /** @internal */
+    protected static function isBulkDenial(Throwable $exception): bool
+    {
+        return $exception instanceof AuthorizationException || ($exception instanceof HttpExceptionInterface && $exception->getStatusCode() === 403);
+    }
+
+    protected static function bulkExceptionStatus(Throwable $exception): string
     {
         if (
             $exception instanceof AuthorizationException || $exception instanceof InvalidSelection ||

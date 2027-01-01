@@ -2,6 +2,7 @@
 
 namespace Filament\Resources\Pages;
 
+use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;
 use Filament\Context;
@@ -50,6 +51,7 @@ class EditRecord extends RecordPage
             'route' => "filament.{$panel->getId()}.resources.{$this->getResource()->getSlug()}.{$this->getName()}",
             'page' => $this->getSlug(),
             'record' => (string) $key,
+            'parents' => $this->getResource()->getParentRouteKeys(),
             'query' => $this->record !== null && (string) $key === $context->request->route('record') ? $context->request->query->all() : [],
         ], static fn (Context $context, BasePage $page): ?Model => $page instanceof self && $record->is($page->getRecord()) ? $page->getRecord() : null);
     }
@@ -57,6 +59,16 @@ class EditRecord extends RecordPage
     public function hasUnsavedDataChangesAlert(): bool
     {
         return $this->hasUnsavedDataChangesAlert ?? Panel::fromRequest(request())->hasUnsavedChangesAlerts();
+    }
+
+    public function getNavigationLabel(): string
+    {
+        return filled($this->navigationLabel) ? $this->navigationLabel : Localization::get('filament-panels::resources/pages/edit-record.navigation_label');
+    }
+
+    public function getNavigationIcon(): string | BackedEnum | null
+    {
+        return parent::getNavigationIcon() ?? 'panels::resources.pages.edit-record.navigation-item';
     }
 
     public function getBreadcrumb(): string

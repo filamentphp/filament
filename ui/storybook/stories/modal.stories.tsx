@@ -1,4 +1,9 @@
-import { Button, Confirmation, Modal } from '@filament-hq/ui/react'
+import {
+    Button,
+    Confirmation,
+    Modal,
+    TranslationProvider,
+} from '@filament-hq/ui/react'
 import type { Meta, StoryContext, StoryObj } from '@storybook/react-vite'
 import { type ComponentProps, useState } from 'react'
 import { within } from 'storybook/test'
@@ -97,6 +102,63 @@ type Story = StoryObj<typeof meta>
 
 /** A modal around a schema form. Change its presentation in Controls. */
 export const Playground: Story = {}
+
+export const AttachMember: Story = {
+    args: { heading: 'إرفاق عضو', description: null },
+    globals: { direction: 'rtl' },
+    render: (props) => (
+        <TranslationProvider
+            locale="ar"
+            direction="rtl"
+            translations={{
+                'filament::components/modal.actions.close.label':
+                    'إغلاق مربع الحوار',
+                'filament-forms::components.select.actions.clear.label':
+                    'مسح :label',
+                'filament-forms::components.select.search_label':
+                    'البحث في :label',
+                'filament-forms::components.select.search_placeholder': 'بحث…',
+                'filament-forms::components.select.announcements.no_results':
+                    'لا توجد نتائج',
+                'filament-forms::components.select.announcements.results':
+                    ':count نتيجة|نتيجة واحدة|نتيجتان|:count نتائج|:count نتيجة|:count نتيجة',
+            }}
+        >
+            <Modal {...props} trigger={<Button>إرفاق عضو</Button>}>
+                <SchemaStory
+                    schema={[
+                        form(
+                            [
+                                select('recordId', 'العضو', {
+                                    required: true,
+                                    searchable: true,
+                                    placeholder: 'اختر خيارًا',
+                                    noSearchResultsMessage:
+                                        'لا توجد خيارات مطابقة لبحثك.',
+                                    options: options({ 1: 'سارة', 2: 'عمر' }),
+                                }),
+                                select('role', 'الدور', {
+                                    required: true,
+                                    native: true,
+                                    placeholder: 'اختر خيارًا',
+                                    options: options({
+                                        manager: 'مدير',
+                                        contributor: 'مساهم',
+                                    }),
+                                }),
+                            ],
+                            { recordId: '1', role: 'manager' },
+                            { submitActionLabel: 'إرفاق' },
+                        ),
+                    ]}
+                />
+            </Modal>
+        </TranslationProvider>
+    ),
+    play: async ({ canvas, userEvent }) => {
+        await userEvent.click(canvas.getByRole('button', { name: 'إرفاق عضو' }))
+    },
+}
 
 export const SlideOver: Story = {
     args: {

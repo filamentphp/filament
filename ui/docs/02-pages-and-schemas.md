@@ -188,6 +188,10 @@ Use `page.footer` and `page.footerLayout` below the main schema. All areas share
 
 For example, a button with the key `headerActions.save` and `submit: 'address'` submits the form keyed `address` in `page.schema`. A custom component can use [`openAction('footer.orders')`](actions-and-modals#opening-an-action-by-its-key) to open the `orders` action's dialog in the page footer.
 
+### Rendering sub-navigation
+
+`page.subNavigation` holds navigation groups in the same shape as `panel.navigation`, such as links between a record's pages. Filament sends it only when it has at least two links. Wide screens show it beside the content at the start, or where `page.subNavigationPosition` says: `end`, or `top` for tabs above the content. Small screens show a menu above the page header.
+
 ### Rendering list page tabs
 
 On a list page, the table's `tabs` contain the available keys, labels and optional icons. `activeTab` identifies the selected tab. Pass its key as `tab` to `getRecords` and `openRecord`. Unknown keys return a 404 response.
@@ -350,6 +354,12 @@ Configure polling on the server for [Laravel PHP](../../laravel-php/docs/03-sche
 Polling pauses while offline, in a hidden tab or inside hidden content. It refreshes only its read-only target, leaving sibling input and form values unchanged. When combined with real-time updates, both triggers share the target's refresh queue.
 
 Components due together share a request within their page, form or mounted modal. Each target keeps its own result and access checks.
+
+## Filtering a page's data
+
+Configure page filters in [Laravel PHP](../../laravel-php/docs/02-panels/02-pages.md#filtering-the-pages-data), [Laravel Rust](../../laravel-rust/docs/02-panels/02-pages.md#filtering-the-pages-data) or [Laravel Go](../../laravel-go/docs/02-panels/02-pages.md#filtering-the-pages-data). `filament/Page` renders the filters above the content, or from a button in the page header, and sends the applied values with every method call from the page. It refreshes each component whose data reads them, so custom renderers need no filter code.
+
+Filament applies only the newest change: a slower response to an earlier change never replaces it. Style the form using `.fi-page-filters`, and a chart's own filters using `.fi-wi-chart-filters`.
 
 ## Loading content lazily
 

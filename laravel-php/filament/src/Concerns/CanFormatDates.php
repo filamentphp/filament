@@ -121,12 +121,13 @@ trait CanFormatDates
      */
     protected function dateFormatter(Closure $format, string | Closure | null $pattern, string | Closure | null $timezone): Closure
     {
-        return static function (Context $context, self $component, mixed $state) use ($format, $pattern, $timezone): mixed {
+        return static function (Context $context, self $component, mixed $state, mixed $record = null) use ($format, $pattern, $timezone): mixed {
             if (! is_string($state) && ! is_int($state) && ! $state instanceof DateTimeInterface) {
                 return $state;
             }
 
-            $parameters = ['state' => $state];
+            // A column passes its record on to the settings this formatter captured.
+            $parameters = ['state' => $state, ...(($record === null) ? [] : ['record' => $record])];
             $timezone = $component->evaluateString($timezone, $context, $parameters)
                 ?? $component->evaluateString($component->timezone, $context, $parameters)
                 ?? config()->string('app.timezone');

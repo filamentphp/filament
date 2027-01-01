@@ -90,6 +90,7 @@ for name, (page, declaration) in {
     r"App\Filament\Forms\Receipt": ("04-forms/11-upload-policies.md", "class Receipt"),
     r"App\Rules\Uppercase": ("04-forms/11-validation.md", "class Uppercase"),
     r"App\Enums\OrderAttribute": ("08-resources/03-attributes.md", "enum OrderAttribute"),
+    r"App\Enums\MembershipAttribute": ("06-actions/08-relationships.md", "enum MembershipAttribute"),
 }.items():
     classes[name] = named_example("laravel-php/docs/" + page, "php", declaration)
 

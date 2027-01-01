@@ -1,6 +1,6 @@
 use filament::actions::Action;
 use filament::expression::{state, when};
-use filament::forms::{Form, Repeater, Select, TextInput};
+use filament::forms::{Form, Mask, Repeater, Select, TextInput};
 use filament::infolists::TextEntry;
 use filament::schemas::{Method, Modal, Section, Text};
 use filament::{Color, Context, Heroicon, HtmlString, Page, Schema};
@@ -163,6 +163,7 @@ fn invoice_settings() -> Form {
             TextInput::new("limit")
                 .label("Spending limit")
                 .numeric()
+                .mask(Mask::money())
                 .strip_characters(["$", ","])
                 .trim(true)
                 .min_value(0),
@@ -172,6 +173,12 @@ fn invoice_settings() -> Form {
                 .strip_characters([" ", "-"])
                 .tel_regex(r"^\+?[0-9]{8,15}$")
                 .validation_messages([("regex", "Enter 8 to 15 digits.")]),
+            TextInput::new("card_number")
+                .label("Card number")
+                .mask(Mask::new("cardNumber"))
+                .strip_characters(" ")
+                .min_length(15)
+                .max_length(16),
             Repeater::new("references")
                 .column_span_full()
                 .add_action_label("Add reference")

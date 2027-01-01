@@ -186,6 +186,30 @@ Record selection, bulk actions and reordering are unavailable when duplicate lin
 
 <DynamicSetting language="php" methods="persistFiltersInSession() allowDuplicates()" expressions="none" />
 
+## Listing with pivot attributes
+
+Use `fromPivotAttribute()` to show a value stored on the link to the owner, such as the [role attribute](../actions/relationships#attaching-with-pivot-attributes) of a project's member:
+
+```php
+use App\Enums\MembershipAttribute;
+use Filament\Resources\RelationManagers\RelationManager;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
+
+RelationManager::make('members')
+    ->table(Table::make()
+        ->columns([
+            TextColumn::make('name'),
+            TextColumn::fromPivotAttribute(MembershipAttribute::Role)
+                ->sortable()
+                ->searchable(),
+        ]));
+```
+
+If the caller can't view the role, the column is hidden for every row and the table can't be sorted or searched by it. To change it, use an [edit action](../actions/relationships#editing-with-pivot-attributes).
+
+If the table [allows duplicate records](#allowing-duplicate-records), each row shows the value from its own link. When a user is linked to the project more than once, the table shows the first link's role if `withPivot()` lists the pivot table's `id`.
+
 ## Using a relation page
 
 To display the table on its own page, register `ManageRelatedRecords` in `getPages()` on the owner resource. You don't need to register a relation manager as well:

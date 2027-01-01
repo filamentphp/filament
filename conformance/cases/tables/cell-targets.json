@@ -1,0 +1,182 @@
+{
+    "description": "A cell's URL or action replaces the row's for that cell. The server resolves both from the row key and rechecks the row, the column and its visibility.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/cell-targets",
+                "json": { "component": "orders", "method": "getRecords" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "$etc": true,
+                        "hasRecordUrl": true,
+                        "records": [
+                            {
+                                "$etc": true,
+                                "key": "o1",
+                                "cellTargets": {
+                                    "customer": {
+                                        "url": true,
+                                        "openUrlInNewTab": true
+                                    },
+                                    "status": {
+                                        "action": {
+                                            "$etc": true,
+                                            "type": "button",
+                                            "key": "orders.recordActions-6f31.changeStatus",
+                                            "props": {
+                                                "$etc": true,
+                                                "requiresConfirmation": true
+                                            }
+                                        }
+                                    },
+                                    "notes": { "clickDisabled": true }
+                                }
+                            },
+                            {
+                                "$etc": true,
+                                "key": "o2",
+                                "cellTargets": {
+                                    "notes": { "clickDisabled": true }
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/cell-targets",
+                "json": {
+                    "component": "orders",
+                    "method": "openRecord",
+                    "arguments": { "key": "o1", "column": "customer" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "result": "/customers/Ada" }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/cell-targets",
+                "json": {
+                    "component": "orders",
+                    "method": "openRecord",
+                    "arguments": { "key": "o1" }
+                }
+            },
+            "response": { "status": 200, "json": { "result": "/orders/o1" } }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/cell-targets",
+                "json": {
+                    "component": "orders",
+                    "method": "openRecord",
+                    "arguments": { "key": "o2", "column": "customer" }
+                }
+            },
+            "response": { "status": 404 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/cell-targets",
+                "json": {
+                    "component": "orders",
+                    "method": "openRecord",
+                    "arguments": { "key": "o1", "column": "notes" }
+                }
+            },
+            "response": { "status": 404 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/cell-targets",
+                "json": {
+                    "component": "orders",
+                    "method": "openRecord",
+                    "arguments": { "key": "o1", "column": "secret" }
+                }
+            },
+            "response": { "status": 404 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/cell-targets",
+                "json": {
+                    "component": "orders",
+                    "method": "openRecord",
+                    "arguments": {
+                        "key": "o1",
+                        "column": "secret",
+                        "columnManager": {
+                            "reordered": false,
+                            "columns": [{ "name": "secret", "visible": true }]
+                        }
+                    }
+                }
+            },
+            "response": { "status": 404 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/cell-targets",
+                "json": {
+                    "component": "orders",
+                    "method": "openRecord",
+                    "arguments": { "key": "o1", "column": null }
+                }
+            },
+            "response": { "status": 404 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/cell-targets",
+                "json": {
+                    "component": "orders",
+                    "method": "openRecord",
+                    "arguments": { "key": "o3", "column": "customer" }
+                }
+            },
+            "response": { "status": 404 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/cell-targets",
+                "json": {
+                    "component": "orders.recordActions-6f31.changeStatus",
+                    "method": "action",
+                    "table": { "component": "orders", "key": "o1" }
+                }
+            },
+            "response": { "status": 200, "json": { "result": "Changed 1001" } }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/cell-targets",
+                "json": {
+                    "component": "orders.recordActions-6f32.changeStatus",
+                    "method": "action",
+                    "table": { "component": "orders", "key": "o2" }
+                }
+            },
+            "response": { "status": 404 }
+        }
+    ]
+}

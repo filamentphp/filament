@@ -1,0 +1,39 @@
+{
+    "view": "/app/north/projects/11",
+    "contact": "/app/north/projects/11/edit/contact",
+    "original": {
+        "name": "Atlas",
+        "owner": "Ada"
+    },
+    "entries": [
+        {
+            "label": "View",
+            "url": "/app/north/projects/11",
+            "icon": "panels::resources.pages.view-record.navigation-item"
+        },
+        {
+            "label": "Edit",
+            "url": "/app/north/projects/11/edit",
+            "icon": "panels::resources.pages.edit-record.navigation-item"
+        },
+        {
+            "label": "Statement",
+            "url": "/app/north/projects/11/statement",
+            "badge": "Ada"
+        },
+        {
+            "label": "Website",
+            "url": "https://example.com/atlas"
+        },
+        {
+            "label": "Contact",
+            "url": "/app/north/projects/11/edit/contact",
+            "icon": "heroicon-o-phone"
+        }
+    ],
+    "viewPosition": "end",
+    "contactPosition": "top",
+    "locked": "Locked",
+    "lockedLabels": ["View", "Edit", "Website"],
+    "solo": "Solo"
+}

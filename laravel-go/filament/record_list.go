@@ -1075,6 +1075,7 @@ func (r *RecordList) resolveOrder(ctx context.Context, selection *resolvedList, 
 				if read.sourceList && binding.sortable != nil && !read.declared[binding.name] {
 					return fmt.Errorf("filament: unknown data source sort %q", binding.name)
 				}
+
 				continue
 			}
 			allowed, err := r.canSort(ctx, field.attribute)

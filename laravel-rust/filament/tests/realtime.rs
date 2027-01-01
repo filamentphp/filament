@@ -117,7 +117,7 @@ fn article_lists() -> Application {
                 .record_url("/article")
                 .realtime(true)
         });
-    let page = Page::new("settings").content([
+    let page = Page::new("settings").content(vec![
         articles.get_table_for_list("ada").key("ada"),
         articles.get_table_for_list("grace").key("grace"),
         articles.get_table().key("manual").subject_key("articles.7"),

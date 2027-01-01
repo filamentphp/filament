@@ -70,6 +70,22 @@ func Panel() *filament.Panel {
 	if err != nil {
 		panic(err)
 	}
+	// Tasks reach the workspace through their project. The project's tasks page lists them, and each task opens under its project.
+	taskResource := filament.NewResource[models.Task]().
+		ParentResource(projectList).
+		ScopeToTenant(false).
+		RecordTitleAttribute("name").
+		Table(tasks).
+		Form(filament.NewSchema(forms.NewTextInput("name").Label("Task name").Required(true).MaxLength(100))).
+		Actions(actions.NewCreateAction(), actions.NewEditAction()).
+		Pages(map[string]*filament.Page{
+			"create": filament.NewCreateRecord("/create"),
+			"edit":   filament.NewEditRecord("/{record}/edit"),
+		})
+	// The tasks table appears on a project's pages, so each link stays under that project.
+	tasks.RecordURL(func(ctx *filament.Context, record filament.Record) (string, error) {
+		return taskResource.URL().Page("edit").Record(record).Build(ctx)
+	})
 	projectList.Pages(map[string]*filament.Page{
 		"index": filament.NewListRecords("/list").
 			Title("Project list").
@@ -87,7 +103,16 @@ func Panel() *filament.Panel {
 				})),
 		"create": filament.NewCreateRecord("/create"),
 		"view":   filament.NewViewRecord("/{record}").CombinedRelationManagerTabsWithContent(true),
-		"tasks":  filament.NewManageRelatedRecords("/{record}/tasks").Relationship[models.Project, models.Task]("tasks").Table(tasks),
+		"tasks": filament.NewManageRelatedRecords("/{record}/tasks").Relationship[models.Project, models.Task]("tasks").RelatedResource(taskResource).
+			HeaderActions(actions.NewAction("createTask").Label("New task").
+				URL(func(ctx *filament.Context) (string, error) {
+					project, err := ctx.Subject[models.Project]()
+					if err != nil {
+						return "", err
+					}
+
+					return taskResource.URL().Page("create").Parent("project", project).Build(ctx)
+				})),
 		"edit": filament.NewEditRecord("/{record}/edit").HeaderActions(
 			actions.NewAction("refresh").Label("Refresh").Color(filament.ColorGray).RefreshForm("edit"),
 			actions.NewAction("summary").Label("Summary").Color(filament.ColorGray).URL(projectPageURL(projectList, "summary")),
@@ -102,8 +127,12 @@ func Panel() *filament.Panel {
 				}).
 				URL(projectPageURL(projectList, "tasks")),
 		),
-		"brief": filament.NewEditRecord("/{record}/edit/brief").Form(filament.NewSchema(briefSection())),
+		"brief": filament.NewEditRecord("/{record}/edit/brief").
+			NavigationLabel("Brief").
+			NavigationIcon(filament.HeroiconOutlinedDocumentText).
+			Form(filament.NewSchema(briefSection())),
 		"summary": filament.NewRecordPage("/{record}/summary").
+			NavigationIcon(filament.HeroiconOutlinedClipboardDocumentList).
 			HeaderActions(actions.NewAction("editBrief").Label("Edit brief").
 				Visible(func(ctx *filament.Context) (bool, error) {
 					project, err := ctx.Subject[models.Project]()
@@ -115,7 +144,9 @@ func Panel() *filament.Panel {
 				}).
 				URL(projectPageURL(projectList, "brief"))).
 			Content(filament.NewSchema(schemas.NewText(briefSummary))),
-	})
+	}).
+		RecordSubNavigation("view", "edit", "brief", "summary", "tasks").
+		SubNavigationPosition(filament.SubNavigationPositionTop)
 
 	return filament.NewPanel("workspace").
 		BrandName("Workspace").
@@ -148,7 +179,7 @@ func Panel() *filament.Panel {
 		SearchableTenantMenu(true).
 		TenantMenuItems(actions.NewAction("workspaces").Icon(filament.HeroiconSquares2x2).URL("/app/organizations").
 			Visible(func(ctx *filament.Context) (bool, error) { return models.CurrentUser(ctx).IsAdmin, nil })).
-		Resources(projectList, templates).
+		Resources(projectList, taskResource, templates).
 		Pages(projects(projectList, templates), filament.NewPage("inbox").Content([]filament.Component{
 			schemas.NewInbox().Sources(followUpCalls),
 		}), filament.NewPage("views").Title("Browser views").Content([]filament.Component{ProjectViews{}}))

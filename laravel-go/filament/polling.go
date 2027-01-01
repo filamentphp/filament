@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -78,14 +79,50 @@ func (t *tree) poll(ctx context.Context, key string, state *FormState) (node wir
 	if index < 0 {
 		return node, false, nil
 	}
+	reads := pageStateOf(ctx)
+	frame := 0
+	if reads != nil {
+		frame = reads.enter()
+	}
+	hidden, _, _, err := t.hiddenDisabled(ctx, index, state)
+	if reads != nil {
+		reads.leave(frame)
+	}
+	if err != nil {
+		return node, true, err
+	}
+	if hidden {
+		// A component the page state hides keeps following it, so it can show
+		// again. Visibility is resolved once per request and its reads kept on
+		// the entries, so a cached check reads nothing here.
+		var paths []string
+		for _, owner := range append([]int{index}, t.ancestors(index)...) {
+			for _, path := range t.entries[owner].visibilityPageStateReads {
+				if !slices.Contains(paths, path) {
+					paths = append(paths, path)
+				}
+			}
+		}
+		entry := t.entries[index]
+		if len(paths) == 0 || entry.key == "" || entry.direct || !t.readOnlyBranch(index) {
+			return node, false, nil
+		}
+
+		return wireNode{Type: entry.component.Node().Type, Key: entry.key, Hidden: true, Props: struct{}{}, PageState: paths}, true, nil
+	}
 	if usable, _, err := t.usable(ctx, index, state, false); !usable {
 		return node, err != nil, err
 	}
-	if !settingsOf(t.entries[index].component).hasPollingConfiguration() {
+	// A component that follows page state refreshes when it changes, even without polling.
+	polling := settingsOf(t.entries[index].component).hasPollingConfiguration()
+	if !polling && (t.entries[index].key == "" || !t.readOnlyBranch(index)) {
 		return node, false, nil
 	}
 
 	node, err = t.render(ctx, index, state, &targetRead{})
+	if err == nil && !polling && len(node.PageState) == 0 {
+		return wireNode{}, false, nil
+	}
 
 	return node, true, err
 }

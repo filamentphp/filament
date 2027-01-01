@@ -63,6 +63,16 @@ func (t *Table) resolveColumns(ctx *Context, selection *resolvedList, arguments 
 		if selection.hiddenColumns[settings.name] {
 			continue
 		}
+		if isPivotAttribute(settings.attributeCase) {
+			// A pivot column is hidden, and its values withheld, without access on the owner.
+			visible, err := t.canViewPivotColumn(ctx, settings)
+			if err != nil {
+				return nil, err
+			}
+			if !visible {
+				continue
+			}
+		}
 		readable, err := selection.columnVisible(ctx, column)
 		if err != nil {
 			return nil, err

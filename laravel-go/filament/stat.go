@@ -381,9 +381,13 @@ func (s *Stat) OpenURLInNewTab[V bool | func(ctx *Context) (bool, error)](open V
 	return s
 }
 
-// GetKey infers a key from a fixed plain label and state path only when needed.
+// GetKey infers a key from a fixed plain label and state path when the stat
+// needs one or its value, chart or description is a callback, which can read
+// page state.
 func (s *Stat) GetKey() string {
-	if s.key != "" || !s.needsKey() {
+	description, _ := s.description.(interface{ hasCallback() bool })
+	dynamic := s.value.hasCallback() || s.chart.hasCallback() || description != nil && description.hasCallback()
+	if s.key != "" || !s.needsKey() && !dynamic {
 		return s.key
 	}
 	label, _ := s.label.(Prop[string])

@@ -3,8 +3,18 @@
         {
             "panel": "staff",
             "caller": "manager",
-            "resources": { "projects": ["read", "list"], "catalog": ["read", "list"] },
-            "tools": ["projects_read", "projects_list", "projects_list_active", "catalog_read", "catalog_list", "catalog_list_active"]
+            "resources": {
+                "projects": ["read", "list"],
+                "catalog": ["read", "list"]
+            },
+            "tools": [
+                "projects_read",
+                "projects_list",
+                "projects_list_active",
+                "catalog_read",
+                "catalog_list",
+                "catalog_list_active"
+            ]
         },
         {
             "panel": "staff",
@@ -14,35 +24,185 @@
         }
     ],
     "arguments": [
-        { "panel": "staff", "tool": "projects_read", "properties": ["key", "fields"] },
-        { "panel": "staff", "tool": "projects_list", "properties": ["fields", "filter", "sort", "page"], "filter": ["status", "queryBuilder"] },
-        { "panel": "staff", "tool": "projects_list_active", "properties": ["fields", "filter", "sort", "page"], "page": ["number", "size"] },
-        { "panel": "staff", "tool": "catalog_list", "properties": ["fields", "filter", "searchTerm", "sort", "page"] }
-    ],
-    "calls": [
-        { "panel": "staff", "tool": "projects_read", "arguments": { "key": "3" }, "path": "/api/staff/projects/3" },
-        { "panel": "staff", "tool": "projects_read", "arguments": { "key": "3", "fields": { "projects": ["name"] } }, "path": "/api/staff/projects/3?fields[projects]=name" },
-        { "panel": "staff", "tool": "projects_read", "arguments": { "key": "2" }, "path": "/api/staff/projects/2" },
-        { "panel": "staff", "tool": "projects_list", "arguments": {}, "path": "/api/staff/projects" },
-        { "panel": "staff", "tool": "projects_list", "arguments": { "filter": { "status": "closed" } }, "path": "/api/staff/projects?filter[status]=closed" },
-        { "panel": "staff", "tool": "projects_list", "arguments": { "sort": "budget" }, "path": "/api/staff/projects?sort=budget" },
-        { "panel": "staff", "tool": "projects_list", "arguments": { "include": "owner" }, "path": "/api/staff/projects?include=owner" },
-        { "panel": "staff", "tool": "projects_list", "arguments": { "filter": { "queryBuilder": "not-json" } }, "path": "/api/staff/projects?filter[queryBuilder]=not-json" },
+        {
+            "panel": "staff",
+            "tool": "projects_read",
+            "properties": ["key", "fields"]
+        },
+        {
+            "panel": "staff",
+            "tool": "projects_list",
+            "properties": ["fields", "filter", "sort", "page"],
+            "filter": ["status", "queryBuilder"]
+        },
         {
             "panel": "staff",
             "tool": "projects_list_active",
-            "arguments": { "filter": { "status": "open" }, "sort": "name", "page": { "number": 2, "size": 2 } },
-            "path": "/api/staff/projects/lists/active?filter[status]=open&sort=name&page[number]=2&page[size]=2"
+            "properties": ["fields", "filter", "sort", "page"],
+            "page": ["number", "size"]
         },
-        { "panel": "staff", "tool": "projects_list_active", "arguments": { "page": { "size": 10 } }, "path": "/api/staff/projects/lists/active?page[size]=10" },
-        { "panel": "staff", "tool": "catalog_list", "arguments": { "searchTerm": "ash", "filter": { "status": "open" } }, "path": "/api/staff/catalog?searchTerm=ash&filter[status]=open" },
         {
             "panel": "staff",
             "tool": "catalog_list",
-            "arguments": { "sort": "-status_then_name", "page": { "number": 2, "size": 3 }, "fields": { "catalog": ["name"] } },
+            "properties": ["fields", "filter", "searchTerm", "sort", "page"]
+        }
+    ],
+    "calls": [
+        {
+            "panel": "staff",
+            "tool": "projects_read",
+            "arguments": { "key": "3" },
+            "path": "/api/staff/projects/3"
+        },
+        {
+            "panel": "staff",
+            "tool": "projects_read",
+            "arguments": { "key": "3", "fields": { "projects": ["name"] } },
+            "path": "/api/staff/projects/3?fields[projects]=name"
+        },
+        {
+            "panel": "staff",
+            "tool": "projects_read",
+            "arguments": { "key": "2" },
+            "path": "/api/staff/projects/2"
+        },
+        {
+            "panel": "staff",
+            "tool": "projects_list",
+            "arguments": {},
+            "path": "/api/staff/projects"
+        },
+        {
+            "panel": "staff",
+            "tool": "projects_list",
+            "arguments": { "filter": { "status": "closed" } },
+            "path": "/api/staff/projects?filter[status]=closed"
+        },
+        {
+            "panel": "staff",
+            "tool": "projects_list",
+            "arguments": { "sort": "budget" },
+            "path": "/api/staff/projects?sort=budget"
+        },
+        {
+            "panel": "staff",
+            "tool": "projects_list",
+            "arguments": { "include": "owner" },
+            "path": "/api/staff/projects?include=owner"
+        },
+        {
+            "panel": "staff",
+            "tool": "projects_list",
+            "arguments": { "filter": { "queryBuilder": "not-json" } },
+            "path": "/api/staff/projects?filter[queryBuilder]=not-json"
+        },
+        {
+            "panel": "staff",
+            "tool": "projects_list_active",
+            "arguments": {
+                "filter": { "status": "open" },
+                "sort": "name",
+                "page": { "number": 2, "size": 2 }
+            },
+            "path": "/api/staff/projects/lists/active?filter[status]=open&sort=name&page[number]=2&page[size]=2"
+        },
+        {
+            "panel": "staff",
+            "tool": "projects_list_active",
+            "arguments": { "page": { "size": 10 } },
+            "path": "/api/staff/projects/lists/active?page[size]=10"
+        },
+        {
+            "panel": "staff",
+            "tool": "catalog_list",
+            "arguments": {
+                "searchTerm": "ash",
+                "filter": { "status": "open" }
+            },
+            "path": "/api/staff/catalog?searchTerm=ash&filter[status]=open"
+        },
+        {
+            "panel": "staff",
+            "tool": "catalog_list",
+            "arguments": {
+                "sort": "-status_then_name",
+                "page": { "number": 2, "size": 3 },
+                "fields": { "catalog": ["name"] }
+            },
             "path": "/api/staff/catalog?sort=-status_then_name&page[number]=2&page[size]=3&fields[catalog]=name"
         },
-        { "panel": "staff", "tool": "catalog_list_active", "arguments": { "searchTerm": "closed" }, "path": "/api/staff/catalog/lists/active?searchTerm=closed" },
-        { "panel": "staff", "caller": "member", "tool": "catalog_list_active", "arguments": { "page": { "cursor": "bad" } }, "path": "/api/staff/catalog/lists/active?page[cursor]=bad" }
-    ]
+        {
+            "panel": "staff",
+            "tool": "catalog_list_active",
+            "arguments": { "searchTerm": "closed" },
+            "path": "/api/staff/catalog/lists/active?searchTerm=closed"
+        },
+        {
+            "panel": "staff",
+            "caller": "member",
+            "tool": "catalog_list_active",
+            "arguments": { "page": { "cursor": "bad" } },
+            "path": "/api/staff/catalog/lists/active?page[cursor]=bad"
+        }
+    ],
+    "nested": {
+        "panel": "admin",
+        "resources": { "lessons": ["read", "list", "create"] },
+        "arguments": [
+            {
+                "tool": "lessons_read",
+                "properties": ["course", "key", "fields"]
+            },
+            { "tool": "lessons_create", "properties": ["course", "attributes"] }
+        ],
+        "calls": [
+            {
+                "tool": "lessons_list",
+                "arguments": { "course": "1" },
+                "path": "/api/admin/courses/1/lessons"
+            },
+            {
+                "tool": "lessons_list",
+                "arguments": { "course": "2" },
+                "path": "/api/admin/courses/2/lessons"
+            },
+            {
+                "tool": "lessons_read",
+                "arguments": { "course": "2", "key": "21" },
+                "path": "/api/admin/courses/2/lessons/21"
+            },
+            {
+                "tool": "lessons_read",
+                "arguments": { "course": "2", "key": "12" },
+                "path": "/api/admin/courses/2/lessons/12"
+            },
+            {
+                "tool": "lessons_list",
+                "arguments": { "course": "9" },
+                "path": "/api/admin/courses/9/lessons"
+            },
+            {
+                "tool": "lessons_list",
+                "arguments": { "course": "3" },
+                "path": "/api/admin/courses/3/lessons"
+            },
+            { "tool": "lessons_list", "arguments": {}, "status": 404 }
+        ],
+        "creates": [
+            {
+                "arguments": {
+                    "course": "2",
+                    "attributes": { "title": "Traits" }
+                },
+                "course": 2
+            },
+            {
+                "arguments": {
+                    "course": "3",
+                    "attributes": { "title": "Select" }
+                },
+                "status": 403
+            }
+        ]
+    }
 }

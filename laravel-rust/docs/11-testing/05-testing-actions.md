@@ -175,7 +175,7 @@ async fn check_review(client: &impl MakesHttpRequests) {
 }
 ```
 
-`assert_notified()` and `assert_not_notified()` check the last action's notifications by title or by the entire popup except its ID. Use `assert_any_notification()` or `assert_no_notifications()` to check for any or none.
+`assert_notified()` and `assert_not_notified()` check the last action's notifications by title or by the entire popup except its ID. Check a notification with [actions](../10-notifications/01-overview.md#adding-actions-to-notifications) by its title. Use `assert_any_notification()` or `assert_no_notifications()` to check for any or none.
 
 ```rust
 use filament::notifications::Notification;

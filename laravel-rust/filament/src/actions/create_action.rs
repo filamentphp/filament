@@ -10,6 +10,7 @@ use serde::de::IgnoredAny;
 
 use super::action::{Feedback, HandlerKind, ResourceAbility};
 use super::parent_relationship::parent_methods;
+use super::pivot_attributes::with_direct_input;
 use super::receipts::{ResultContext, ResultGuard};
 use super::resource_action::{ActionAccess, Prebuilt, Source};
 use super::save_record::{ActionForm, Data, PreservedData, hook, save_action_methods};
@@ -217,7 +218,12 @@ impl<M: Model> CreateAction<M> {
         context: &Context,
         input: Data,
     ) -> laravel::Result<M> {
-        self.execute(Some(resource), context, input).await
+        resource
+            .with_explicit_parent(
+                self.parent_key.is_some(),
+                Box::pin(self.execute(Some(resource), context, input)),
+            )
+            .await
     }
 
     async fn execute<A: ActionAccess>(
@@ -236,6 +242,7 @@ impl<M: Model> CreateAction<M> {
         }
         .authorize_create(&self.action, self.parent_key.as_deref())
         .await?;
+        let context = &with_direct_input(context, &input);
         let saved = form.submit_once(context, &form.key, &input).await?;
         Ok((*saved.subject::<M>()?.or_abort(500)?).clone())
     }

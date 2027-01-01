@@ -1,80 +1,106 @@
 package filament
 
-import (
-	"cmp"
+import "go.laravel.com/db"
 
-	"go.laravel.com/str"
-)
-
-// ParentResourceRegistration describes how a parent resource owns a child.
+// ParentResourceRegistration nests a resource under the records of a parent
+// resource, through one of the parent model's has_many or belongs_to_many
+// relationships.
 type ParentResourceRegistration struct {
-	resource            ResourceReader
-	relationship        string
-	inverseRelationship string
-	page                string
+	parent       ResourceReader
+	relationship string
+	inverse      string
+	page         string
+	// pivotAttributes are the values on each record's link to the parent that the nested API reads.
+	pivotAttributes []*Attribute
 }
 
-// AsParent starts a separate registration for a child resource.
+type parentResourceSource interface {
+	parentResourceRegistration() *ParentResourceRegistration
+}
+
+// AsParent starts a registration that nests another resource under this one's records.
 func (r *Resource[T]) AsParent() *ParentResourceRegistration {
-	return &ParentResourceRegistration{resource: r}
+	return &ParentResourceRegistration{parent: r}
 }
 
-// Relationship selects the parent's has_many or belongs_to_many field.
+func (r *Resource[T]) parentResourceRegistration() *ParentResourceRegistration { return r.AsParent() }
+
+func (p *ParentResourceRegistration) parentResourceRegistration() *ParentResourceRegistration {
+	return new(*p)
+}
+
+// Relationship names the parent model's has_many or belongs_to_many field
+// that holds the nested records, such as "Lessons". It defaults to the
+// nested model's name made plural.
 func (p *ParentResourceRegistration) Relationship(name string) *ParentResourceRegistration {
-	p.relationship = name
+	p.relationship = db.ColumnName(name)
 
 	return p
 }
 
-// InverseRelationship selects the child's field pointing to the parent.
+// InverseRelationship names the nested model's relationship to the parent,
+// such as "Course", which also names the parent's route parameter, {course}.
+// It defaults to the parent model's name, or its plural when only that
+// relationship exists.
 func (p *ParentResourceRegistration) InverseRelationship(name string) *ParentResourceRegistration {
-	p.inverseRelationship = name
+	p.inverse = db.ColumnName(name)
 
 	return p
 }
 
-// WithoutInverseRelationship restores the default inverse relationship name.
+// WithoutInverseRelationship restores the inferred inverse relationship.
 func (p *ParentResourceRegistration) WithoutInverseRelationship() *ParentResourceRegistration {
 	return p.InverseRelationship("")
 }
 
-// Page selects the parent page for this relationship.
+// Page names the parent's record page that lists the nested records. Redirects
+// and back links prefer it to the nested list page. Without it, they use the
+// nested list, then the parent's page named after the relationship, such as
+// "lessons", then the parent's view, edit and list pages.
 func (p *ParentResourceRegistration) Page(name string) *ParentResourceRegistration {
 	p.page = name
 
 	return p
 }
 
-// WithoutPage restores the default parent page name.
+// WithoutPage restores the page inferred from the relationship name.
 func (p *ParentResourceRegistration) WithoutPage() *ParentResourceRegistration {
 	return p.Page("")
 }
 
-type parentResource interface {
-	parentRegistration() *ParentResourceRegistration
+// AllowPivotAttributes replaces the values on each nested record's link to
+// the parent record that the nested API reads into meta.pivot, such as a
+// member's role on a team. The relationship must be belongs_to_many and
+// declare each column on its join model. Calling it without attributes
+// removes them.
+func (p *ParentResourceRegistration) AllowPivotAttributes(attributes ...HasAttribute) *ParentResourceRegistration {
+	p.pivotAttributes = pivotAttributesFrom(attributes)
+
+	return p
 }
 
-func (r *Resource[T]) parentRegistration() *ParentResourceRegistration { return r.AsParent() }
-
-func (p *ParentResourceRegistration) parentRegistration() *ParentResourceRegistration { return new(*p) }
-
-// ParentResource sets the owner of related writes.
-func (r *Resource[T]) ParentResource(parent parentResource) *Resource[T] {
+// ParentResource nests the resource under a parent resource, or a
+// registration from [Resource.AsParent] that configures the relationship.
+// Every request must then name an accessible parent record, and the
+// resource only reads, counts and changes that record's related records.
+// Its create, edit and delete actions create through the relationship and
+// check that each record still belongs to the parent before committing.
+func (r *Resource[T]) ParentResource(parent parentResourceSource) *Resource[T] {
 	if nilResourceDefinition(parent) {
-		panic("filament: use WithoutParentResource to remove the parent")
+		panic("filament: use WithoutParentResource to remove the parent resource")
 	}
 
-	return r.setParentResource(parent.parentRegistration())
+	return r.setParentResource(parent.parentResourceRegistration())
 }
 
-// WithoutParentResource removes the parent declaration.
+// WithoutParentResource stops nesting the resource under a parent.
 func (r *Resource[T]) WithoutParentResource() *Resource[T] {
 	return r.setParentResource(nil)
 }
 
 func (r *Resource[T]) setParentResource(parent *ParentResourceRegistration) *Resource[T] {
 	if len(r.panels) != 0 {
-		panic("filament: set the parent before adding the resource to a panel")
+		panic("filament: set the parent resource before registering the resource on a panel")
 	}
 	r.parent = parent
 	// Invalidate placements bound to a previous parent, including an unscoped action.
@@ -85,10 +111,14 @@ func (r *Resource[T]) setParentResource(parent *ParentResourceRegistration) *Res
 	return r
 }
 
+func (r *Resource[T]) parentRegistration() *ParentResourceRegistration { return r.parent }
+
+// parentForActions is the relationship a model-backed child's actions create
+// through and check membership in. A data source's callbacks scope its writes.
 func (r *Resource[T]) parentForActions() *parentRelationship {
-	if r.parent == nil {
+	if r.parent == nil || r.source != nil {
 		return nil
 	}
 
-	return r.parent.resource.actionRelationship(cmp.Or(r.parent.relationship, str.Plural(r.resourceModel().Name())))
+	return r.parent.parent.actionRelationship(r.parent.relationshipName(r.resourceModel()))
 }

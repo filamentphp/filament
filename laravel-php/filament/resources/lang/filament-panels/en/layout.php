@@ -9,6 +9,9 @@ return [
             'label' => 'Notifications',
             'label_with_unread_count' => 'Notifications, :count unread',
         ],
+        'open_user_menu' => [
+            'label' => 'User menu',
+        ],
         'sidebar' => [
             'close' => [
                 'label' => 'Close navigation',
@@ -23,6 +26,18 @@ return [
                 'label' => 'Open navigation',
             ],
         ],
+        'theme_switcher' => [
+            'dark' => [
+                'label' => 'Enable dark theme',
+            ],
+            'label' => 'Theme',
+            'light' => [
+                'label' => 'Enable light theme',
+            ],
+            'system' => [
+                'label' => 'Enable system theme',
+            ],
+        ],
     ],
     'direction' => 'ltr',
     'navigation' => [
@@ -30,6 +45,9 @@ return [
     ],
     'skip_to_content' => [
         'label' => 'Skip to content',
+    ],
+    'sub_navigation' => [
+        'label' => 'Page navigation',
     ],
     'tenant_menu' => [
         'empty' => 'No tenants found.',

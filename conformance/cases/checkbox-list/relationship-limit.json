@@ -1,0 +1,250 @@
+{
+    "description": "Above 100 authorized options, a relationship checkbox list sends no options and `null`, is disabled and explains why. Saving other changes while it's over the limit leaves every link alone, on a new record and an existing one. A live update that narrows the options below the limit makes it editable with no roles checked.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/member-roles",
+                "headers": {
+                    "X-Inertia": "true"
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "props": {
+                                        "$etc": true,
+                                        "state": {
+                                            "name": "",
+                                            "department": null,
+                                            "roles": null
+                                        }
+                                    },
+                                    "schema": [
+                                        "$any",
+                                        "$any",
+                                        {
+                                            "$etc": true,
+                                            "type": "checkbox-list",
+                                            "props": {
+                                                "$etc": true,
+                                                "options": [],
+                                                "disabled": true,
+                                                "helperText": "This list has more than 100 options, so you can’t change it here. Saving other changes leaves its links unchanged."
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "props": {
+                                                "$etc": true,
+                                                "content": "1/1: import, 1/4: import, 1/5: import"
+                                            }
+                                        }
+                                    ]
+                                },
+                                "$any",
+                                "$any"
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/member-roles",
+                "json": {
+                    "component": "create",
+                    "method": "afterStateUpdated",
+                    "state": {
+                        "name": "",
+                        "department": "support",
+                        "roles": null
+                    },
+                    "updated": ["department"],
+                    "old": {
+                        "department": null
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": null,
+                    "state": {
+                        "roles": []
+                    },
+                    "schema": [
+                        "$any",
+                        "$any",
+                        {
+                            "$etc": true,
+                            "type": "checkbox-list",
+                            "props": {
+                                "$etc": true,
+                                "options": [
+                                    {
+                                        "value": "1",
+                                        "label": "Admin",
+                                        "description": "Manages the whole account"
+                                    },
+                                    {
+                                        "value": "2",
+                                        "label": "Editor",
+                                        "description": "Writes and publishes posts"
+                                    },
+                                    {
+                                        "value": "3",
+                                        "label": "Viewer"
+                                    }
+                                ],
+                                "disabled": false,
+                                "helperText": null
+                            }
+                        },
+                        "$any"
+                    ]
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/member-roles",
+                "json": {
+                    "component": "create",
+                    "method": "submit",
+                    "state": {
+                        "name": "Ada",
+                        "department": null,
+                        "roles": ["1"]
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": null
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/member-roles",
+                "json": {
+                    "component": "edit",
+                    "method": "submit",
+                    "state": {
+                        "name": "Changed",
+                        "department": null,
+                        "roles": ["2"]
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": null,
+                    "submitted": {
+                        "state": {
+                            "name": "Changed",
+                            "department": null,
+                            "roles": null
+                        },
+                        "schema": [
+                            "$any",
+                            "$any",
+                            {
+                                "$etc": true,
+                                "type": "checkbox-list",
+                                "props": {
+                                    "$etc": true,
+                                    "options": [],
+                                    "disabled": true,
+                                    "helperText": "This list has more than 100 options, so you can’t change it here. Saving other changes leaves its links unchanged."
+                                }
+                            },
+                            {
+                                "$etc": true,
+                                "props": {
+                                    "$etc": true,
+                                    "content": "1/1: import, 1/4: import, 1/5: import"
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/member-roles",
+                "headers": {
+                    "X-Inertia": "true"
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                "$any",
+                                {
+                                    "$etc": true,
+                                    "props": {
+                                        "$etc": true,
+                                        "state": {
+                                            "name": "Changed",
+                                            "department": null,
+                                            "roles": null
+                                        }
+                                    },
+                                    "schema": [
+                                        "$any",
+                                        "$any",
+                                        {
+                                            "$etc": true,
+                                            "type": "checkbox-list",
+                                            "props": {
+                                                "$etc": true,
+                                                "options": [],
+                                                "disabled": true,
+                                                "helperText": "This list has more than 100 options, so you can’t change it here. Saving other changes leaves its links unchanged."
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "props": {
+                                                "$etc": true,
+                                                "content": "1/1: import, 1/4: import, 1/5: import"
+                                            }
+                                        }
+                                    ]
+                                },
+                                "$any"
+                            ]
+                        }
+                    }
+                }
+            }
+        }
+    ]
+}

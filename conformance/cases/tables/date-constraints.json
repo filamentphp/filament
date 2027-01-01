@@ -1,0 +1,298 @@
+{
+    "description": "A table's date constraints offer the date operators, describe each rule to the records callback as a resolved range or month, convert day boundaries from the constraint's time zone and reject years outside 1 to 9999.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/table-dates",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "key": "orders",
+                                    "props": {
+                                        "$etc": true,
+                                        "filters": [
+                                            {
+                                                "$etc": true,
+                                                "type": "rule-builder",
+                                                "props": {
+                                                    "$etc": true,
+                                                    "constraints": [
+                                                        {
+                                                            "name": "placed_on",
+                                                            "label": "Placed on",
+                                                            "group": null,
+                                                            "icon": "query-builder::constraints.date",
+                                                            "operators": [
+                                                                {
+                                                                    "$etc": true,
+                                                                    "name": "isAfter",
+                                                                    "label": "Is after",
+                                                                    "inverseLabel": "Is not after",
+                                                                    "defaults": {
+                                                                        "mode": "absolute",
+                                                                        "date": null,
+                                                                        "preset": "past_month",
+                                                                        "tense": "past",
+                                                                        "relative_value": 1,
+                                                                        "relative_unit": "day"
+                                                                    }
+                                                                },
+                                                                {
+                                                                    "$etc": true,
+                                                                    "name": "isBefore",
+                                                                    "label": "Is before",
+                                                                    "inverseLabel": "Is not before"
+                                                                },
+                                                                {
+                                                                    "$etc": true,
+                                                                    "name": "isDate",
+                                                                    "label": "Is date",
+                                                                    "inverseLabel": "Is not date",
+                                                                    "defaults": {
+                                                                        "date": null
+                                                                    }
+                                                                },
+                                                                {
+                                                                    "$etc": true,
+                                                                    "name": "isMonth",
+                                                                    "label": "Is month",
+                                                                    "inverseLabel": "Is not month",
+                                                                    "defaults": {
+                                                                        "month": null
+                                                                    }
+                                                                },
+                                                                {
+                                                                    "$etc": true,
+                                                                    "name": "isYear",
+                                                                    "label": "Is year",
+                                                                    "inverseLabel": "Is not year",
+                                                                    "defaults": {
+                                                                        "year": null
+                                                                    }
+                                                                },
+                                                                {
+                                                                    "name": "isFilled",
+                                                                    "label": "Is filled",
+                                                                    "inverseLabel": "Is blank",
+                                                                    "schema": [],
+                                                                    "defaults": {}
+                                                                }
+                                                            ]
+                                                        },
+                                                        {
+                                                            "$etc": true,
+                                                            "name": "placed_at",
+                                                            "operators": [
+                                                                {
+                                                                    "$etc": true,
+                                                                    "name": "isAfter"
+                                                                },
+                                                                {
+                                                                    "$etc": true,
+                                                                    "name": "isBefore"
+                                                                },
+                                                                {
+                                                                    "$etc": true,
+                                                                    "name": "isDate"
+                                                                },
+                                                                {
+                                                                    "$etc": true,
+                                                                    "name": "isMonth"
+                                                                },
+                                                                {
+                                                                    "$etc": true,
+                                                                    "name": "isYear"
+                                                                }
+                                                            ]
+                                                        }
+                                                    ]
+                                                }
+                                            }
+                                        ]
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/table-dates",
+                "json": {
+                    "component": "orders",
+                    "method": "getRecords",
+                    "arguments": {
+                        "filters": {
+                            "queryBuilder": {
+                                "boolean": "or",
+                                "rules": [
+                                    {
+                                        "constraint": "placed_at",
+                                        "operator": "isDate",
+                                        "settings": { "date": "2026-03-01" }
+                                    },
+                                    {
+                                        "constraint": "placed_on",
+                                        "operator": "isBefore.inverse",
+                                        "settings": {
+                                            "mode": "absolute",
+                                            "date": "2026-02-28"
+                                        }
+                                    },
+                                    {
+                                        "constraint": "placed_on",
+                                        "operator": "isMonth",
+                                        "settings": { "month": "2" }
+                                    },
+                                    {
+                                        "constraint": "placed_at",
+                                        "operator": "isBefore",
+                                        "settings": {
+                                            "mode": "absolute",
+                                            "date": "2026-03-01T23:59:59"
+                                        }
+                                    },
+                                    {
+                                        "boolean": "and",
+                                        "rules": [
+                                            {
+                                                "constraint": "placed_on",
+                                                "operator": "isYear.inverse",
+                                                "settings": { "year": "2025" }
+                                            },
+                                            {
+                                                "constraint": "placed_at",
+                                                "operator": "isAfter",
+                                                "settings": {
+                                                    "mode": "absolute",
+                                                    "date": "2026-07-01T00:00:00"
+                                                }
+                                            }
+                                        ]
+                                    }
+                                ]
+                            }
+                        }
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "$etc": true,
+                        "records": [
+                            {
+                                "$etc": true,
+                                "key": "range|2026-02-28T22:00:00+00:00|2026-03-01T22:00:00+00:00"
+                            },
+                            { "$etc": true, "key": "range||2026-03-01" },
+                            { "$etc": true, "key": "month|2" },
+                            {
+                                "$etc": true,
+                                "key": "range||2026-03-01T22:00:00+00:00"
+                            },
+                            {
+                                "$etc": true,
+                                "key": "range|2025-01-01|2026-01-01"
+                            },
+                            {
+                                "$etc": true,
+                                "key": "range|2026-06-30T21:00:00+00:00|"
+                            }
+                        ],
+                        "filterIndicators": [
+                            {
+                                "$etc": true,
+                                "label": "Placed at is Mar 1, 2026 or Placed on is not before Feb 28, 2026 or Placed on is February or Placed at is before Sun, Mar 1, 2026 23:59:59 or (Placed on is not 2025 and Placed at is after Wed, Jul 1, 2026 00:00:00)"
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/table-dates",
+                "json": {
+                    "component": "orders",
+                    "method": "getRecords",
+                    "arguments": {
+                        "filters": {
+                            "queryBuilder": {
+                                "boolean": "and",
+                                "rules": [
+                                    {
+                                        "constraint": "placed_on",
+                                        "operator": "isYear",
+                                        "settings": { "year": "10000" }
+                                    }
+                                ]
+                            }
+                        }
+                    }
+                }
+            },
+            "response": {
+                "status": 422,
+                "json": {
+                    "$etc": true,
+                    "errors": {
+                        "arguments.filters.queryBuilder.rules.0.settings.year": "$any"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/table-dates",
+                "json": {
+                    "component": "orders",
+                    "method": "getRecords",
+                    "arguments": {
+                        "filters": {
+                            "queryBuilder": {
+                                "boolean": "and",
+                                "rules": [
+                                    {
+                                        "constraint": "placed_on",
+                                        "operator": "isAfter",
+                                        "settings": {
+                                            "mode": "relative",
+                                            "preset": "past_hour"
+                                        }
+                                    }
+                                ]
+                            }
+                        }
+                    }
+                }
+            },
+            "response": {
+                "status": 422,
+                "json": {
+                    "$etc": true,
+                    "errors": {
+                        "arguments.filters.queryBuilder.rules.0.settings.preset": "$any"
+                    }
+                }
+            }
+        }
+    ]
+}

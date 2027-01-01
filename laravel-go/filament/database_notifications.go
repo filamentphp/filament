@@ -65,21 +65,32 @@ func (n *Notification) Tenant[T any](tenant *T) *Notification {
 
 // SendToDatabase stores the content as a new unread notification for each recipient.
 func (n *Notification) SendToDatabase[U auth.Authenticatable](ctx context.Context, users ...U) error {
-	return storeNotifications(ctx, n, users, "notification", n, false)
+	message, err := n.resolve(ctx)
+	if err != nil {
+		return err
+	}
+
+	return storeNotifications(ctx, n, users, "notification", message.notificationContent, false)
 }
 
 // SendToDatabaseAndDispatch stores the notification and signals open pages after commit.
 func (n *Notification) SendToDatabaseAndDispatch[U auth.Authenticatable](ctx context.Context, users ...U) error {
-	return storeNotifications(ctx, n, users, "notification", n, true)
+	message, err := n.resolve(ctx)
+	if err != nil {
+		return err
+	}
+
+	return storeNotifications(ctx, n, users, "notification", message.notificationContent, true)
 }
 
 // SendOnNextVisit delivers a popup once, without adding it to the stored list.
 func (n *Notification) SendOnNextVisit(ctx context.Context, user auth.Authenticatable) error {
-	if err := n.validate(); err != nil {
+	message, err := n.resolve(ctx)
+	if err != nil {
 		return err
 	}
 
-	return storeNotifications(ctx, n, []auth.Authenticatable{user}, "popup", n.message, false)
+	return storeNotifications(ctx, n, []auth.Authenticatable{user}, "popup", message, false)
 }
 
 func (n *Notification) scope(ctx context.Context, user auth.Authenticatable) (string, error) {
@@ -340,7 +351,11 @@ func (p *Panel) callDatabaseNotifications(ctx context.Context, request *methodRe
 	for _, row := range rows[:min(len(rows), size)] {
 		var content any = json.RawMessage(row.Data)
 		if reference := references[row.ID]; reference != nil {
-			content = reference
+			message, err := reference.resolve(ctx)
+			if err != nil {
+				return web.Fail(err)
+			}
+			content = message.notificationContent
 		}
 		items = append(items, map[string]any{"id": row.ID, "read": row.IsRead, "createdAt": time.UnixMicro(row.CreatedAt).UTC(), "content": content})
 	}

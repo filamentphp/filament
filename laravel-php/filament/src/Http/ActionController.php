@@ -44,9 +44,9 @@ class ActionController
             $action = $panel->getApiWriteAction($slug, $operation);
 
             if (($parent = $action->getParentRelationship()) !== null) {
-                $parentKey = $request->route('parent');
+                $parentKey = $parent->registration === null ? null : $request->route($parent->registration->getParentRouteParameterName($panel));
 
-                if (! is_string($parentKey) || $parent->registration === null) {
+                if (! is_string($parentKey)) {
                     abort(404);
                 }
 
@@ -84,6 +84,9 @@ class ActionController
         }
 
         $fields = new stdClass;
+        $pivot = null;
+        // A related write may send values for the link to the parent in `data.meta.pivot`.
+        $isRelated = $operation !== null && $action->getParentRelationship() !== null;
 
         if ($operation === null) {
             if (! ($meta->input ?? null) instanceof stdClass) {
@@ -107,8 +110,18 @@ class ActionController
                 unset($data->id);
             }
 
-            abort_if(array_diff_key((array) $data, ['type' => true, 'attributes' => true]) !== [], 400);
+            abort_if(array_diff_key((array) $data, ['type' => true, 'attributes' => true, ...($isRelated ? ['meta' => true] : [])]) !== [], 400);
             $fields = $data->attributes;
+
+            if (property_exists($data, 'meta')) {
+                $recordMeta = $data->meta;
+                $pivot = $recordMeta instanceof stdClass && array_diff_key((array) $recordMeta, ['pivot' => true]) === [] ? ($recordMeta->pivot ?? null) : null;
+
+                if (! $pivot instanceof stdClass) {
+                    abort(400);
+                }
+            }
+
             unset($document->data);
         }
 
@@ -156,18 +169,43 @@ class ActionController
             $input[$field] = static::toArrays($value);
         }
 
-        return self::run($action, app(Context::class, ['request' => $request]), $resource, $slug, $api, $operation, $recordKey, $input, $identifier, $requestId, $approvalId);
+        $pivotInput = $pivot === null ? null : static::toArrays($pivot);
+
+        return self::run($action, app(Context::class, ['request' => $request]), $resource, $slug, $api, $operation, $recordKey, $input, $identifier, $requestId, $approvalId, is_array($pivotInput) ? $pivotInput : null);
     }
 
     /**
      * Runs an action or resource write with input already read from a request.
      *
      * @param  array<string, mixed>  $input
+     * @param  array<array-key, mixed> | null  $pivot  The values a related write sends for the link to the parent, apart from the record's attributes.
      *
      * @internal
      */
-    public static function run(Action $action, Context $context, Resource $resource, string $slug, Api $api, ?string $operation, int | string | null $recordKey, array $input, ?string $identifier, ?string $requestId, ?string $approvalId): JsonResponse
+    public static function run(Action $action, Context $context, Resource $resource, string $slug, Api $api, ?string $operation, int | string | null $recordKey, array $input, ?string $identifier, ?string $requestId, ?string $approvalId, ?array $pivot = null): JsonResponse
     {
+        if (($operation !== null) && ($action->getParentRelationship() !== null)) {
+            if (array_key_exists('pivot', $input)) {
+                return self::response(['meta' => ['outcome' => 'rejected'], 'errors' => [[
+                    'status' => '422', 'detail' => Localization::get('filament-actions::action.validation.unexpected_input'), 'source' => ['pointer' => '/data/attributes/pivot'],
+                ]]], 422);
+            }
+
+            if ($pivot !== null) {
+                $input['pivot'] = [];
+
+                foreach ($pivot as $field => $value) {
+                    if (! is_string($field) || is_numeric($field) || blank($field)) {
+                        abort(400);
+                    }
+
+                    $input['pivot'][$field] = $value;
+                }
+            }
+        } elseif ($pivot !== null) {
+            abort(400);
+        }
+
         $started = false;
 
         try {
@@ -194,7 +232,11 @@ class ActionController
                     $error = ['status' => '422', 'detail' => $message];
 
                     if ($name !== null) {
-                        $error['source'] = ['pointer' => ($operation === null ? '/meta/input/' : '/data/attributes/') . strtr($name, ['~' => '~0', '/' => '~1'])];
+                        $error['source'] = ['pointer' => match (true) {
+                            $operation === null => '/meta/input/' . strtr($name, ['~' => '~0', '/' => '~1']),
+                            str_starts_with($name, 'pivot.') => '/data/meta/pivot/' . strtr(substr($name, 6), ['~' => '~0', '/' => '~1']),
+                            default => '/data/attributes/' . strtr($name, ['~' => '~0', '/' => '~1']),
+                        }];
                     }
 
                     $errors[] = $error;
@@ -232,6 +274,7 @@ class ActionController
                 }
 
                 $saved = null;
+                $pivot = [];
 
                 if ($operation !== 'delete' && $result instanceof Record) {
                     $saved = $resource->projectSourceRecord($result, $api);
@@ -240,12 +283,13 @@ class ActionController
 
                     if (is_int($savedKey) || is_string($savedKey)) {
                         $saved = $result->getConnection()->usingWritePdo(static fn (): ?Record => $resource->findForApi($api, $savedKey));
+                        $pivot = $resource->getParentPivotValues([$savedKey], useWritePdo: true)[$savedKey] ?? [];
                     }
                 }
 
                 return self::response([
                     'meta' => ['outcome' => 'success'],
-                    ...($saved === null ? [] : ['data' => ResourceController::record($saved, $slug)]),
+                    ...($saved === null ? [] : ['data' => ResourceController::record($saved, $slug, pivot: $pivot)]),
                 ], $operation === 'create' ? 201 : 200);
             }
 

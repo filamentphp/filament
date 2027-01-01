@@ -21,3 +21,10 @@ func NewDatePicker(name string) *DatePicker {
 func NewDatePickerFromAttribute(attributeCase filament.HasAttribute) *DatePicker {
 	return filament.FromAttribute(attributeCase, NewDatePicker)
 }
+
+// NewDatePickerFromPivotAttribute returns a date picker for a value on the link
+// to the parent record, named pivot.{name}, with its attribute's label and
+// rules, as [filament.FromPivotAttribute] describes.
+func NewDatePickerFromPivotAttribute(attributeCase filament.HasAttribute) *DatePicker {
+	return filament.FromPivotAttribute(attributeCase, NewDatePicker)
+}

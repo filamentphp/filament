@@ -114,7 +114,7 @@ class RelationManager
     {
         $tab = Tab::make($this->getTitle($ownerRecord, $pageClass));
 
-        return $this->tab ? app(Context::class)->evaluate($this->tab, $tab, compact('tab', 'ownerRecord', 'pageClass')) : $tab;
+        return $this->tab ? app(Context::class)->evaluate($this->tab, $tab, ['tab' => $tab, 'ownerRecord' => $ownerRecord, 'pageClass' => $pageClass]) : $tab;
     }
 
     public function readOnly(bool | Closure | null $condition = true): static

@@ -9,8 +9,8 @@ use super::Table;
 use crate::actions::{Action, ActionGroupItem};
 use crate::panel::MethodRequest;
 use crate::props::Prop;
-use crate::schemas::{Inner, Link, TextContent, TextSetting};
-use crate::tree::{self, Children, Mode};
+use crate::schemas::{Component, Inner, Link, Node, TextContent, TextSetting};
+use crate::tree::{self, Children, Mode, Tree};
 use crate::{Alignment, Context, Schema, Size, Subject};
 
 /// The position of the actions in each table row.
@@ -85,22 +85,8 @@ impl RecordActions {
         resolve_target: bool,
         row: &mut Value,
     ) -> laravel::Result<()> {
-        let table = context.component_key.as_deref().expect("table key");
-        let root = format!("{table}.{}", branch(key));
-        let context = subject.context(context, &root).await?;
+        let (context, tree) = row_tree(context, key, subject, &self.schema).await?;
         let state = context.state();
-        let tree = tree::resolve(
-            Children::record_actions(&self.schema, &context.entry_scope),
-            &[root],
-            context.container_levels(),
-            Mode::Live {
-                context: &context,
-                state,
-                discover_hidden_schemas: false,
-                schemas_hidden: false,
-            },
-        )
-        .await?;
         row["recordActions"] = json!(tree.render_all(&tree.roots, &context, state).await?);
         let names = match &self.target {
             Some(target) if resolve_target => target.resolve(&context).await?.into_iter().collect(),
@@ -296,10 +282,106 @@ impl<A> Table<A> {
     }
 }
 
+/// Renders the actions that a row's cells run in the row's action tree, where they dispatch
+/// with its record actions, by column name.
+pub(super) async fn render_cell_actions(
+    context: &Context,
+    key: &str,
+    subject: Subject,
+    actions: Vec<(String, Component)>,
+) -> laravel::Result<Vec<(String, Node)>> {
+    let table = context.component_key.as_deref().expect("table key");
+    let root = format!("{table}.{}", branch(key));
+    let (names, components): (Vec<_>, Vec<_>) = actions.into_iter().unzip();
+    let keys: Vec<_> = components
+        .iter()
+        .map(|component| match &*component.0 {
+            Inner::Node(node) => format!("{root}.{}", node.key.as_deref().unwrap_or_default()),
+            _ => String::new(),
+        })
+        .collect();
+    let mut schema = Schema::default();
+    schema.components = Arc::new(components);
+    let (context, tree) = row_tree(context, key, subject, &schema).await?;
+    let mut nodes = tree
+        .render_all(&tree.roots, &context, context.state())
+        .await?;
+    // The tree leaves out actions that can't run here, such as writing actions in read-only
+    // relationships, so match each node to its column by key.
+    Ok(names
+        .into_iter()
+        .zip(keys)
+        .filter_map(|(name, key)| {
+            let position = nodes
+                .iter()
+                .position(|node| node.key.as_deref() == Some(&key))?;
+            Some((name, nodes.swap_remove(position)))
+        })
+        .collect())
+}
+
+async fn row_tree(
+    context: &Context,
+    key: &str,
+    subject: Subject,
+    schema: &Schema,
+) -> laravel::Result<(Context, Tree)> {
+    let table = context.component_key.as_deref().expect("table key");
+    let root = format!("{table}.{}", branch(key));
+    let context = subject.context(context, &root).await?;
+    let tree = tree::resolve(
+        Children::record_actions(schema, &context.entry_scope),
+        &[root],
+        context.container_levels(),
+        Mode::Live {
+            context: &context,
+            state: context.state(),
+            discover_hidden_schemas: false,
+            schemas_hidden: false,
+        },
+    )
+    .await?;
+    Ok((context, tree))
+}
+
+/// The record actions, then the cell actions, which share each row's action keys.
 #[derive(Debug)]
 pub(crate) struct RecordActionSchema {
     pub(crate) schema: Schema,
-    pub(crate) subject: Prop<Option<Subject>>,
+    /// The number of record actions at the start of the schema.
+    pub(crate) record_actions: usize,
+    /// The column of each cell action after the record actions.
+    pub(crate) cell_columns: Vec<usize>,
+    pub(crate) row: Prop<ActionRow>,
+}
+
+impl RecordActionSchema {
+    /// The record actions with the cell actions that `row` dispatches.
+    pub(crate) fn for_row(&self, row: &ActionRow) -> Schema {
+        let mut schema = self.schema.clone();
+        if !self.cell_columns.is_empty() {
+            let (record_actions, cell_actions) =
+                self.schema.components.split_at(self.record_actions);
+            let mut components = record_actions.to_vec();
+            components.extend(
+                self.cell_columns
+                    .iter()
+                    .zip(cell_actions)
+                    .filter(|(column, _)| row.cell_columns.contains(column))
+                    .map(|(_, action)| action.clone()),
+            );
+            schema.components = Arc::new(components);
+        }
+        schema
+    }
+}
+
+/// The subject of an action's row, or `None` when the row is gone, and the columns whose cell
+/// actions it dispatches.
+#[derive(Clone, Debug)]
+pub(crate) struct ActionRow {
+    pub(crate) subject: Option<Subject>,
+    pub(crate) cell_columns: Vec<usize>,
 }
 
 #[derive(Debug)]

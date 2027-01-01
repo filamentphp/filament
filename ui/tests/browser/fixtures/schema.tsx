@@ -276,7 +276,11 @@ registerAgentViews({
                     filters: [
                         {
                             type: 'text-input',
-                            props: { name: 'owner', label: 'Owner', type: 'text' },
+                            props: {
+                                name: 'owner',
+                                label: 'Owner',
+                                type: 'text',
+                            },
                         },
                     ],
                     sort: 'name',

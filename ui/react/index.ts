@@ -2,6 +2,7 @@
 // app pages that use them import `@filament-hq/ui/components.css` from the app's own CSS.
 export { sendNotification, closeNotification } from './notification-queue'
 export { NotificationContent, Notifications } from './notifications'
+export type { NotificationActionHandlers } from './notification-actions'
 export { TranslationProvider, useTranslations } from './translations'
 export { RootHeadingLevel, useHeading } from './heading'
 export { Agent, AgentScope } from './agent'
@@ -43,6 +44,8 @@ export type {
     ModalTableSelectFieldProps,
     ModalSurfaceDefinition,
     StatProps,
+    FiltersFormProps,
+    PageFiltersProps,
     SurfaceContent,
     SurfaceResponse,
     PreparedProps,
@@ -82,6 +85,7 @@ export type {
     MethodResponse,
     MultiFactorAuthenticationProps,
     MultiFactorAuthenticationResult,
+    NavigationGroup,
     NavigationItem,
     Page,
     Panel,
@@ -101,6 +105,7 @@ export type {
     SimpleHeaderProps,
     SelectOption,
     SelectOptionGroup,
+    SubNavigationPosition,
     TableColumn,
     TableColumnVisibility,
     TableLayout,
@@ -115,12 +120,15 @@ export type {
     TextContent,
     TextEntryProps,
     TextInputFieldProps,
+    TextInputMask,
     TextareaFieldProps,
     RichEditorFieldProps,
     RichEditorTool,
     ToolbarButtonGroup,
     CheckboxColumnProps,
     CheckboxFieldProps,
+    CheckboxListFieldProps,
+    ToggleButtonsFieldProps,
     ToggleFieldProps,
     TextProps,
     TimelineEntry,
@@ -267,9 +275,12 @@ export {
     type InputWrapperProps,
 } from './input-wrapper'
 export { TextInput, type TextInputProps } from './text-input'
+export { registerMasks, type DynamicMask } from '../core/mask'
 export { CheckboxField } from './checkbox'
 export { ToggleField } from './toggle'
 export { RadioField } from './radio'
+export { CheckboxListField } from './checkbox-list'
+export { ToggleButtonsField } from './toggle-buttons'
 export {
     FieldWrapper,
     type FieldWrapperProps,

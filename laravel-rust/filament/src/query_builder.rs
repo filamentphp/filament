@@ -1,5 +1,6 @@
 //! Constraints and operators for [`QueryBuilder`](crate::resources::filters::QueryBuilder).
 
+mod date;
 mod operator;
 
 use std::sync::Arc;
@@ -7,6 +8,10 @@ use std::sync::Arc;
 use crate::props::{Prop, default_label};
 use crate::resources::{AttributeName, IntoDefaultSort as IntoAttribute, Rule};
 use crate::{Attribute, Attributes, Context};
+pub use date::{
+    DateConstraint, IsAfterOperator, IsBeforeOperator, IsDateOperator, IsMonthOperator,
+    IsYearOperator,
+};
 pub use operator::{
     ContainsOperator, EndsWithOperator, EqualsOperator, IsFilledOperator, Operator,
     OperatorContext, OperatorText, StartsWithOperator,
@@ -24,6 +29,8 @@ pub struct Constraint<A = Context> {
     attribute: Option<Rule<A, Option<AttributeName>>>,
     case: Option<Arc<Attribute>>,
     nullable: Rule<A, bool>,
+    time: Rule<A, bool>,
+    timezone: Rule<A, String>,
 }
 
 impl<A> Constraint<A> {
@@ -45,6 +52,8 @@ impl<A> Constraint<A> {
             attribute: None,
             case: None,
             nullable: false.into(),
+            time: false.into(),
+            timezone: "UTC".into(),
         }
     }
 
@@ -138,11 +147,39 @@ impl<A> Constraint<A> {
             .unwrap_or(self.name)
     }
 
-    /// Enables the default text constraint's blank and filled comparisons.
+    /// Enables the built-in constraints' blank and filled comparisons.
     #[must_use]
     pub fn nullable(mut self, condition: impl Into<Rule<A, bool>>) -> Self {
         self.nullable = condition.into();
         self
+    }
+
+    /// Compares dates and times instead of calendar dates. Only affects the date operators.
+    #[must_use]
+    pub fn time(mut self, condition: impl Into<Rule<A, bool>>) -> Self {
+        self.time = condition.into();
+        self
+    }
+
+    /// Picks times, counts rolling windows and, with [`time()`](Self::time), starts days in this
+    /// IANA time zone instead of UTC. Only affects the date operators.
+    #[must_use]
+    pub fn timezone(mut self, timezone: impl Into<Rule<A, String>>) -> Self {
+        self.timezone = timezone.into();
+        self
+    }
+
+    /// The operator with this caller's settings for the constraint.
+    pub(crate) fn resolve_operator(
+        &self,
+        access: &A,
+        operator: &Operator<A>,
+    ) -> laravel::Result<Operator<A>> {
+        let mut operator = operator.clone();
+        if let Some(comparison) = operator.comparison.take() {
+            operator.comparison = Some(comparison.resolve(access, self)?);
+        }
+        Ok(operator)
     }
 
     /// Replaces all operators, including those supplied by the constraint.

@@ -1013,6 +1013,44 @@ describe('pagination', function (): void {
         'boolean' => [true, 3],
     ]);
 
+    it('leaves a page that no longer exists after its records are deleted', function (PaginationMode $mode, int $remainingPostsCount, int $expectedPage): void {
+        $posts = Post::factory()->count(7)->create();
+
+        Table::configureUsing(
+            static fn (Table $table): Table => $table
+                ->paginated([2])
+                ->paginationMode($mode)
+                ->defaultSort('id'),
+            during: function () use ($posts, $mode, $remainingPostsCount, $expectedPage): void {
+                $component = livewire(TableTestComponent::class);
+
+                foreach ([2, 3, 4] as $page) {
+                    $component->call('setPage', $mode === PaginationMode::Cursor
+                        ? $component->instance()->getTableRecords()->nextCursor()->encode()
+                        : $page);
+                }
+
+                $component->assertCanSeeTableRecords([$posts->last()]);
+
+                $posts->skip($remainingPostsCount)->each->delete();
+
+                $component
+                    ->call('$refresh')
+                    ->assertSet('paginators.page', $expectedPage);
+
+                expect($component->instance()->getTableRecords()->pluck('id')->all())
+                    ->toBe($posts->take($remainingPostsCount)->forPage($expectedPage, 2)->pluck('id')->all());
+            },
+        );
+    })->with([
+        'the last page' => [PaginationMode::Default, 6, 3],
+        'multiple pages' => [PaginationMode::Default, 1, 1],
+        'all pages' => [PaginationMode::Default, 0, 1],
+        'the last page with simple pagination' => [PaginationMode::Simple, 6, 3],
+        'all pages with simple pagination' => [PaginationMode::Simple, 0, 1],
+        'the last page with cursor pagination' => [PaginationMode::Cursor, 6, 1],
+    ]);
+
     it('respects scoped bounds when selecting the current page with `allowDuplicates()`', function (bool $usesOffset): void {
         $ticket = Ticket::factory()->create();
         $department = Department::factory()->create();

@@ -13,3 +13,10 @@ func NewToggle(name string) *Toggle { return filament.NewToggle(name) }
 func NewToggleFromAttribute(attributeCase filament.HasAttribute) *Toggle {
 	return filament.FromAttribute(attributeCase, NewToggle)
 }
+
+// NewToggleFromPivotAttribute returns a toggle for a value on the link
+// to the parent record, named pivot.{name}, with its attribute's label and
+// rules, as [filament.FromPivotAttribute] describes.
+func NewToggleFromPivotAttribute(attributeCase filament.HasAttribute) *Toggle {
+	return filament.FromPivotAttribute(attributeCase, NewToggle)
+}

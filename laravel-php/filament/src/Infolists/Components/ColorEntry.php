@@ -4,6 +4,7 @@ namespace Filament\Infolists\Components;
 
 use BackedEnum;
 use Closure;
+use Filament\Concerns\EvaluatesStringSettings;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Infolists\Concerns\CanBeCopied;
@@ -13,6 +14,7 @@ use UnitEnum;
 class ColorEntry extends Entry
 {
     use CanBeCopied;
+    use EvaluatesStringSettings;
     use HasSeparatedEntryList;
 
     public function getType(): string

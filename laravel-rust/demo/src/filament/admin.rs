@@ -10,10 +10,8 @@ use filament::schemas::{EmptyState, Inbox, Timeline};
 use filament::tables::TextColumn;
 use filament::{Heroicon, History, Page, Panel};
 use laravel::session::Session;
-use laravel::time::Timestamp;
 use laravel::validation::InvalidInput;
 use serde::Deserialize;
-use serde_json::json;
 
 use crate::models::{Project, User};
 
@@ -39,6 +37,10 @@ pub fn panel(upload_documents_to_s3: bool, shared_project_id: Option<u64>) -> Pa
         .profile((User::name, User::email, User::email_verified_at))
         .multi_factor_authentication(AppAuthentication::new().recoverable(true))
         .email_change_verification(true)
+        .user_menu_items([Action::new("documentation")
+            .icon(Heroicon::BookOpen)
+            .url("https://filamentphp.com/docs")
+            .open_url_in_new_tab(true)])
         .login_page(|page| {
             page.form(|fields| {
                 fields.email(|email| email.helper_text("Demo: admin@example.com / password"))
@@ -122,10 +124,8 @@ fn projects() -> Resource<Project, Session> {
                     TextColumn::new(Project::name).sortable(true),
                     TextColumn::new(Project::updated_at)
                         .label("Last updated")
-                        .format_state_using(|_, state| async move {
-                            let updated: Timestamp = serde_json::from_value(state)?;
-                            Ok(json!(updated.strftime("%b %-d, %Y").to_string()))
-                        }),
+                        .since()
+                        .date_time_tooltip(),
                 ])
                 .default_sort(Project::name)
                 .empty_state(|_, empty_state: EmptyState| async move {

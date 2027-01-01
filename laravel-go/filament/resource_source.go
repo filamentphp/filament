@@ -40,6 +40,15 @@ func (r *Resource[T]) sourceContext(ctx *Context) (*Context, error) {
 	if _, err := r.verifiedTenant(ctx); err != nil {
 		return nil, err
 	}
+	if r.parent != nil {
+		// The provider is never called without an accessible parent, which its callbacks read with ParentRecord.
+		if _, err := r.verifiedParent(ctx); err != nil {
+			return nil, err
+		}
+		here := *ctx
+		here.Context = context.WithValue(ctx.Context, sourceResourceKey{}, ResourceReader(r))
+		ctx = &here
+	}
 	if !r.isScopedToTenant {
 		here := *ctx
 		here.Context = context.WithValue(ctx.Context, tenantKey{}, struct{}{})

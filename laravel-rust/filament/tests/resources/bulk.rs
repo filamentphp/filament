@@ -347,7 +347,7 @@ async fn inline_bulk_callbacks_get_only_current_matches_and_validated_form_data(
         let invalid = run("open", "").await.assert_ok().json();
         assert!(invalid["result"]["errors"].get("status").is_some());
         run("closed", "reviewed").await.assert_status(409);
-        run("open", "reviewed").await.assert_ok().assert_json_path("result.bulkResults", json!([
+        run("open", "reviewed").await.assert_ok().assert_json_path("result.result.bulkResults", json!([
             {"key":"1","status":"completed"}, {"key":"3","status":"rejected"}, {"key":"4","status":"rejected"},
             {"key":"5","status":"completed"}, {"key":"6","status":"rejected"}, {"key":"7","status":"rejected"}, {"key":"8","status":"rejected"}
         ]));

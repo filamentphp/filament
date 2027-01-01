@@ -19,7 +19,8 @@ const densityFactors = new Map([
 
 // UI SDK supplies positioning values and React supplies component configuration.
 function suppliedAtRuntime(file, name) {
-    if (name === '--line-clamp') return file === 'entry.css'
+    if (name === '--line-clamp') return file === 'text-values.css'
+    if (name === '--fi-modal-header-height') return file === 'rich-editor.css'
     if (name === '--fi-textarea-rows') return file === 'textarea.css'
     if (name === '--fi-chart-color') return file === 'chart.css'
     if (name === '--fi-callout-color')

@@ -603,6 +603,17 @@ func (r *Resource[T]) agentSelection(ctx *Context, requested []any, attributes [
 }
 
 func (r *Resource[T]) agentAllows(ctx context.Context, record any) (bool, error) {
+	// Access to a nested record requires access to each of its parents. The
+	// request verified them for its viewer, so check them again for this user.
+	if r.parent != nil {
+		parent, err := r.verifiedParent(ctx)
+		if err != nil || parent == nil {
+			return false, err
+		}
+		if allowed, err := r.parent.parent.(agentResource).agentAllows(ctx, parent); err != nil || !allowed {
+			return false, err
+		}
+	}
 	if allowed, err := r.CanViewAny(ctx); err != nil || !allowed {
 		return false, err
 	}

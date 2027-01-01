@@ -1,0 +1,13 @@
+{
+    "name": "Asha",
+    "before": ["profile", "settings"],
+    "groups": [
+        ["help", "terms"],
+        ["lock", "logout"]
+    ],
+    "logout": {
+        "label": "Leave",
+        "url": "/staff/logout",
+        "postToUrl": true
+    }
+}

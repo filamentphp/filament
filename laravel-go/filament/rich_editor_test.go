@@ -338,7 +338,9 @@ func TestRichEditorRejectsMalformedCurrentAndOldValuesBeforeRunningHooks(t *test
 	state := map[string]any{"posts": []string{"first"}, path: nil}
 	request := update(path, state)
 	for _, value := range []any{
-		"", "<p>HTML</p>", false, []any{}, map[string]any{"document": nil},
+		"", "<p>HTML</p>", false,
+		[]any{},
+		map[string]any{"document": nil},
 		map[string]any{"document": `{"type":"doc"}`},
 		map[string]any{"document": `{"type":"doc","content":null}`},
 		map[string]any{"document": `{"type":"paragraph","content":[]}`},

@@ -4,6 +4,7 @@ import {
     type ReactNode,
     useContext,
     useEffect,
+    useLayoutEffect,
     useRef,
     useState,
 } from 'react'
@@ -18,11 +19,21 @@ import type {
     TextContent,
 } from '../core/contract'
 import { Button } from './button'
+import { MethodsUrlContext } from './call-method'
+import { useComponentMethod } from './component-methods'
+import { FiltersForm, type FiltersFormResult } from './filters-form'
 import { EmptyState } from './empty-state'
+import {
+    ErrorNotificationsContext,
+    notifyRequestFailure,
+} from './error-notifications'
 import { withAttributes } from './input-attributes'
 import { useLoadingPlaceholder } from './lazy-content'
+import { MethodError } from './method-error'
 import { sanitizeRichContent, useHydratedHtml } from './rich-content'
+import { getPageState, setPageState } from './page-state'
 import { Section } from './section'
+import { Select, toSingle } from './select'
 import { useLocalization, useTranslations } from './translations'
 
 const plugins = new Map<string, Plugin>()
@@ -43,18 +54,200 @@ export function Chart({
     children,
     emptyState,
     extraAttributes,
+    componentKey,
+    filter,
+    filtersForm,
     ...props
-}: ChartProps & { children: ReactNode; emptyState?: ReactNode }) {
+}: ChartProps & {
+    children: ReactNode
+    emptyState?: ReactNode
+    componentKey?: string
+}) {
     const label = [plain(props.heading), plain(props.description)]
         .filter((part) => part?.trim())
         .join('. ')
+    const filters = componentKey && (filter || filtersForm) && (
+        <ChartFilters
+            componentKey={componentKey}
+            filter={filter}
+            filtersForm={filtersForm}
+        />
+    )
     return (
         <div {...withAttributes(extraAttributes, { className: 'fi-wi-chart' })}>
-            <Section {...props}>
+            <Section
+                {...props}
+                slots={filters ? { afterHeader: filters } : undefined}
+            >
                 <ChartContext.Provider value={{ label, emptyState }}>
                     {children}
                 </ChartContext.Provider>
             </Section>
+        </div>
+    )
+}
+
+type ChartFilterState = {
+    filter?: string | null
+    filters?: Record<string, FormValue>
+}
+
+// The plot follows `chartFilters` by the chart's key, which every read from the page sends.
+function ChartFilters({
+    componentKey,
+    filter,
+    filtersForm,
+}: Pick<ChartProps, 'filter' | 'filtersForm'> & { componentKey: string }) {
+    const t = useTranslations()
+    const url = useContext(MethodsUrlContext)
+    const errorNotifications = useContext(ErrorNotificationsContext)
+    const method = useComponentMethod(componentKey)
+    const [chosen, setChosen] = useState(filter?.value ?? null)
+    const [shown, setShown] = useState(filter)
+    if (shown !== filter) {
+        setShown(filter)
+        setChosen(filter?.value ?? null)
+    }
+    const applied = useRef<ChartFilterState>({})
+    const latest = useRef<AbortController>(undefined)
+    function store(state: ChartFilterState, notify: boolean) {
+        applied.current = state
+        if (!url) return
+        const charts = getPageState(url)?.chartFilters
+        setPageState(
+            url,
+            'chartFilters',
+            {
+                ...(charts &&
+                typeof charts === 'object' &&
+                !Array.isArray(charts)
+                    ? charts
+                    : {}),
+                [componentKey]: state as Record<string, FormValue>,
+            },
+            { notify },
+        )
+    }
+    useState(() =>
+        store(
+            {
+                ...(filter && { filter: filter.value }),
+                ...(filtersForm && { filters: filtersForm.applied }),
+            },
+            false,
+        ),
+    )
+    useLayoutEffect(() => {
+        latest.current?.abort()
+        store(
+            {
+                ...(filter && { filter: filter.value }),
+                ...(filtersForm && { filters: filtersForm.applied }),
+            },
+            false,
+        )
+    }, [url, componentKey, filter, filtersForm])
+    useEffect(
+        () => () => {
+            latest.current?.abort()
+            // Later requests from the page stop sending this chart's filters.
+            const charts = url && getPageState(url)?.chartFilters
+            if (!charts || typeof charts !== 'object' || Array.isArray(charts))
+                return
+            const { [componentKey]: _removed, ...rest } = charts
+            setPageState(
+                url,
+                'chartFilters',
+                Object.keys(rest).length ? rest : undefined,
+                { notify: false },
+            )
+        },
+        [url, componentKey],
+    )
+
+    async function apply(
+        state: ChartFilterState & { reset?: true },
+        signal: AbortSignal,
+    ): Promise<FiltersFormResult> {
+        return method.call<FiltersFormResult>(
+            'applyFilters',
+            state,
+            signal,
+            'isolated',
+        )
+    }
+
+    return (
+        <div className="fi-wi-chart-filters">
+            {filter && (
+                <div className="fi-wi-chart-filter">
+                    <Select
+                        name={`${componentKey}.filter`}
+                        label={t('filament-widgets::chart.filter.label')}
+                        wrapper={{ hiddenLabel: true }}
+                        options={filter.options}
+                        value={chosen}
+                        selectablePlaceholder={false}
+                        onValueChange={async (value) => {
+                            const next = toSingle(value) ?? null
+                            setChosen(next)
+                            latest.current?.abort()
+                            const controller = (latest.current =
+                                new AbortController())
+                            try {
+                                await apply(
+                                    { ...applied.current, filter: next },
+                                    controller.signal,
+                                )
+                                if (controller.signal.aborted) return
+                                // A filters form applied meanwhile keeps its newer values.
+                                store(
+                                    { ...applied.current, filter: next },
+                                    true,
+                                )
+                            } catch (error) {
+                                if (controller.signal.aborted) return
+                                setChosen(applied.current.filter ?? null)
+                                notifyRequestFailure(
+                                    errorNotifications,
+                                    error instanceof MethodError
+                                        ? error.status
+                                        : undefined,
+                                )
+                            }
+                        }}
+                    />
+                </div>
+            )}
+            {filtersForm && (
+                <FiltersForm
+                    componentKey={`${componentKey}.filters`}
+                    filters={filtersForm}
+                    layout="dropdown"
+                    className="fi-wi-chart-filter-content"
+                    defaultTriggerIcon="widgets::chart-widget.filter"
+                    labels={{
+                        apply: t(
+                            'filament-widgets::chart.filters.actions.apply.label',
+                        ),
+                        reset: t(
+                            'filament-widgets::chart.filters.actions.reset.label',
+                        ),
+                        cancel: t(
+                            'filament-actions::modal.actions.cancel.label',
+                        ),
+                    }}
+                    apply={(filters, signal) =>
+                        apply({ ...applied.current, filters }, signal)
+                    }
+                    reset={(signal) =>
+                        apply({ ...applied.current, reset: true }, signal)
+                    }
+                    onApplied={(filters) =>
+                        store({ ...applied.current, filters }, true)
+                    }
+                />
+            )}
         </div>
     )
 }

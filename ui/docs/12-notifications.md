@@ -11,7 +11,10 @@ import { sendNotification } from '@filament-hq/ui/react'
 
 sendNotification({
     title: 'Import finished',
-    body: { html: '<a href="/imports">Review results</a>', plain: 'Review results' },
+    body: {
+        html: '<a href="/imports">Review results</a>',
+        plain: 'Review results',
+    },
     status: 'success',
     persistent: true,
     id: 'import',
@@ -19,6 +22,51 @@ sendNotification({
 ```
 
 `title` and `body` accept plain strings or sanitized inline HTML with a plain-text equivalent for announcements. Choose `success`, `info`, `warning` or `danger`, or set `icon`, `iconColor` and `color` yourself. Use `<NotificationContent notification={message} />` to render just the content.
+
+## Adding actions to notifications
+
+Pass `actions` to show buttons below the content. Each one opens a `url`, runs an action on a same-origin `page`, or dispatches a browser event. `close` closes the popup after the action succeeds:
+
+```tsx
+import { sendNotification } from '@filament-hq/ui/react'
+
+sendNotification({
+    title: 'Draft saved',
+    actions: [
+        {
+            name: 'view',
+            label: 'View draft',
+            trigger: 'button',
+            url: '/drafts/4',
+        },
+        {
+            name: 'undo',
+            label: 'Undo',
+            color: 'gray',
+            dispatch: { event: 'undoDraft', data: { draft: 4 } },
+            close: true,
+        },
+    ],
+})
+```
+
+When you render `NotificationContent` yourself, pass `actionHandlers` with `close`, `markAsRead` and `markAsUnread` functions so actions can change your notification after they succeed. Without them, those settings do nothing.
+
+A failed page action shows its error and keeps the notification open. Actions sent by [Laravel PHP](../../laravel-php/docs/10-notifications/01-overview.md#adding-actions-to-notifications), [Laravel Rust](../../laravel-rust/docs/10-notifications/01-overview.md#adding-actions-to-notifications) or [Laravel Go](../../laravel-go/docs/10-notifications/01-overview.md#adding-actions-to-notifications) use the same shape.
+
+## Handling notification events
+
+An action with `dispatch` dispatches a `CustomEvent` on `window`, with its `data` as the event's `detail`. Listen for it in your application's code, and check access on the server for anything it changes:
+
+```tsx
+import { router } from '@inertiajs/react'
+
+window.addEventListener('undoDraft', (event) => {
+    const { draft } = (event as CustomEvent<{ draft: number }>).detail
+
+    router.post(`/drafts/${draft}/restore`)
+})
+```
 
 ## Receiving broadcast notifications
 

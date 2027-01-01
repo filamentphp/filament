@@ -21,11 +21,15 @@ use crate::panel::Settings;
 #[cfg(feature = "database")]
 use crate::panel::tenancy::Verified;
 use crate::persistence::edit::EditSnapshot;
-use crate::schemas::Trigger;
+use crate::schemas::{ChartFilterState, Trigger};
 #[cfg(feature = "database")]
 use crate::subject::Instance;
 use crate::subject::{Replacement, Scope};
+#[cfg(feature = "database")]
+use crate::tables::ActionTable;
 use crate::tables::{LayoutRow, RecordActionRequest, RowLoop, TableRequest};
+#[cfg(feature = "database")]
+use crate::tree::PageTableReader;
 use crate::tree::{Inherited, Memo, lock};
 use crate::upload::UploadTarget;
 
@@ -56,6 +60,8 @@ pub(crate) struct ActionState {
     pub(crate) replacement: Option<Value>,
     pub(crate) feedback: Option<ActionStop>,
     pub(crate) serialization_error: Option<serde_json::Error>,
+    /// The one-line summary of an incomplete bulk run.
+    pub(crate) bulk_message: Option<String>,
 }
 
 pub(crate) const UNCOMMITTED: &str = "filament-actions::action.errors.uncommitted";
@@ -223,10 +229,17 @@ pub struct Context {
     pub(crate) columns_layout: Option<bool>,
     #[cfg(feature = "database")]
     pub(crate) table_has_bulk_actions: bool,
+    /// For a bulk action, the table whose selection it runs on.
+    #[cfg(feature = "database")]
+    pub(crate) slot_table: Option<Arc<dyn ActionTable>>,
     #[cfg(feature = "database")]
     pub(crate) file_component: Option<(Arc<str>, bool)>,
     pub(crate) table: Option<Arc<TableRequest>>,
     pub(crate) table_filters: Option<Arc<Map<String, Value>>>,
+    /// The absolute key of the component being rendered, if it has one.
+    pub(crate) rendered_key: Option<Arc<str>>,
+    /// The chosen filter and validated filters form values of the chart whose data loads.
+    pub(crate) chart_filters: Option<Arc<ChartFilterState>>,
     pub(crate) record_action: Option<Arc<RecordActionRequest>>,
     pub(crate) record_action_parent: Option<Arc<Inherited>>,
     pub(crate) form_key: Option<Arc<str>>,
@@ -250,6 +263,7 @@ pub struct Context {
     pub(crate) entry_scope: EntryScope,
     pub(crate) entry_state: Option<Arc<Value>>,
     pub(crate) column_state: Option<Arc<Value>>,
+    pub(crate) column_record: Option<Arc<crate::resources::Record<String>>>,
     pub(crate) layout_row: Option<Arc<LayoutRow>>,
     /// The state a lazy-loaded state group worked out for the entry being rendered.
     pub(crate) lazy_loaded_state: Option<Arc<crate::infolists::LoadedState>>,
@@ -261,6 +275,15 @@ pub struct Context {
     request: Arc<Request>,
     arguments: Arc<Map<String, Value>>,
     submit_result: Option<Arc<Value>>,
+    /// Names sent by the modal before its form omitted hidden and disabled fields.
+    #[cfg(feature = "database")]
+    pub(crate) submitted_fields: Option<Arc<HashSet<String>>>,
+    /// The join row of a table row that lists each link separately, for its record actions.
+    #[cfg(feature = "database")]
+    pub(crate) pivot_link: Option<u64>,
+    /// Pivot values a direct call passed without a form field.
+    #[cfg(feature = "database")]
+    pub(crate) direct_pivot: Option<Arc<Value>>,
     pub(crate) surface_owner_key: Option<Arc<str>>,
     pub(crate) surface_path: Arc<[(String, String)]>,
     pub(crate) from_dynamic_schema: bool,
@@ -296,16 +319,27 @@ pub struct Context {
     pub(crate) default_triggers: Option<Arc<(Trigger, Trigger)>>,
     /// Whether an action or an action group is drawn in its group's dropdown menu.
     pub(crate) in_menu: bool,
+    /// The page tables the component's callbacks can read.
+    #[cfg(feature = "database")]
+    pub(crate) page_table_reader: PageTableReader,
+    /// Whether the component is resolving its content, rather than its schema or visibility.
+    #[cfg(feature = "database")]
+    pub(crate) can_read_page_table: bool,
 }
 
 /// The panel settings of a context outside any panel request.
 static DEFAULT_PANEL: LazyLock<Arc<Settings>> =
     LazyLock::new(|| Arc::new(Panel::new("filament").settings));
 
+static EMPTY_FILTERS: LazyLock<Map<String, Value>> = LazyLock::new(Map::new);
+
 impl Context {
     pub(crate) fn for_filters(&self) -> Self {
-        // Filter forms have their own state and memo, even inside another form or table.
-        Self::detached(Arc::clone(&self.request), Arc::clone(&self.panel))
+        // Filter forms have their own state and memo, even inside another form or table, but
+        // read the request's page state.
+        let mut context = Self::detached(Arc::clone(&self.request), Arc::clone(&self.panel));
+        context.memo = Arc::new(self.memo.sharing_page_state());
+        context
     }
 
     pub(crate) fn new(request: impl Into<Arc<Request>>, panel: Arc<Settings>) -> Self {
@@ -370,9 +404,13 @@ impl Context {
             #[cfg(feature = "database")]
             table_has_bulk_actions: false,
             #[cfg(feature = "database")]
+            slot_table: None,
+            #[cfg(feature = "database")]
             file_component: None,
             table: None,
             table_filters: None,
+            rendered_key: None,
+            chart_filters: None,
             record_action: None,
             record_action_parent: None,
             form_key: None,
@@ -394,6 +432,7 @@ impl Context {
             entry_scope: EntryScope::default(),
             entry_state: None,
             column_state: None,
+            column_record: None,
             layout_row: None,
             lazy_loaded_state: None,
             submits_directly: false,
@@ -402,6 +441,12 @@ impl Context {
             request,
             arguments: Arc::default(),
             submit_result: None,
+            #[cfg(feature = "database")]
+            submitted_fields: None,
+            #[cfg(feature = "database")]
+            pivot_link: None,
+            #[cfg(feature = "database")]
+            direct_pivot: None,
             surface_owner_key: None,
             surface_path: Arc::default(),
             from_dynamic_schema: false,
@@ -425,6 +470,10 @@ impl Context {
             paths: None,
             default_triggers: None,
             in_menu: false,
+            #[cfg(feature = "database")]
+            page_table_reader: PageTableReader::None,
+            #[cfg(feature = "database")]
+            can_read_page_table: false,
         }
     }
 
@@ -554,6 +603,49 @@ impl Context {
         self.table_filters.as_deref()
     }
 
+    /// The applied values of the page's filters form, validated on the server, or an empty map
+    /// on a page without filters. A component that reads them refreshes when they change, so it
+    /// needs a key and must be read-only.
+    ///
+    /// # Errors
+    /// Fails with a `422` when the values the browser sent don't pass validation.
+    pub async fn page_filters(&self) -> laravel::Result<Map<String, Value>> {
+        let state = &self.memo.page_state;
+        let Some((filters, slug)) = state.page.get() else {
+            return Ok(Map::new());
+        };
+        let sent = self.read_page_state("pageFilters");
+        if let Some(values) = &*lock(&state.applied_filters) {
+            return Ok(values.clone());
+        }
+        let values = filters.applied(self, slug, sent.as_ref()).await?;
+        *lock(&state.applied_filters) = Some(values.clone());
+        Ok(values)
+    }
+
+    /// Reads one page-state field from the outermost method request, such as `pageFilters`, or
+    /// one key inside it, such as `chartFilters.orders::chart`, and records the read on the
+    /// component being rendered. It isn't validated.
+    pub(crate) fn read_page_state(&self, path: &str) -> Option<Value> {
+        self.memo.page_state.read(path, true)
+    }
+
+    /// The option the user chose from the filter of the chart whose data loads, otherwise its
+    /// default, or `None` when it has no choice.
+    #[must_use]
+    pub fn chart_filter(&self) -> Option<String> {
+        self.chart_filters.as_ref()?.filter.clone()
+    }
+
+    /// The validated values of the filters form of the chart whose data loads, or an empty map
+    /// when it has none.
+    #[must_use]
+    pub fn chart_filters(&self) -> &Map<String, Value> {
+        self.chart_filters
+            .as_ref()
+            .map_or(&EMPTY_FILTERS, |filters| &filters.values)
+    }
+
     /// The explicit form's result during an owner handoff, otherwise `null`.
     #[must_use]
     pub fn submit_result(&self) -> &Value {
@@ -593,6 +685,12 @@ impl Context {
             mount_owner: Some(Arc::new(self.clone())),
             saved: Arc::clone(&self.saved),
             terminal_action: Arc::clone(&self.terminal_action),
+            // A related record action's modal writes to the row's link and rejects pivot values
+            // that the modal sent for hidden fields.
+            #[cfg(feature = "database")]
+            submitted_fields: self.submitted_fields.clone(),
+            #[cfg(feature = "database")]
+            pivot_link: self.row_link(),
             ..Self::new(Arc::clone(&self.request), Arc::clone(&self.panel))
         }
     }
@@ -642,6 +740,17 @@ impl Context {
             replacement: None,
             ..self.clone()
         }
+    }
+
+    /// The link that a related record action changes: the row's own link in a table that lists
+    /// each link separately, or the link an enclosing context identified.
+    #[cfg(feature = "database")]
+    pub(crate) fn row_link(&self) -> Option<u64> {
+        self.record_action
+            .as_ref()
+            .filter(|_| self.entry_scope.table_uses_link_keys)
+            .and_then(|request| request.key.parse().ok())
+            .or(self.pivot_link)
     }
 
     pub(crate) fn with_entry_scope(mut self, scope: &EntryScope) -> Self {
@@ -1071,14 +1180,25 @@ impl Context {
         self.entry_state.as_deref().unwrap_or(&Value::Null)
     }
 
-    /// The raw value in a text column's presentation callbacks. For a list, `badge()` receives
-    /// the list, while `color()`, `icon()` and `format_state_using()` receive each item.
+    /// The raw value in a text column's presentation callbacks. For a list, settings of the
+    /// whole cell, such as `badge()` and `description()`, receive the list, while `color()`,
+    /// `icon()`, `tooltip()`, affixes and `format_state_using()` receive each item.
     /// An editable column's `disabled()`, `authorize()`, tooltip and HTML attribute callbacks
     /// receive its current displayed state, not the submitted value.
     /// Elsewhere this is `null`.
     #[must_use]
     pub fn column_state(&self) -> &Value {
         self.column_state.as_deref().unwrap_or(&Value::Null)
+    }
+
+    /// The row in a text column's callbacks and a column's
+    /// [`placeholder()`](crate::tables::Column::placeholder) callback. Like a
+    /// [`ColumnState`](crate::tables::ColumnState) calculation, it holds the table's column
+    /// values and the fields the column [`requires()`](crate::tables::Column::requires).
+    /// Elsewhere this is `None`.
+    #[must_use]
+    pub fn column_record(&self) -> Option<&crate::resources::Record<String>> {
+        self.column_record.as_deref()
     }
 
     /// The key of the table whose columns are being resolved.

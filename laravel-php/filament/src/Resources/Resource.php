@@ -158,7 +158,8 @@ class Resource
         return app(ActionRecords::class, [
             'model' => $this->getSource() === null ? $this->getModel() : null,
             'resource' => $this,
-            'parent' => $parent === null ? null : app(ParentRelationship::class, ['registration' => $parent]),
+            // A data source receives its verified parent through its callbacks instead of a relationship.
+            'parent' => ($parent === null) || ($this->getSource() !== null) ? null : app(ParentRelationship::class, ['registration' => $parent]),
         ]);
     }
 
@@ -525,7 +526,8 @@ class Resource
      */
     public function declaredAttributes(?array $only = null, array &$declared = [], bool $forRecord = false, bool $forWrite = false): array
     {
-        $attributes = $provider = [];
+        $attributes = [];
+        $provider = [];
         $allowedNames = $forWrite ? null : ($forRecord ? $this->source?->getRecordOnly() : $this->source?->getOnly());
 
         foreach ($this->source?->getAttributes() ?? [] as $attribute) {
@@ -548,7 +550,7 @@ class Resource
 
                 $declared[$name] = true;
 
-                if ($provider) {
+                if ($provider !== []) {
                     $original = $provider[$name] ?? throw new LogicException("Unknown data source attribute [{$name}].");
                     $case = $original->getAttributeCase();
 
@@ -834,7 +836,7 @@ class Resource
         $related = array_filter($attributes, static fn (Attribute $attribute): bool => str_contains($attribute->getName(), '.')
             && ! array_key_exists(Str::before($attribute->getName(), '.'), $preloaded));
 
-        if (! $related) {
+        if ($related === []) {
             return;
         }
 
@@ -1041,6 +1043,7 @@ class Resource
     private function prepareResourceQuery(Builder $source, ?RecordList $list = null, PaginationMode $mode = PaginationMode::Default, ?Closure $modifyQueryUsing = null): Closure
     {
         $ownership = $this->prepareTenantQuery($source);
+        $parentRecord = $this->getParentRecord();
         $scopes = [];
         $modifiers = [...$this->queryModifiers, ...($list?->resolveQueryModifiers() ?? [])];
 
@@ -1065,9 +1068,13 @@ class Resource
             $scopes[] = $scope->applyScopes();
         }
 
-        return function (bool $withTrashed) use ($source, $ownership, $scopes, $mode): Builder {
+        return function (bool $withTrashed) use ($source, $ownership, $parentRecord, $scopes, $mode): Builder {
             $query = $this->modelQuery($source, $mode, $withTrashed);
             $ownership?->scope($query);
+
+            if ($parentRecord !== null) {
+                $this->scopeQueryToParent($query, $parentRecord);
+            }
 
             foreach ($scopes as $scope) {
                 $this->restrictQuery($query, $scope, $mode);
@@ -1133,6 +1140,7 @@ class Resource
             $record instanceof Record ? $this->source?->getName() : $record->getConnection()->getName(),
             $record instanceof Record ? (string) $record->key : $record->getKey(), $version,
             ...($generation === null ? [] : [$generation]),
+            ...($this->isNested() ? [$this->getParentRouteKeys()] : []),
         ]), Crypt::getKey());
     }
 
@@ -1412,7 +1420,8 @@ class Resource
         $this->authorizeViewAny();
 
         $previous = $this->readingTable;
-        $table = $this->readingTable = $this->usesTableDefaults ? $this->getTableDefinition() : null;
+        $table = $this->usesTableDefaults ? $this->getTableDefinition() : null;
+        $this->readingTable = $table;
 
         try {
             $resolved = $this->resolveList($list);

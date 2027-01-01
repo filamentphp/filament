@@ -33,6 +33,7 @@ type navigationItem struct {
 	ChildItems      []*navigationItem `json:"childItems,omitempty"`
 	settings        *NavigationItem
 	page            *Page
+	pageKey         string
 	sort            int
 	group, parent   string
 }
@@ -41,26 +42,18 @@ func (p *Panel) navigation(ctx context.Context, current *Page) ([]navigationGrou
 	here := newContext(ctx, nil)
 	items := make([]*navigationItem, 0, len(p.navigationItems)+len(p.pages))
 	for _, custom := range p.navigationItems {
-		item, err := custom.resolve(here)
+		item, err := custom.resolvePlaced(here)
 		if err != nil {
 			return nil, err
 		}
-		if item == nil {
-			continue
+		if item != nil {
+			items = append(items, item)
 		}
-		item.group, err = custom.group.Resolve(here)
-		if err != nil {
-			return nil, err
-		}
-		item.parent, err = custom.parentItem.Resolve(here)
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, item)
 	}
 
 	path := p.requestPath(ctx)
 	for _, page := range p.pages {
+		// Other resource pages belong to their record's sub-navigation.
 		if page.hiddenFromNavigation || page.resource != nil && page.name != "index" {
 			continue
 		}
@@ -78,17 +71,14 @@ func (p *Panel) navigation(ctx context.Context, current *Page) ([]navigationGrou
 		if !allowed {
 			continue
 		}
-		parent, err := page.navigationParentItem.Resolve(here)
+		item, err := page.navigationItem(here, pageURL(path, page))
 		if err != nil {
 			return nil, err
 		}
-		items = append(items, &navigationItem{
-			page: page, sort: page.navigationSort, group: page.navigationGroup, parent: parent,
-			Label: cmp.Or(page.navigationLabel, page.localizedTitle(ctx)), URL: pageURL(path, page),
-		})
+		items = append(items, item)
 	}
 
-	groups, err := p.groupNavigation(here, items)
+	groups, err := groupNavigation(here, items, p.groups)
 	if err != nil || current == nil {
 		return groups, err
 	}
@@ -121,6 +111,80 @@ func (p *Panel) navigation(ctx context.Context, current *Page) ([]navigationGrou
 	return groups, nil
 }
 
+// subNavigation links the current record page to its resource's record pages
+// and items. It is empty unless at least two links remain.
+func (p *Panel) subNavigation(ctx *Context, current *Page) ([]navigationGroup, SubNavigationPosition, error) {
+	items, err := current.resource.recordSubNavigation(ctx, current)
+	if err != nil {
+		return nil, "", err
+	}
+	groups, err := groupNavigation(ctx, items, nil)
+	if err != nil {
+		return nil, "", err
+	}
+	count := 0
+	for _, group := range groups {
+		for _, item := range group.Items {
+			if item.URL != "" {
+				count++
+			}
+			count += len(item.ChildItems)
+		}
+	}
+	// One remaining entry has nowhere else to go.
+	if count < 2 {
+		return nil, "", nil
+	}
+	collapsible, err := p.collapsibleNavigationGroups.Resolve(ctx)
+	if err != nil {
+		return nil, "", err
+	}
+	for index := range groups {
+		group := &groups[index]
+		if group.Label != "" && !collapsible {
+			group.Collapsible = &collapsible
+		}
+		for _, item := range group.Items {
+			if err := item.render(ctx, nil); err != nil {
+				return nil, "", err
+			}
+		}
+	}
+
+	position := current.subNavigationPosition
+	if position == "" {
+		position, err = p.subNavigationPosition.Resolve(ctx)
+		if err != nil {
+			return nil, "", err
+		}
+	}
+	switch position {
+	case "", SubNavigationPositionStart:
+		return groups, "", nil
+	case SubNavigationPositionEnd, SubNavigationPositionTop:
+		return groups, position, nil
+	}
+
+	return nil, "", fmt.Errorf("filament: unsupported sub-navigation position %q", position)
+}
+
+func (i *NavigationItem) resolvePlaced(ctx *Context) (*navigationItem, error) {
+	item, err := i.resolve(ctx)
+	if err != nil || item == nil {
+		return nil, err
+	}
+	item.group, err = i.group.Resolve(ctx)
+	if err != nil {
+		return nil, err
+	}
+	item.parent, err = i.parentItem.Resolve(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	return item, nil
+}
+
 func (i *NavigationItem) resolve(ctx *Context) (*navigationItem, error) {
 	if hidden, err := i.hidden.Resolve(ctx); err != nil || hidden {
 		return nil, err
@@ -148,7 +212,7 @@ func (i *NavigationItem) resolve(ctx *Context) (*navigationItem, error) {
 	return &navigationItem{Label: label, Key: cmp.Or(key, label), URL: strings.TrimSpace(url), Custom: true, sort: sort, settings: i}, nil
 }
 
-func (p *Panel) groupNavigation(ctx *Context, items []*navigationItem) ([]navigationGroup, error) {
+func groupNavigation(ctx *Context, items []*navigationItem, registered []*NavigationGroup) ([]navigationGroup, error) {
 	bySort := func(first, second *navigationItem) int { return cmp.Compare(first.sort, second.sort) }
 	slices.SortStableFunc(items, bySort)
 	groups := []navigationGroup{{sort: -1}}
@@ -160,10 +224,10 @@ func (p *Panel) groupNavigation(ctx *Context, items []*navigationItem) ([]naviga
 		if !found {
 			index = len(groups)
 			indices[item.group] = index
-			group := navigationGroup{Label: item.group, sort: len(p.groups)}
-			for position, registered := range p.groups {
-				if registered.label == group.Label {
-					group.sort, group.Icon = position, registered.icon
+			group := navigationGroup{Label: item.group, sort: len(registered)}
+			for position, settings := range registered {
+				if settings.label == group.Label {
+					group.sort, group.Icon = position, settings.icon
 					break
 				}
 			}
@@ -175,7 +239,7 @@ func (p *Panel) groupNavigation(ctx *Context, items []*navigationItem) ([]naviga
 		groups[index].Items = append(groups[index].Items, item)
 		key := item.Key
 		if item.page != nil {
-			key = item.page.slug
+			key = cmp.Or(item.pageKey, item.page.slug)
 		}
 		for _, name := range []string{key, item.Label} {
 			ref := reference{item.group, name}
@@ -223,7 +287,10 @@ func (i *navigationItem) render(ctx *Context, current *Page) error {
 	var badge navigationBadge
 	var err error
 	if page := i.page; page != nil {
-		i.Active = page == current || page.resource != nil && page.resource == current.resource
+		// Sub-navigation items know whether they are current before rendering.
+		if current != nil {
+			i.Active = page == current || page.resource != nil && page.resource == current.resource
+		}
 		i.Icon = page.navigationIcon
 		if i.Active {
 			i.Icon = cmp.Or(page.activeNavigationIcon, i.Icon)

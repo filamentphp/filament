@@ -676,7 +676,9 @@
         background-color: var(--fi-track-fill);
     }
 
-    & .fi-ta-group-header-row:has(> .fi-ta-group-header-summary-cell) > .fi-ta-group-header-cell {
+    &
+        .fi-ta-group-header-row:has(> .fi-ta-group-header-summary-cell)
+        > .fi-ta-group-header-cell {
         @apply align-top;
     }
 }
@@ -989,18 +991,68 @@ tr.fi-ta-record:not([hidden]) {
     @apply relative z-1 w-fit;
 }
 
-.fi-ta-text-has-badges {
-    @apply flex flex-wrap items-center gap-1.5;
+/* A cell's own link or action, or content whose click must not reach the row. */
+.fi-ta-cell-target {
+    @apply relative z-1 block w-fit max-w-full;
+
+    /* An empty cell has nothing to name its button, so it leaves the click to the row. */
+    &:empty {
+        @apply hidden;
+    }
 }
 
-.fi-ta-text-item > .fi-icon-before {
-    @apply me-1.5 inline-block align-middle;
+.fi-ta-text {
+    /* Digits line up down the column. */
+    font-variant-numeric: tabular-nums;
+
+    /* Text stays under the row's link, so clicking it opens the row. */
+    &,
+    & .fi-ta-text-item {
+        position: static;
+    }
+
+    /* Controls inside the value sit above the row's link, so pressing them never opens the row. */
+    & :is(a, button, [tabindex]) {
+        @apply relative z-1;
+    }
+
+    /* Like the text, badges and the list message stay on one line until the column wraps. */
+    &:not(.fi-wrapped) {
+        & .fi-ta-text-list-limited-message {
+            @apply whitespace-nowrap;
+        }
+
+        &.fi-ta-text-has-badges ul {
+            @apply flex-nowrap;
+        }
+    }
+}
+
+.fi-ta-text-description {
+    @apply text-fi-tight text-fi-muted block;
+
+    text-wrap: pretty;
+}
+
+.fi-ta-text-description-above {
+    @apply mb-1;
+}
+
+.fi-ta-text-description-below {
+    @apply mt-1;
+}
+
+.fi-ta-placeholder {
+    @apply whitespace-nowrap;
+
+    color: var(--fi-placeholder-color);
 }
 
 .fi-ta-bulk-results > button,
 .fi-ta-header-cell-sort-btn,
 .fi-ta-record-collapse-btn,
 button.fi-ta-col,
+button.fi-ta-cell-target,
 .fi-pagination-item-btn {
     @apply rounded-fi p-0 text-start;
 
@@ -1020,6 +1072,11 @@ button.fi-ta-col,
     &[aria-disabled='true'] {
         cursor: default;
     }
+}
+
+/* As tall as its content, so it lines up with the other values in the row. */
+button.fi-ta-cell-target {
+    @apply min-h-0;
 }
 
 .fi-ta-selection-indicator {

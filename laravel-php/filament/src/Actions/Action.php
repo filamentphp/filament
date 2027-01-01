@@ -87,6 +87,15 @@ class Action extends ActionTrigger
 
     protected string | Expression | Closure | null $url = null;
 
+    protected string | Closure | null $page = null;
+
+    /** @var array{event: string, data: array<string, mixed>} | null */
+    protected ?array $dispatch = null;
+
+    protected bool | Closure $shouldMarkAsRead = false;
+
+    protected bool | Closure $shouldMarkAsUnread = false;
+
     protected ?Method $action = null;
 
     /** @var class-string | null */
@@ -398,7 +407,7 @@ class Action extends ActionTrigger
 
     protected function hasOperation(): bool
     {
-        return $this->action !== null || $this->url !== null || $this->submitsForm !== null || $this->refreshForm !== null || $this->closesSurface;
+        return $this->action !== null || $this->url !== null || $this->page !== null || $this->dispatch !== null || $this->submitsForm !== null || $this->refreshForm !== null || $this->closesSurface;
     }
 
     protected function hasModal(): bool
@@ -422,8 +431,8 @@ class Action extends ActionTrigger
             return $surfaces;
         }
 
-        if (in_array($this->repeaterOperation, ['collapse', 'expand', 'collapseAll', 'expandAll'], true)) {
-            throw new LogicException("A repeater's {$this->repeaterOperation} action runs in the browser, so it can't open a modal.");
+        if (in_array($this->repeaterOperation, ['collapse', 'expand', 'collapseAll', 'expandAll', 'selectAll', 'deselectAll'], true)) {
+            throw new LogicException("The {$this->repeaterOperation} action runs in the browser, so it can't open a modal.");
         }
 
         $modal = $this->configuredModal();
@@ -550,12 +559,122 @@ class Action extends ActionTrigger
         return ($result === null ? $this : clone $result)->key($key);
     }
 
+    /** Closes the modal, or the notification after its button opens a URL, dispatches an event or runs a page action. */
     public function close(bool $condition = true): static
     {
-        $this->clearOperation();
+        $this->clearOperation(keepNavigation: true);
         $this->closesSurface = $condition;
 
         return $this;
+    }
+
+    /**
+     * Runs the action with this button's key, or the full key, on the page at the URL. Only notification buttons can run page actions.
+     *
+     * @param  string | Closure(mixed ...): ?string | null  $url
+     */
+    public function page(string | Closure | null $url): static
+    {
+        $this->clearOperation(keepClose: true);
+        $this->page = $url;
+
+        return $this;
+    }
+
+    /**
+     * Dispatches a browser event on `window`, with the data as its `detail`. Only notification buttons can dispatch events.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public function dispatch(?string $event, array $data = []): static
+    {
+        if ($event === '') {
+            throw new LogicException('A dispatched event needs a name.');
+        }
+
+        $this->clearOperation(keepClose: true);
+        $this->dispatch = $event === null ? null : ['event' => $event, 'data' => $data];
+
+        return $this;
+    }
+
+    /** Marks a stored notification as read after its button is used. */
+    public function markAsRead(bool | Closure $condition = true): static
+    {
+        $this->shouldMarkAsRead = $condition;
+
+        return $this;
+    }
+
+    /** Marks a stored notification as unread after its button is used. */
+    public function markAsUnread(bool | Closure $condition = true): static
+    {
+        $this->shouldMarkAsUnread = $condition;
+
+        return $this;
+    }
+
+    /**
+     * @internal
+     *
+     * @return array<string, mixed>
+     */
+    public function getNotificationProps(Context $context): array
+    {
+        if ($this->action !== null || $this->submitsForm !== null || $this->refreshForm !== null || $this->hasModal() || $this->surfaces !== []) {
+            throw new LogicException("Notification button [{$this->key}] can open a URL, dispatch a browser event or run an action on a page, but can't run its own handler or open a modal.");
+        }
+
+        $marksAsRead = $this->evaluateBoolean($this->shouldMarkAsRead, $context);
+        $marksAsUnread = $this->evaluateBoolean($this->shouldMarkAsUnread, $context);
+
+        if ($marksAsRead && $marksAsUnread) {
+            throw new LogicException("Notification button [{$this->key}] can't mark the notification as both read and unread.");
+        }
+
+        $url = $this->url === null ? null : $context->evaluate($this->url, $this);
+        $page = $this->page === null ? null : $context->evaluate($this->page, $this);
+
+        $props = [
+            'name' => $this->getKey(),
+            ...$this->getTriggerProps($context),
+            ...(filled($url) ? ['url' => $url] : []),
+            ...(filled($page) ? ['page' => ['url' => $page, 'action' => $this->getKey()]] : []),
+            ...($this->dispatch !== null ? ['dispatch' => ['event' => $this->dispatch['event'], ...$this->dispatch['data'] !== [] ? ['data' => (object) $this->dispatch['data']] : []]] : []),
+            ...($this->closesSurface ? ['close' => true] : []),
+            ...($marksAsRead ? ['markAsRead' => true] : []),
+            ...($marksAsUnread ? ['markAsUnread' => true] : []),
+        ];
+
+        foreach (['openUrlInNewTab', 'postToUrl'] as $name) {
+            if (isset($this->flags[$name]) && $this->evaluateBoolean($this->flags[$name], $context, $name)) {
+                $props[$name] = true;
+            }
+        }
+
+        if ($context->getExpressions() !== [] || $this->url instanceof Expression) {
+            throw new LogicException("Notification button [{$this->key}] can't use expressions.");
+        }
+
+        return $props;
+    }
+
+    /** @internal */
+    public function canRunFromNotification(): bool
+    {
+        return ! $this->hasModal() && isset($this->getMethods()['action']);
+    }
+
+    /**
+     * @internal
+     *
+     * @return array<string, mixed>
+     */
+    public function getNotificationFeedback(Context $context): array
+    {
+        $names = ['successNotification', 'successNotificationTitle', 'successRedirectUrl', 'failureNotification', 'failureNotificationTitle', 'failureRedirectUrl'];
+
+        return array_filter(array_intersect_key($this->getProps($context), array_flip($names)), static fn (mixed $value): bool => $value !== null);
     }
 
     public function getParentForm(?string $primary): ?string
@@ -598,7 +717,7 @@ class Action extends ActionTrigger
         return $this;
     }
 
-    private function clearOperation(): void
+    private function clearOperation(bool $keepClose = false, bool $keepNavigation = false): void
     {
         if ($this instanceof BulkAction && $this->action !== null) {
             throw new LogicException('Register the record handler on the resource instead of replacing the bulk action.');
@@ -615,10 +734,18 @@ class Action extends ActionTrigger
         $this->handler = null;
         $this->action = null;
         $this->repeaterOperation = null;
-        $this->url = null;
         $this->submitsForm = null;
         $this->formComponentToSave = null;
-        $this->closesSurface = false;
+
+        if (! $keepNavigation) {
+            $this->url = null;
+            $this->page = null;
+            $this->dispatch = null;
+        }
+
+        if (! $keepClose) {
+            $this->closesSurface = false;
+        }
     }
 
     /** @internal */
@@ -658,7 +785,7 @@ class Action extends ActionTrigger
 
             if ($this->requiresReadIdentifier) {
                 // Applying compares the locked record with the reviewed values instead.
-                throw new LogicException('A reviewer-applied action can\'t require a read identifier.');
+                throw new LogicException("A reviewer-applied action can't require a read identifier.");
             }
         }
 
@@ -1055,7 +1182,7 @@ class Action extends ActionTrigger
                 ...array_intersect_key($api, ['route' => true]),
                 'input' => match (true) {
                     $configuration->hasInputUsing() => Inspection::unknown('inputUsing() validates the input.'),
-                    $input === ['type' => 'object'] => Inspection::unknown('Filament can\'t describe the fields of this action\'s form.'),
+                    $input === ['type' => 'object'] => Inspection::unknown("Filament can't describe the fields of this action's form."),
                     default => Inspection::fixed($input),
                 },
                 'authorize' => Inspection::none(),
@@ -1127,7 +1254,18 @@ class Action extends ActionTrigger
             },
             'retries' => $this->isRetryable() ? Inspection::fixed(true) : Inspection::none(),
             'fields' => $this->inspectFields($inspection, $context),
+            ...(($handler = $this->inspectPlacementHandler()) === null ? [] : ['handler' => $handler]),
         ];
+    }
+
+    /**
+     * Describes a placement that writes differently from the registered action, such as a bulk action's own delete.
+     *
+     * @return array<string, mixed> | null
+     */
+    protected function inspectPlacementHandler(): ?array
+    {
+        return null;
     }
 
     /** @return array<string, mixed> */
@@ -1200,6 +1338,17 @@ class Action extends ActionTrigger
     public function run(int | string | null $key = null, mixed $data = [], ?string $readIdentifier = null, ?ApprovalRequest $approval = null): mixed
     {
         $this->ensureRegistered?->__invoke(null);
+
+        // An action bound with `forParent()` checks membership of that parent, even on a page whose route names another one.
+        if (($this->parentRelationship?->key !== null) && ($resource = $this->resource) !== null) {
+            return $resource->withExplicitParent(fn (): mixed => $this->runWithoutExplicitParent($key, $data, $readIdentifier, $approval));
+        }
+
+        return $this->runWithoutExplicitParent($key, $data, $readIdentifier, $approval);
+    }
+
+    private function runWithoutExplicitParent(int | string | null $key, mixed $data, ?string $readIdentifier, ?ApprovalRequest $approval): mixed
+    {
         $action = clone $this;
 
         if ($action instanceof RecordAction) {
@@ -1239,7 +1388,7 @@ class Action extends ActionTrigger
             $subject = $context?->getSubject();
             $key = $subject instanceof Record ? $subject->key : $key;
             $resource->authorizeViewAny();
-            $record = $source->find($key ?? abort(404), $resource->getSourceTenant()) ?? abort(404);
+            $record = $source->find($key ?? abort(404), $resource->getSourceTenant(), $resource->getParentRecord()) ?? abort(404);
 
             // The provider must compare this version atomically when applying the write.
             $this->authorizeWrite($context ?? $this->apiWriteContext ?? app(Context::class, ['request' => request()]), $record);
@@ -1249,11 +1398,11 @@ class Action extends ActionTrigger
 
         $records = $this instanceof RecordAction ? $this->records($context) : $resource;
 
-        if ($records === null || ($resource === null && ($selection !== null || $identifier !== null || $this->requiresReadIdentifier))) {
+        if ($records === null || ($resource === null && ($identifier !== null || $this->requiresReadIdentifier || ($selection !== null && ! $this instanceof RecordAction)))) {
             throw new LogicException('Read identifiers require a resource action.');
         }
 
-        $query = $selection !== null && $resource !== null ? $selection->query($resource) : $records->scopedQuery(withTrashed: $this->requiresTrashedRecord);
+        $query = $selection?->query($resource) ?? $records->scopedQuery(withTrashed: $this->requiresTrashedRecord);
 
         $result = $this->runInTransaction(function () use ($resource, $query, $key, $context, $identifier, $run, $selection): mixed {
             $check = $this->requiresReadIdentifier || $identifier !== null;
@@ -1393,7 +1542,7 @@ class Action extends ActionTrigger
 
         $accepted = null;
         $target = $record instanceof Record ? $record->key : $record?->getKey();
-        $this->acceptWork = $this->isBulk ? static fn (): never => throw new LogicException('Bulk actions can\'t accept background work.') : function () use ($receipt, $target, $record, $context, &$accepted): ActionReceipt {
+        $this->acceptWork = $this->isBulk ? static fn (): never => throw new LogicException("Bulk actions can't accept background work.") : function () use ($receipt, $target, $record, $context, &$accepted): ActionReceipt {
             $receipts = app(ActionReceipts::class);
 
             if ($receipt !== null) {
@@ -1481,6 +1630,10 @@ class Action extends ActionTrigger
             abort(404);
         }
 
+        if (isset($subject) && $this->parentRelationship !== null) {
+            ParentRelationship::keepLink($subject, $record);
+        }
+
         return $record;
     }
 
@@ -1499,7 +1652,7 @@ class Action extends ActionTrigger
      */
     public function url(string | Expression | Closure | null $url, bool | Expression | Closure | null $shouldOpenInNewTab = null): static
     {
-        $this->clearOperation();
+        $this->clearOperation(keepClose: true);
         $this->url = $url;
 
         if ($shouldOpenInNewTab !== null) {
@@ -1535,6 +1688,14 @@ class Action extends ActionTrigger
             if (! array_is_list($only) || ! array_all($only, static fn (mixed $path): bool => is_string($path) && filled($path))) {
                 throw new LogicException('refreshForm() requires a list of non-empty state paths.');
             }
+        }
+
+        if ($this->page !== null || $this->dispatch !== null || $this->shouldMarkAsRead !== false || $this->shouldMarkAsUnread !== false) {
+            throw new LogicException('page(), dispatch(), markAsRead() and markAsUnread() only work on notification buttons.');
+        }
+
+        if ($this->closesSurface && $this->url !== null) {
+            throw new LogicException('close() cannot be combined with url() outside a notification.');
         }
 
         if (isset($this->options['resetFormAfterSubmit']) && $this->submitsForm === null) {
@@ -1627,7 +1788,7 @@ class Action extends ActionTrigger
             ...($hasModal ? ['surface' => 'modal'] : []),
             ...($this->shouldValidateParentForm() ? ['validateParentForm' => true] : []),
             ...($hasModal || str_contains($this->getKey() ?? '', '.') ? ['actionName' => $this->getKey()] : []),
-            ...($this->hasHiddenTrigger && $hasModal ? ['hiddenTrigger' => true] : []),
+            ...($this->hasHiddenTrigger && ($hasModal || $this->action !== null) ? ['hiddenTrigger' => true] : []),
             ...($conditional ? ['requiresConfirmation' => $this->evaluateBoolean($this->requiresConfirmation, $context, 'requiresConfirmation')] : []),
             ...($this->cancelParentActions !== false ? ['cancelParentActions' => $this->cancelParentActions] : []),
             ...($this->cancelParentActionsOnClose !== false ? ['cancelParentActionsOnClose' => $this->cancelParentActionsOnClose] : []),
@@ -1635,5 +1796,38 @@ class Action extends ActionTrigger
             ...($this->refreshForm !== null ? ['refreshForm' => $this->refreshForm] : []),
             ...($this->closesSurface ? ['close' => true] : []),
         ];
+    }
+
+    /**
+     * Renders the props of a trigger whose owner runs it in the browser, such as the button that opens filters.
+     *
+     * @internal
+     *
+     * @return array<string, mixed>
+     */
+    public function renderStandaloneTrigger(Context $context): array
+    {
+        $triggerContext = $context->inside('');
+        $trigger = ['props' => $this->getTriggerProps($triggerContext)];
+
+        if ($attributes = $this->getExtraAttributes($triggerContext)) {
+            $trigger['props']['extraAttributes'] = (object) $attributes;
+        }
+        $expressions = $triggerContext->getExpressions();
+
+        if ($disabled = $this->getDisabledExpression()) {
+            $expressions['disabled'] = $disabled->toArray($triggerContext->getContainer());
+        }
+
+        if ($expressions !== []) {
+            $trigger['expressions'] = (object) $expressions;
+        }
+        $modal = $this->getSurfaces()['modal'] ?? null;
+
+        if ($modal instanceof Modal) {
+            $trigger['modal'] = $modal->presentation($triggerContext);
+        }
+
+        return $trigger;
     }
 }

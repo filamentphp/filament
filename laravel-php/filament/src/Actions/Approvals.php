@@ -109,7 +109,7 @@ class Approvals implements ProvidesSurfaces, TimelineSource
         $entries = match (true) {
             $snapshot['targets'] !== null => [TextEntry::make('requestRecords')
                 ->label($resource->getTitleCasePluralModelLabel())
-                ->state(array_map(static fn (Model $selected): string => $resource->getRecordTitle($selected), array_filter(array_column($records, 1))))
+                ->state(array_map($resource->getRecordTitle(...), array_filter(array_column($records, 1))))
                 ->bulleted()],
             $record !== null => [TextEntry::make('requestRecords')->label($resource->getTitleCaseModelLabel())->state($resource->getRecordTitle($record))],
             default => [],

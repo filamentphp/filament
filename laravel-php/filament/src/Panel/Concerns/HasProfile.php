@@ -3,14 +3,12 @@
 namespace Filament\Panel\Concerns;
 
 use Closure;
-use Filament\Actions\Action;
 use Filament\Auth\EmailChange;
 use Filament\Auth\Pages\EditProfile;
 use Filament\Context;
 use Filament\Http\MethodController;
 use Filament\Http\PageContinuation;
 use Filament\Panel;
-use Filament\Schema;
 use Filament\Subject\SubjectScope;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
@@ -31,11 +29,6 @@ trait HasProfile
 
     protected bool $isProfilePageSimple = true;
 
-    protected ?Action $profileAction = null;
-
-    /** @var (Closure(Action): (Action | null | void)) | null */
-    protected ?Closure $modifyProfileActionUsing = null;
-
     protected bool | Closure $hasEmailChangeVerification = false;
 
     protected string $emailChangeVerificationRoutePrefix = 'email-change-verification';
@@ -48,7 +41,6 @@ trait HasProfile
         $this->profilePage = is_bool($page) ? ($page ? EditProfile::class : null) : $page;
 
         if ($this->profilePage === null) {
-            $this->modifyProfileActionUsing = null;
             $this->hasEmailChangeVerification = false;
         }
 
@@ -93,14 +85,6 @@ trait HasProfile
         }
 
         return rtrim($this->path, '/') . '/' . $page->getSlug() . ($parameters === [] ? '' : '?' . Arr::query($parameters));
-    }
-
-    /** @param (Closure(Action): (Action | null | void)) | null $callback */
-    public function profileAction(?Closure $callback): static
-    {
-        $this->modifyProfileActionUsing = $callback;
-
-        return $this;
     }
 
     public function emailChangeVerification(bool | Closure $condition = true): static
@@ -172,8 +156,8 @@ trait HasProfile
         $page = $this->getProfilePage();
 
         if ($page === null) {
-            if ($this->modifyProfileActionUsing !== null || $this->hasEmailChangeVerification !== false) {
-                throw new LogicException("Panel [{$this->id}] needs `profile()` to configure its profile action or email change verification.");
+            if ($this->hasEmailChangeVerification !== false) {
+                throw new LogicException("Panel [{$this->id}] needs `profile()` to use email change verification.");
             }
 
             return;
@@ -189,22 +173,6 @@ trait HasProfile
 
         $slugs[$page->getSlug()] = true;
         $page->validate();
-        $action = Action::make('profile')->label($page->getTitle(...))->color('gray')->url($this->getProfileUrl());
-
-        if ($this->modifyProfileActionUsing !== null) {
-            $result = ($this->modifyProfileActionUsing)($action);
-
-            if ($result instanceof Action) {
-                $action = $result;
-            }
-        }
-
-        $this->profileAction = $action;
-        Schema::validate([$this->profileAction]);
-
-        if (! $this->profileAction->isUrlAction()) {
-            throw new LogicException("Panel [{$this->id}] needs a URL action without a modal for `profileAction()`.");
-        }
     }
 
     protected function registerProfileRoutes(): void

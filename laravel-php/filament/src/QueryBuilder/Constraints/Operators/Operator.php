@@ -180,6 +180,18 @@ class Operator
         return $form?->validatedData($input) ?? [];
     }
 
+    /**
+     * Describes the rule to data sources other than models, alongside its validated settings.
+     *
+     * @return array<string, mixed>
+     *
+     * @internal
+     */
+    public function describe(): array
+    {
+        return [];
+    }
+
     public function query(?Closure $callback): static
     {
         return $this->modifyQueryUsing($callback);

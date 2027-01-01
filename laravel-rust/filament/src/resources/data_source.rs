@@ -726,13 +726,16 @@ impl<M: ResourceRecord, A> Resource<M, A> {
             return;
         };
         let read = source.read;
-        let url = format!("{prefix}/_data/{}", self.slug);
+        let url = format!("{prefix}/_data/{}", self.route_path());
         let panel = Arc::clone(panel);
         route
             .post(&url, move |request: Request| {
                 let resource = Arc::clone(&self);
                 let context = Context::new(request, Arc::clone(&panel));
-                async move { respond(read(&resource, &context).await) }
+                async move {
+                    resource.resolve_parents(&context, false).await?;
+                    respond(read(&resource, &context).await)
+                }
             })
             .middleware(LimitBody::bytes(MAX_METHOD_BODY));
     }

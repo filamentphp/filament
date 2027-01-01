@@ -112,7 +112,7 @@ trait HasDataSource
             $list = $source->applyToList($this->resolveList($request->list), $request->list);
             $attributes = $this->declaredAttributes(null, $declared);
 
-            return $provider->readList($request, $list, $attributes, $declared, $only, $this->getRecordTitleAttribute(), $this->getSourceTenant(), $this->canView(...), $this->getSlug());
+            return $provider->readList($request, $list, $attributes, $declared, $only, $this->getRecordTitleAttribute(), $this->getSourceTenant(), $this->canView(...), $this->getSlug(), $this->getParentRecord());
         }
 
         $model = app($this->getModel());

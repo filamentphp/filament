@@ -118,8 +118,16 @@ func (r *Resource[T]) recordPageKey(ctx *Context, name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// Outside its parent's pages, a nested record has no parent to open under.
+	if r.parent != nil && !hasCurrentParent(ctx, r) {
+		return "", nil
+	}
+	parents, err := parentRouteKeys(ctx, r)
+	if err != nil {
+		return "", err
+	}
 	panel := memoOf(ctx).panel
-	if allowed, err := r.canOpenRecordPage(ctx, panel, record, resourceRouteName(panel.id, r.slug, name), key, ""); err != nil || !allowed {
+	if allowed, err := r.canOpenRecordPage(ctx, panel, record, resourceRouteName(panel.id, r.slug, name), key, parents, ""); err != nil || !allowed {
 		return "", err
 	}
 

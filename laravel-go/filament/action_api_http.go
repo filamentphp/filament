@@ -49,9 +49,10 @@ func (a resourceAPI) run(action registeredAction) web.Handler {
 		}
 		delete(document, "meta")
 		var input map[string]any
+		var pivot *pivotInput
 		if write {
 			var status int
-			input, status = a.writeInput(r, document)
+			input, pivot, status = a.writeInput(r, document, action.template.parentRelationship() != nil)
 			if status != 0 {
 				return localization.Abort(r.Context(), status)
 			}
@@ -68,6 +69,9 @@ func (a resourceAPI) run(action registeredAction) web.Handler {
 		}
 
 		ctx := a.actionContext(r, action)
+		if pivot != nil {
+			ctx = context.WithValue(ctx, pivotInputKey{}, pivot)
+		}
 		if write {
 			return a.write(ctx, action, r.PathValue("key"), input, identifier, requestID, approvalID)
 		}
@@ -172,12 +176,8 @@ func (a resourceAPI) submittedReceipt(receipt ActionReceipt, err error) *web.Res
 }
 
 func (a resourceAPI) actionContext(r *web.Request, action registeredAction) context.Context {
-	ctx := a.panel.withMemo(r, nil)
-	if parent := action.template.parentRelationship(); parent != nil {
-		ctx = context.WithValue(ctx, parent, r.PathValue("parent"))
-	}
-
-	return ctx
+	// A nested resource's parent comes from its verified route parameters.
+	return a.panel.withMemo(r, nil)
 }
 
 func (a resourceAPI) result(action registeredAction) web.Handler {
@@ -264,6 +264,10 @@ func actionProblems(ctx context.Context, method string, response *web.Response, 
 				}
 			}
 			pointer := prefix + strings.ReplaceAll(strings.ReplaceAll(name, "~", "~0"), "/", "~1")
+			// A related write sends values for the link to the parent in data.meta.pivot.
+			if link, found := strings.CutPrefix(name, pivotState+"."); found && input == nil {
+				pointer = "/data/meta/pivot/" + strings.ReplaceAll(strings.ReplaceAll(link, "~", "~0"), "/", "~1")
+			}
 			for _, message := range messages {
 				problem := map[string]any{"status": "422", "detail": message}
 				if name != "" {

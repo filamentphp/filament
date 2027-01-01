@@ -480,7 +480,7 @@ trait ReadsModels
             $query->select($query->qualifyColumn('*'));
         }
 
-        $this->selectAttributes($query, array_diff_key($selection->attributes, $selection->aggregates));
+        $this->selectAttributes($query, array_diff_key($selection->attributes, $selection->aggregates, $selection->pivotColumns));
         $aliases = [];
         $computed = [];
 
@@ -497,6 +497,12 @@ trait ReadsModels
                 }
             }
 
+            $aliases[$name] = $alias;
+        }
+
+        foreach (array_intersect_key($related, $selection->pivotColumns) as $name => $subquery) {
+            $alias = 'filament_pivot_' . count($aliases);
+            $query->selectSub($subquery(), $alias);
             $aliases[$name] = $alias;
         }
 
@@ -879,7 +885,7 @@ trait ReadsModels
             }
         }
 
-        return $values ? [$path => $values] : [];
+        return $values !== [] ? [$path => $values] : [];
     }
 
     private static function modelKey(Model $record, bool $useLinkKey = false): int | string

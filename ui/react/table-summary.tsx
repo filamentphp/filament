@@ -5,7 +5,7 @@ import type {
     TableSummary,
     TableSummaryValue,
 } from '../core/contract'
-import { localizeNumber } from './infolists/text-entry'
+import { localizeNumber } from './text-values'
 import { sanitizeRichContent } from './rich-content'
 
 type Column = TableProps['columns'][number]

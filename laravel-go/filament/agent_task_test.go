@@ -54,6 +54,7 @@ func TestAgentTasksResumeAfterSignOutAsRequesterNotAssignee(t *testing.T) {
 				if err != nil {
 					return nil, err
 				}
+
 				return query.OrderBy("id").Get(ctx)
 			}))
 	})
@@ -140,6 +141,7 @@ func TestAgentTaskWarnsOnChangedSelectedValuesAndHonorsCancellation(t *testing.T
 		if cancel.Task.Status != "cancelling" {
 			t.Fatalf("expected cancellation requested, got %+v", cancel.Task)
 		}
+
 		return aitest.Text("Do not release this"), nil
 	})
 	app.client.Attempt(jobs.Pushed[any]()[0].Job).AssertSucceeded()
@@ -166,6 +168,7 @@ func TestAgentTaskFailsRatherThanStopsWhenItsWorkerFailsWhileCancelling(t *testi
 		}).Failed(app.client.Context(), errors.New("worker lost")); err != nil {
 			t.Fatal(err)
 		}
+
 		return aitest.Text("Do not release this"), nil
 	})
 	app.client.Attempt(job).AssertSucceeded()
@@ -189,6 +192,7 @@ func TestAgentTaskReadsPageValuesWithTheRequesterReloadedAfterInference(t *testi
 			if auth.User[panelUser](ctx).Membership == "editor" {
 				budget = "42000"
 			}
+
 			return map[string]any{"budget": budget}, nil
 		})
 		projects.Agent(agents.NewAgent(projectAssistant).Tasks(true)).
@@ -200,6 +204,7 @@ func TestAgentTaskReadsPageValuesWithTheRequesterReloadedAfterInference(t *testi
 			app.setRequesterMembership("viewer")
 			return readItem("1:original:page:budget"), nil
 		}
+
 		return aitest.Text("No budget available"), nil
 	})
 	page := app.visit(app.as(1), "projects/1")
@@ -224,6 +229,7 @@ func TestAgentTaskDoesNotInvokeApplicationToolsWithStaleMembership(t *testing.T)
 						if role == "" {
 							role = auth.User[panelUser](ctx).Membership
 						}
+
 						return map[string]string{"role": role}, nil
 					}).WithSchema(ai.NoInput)}
 				}
@@ -242,6 +248,7 @@ func TestAgentTaskDoesNotInvokeApplicationToolsWithStaleMembership(t *testing.T)
 					app.setRequesterMembership("viewer")
 					return aitest.Call("membership", nil), nil
 				}
+
 				return aitest.Text("Done"), nil
 			})
 			page := app.visit(app.as(1), "projects/1")
@@ -268,6 +275,7 @@ func TestAgentTasksOfferResourceToolsThatOnlyReadAndRecheckTheRequester(t *testi
 			app.setRequesterMembership("viewer")
 			return aitest.Call("projects_read", map[string]string{"key": "1"}), nil
 		}
+
 		return aitest.Text("Done"), nil
 	})
 	page := app.visit(app.as(1), "projects/1")
@@ -305,6 +313,7 @@ func TestAgentTaskHandlerSeesMembershipRevokedBeforeTheReceiptClaim(t *testing.T
 					t.Error("lost the action transaction or receipt")
 				}
 				role = auth.User[panelUser](ctx).Membership
+
 				return true, auth.Allow(role == "editor")
 			}).
 			AuthorizeResultUsing(func(ctx context.Context, _ *project, request filament.ActionRequest[struct{}]) error {
@@ -315,6 +324,7 @@ func TestAgentTaskHandlerSeesMembershipRevokedBeforeTheReceiptClaim(t *testing.T
 					t.Error("the requester was not initially an editor")
 				}
 				_, err := db.Table("panel_users").WhereEq("id", 1).Update(ctx, db.Values{"membership": "viewer"})
+
 				return err
 			})
 		projects.Actions(sync).Agent(agents.NewAgent(projectAssistant).Tasks(true).TaskActions([]string{"sync"}))
@@ -401,6 +411,7 @@ func TestAgentTaskKeepsAuthorizedReceiptsAfterAnActionDisablesItself(t *testing.
 			RecordHandler(func(ctx context.Context, _ *project) (filament.ActionReceipt, error) {
 				calls++
 				disabled = true
+
 				return filament.AcceptAction(ctx)
 			}).AuthorizeResultUsing(func(context.Context, *project, filament.ActionRequest[struct{}]) error { return auth.Allow(visible) })
 		projects.Actions(sync).Agent(agents.NewAgent(projectAssistant).Tasks(true).TaskActions([]string{"sync"}))
@@ -433,6 +444,7 @@ func TestAgentTaskKeepsAConfirmationVisibleAndStoppableAfterARecordChangeHidesIt
 				if err != nil {
 					return false, err
 				}
+
 				return record.Name != "Atlas", nil
 			}).
 			RecordHandler(func(context.Context, *project) (bool, error) {
@@ -498,6 +510,7 @@ func TestAgentTaskShowsTheActionLabelForTheCurrentRecord(t *testing.T) {
 				if err != nil {
 					return "", err
 				}
+
 				return "Sync " + record.Name, nil
 			}).
 			RecordHandler(func(context.Context, *project) (bool, error) { return true, nil }).
@@ -581,6 +594,7 @@ func TestAgentTaskCanCancelBetweenReservingAnOperationAndClaimingItsReceipt(t *t
 				if request.Input != nil {
 					cancel()
 				}
+
 				return nil
 			})
 		projects.Actions(sync).Agent(agents.NewAgent(projectAssistant).Tasks(true).TaskActions([]string{"sync"}))
@@ -622,6 +636,7 @@ func TestAgentTaskAllowsOnlyOneReconsiderationWhenTheRecordKeepsChanging(t *test
 		if _, err := db.Table("projects").WhereEq("id", 1).Update(app.client.Context(), db.Values{"budget": count}); err != nil {
 			return aitest.Reply{}, err
 		}
+
 		return aitest.Call("requestAction", app.cases.Task.Sync), nil
 	})
 	failed := result(page.ask("delegate", map[string]any{"source": page.agent.Source.Key, "question": app.cases.Task.Request, "actions": []string{"sync"}})).Result
@@ -680,6 +695,7 @@ func TestAgentTaskRejectsTypedInputChangedByTheResultGuard(t *testing.T) {
 					mutated = true
 					request.Input.Amount = 200
 				}
+
 				return nil
 			})
 		projects.Actions(change).Agent(agents.NewAgent(projectAssistant).Tasks(true).TaskActions([]string{"change"}))
@@ -719,7 +735,8 @@ func TestAgentTaskMapsTheConfirmedInputAndStillRequiresApproval(t *testing.T) {
 	app := newAgentApp(t, func(projects *filament.Resource[project]) {
 		approve := actions.NewAction("approve").Action(filament.NewMethod(func(ctx *filament.Context, arguments struct {
 			ID string `json:"id"`
-		}) (any, error) {
+		},
+		) (any, error) {
 			return nil, change.FindApproval(projects, arguments.ID).Approve(ctx)
 		}))
 		projects.Actions(change).Agent(agents.NewAgent(projectAssistant).Tasks(true).TaskActions([]string{"rename"})).
@@ -776,6 +793,7 @@ func TestAgentTaskStoresAConfirmedProposalOnTheRequestersBehalfForSomeoneElseToA
 	handle := func(ctx context.Context, record *project, value input) (bool, error) {
 		calls = append(calls, auth.ID(ctx)+":"+value.Name)
 		_, err := db.Table("projects").WhereEq("id", record.ID).Update(ctx, db.Values{"name": value.Name})
+
 		return true, err
 	}
 	app := newAgentApp(t, func(projects *filament.Resource[project]) {
@@ -786,6 +804,7 @@ func TestAgentTaskStoresAConfirmedProposalOnTheRequestersBehalfForSomeoneElseToA
 				if err != nil {
 					return false, err
 				}
+
 				return record.Name != "Atlas", nil
 			}).
 			Schema([]filament.Component{forms.NewTextInput("name").Required(true)}).
@@ -808,6 +827,7 @@ func TestAgentTaskStoresAConfirmedProposalOnTheRequestersBehalfForSomeoneElseToA
 				return nil, err
 			}
 			found, err := query.Find(ctx, 1)
+
 			return &found, err
 		})
 		projects.Actions(rename, unrequestable).Agent(agents.NewAgent(projectAssistant).Tasks(true).TaskActions([]string{"rename", "unrequestable"})).
@@ -830,6 +850,7 @@ func TestAgentTaskStoresAConfirmedProposalOnTheRequestersBehalfForSomeoneElseToA
 		if err != nil {
 			t.Fatal(err)
 		}
+
 		return rows
 	}
 	if len(rounds()) != 0 {

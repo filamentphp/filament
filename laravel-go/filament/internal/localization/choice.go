@@ -1,18 +1,41 @@
-package filamenttest
+package localization
 
 import (
 	"cmp"
+	"context"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+
+	"go.laravel.com/lang"
 )
+
+// Choice translates a line whose wording depends on count and fills in its
+// :count placeholder, keeping the package's English line when the application
+// has no translation.
+func Choice(ctx context.Context, key string, count int, pairs ...any) string {
+	pairs = append(slices.Clip(pairs), "count", count)
+	locale := lang.Locale(ctx)
+	text := lang.Choice(ctx, count, key, key)
+	if text == key {
+		source, exists := english[key]
+		if !exists {
+			return key
+		}
+		text, locale = source, "en"
+	}
+
+	return Replace(Choose(text, count, locale), pairs...)
+}
 
 var choiceCondition = regexp.MustCompile(`^\s*[{\[]\s*([-?\d*,.]+)\s*[}\]]`)
 
-// Match ui/core/choice.ts: lang.Choice uses named plural categories rather
-// than the explicit intervals and positional forms sent to the browser.
-func choose(line string, count int, locale string) string {
+// Choose picks the segment of a Laravel choice line, such as
+// "{1} One record|[2,*] :count records", for count in locale. It matches
+// ui/core/choice.ts: lang.Choice uses named plural categories rather than the
+// explicit intervals and positional forms that Filament's catalogues use.
+func Choose(line string, count int, locale string) string {
 	forms := strings.Split(line, "|")
 	number := float64(count)
 	for _, form := range forms {

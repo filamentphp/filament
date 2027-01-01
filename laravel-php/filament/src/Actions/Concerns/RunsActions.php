@@ -340,14 +340,16 @@ trait RunsActions
             $isShared = $action->handler !== null;
 
             if ($isShared && $action instanceof RecordAction) {
-                $result = $handlerResult = $action->invokeHandler($target, $parameters['data'], $context, $receipt, $started);
+                $result = $action->invokeHandler($target, $parameters['data'], $context, $receipt, $started);
+                $handlerResult = $result;
             } else {
                 $action->evaluate($action->before, $context, $parameters);
                 $started = true;
                 // An approved run targets the approved record, not the page's subject.
-                $result = $handlerResult = $receipt === null && $approvalId === null
+                $result = $receipt === null && $approvalId === null
                     ? $action->action?->call($context, $arguments, $action, $parameters)
                     : $action->invokeHandler($target, $parameters['data'], null, $receipt);
+                $handlerResult = $result;
                 $action->evaluate($action->after, $context, [...$parameters, 'result' => $result]);
             }
 

@@ -1,0 +1,32 @@
+[
+    {
+        "name": "follows the system by default and offers the switcher",
+        "panel": {},
+        "themeMode": { "mode": "system", "switcher": true }
+    },
+    {
+        "name": "starts in the default mode and still offers the switcher",
+        "panel": { "defaultThemeMode": "dark" },
+        "themeMode": { "mode": "dark", "switcher": true }
+    },
+    {
+        "name": "stays light without dark mode",
+        "panel": { "darkMode": false, "defaultThemeMode": "dark" },
+        "themeMode": { "mode": "light", "switcher": false }
+    },
+    {
+        "name": "stays dark when dark mode is forced",
+        "panel": { "darkModeForced": true, "defaultThemeMode": "light" },
+        "themeMode": { "mode": "dark", "switcher": false }
+    },
+    {
+        "name": "uses only the default mode when the switcher is hidden",
+        "panel": { "themeSwitcher": false, "defaultThemeMode": "light" },
+        "themeMode": { "mode": "light", "switcher": false }
+    },
+    {
+        "name": "uses only the default mode without a user menu to hold the switcher",
+        "panel": { "userMenu": false, "defaultThemeMode": "dark" },
+        "themeMode": { "mode": "dark", "switcher": false }
+    }
+]

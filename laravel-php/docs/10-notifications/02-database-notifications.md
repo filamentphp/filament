@@ -88,6 +88,30 @@ function assignProject(User $user): void
 
 By default, `sendToDatabase()` stores the notification without signaling open pages. The list and unread count refresh on reconnect, so recipients can still read notifications they missed while offline or with the page closed.
 
+## Marking notifications as read from actions
+
+Use `markAsRead()` on a notification [action](overview#adding-actions-to-notifications) to mark the notification as read after its action is used from the list, or `markAsUnread()` to mark it as unread:
+
+```php
+use App\Models\User;
+use Filament\Actions\Action;
+use Filament\Notifications\Notification;
+
+function notifyImported(User $user): void
+{
+    Notification::make()
+        ->title('Import finished')
+        ->actions([
+            Action::make('view')
+                ->url('/admin/imports/12')
+                ->markAsRead(),
+        ])
+        ->sendToDatabase($user);
+}
+```
+
+Stored actions keep the URLs and page actions they were sent with. The destination page or action checks the recipient's access again when the action is used.
+
 ## Sending notifications from a background job
 
 Outside a panel request, pass the panel ID and, for a tenant panel, the tenant model. Use `send()` with a recipient to show a pop-up on their next full visit to a regular page in that panel and tenant, or chain both methods to keep a copy:

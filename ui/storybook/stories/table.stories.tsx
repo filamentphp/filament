@@ -1,6 +1,7 @@
 import { Schema, TranslationProvider } from '@filament-hq/ui/react'
 import type {
     BulkActionResult,
+    Expression,
     FormValue,
     RuleBuilderProps,
     SchemaComponent,
@@ -12,6 +13,7 @@ import type { ReactElement } from 'react'
 
 import {
     actionGroup,
+    affixDefaults,
     button,
     checkbox,
     component,
@@ -131,15 +133,20 @@ interface Selection {
     perPage: number
 }
 
-/** One page of projects, filtered, sorted and paginated as a backend would. */
-function page(selection: Selection, source = projects) {
-    const { status, name } = selection.filters ?? {}
-    const matching = source.filter(
+/** The projects that the applied filters match, in their original order. */
+function filtered(filters: Record<string, FormValue>, source = projects) {
+    const { status, name } = filters
+    return source.filter(
         (project) =>
             (!status || project.status === status) &&
             (typeof name !== 'string' ||
                 project.name.toLowerCase().includes(name.toLowerCase())),
     )
+}
+
+/** One page of projects, filtered, sorted and paginated as a backend would. */
+function page(selection: Selection, source = projects) {
+    const matching = filtered(selection.filters ?? {}, source)
     const sort = selection.sort as keyof Project | 'statusThenName' | null
     if (sort) {
         const value = (project: Project) =>
@@ -280,9 +287,14 @@ const relatedProjects = component(
 export const RelationManager: Story = {
     parameters: {
         server: ((request) => {
-            if (request.method === 'filament:load') return { result: relatedProjects }
+            if (request.method === 'filament:load')
+                return { result: relatedProjects }
             if (request.method === 'getRecords') {
-                return { result: relatedRows(request.arguments as unknown as Selection) }
+                return {
+                    result: relatedRows(
+                        request.arguments as unknown as Selection,
+                    ),
+                }
             }
             return viewServer(request)
         }) satisfies Server,
@@ -320,13 +332,17 @@ export const RelationManager: Story = {
                                 {
                                     key: 'relationManagerTabs.projects',
                                     schema: [
-                                        component('group', {}, {
-                                            key: relatedProjects.key,
-                                            lazyLoaded: {
-                                                target: 'schema',
-                                                fields: [],
+                                        component(
+                                            'group',
+                                            {},
+                                            {
+                                                key: relatedProjects.key,
+                                                lazyLoaded: {
+                                                    target: 'schema',
+                                                    fields: [],
+                                                },
                                             },
-                                        }),
+                                        ),
                                     ],
                                 },
                             ),
@@ -727,6 +743,118 @@ export const OrderStatuses: Story = {
     },
 }
 
+const invoiceColumns: TableProps['columns'] = [
+    { name: 'number', label: 'Invoice', sortable: true },
+    { name: 'customer', label: 'Customer', sortable: true },
+    { name: 'status', label: 'Status', sortable: false },
+    { name: 'total', label: 'Total', sortable: true },
+    { name: 'due_at', label: 'Due', sortable: true },
+    { name: 'items', label: 'Items', sortable: false },
+    { name: 'notes', label: 'Notes', sortable: false },
+]
+
+const invoiceRows = [
+    {
+        key: 'INV-1042',
+        customer: 'Northwind Traders',
+        email: 'billing@northwind.example',
+        status: ['Paid', 'success', 'heroicon-check-circle'],
+        total: '$4,200.00',
+        due: ['3 days ago', 'Dec 28, 2026'],
+        items: ['Design retainer', 'Hosting', 'Support plan', 'Domains'],
+        notes: 'Paid by bank transfer after the customer confirmed the revised scope for the second phase of the project.',
+    },
+    {
+        key: 'INV-1043',
+        customer: 'Contoso',
+        email: 'accounts@contoso.example',
+        status: ['Overdue', 'danger', 'heroicon-exclamation-triangle'],
+        total: '$980.50',
+        due: ['in 3 days', 'Jan 3, 2027'],
+        items: ['Audit'],
+        notes: null,
+    },
+] as const
+
+function invoices(labels?: { more: string }): TableProps {
+    const records = invoiceRows.map((invoice) => ({
+        key: invoice.key,
+        cells: [
+            component('text-column', {
+                state: invoice.key,
+                fontFamily: 'mono',
+                weight: 'medium',
+                copyable: true,
+                copyMessage: labels
+                    ? 'تم نسخ رقم الفاتورة'
+                    : 'Invoice number copied',
+            }),
+            component('text-column', {
+                state: invoice.customer,
+                descriptionBelow: invoice.email,
+            }),
+            component('text-column', {
+                state: invoice.status[0],
+                color: invoice.status[1],
+                icon: invoice.status[2],
+                badge: true,
+            }),
+            component('text-column', {
+                state: invoice.total,
+                weight: 'semibold',
+            }),
+            component('text-column', {
+                state: invoice.due[0],
+                tooltip: invoice.due[1],
+            }),
+            component('text-column', {
+                state: null,
+                items: invoice.items.map((item) => ({ state: item })),
+                bulleted: true,
+                limitList: 2,
+            }),
+            component('text-column', {
+                state: invoice.notes,
+                placeholder: labels ? 'لا توجد ملاحظات' : 'No notes',
+                wrap: true,
+                lineClamp: 2,
+            }),
+        ],
+    }))
+
+    return {
+        ...firstPage,
+        columns: invoiceColumns,
+        records,
+        filters: [],
+        paginationPageOptions: [],
+        hasRecordUrl: true,
+        total: records.length,
+    }
+}
+
+export const TextFormatting: Story = {
+    render: () => <SchemaStory wide schema={[table(invoices())]} />,
+}
+
+export const TextFormattingArabic: Story = {
+    globals: { direction: 'rtl' },
+    render: () => (
+        <TranslationProvider
+            locale="ar"
+            translations={{
+                'filament-tables::table.columns.text.actions.expand_list':
+                    '{1} عرض عنصر إضافي واحد|{2} عرض عنصرين إضافيين|[3,10] عرض :count عناصر إضافية|[11,*] عرض :count عنصراً إضافياً',
+                'filament-tables::table.columns.text.actions.collapse_list':
+                    '{1} عرض أقل بعنصر واحد|{2} عرض أقل بعنصرين|[3,10] عرض أقل بـ :count عناصر|[11,*] عرض أقل بـ :count عنصراً',
+                'filament::components/copyable.label': 'نسخ :label',
+            }}
+        >
+            <SchemaStory wide schema={[table(invoices({ more: 'ar' }))]} />
+        </TranslationProvider>
+    ),
+}
+
 export const ActionsBeforeColumns: Story = {
     parameters: {
         server: ((request) => ({
@@ -1048,6 +1176,83 @@ export const ListTabs: Story = {
     ),
 }
 
+/** Stats that read every project the table lists, as `getPageTableQuery()` does. */
+function listedStats(filters: Record<string, FormValue>): SchemaComponent[] {
+    const listed = filtered(filters)
+    const tasks = listed.reduce((total, project) => total + project.tasks, 0)
+    return [
+        ['Projects', String(listed.length)],
+        ['Open tasks', String(tasks)],
+        [
+            'Average open tasks',
+            listed.length ? (tasks / listed.length).toFixed(1) : null,
+        ],
+    ].map(([label, value]) =>
+        component(
+            'stat',
+            {
+                label: label!,
+                value,
+                prefix: null,
+                suffix: null,
+                placeholder: 'No data',
+                description: null,
+                descriptionIcon: null,
+                descriptionIconPosition: 'after',
+                descriptionColor: null,
+                chart: null,
+                chartColor: null,
+                url: null,
+                openUrlInNewTab: false,
+            },
+            {
+                key: `${label!.toLowerCase().replaceAll(' ', '-')}::stat`,
+                pageState: ['pageTables.projects'],
+            },
+        ),
+    )
+}
+
+const pageTableServer: Server = (request) => {
+    if (request.method === 'getRecords') return server(request)
+    if (request.method !== 'filament:refresh') return { result: null }
+    // The browser sends the table's applied state, never its rows.
+    const { pageTables } = request as typeof request & {
+        pageTables?: Record<string, { filters?: Record<string, FormValue> }>
+    }
+    const stats = listedStats(pageTables?.projects?.filters ?? {})
+    const requested = request.arguments.components as string[] | undefined
+    if (!requested)
+        return { result: stats.find(({ key }) => key === request.component) }
+    return {
+        result: requested.map((key) => ({
+            component: key,
+            status: 200,
+            result: stats.find((stat) => stat.key === key),
+        })),
+    }
+}
+
+const pageTableSchema = () => [
+    section({ contained: false }, listedStats({}), {
+        gridContainer: true,
+        schemaLayout: { columns: { '@md': 3 } },
+    }),
+    table(page(firstPage)),
+]
+
+/** Stats above the table follow its applied filters, but not its page, sort or unapplied filters. */
+export const PageTableStats: Story = {
+    parameters: { server: pageTableServer },
+    render: () => <SchemaStory wide schema={pageTableSchema()} />,
+}
+
+export const PageTableStatsRightToLeft: Story = {
+    globals: { direction: 'rtl' },
+    parameters: { server: pageTableServer },
+    render: () => <SchemaStory wide schema={pageTableSchema()} />,
+}
+
 function namedSortsPage(selection: Selection, source = projects) {
     return {
         ...page(selection, source),
@@ -1301,6 +1506,236 @@ const textOperators = [
     defaults: { text: null },
 }))
 
+/** The story's "today", so rolling windows match the same projects every time. */
+const today = '2026-12-18'
+
+const presets = [
+    ...[
+        'decade',
+        '5_years',
+        '2_years',
+        'year',
+        '6_months',
+        'quarter',
+        'month',
+        '2_weeks',
+        'week',
+    ].map((period) => `past_${period}`),
+    ...['decade', 'year', 'quarter', 'month'].map((period) => `this_${period}`),
+    'today',
+    ...[
+        'week',
+        '2_weeks',
+        'month',
+        'quarter',
+        '6_months',
+        'year',
+        '2_years',
+        '5_years',
+        'decade',
+    ].map((period) => `next_${period}`),
+]
+
+const presetLabel = (preset: string) =>
+    (preset.charAt(0).toUpperCase() + preset.slice(1)).replace(/_/g, ' ')
+
+const dateField = (extra = {}) =>
+    component(
+        'date-time-picker',
+        {
+            ...affixDefaults,
+            name: 'date',
+            label: 'Date',
+            helperText: null,
+            required: true,
+            disabled: false,
+            live: null,
+            placeholder: null,
+            readOnly: false,
+            native: true,
+            date: true,
+            time: false,
+            seconds: true,
+            minDate: null,
+            maxDate: null,
+            datalist: [],
+            step: null,
+        },
+        extra,
+    )
+
+const isRelative: Expression = {
+    eq: [{ state: 'mode' }, { value: 'relative' }],
+}
+
+/** The fields the hosts send for a date constraint without a time. */
+const pointSchema = [
+    select('mode', 'Date type', {
+        native: true,
+        selectablePlaceholder: false,
+        options: options({
+            absolute: 'Specific date',
+            relative: 'Rolling window',
+        }),
+    }),
+    dateField({ hiddenWhen: isRelative }),
+    select(
+        'preset',
+        'Time period',
+        {
+            required: true,
+            native: true,
+            selectablePlaceholder: false,
+            options: options(
+                Object.fromEntries(
+                    [...presets, 'custom'].map((preset) => [
+                        preset,
+                        presetLabel(preset),
+                    ]),
+                ),
+            ),
+        },
+        { hiddenWhen: { not: isRelative } },
+    ),
+    component(
+        'grid',
+        {},
+        {
+            hiddenWhen: {
+                any: [
+                    { not: isRelative },
+                    { not: { eq: [{ state: 'preset' }, { value: 'custom' }] } },
+                ],
+            },
+            schemaLayout: { columns: { lg: 2 } },
+            schema: [
+                select(
+                    'tense',
+                    'Tense',
+                    {
+                        required: true,
+                        native: true,
+                        selectablePlaceholder: false,
+                        options: options({ past: 'Past', future: 'Future' }),
+                    },
+                    { columnSpan: { default: 'full' } },
+                ),
+                textInput('relative_value', 'How many', {
+                    required: true,
+                    type: 'integer',
+                    minValue: 1,
+                }),
+                select('relative_unit', 'Time unit', {
+                    required: true,
+                    native: true,
+                    selectablePlaceholder: false,
+                    options: options({
+                        day: 'Days',
+                        week: 'Weeks',
+                        month: 'Months',
+                        quarter: 'Quarters',
+                        year: 'Years',
+                    }),
+                }),
+            ],
+        },
+    ),
+]
+
+const pointDefaults = {
+    mode: 'absolute',
+    date: null,
+    preset: 'past_month',
+    tense: 'past',
+    relative_value: 1,
+    relative_unit: 'day',
+}
+
+const months = Array.from({ length: 12 }, (_, index) =>
+    new Date(Date.UTC(2026, index)).toLocaleString('en-US', {
+        month: 'long',
+        timeZone: 'UTC',
+    }),
+)
+
+const dateOperators: RuleBuilderProps['constraints'][number]['operators'] = [
+    {
+        name: 'isAfter',
+        label: 'Is after',
+        inverseLabel: 'Is not after',
+        schema: pointSchema,
+        defaults: pointDefaults,
+    },
+    {
+        name: 'isBefore',
+        label: 'Is before',
+        inverseLabel: 'Is not before',
+        schema: pointSchema,
+        defaults: pointDefaults,
+    },
+    {
+        name: 'isDate',
+        label: 'Is date',
+        inverseLabel: 'Is not date',
+        schema: [dateField()],
+        defaults: { date: null },
+    },
+    {
+        name: 'isMonth',
+        label: 'Is month',
+        inverseLabel: 'Is not month',
+        schema: [
+            select('month', 'Month', {
+                required: true,
+                native: true,
+                options: months.map((label, index) => ({
+                    value: String(index + 1),
+                    label,
+                })),
+            }),
+        ],
+        defaults: { month: null },
+    },
+    {
+        name: 'isYear',
+        label: 'Is year',
+        inverseLabel: 'Is not year',
+        schema: [
+            textInput('year', 'Year', {
+                required: true,
+                type: 'integer',
+                minValue: 1,
+                maxValue: 9999,
+            }),
+        ],
+        defaults: { year: null },
+    },
+]
+
+/**
+ * The date a rule compares with. The story only simulates custom rolling
+ * windows in days or weeks; the hosts resolve every preset and unit.
+ */
+function datePoint(settings: Record<string, FormValue>): string {
+    if (settings.mode !== 'relative')
+        return String((settings.date as string | undefined) ?? today)
+    const days =
+        Number(settings.relative_value ?? 1) *
+        (settings.relative_unit === 'week' ? 7 : 1) *
+        (settings.tense === 'future' ? 1 : -1)
+    return new Date(Date.parse(`${today}T00:00:00Z`) + days * 86_400_000)
+        .toISOString()
+        .slice(0, 10)
+}
+
+const formatDate = (date: string) =>
+    new Date(`${date}T00:00:00Z`).toLocaleDateString('en-US', {
+        timeZone: 'UTC',
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+    })
+
 const constraints: RuleBuilderProps['constraints'] = [
     {
         name: 'name',
@@ -1349,14 +1784,21 @@ const constraints: RuleBuilderProps['constraints'] = [
             },
         ],
     },
+    {
+        name: 'updated',
+        label: 'Updated',
+        icon: 'query-builder::constraints.date',
+        group: 'Project',
+        operators: dateOperators,
+    },
 ]
 
 type ProjectRule =
     | { boolean: 'and' | 'or'; rules: ProjectRule[] }
     | {
-          constraint: 'name' | 'status' | 'owner'
+          constraint: 'name' | 'status' | 'owner' | 'updated'
           operator: string
-          settings?: { text: string | null }
+          settings?: Record<string, FormValue>
       }
 
 function projectQuery(rule: ProjectRule): {
@@ -1384,7 +1826,33 @@ function projectQuery(rule: ProjectRule): {
         (operator) => operator.name === name,
     )!
     const label = inverse ? operator.inverseLabel : operator.label
-    const text = rule.settings?.text ?? ''
+    if (rule.constraint === 'updated') {
+        const settings = rule.settings ?? {}
+        const point = datePoint(settings)
+        const shown =
+            name === 'isMonth'
+                ? months[Number(settings.month) - 1]
+                : name === 'isYear'
+                  ? String(settings.year as string)
+                  : formatDate(point)
+        return {
+            // Matches the hosts' summaries, such as "Updated is after Dec 1, 2026" or "Updated is March".
+            label: `${constraint.label} ${label.toLowerCase().replace(/ (date|month|year)$/, '')} ${shown}`,
+            matches({ updated }) {
+                const matches = {
+                    isAfter: updated >= point,
+                    isBefore: updated <= point,
+                    isDate: updated === point,
+                    isMonth:
+                        Number(updated.slice(5, 7)) === Number(settings.month),
+                    isYear:
+                        updated.slice(0, 4) === String(settings.year as string),
+                }[name]
+                return inverse ? !matches : !!matches
+            },
+        }
+    }
+    const text = String((rule.settings?.text as string | undefined) ?? '')
     return {
         label: `${constraint.label} ${label.toLowerCase()}${text ? ` ${text}` : ''}`,
         matches(project) {
@@ -1559,6 +2027,17 @@ export const RuleBuilder: Story = {
                                             },
                                         ],
                                     },
+                                    {
+                                        constraint: 'updated',
+                                        operator: 'isAfter',
+                                        settings: {
+                                            ...pointDefaults,
+                                            mode: 'relative',
+                                            preset: 'custom',
+                                            relative_value: 3,
+                                            relative_unit: 'week',
+                                        },
+                                    },
                                 ],
                             },
                         },
@@ -1633,7 +2112,9 @@ function viewRows(selection: Selection) {
         records: result.records.map(({ key, cells }) => ({
             key,
             cells,
-            ...((key === '1000' || key === '1001') && { hasRecordUrl: true as const }),
+            ...((key === '1000' || key === '1001') && {
+                hasRecordUrl: true as const,
+            }),
         })),
     }
 }
@@ -1931,6 +2412,68 @@ export const BulkSelection: Story = {
     ),
 }
 
+const bulkDeleteServer: Server = (request) => {
+    if (
+        request.method === 'getRecords' ||
+        !request.table ||
+        'key' in request.table
+    )
+        return bulkServer(request)
+    const snapshot = snapshots.get(request.table.selection)
+    if (!snapshot) return bulkServer(request)
+    // Every third project is locked, so the user may not delete it.
+    const bulkResults: BulkActionResult['bulkResults'] = [...snapshot.keys].map(
+        (key, index) => ({
+            key,
+            status: index % 3 === 1 ? 'rejected' : 'completed',
+        }),
+    )
+    const denied = bulkResults.filter(({ status }) => status === 'rejected')
+    bulkProjects = bulkProjects.filter(
+        (project) =>
+            !bulkResults.some(
+                ({ key, status }) =>
+                    key === project.key && status === 'completed',
+            ),
+    )
+    return {
+        result: {
+            bulkResults,
+            deselectRecordsAfterCompletion: true,
+            ...(denied.length && {
+                message: `Deleted ${bulkResults.length - denied.length} of ${bulkResults.length}. You don't have permission to delete ${denied.length}.`,
+            }),
+        } satisfies BulkActionResult,
+    }
+}
+
+/** Select projects and delete them. Locked projects are rejected and the notification says how many. */
+export const BulkDelete: Story = {
+    parameters: { server: bulkDeleteServer },
+    render: () => (
+        <SchemaStory
+            wide
+            schema={[
+                table(bulkPage({}), [
+                    noResults,
+                    slot('toolbarActions', [
+                        confirmedButton(
+                            'Delete selected',
+                            'delete',
+                            {
+                                heading: 'Delete selected Projects',
+                                icon: 'heroicon-o-trash',
+                                submitActionLabel: 'Delete',
+                            },
+                            { bulk: true, color: 'danger' },
+                        ),
+                    ]),
+                ]),
+            ]}
+        />
+    ),
+}
+
 function projectSummary(
     heading: string,
     list: Project[],
@@ -2218,6 +2761,64 @@ export const SummaryHtml: Story = {
 
 export const SummariesArabic: Story = {
     ...summaryStory({ arabic: true }),
+    globals: { direction: 'rtl' },
+    decorators: [
+        (Story) => (
+            <TranslationProvider locale="ar" direction="rtl" translations={{}}>
+                <Story />
+            </TranslationProvider>
+        ),
+    ],
+}
+
+/** Owners link to their profile, statuses open a dialog and update dates don't respond to clicks. */
+function cellTargets(selection: Selection): TableProps {
+    const result = page(selection)
+
+    return {
+        ...result,
+        hasRecordUrl: true,
+        stackedOnMobile: true,
+        records: result.records.map((record) => ({
+            ...record,
+            cellTargets: {
+                owner: { url: true, openUrlInNewTab: true },
+                status: {
+                    action: confirmedButton(
+                        'Change status',
+                        `changeStatus-${record.key}`,
+                        { heading: 'Change the project status?' },
+                    ),
+                },
+                updated: { clickDisabled: true },
+            },
+        })),
+    }
+}
+
+const cellTargetsServer: Server = ({ method, arguments: selection }) =>
+    method === 'openRecord'
+        ? {
+              result: selection.column
+                  ? '#owner'
+                  : `#project-${String(selection.key)}`,
+          }
+        : method === 'getRecords'
+          ? { result: cellTargets(selection as unknown as Selection) }
+          : { result: null }
+
+export const CellTargets: Story = {
+    parameters: { server: cellTargetsServer },
+    render: () => (
+        <SchemaStory
+            wide
+            schema={[table(cellTargets({ ...firstPage, perPage: 5 }))]}
+        />
+    ),
+}
+
+export const CellTargetsArabic: Story = {
+    ...CellTargets,
     globals: { direction: 'rtl' },
     decorators: [
         (Story) => (

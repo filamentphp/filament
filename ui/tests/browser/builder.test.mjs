@@ -322,8 +322,16 @@ for (const interactive of [false, true]) {
                 .locator('.fi-fo-builder-item-preview-edit-overlay')
                 .click()
         }
-        const cancel = page.getByRole('button', { name: 'Cancel' })
-        await cancel.click()
+        const editDialog = page.getByRole('dialog', {
+            name: 'Change',
+            exact: true,
+        })
+        await expect(
+            editDialog.getByRole('textbox', { name: 'Member name' }),
+        ).toHaveValue('Welcome')
+        await editDialog
+            .getByRole('button', { name: 'Cancel', exact: true })
+            .click()
         assert.equal(
             requests[0].component,
             'settings.body.first.@editButton.button',
@@ -334,7 +342,16 @@ for (const interactive of [false, true]) {
         const search = page.getByRole('combobox')
         await search.fill('Image')
         await search.press('Enter')
-        await cancel.click()
+        const addDialog = page.getByRole('dialog', {
+            name: 'Add section',
+            exact: true,
+        })
+        await expect(
+            addDialog.getByRole('textbox', { name: 'Member name' }),
+        ).toHaveValue('Welcome')
+        await addDialog
+            .getByRole('button', { name: 'Cancel', exact: true })
+            .click()
         assert.equal(requests[1].component, 'settings.body.@addButton.button')
         assert.deepEqual(requests[1].arguments.mount, { block: 'image' })
         await expect(

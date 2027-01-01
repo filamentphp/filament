@@ -4,5 +4,23 @@
     "create": { "name": "Ada" },
     "edit": { "name": "Bea" },
     "rejected": { "name": "Unrelated" },
-    "relationships": ["reports", "members"]
+    "relationships": ["reports", "members"],
+    "pivot": {
+        "create": { "role": "manager" },
+        "edit": { "role": "contributor" },
+        "invalid": [
+            { "role": "owner" },
+            { "role": null },
+            { "role": ["manager"] },
+            { "role": [] },
+            { "status": "active" }
+        ],
+        "read": {
+            "links": [
+                { "parent": 7, "pivot": { "role": "manager" } },
+                { "parent": 12, "pivot": { "role": "contributor" } }
+            ],
+            "hiddenFrom": 2
+        }
+    }
 }

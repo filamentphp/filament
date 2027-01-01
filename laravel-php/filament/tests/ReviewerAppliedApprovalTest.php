@@ -428,7 +428,7 @@ it('rejects `requiresReadIdentifier()` when the reviewer applies the changes', f
             ->requiresApproval(Approval::make()->appliedByReviewer())
             ->action(CorrectProduct::class),
     ])->getAction('correct');
-})->throws(LogicException::class, 'A reviewer-applied action can\'t require a read identifier.');
+})->throws(LogicException::class, "A reviewer-applied action can't require a read identifier.");
 
 it('invalidates open proposals and pending reviews after restoring identical product values', function (): void {
     DB::statement('alter table products add deleted_at datetime');

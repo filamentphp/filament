@@ -16,6 +16,7 @@ use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\Request;
+use Illuminate\Routing\Route;
 use Illuminate\Routing\Router;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -43,7 +44,7 @@ class ComponentOrigin
         return [...self::capturePage($context), 'component' => $componentKey, 'source' => $sourceKey];
     }
 
-    /** @return array{route: string, page: string, record: ?string} */
+    /** @return array{route: string, page: string, record: ?string, parents?: array<string, string>} */
     public static function capturePage(Context $context): array
     {
         $request = $context->request;
@@ -52,18 +53,72 @@ class ComponentOrigin
         $page = $request->route('filamentPage');
         /** @var ?string $record */
         $record = $request->route()?->originalParameter('record');
+        $parents = self::parentParameters($request->route());
 
         return [
             'page' => $page,
             'route' => $request->isMethod('POST') ? Str::chopEnd($name, '.methods') : $name,
             'record' => $record,
+            ...($parents === [] ? [] : ['parents' => $parents]),
         ];
+    }
+
+    /**
+     * The current page's parent record keys, which a nested resource page needs alongside its own record, sorted by parameter name.
+     *
+     * @return array<string, string>
+     */
+    public static function parentParameters(?Route $route): array
+    {
+        $parameters = [];
+
+        foreach ($route?->parameterNames() ?? [] as $name) {
+            if (! is_string($name) || in_array($name, ['tenant', 'record'], true)) {
+                continue;
+            }
+
+            $value = $route->originalParameter($name);
+
+            if (is_string($value)) {
+                $parameters[$name] = $value;
+            }
+        }
+
+        ksort($parameters);
+
+        return $parameters;
+    }
+
+    /**
+     * Parent record keys from a client payload, sorted by parameter name, or `null` when any is malformed.
+     *
+     * @return array<string, string>|null
+     */
+    public static function parentsFrom(mixed $value): ?array
+    {
+        if (! is_array($value)) {
+            return null;
+        }
+
+        $parents = [];
+
+        foreach ($value as $name => $key) {
+            if (! is_string($name) || ! is_string($key) || in_array($name, ['tenant', 'record'], true)) {
+                return null;
+            }
+
+            $parents[$name] = $key;
+        }
+
+        ksort($parents);
+
+        return $parents;
     }
 
     /**
      * @template T
      *
-     * @param  array{route: string, page: string, record: ?string, component: string, query?: array<array-key, mixed>}  $data
+     * @param  array{route: string, page: string, record: ?string, parents?: array<string, string>, component: string, query?: array<array-key, mixed>}  $data
      * @param  Closure(Context, Component, Page, Closure(): ?string): T  $resolve
      * @return T|null
      */
@@ -75,7 +130,7 @@ class ComponentOrigin
     /**
      * @template T
      *
-     * @param  array{route: string, page: string, record: ?string, query?: array<array-key, mixed>}  $data
+     * @param  array{route: string, page: string, record: ?string, parents?: array<string, string>, query?: array<array-key, mixed>}  $data
      * @param  Closure(Context, Page): T  $resolve
      * @return T|null
      */
@@ -103,6 +158,14 @@ class ComponentOrigin
                 $parameters['record'] = $data['record'];
             }
 
+            $parents = self::parentsFrom($data['parents'] ?? []);
+
+            if ($parents === null) {
+                return null;
+            }
+
+            $parameters += $parents;
+
             $origin = Request::create(route($data['route'], $parameters), 'GET', $data['query'] ?? []);
 
             // A literal route can take over a record URL. Match without rebinding the live request's route.
@@ -112,7 +175,7 @@ class ComponentOrigin
 
             $route = (clone $registered)->bind($origin);
 
-            if ($route->parameter('record') !== $data['record']) {
+            if (($route->parameter('record') !== $data['record']) || (self::parentParameters($route) !== $parents)) {
                 return null;
             }
 

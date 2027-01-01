@@ -5,7 +5,11 @@ namespace Filament\Tables\Columns;
 use BackedEnum;
 use Closure;
 use DateTimeInterface;
+use Filament\Actions\Action;
 use Filament\Concerns\CanAggregateRelatedModels;
+use Filament\Concerns\CanFormatDates;
+use Filament\Concerns\CanFormatNumbers;
+use Filament\Concerns\CanFormatText;
 use Filament\Concerns\HasAttributeCase;
 use Filament\Context;
 use Filament\Contracts\HasAttribute;
@@ -19,7 +23,9 @@ use Filament\Tables\Table;
 use Illuminate\Support\Reflector;
 use Illuminate\Support\Str;
 use LogicException;
+use ReflectionClass;
 use ReflectionFunction;
+use Stringable;
 use UnitEnum;
 
 abstract class Column
@@ -64,7 +70,20 @@ abstract class Column
 
     protected mixed $state = null;
 
+    protected mixed $default = null;
+
+    /** @var string | Expression<string | null> | Closure(mixed ...): (string | null) | null */
+    protected string | Expression | Closure | null $placeholder = null;
+
     protected ?Closure $formatStateUsing = null;
+
+    protected string | Closure | null $url = null;
+
+    protected bool | Closure $shouldOpenUrlInNewTab = false;
+
+    protected ?Action $action = null;
+
+    protected bool | Closure $isClickDisabled = false;
 
     /** @return array{column: self} */
     private function parameters(): array
@@ -80,26 +99,42 @@ abstract class Column
 
     public static function fromAttribute(HasAttribute $case): static
     {
-        $attribute = $case->getAttribute();
-        $column = static::make($attribute->getName());
-        $column->attributeCase = $case;
+        $column = static::make($case->getAttribute()->getName())->configureFromAttribute($case);
         $column->attribute->attributeCase($case);
 
+        return $column;
+    }
+
+    /** A column for a value stored on the link to the relation manager's owner, such as a member's role on a team. */
+    public static function fromPivotAttribute(HasAttribute $case): static
+    {
+        $column = static::make('pivot.' . $case->getAttribute()->getName())->configureFromAttribute($case);
+        $column->isPivotAttribute = true;
+
+        return $column;
+    }
+
+    private function configureFromAttribute(HasAttribute $case): static
+    {
+        $attribute = $case->getAttribute();
+        $this->attributeCase = $case;
+
         if (($label = $attribute->getLabel()) !== null) {
-            $column->label($label);
+            $this->label($label);
         }
 
         // An attribute's sort callback takes form context, which sorting a list doesn't have.
         if ($attribute->getSortableCondition() === true) {
-            $column->sortable();
+            $this->sortable();
         }
 
-        return $column;
+        return $this;
     }
 
     public function __clone(): void
     {
         $this->attribute = clone $this->attribute;
+        $this->action = $this->action?->copyForConfiguration();
     }
 
     abstract public function getType(): string;
@@ -114,7 +149,8 @@ abstract class Column
 
     public function getLabel(Context $context): string
     {
-        return $context->evaluate($this->label, parameters: ['column' => $this]) ?? static::generateDefaultLabel(Str::beforeLast($this->getName(), '.'));
+        // A related column is labelled after its relationship. A pivot column is labelled after its own attribute.
+        return $context->evaluate($this->label, parameters: ['column' => $this]) ?? static::generateDefaultLabel($this->isPivotAttribute ? $this->getName() : Str::beforeLast($this->getName(), '.'));
     }
 
     /**
@@ -150,11 +186,16 @@ abstract class Column
     public function needsBoundAttributes(): bool
     {
         return $this->usesRecord($this->state, hasState: false)
+            || $this->usesRecord($this->default, hasState: false)
+            || $this->usesRecord($this->placeholder)
             || $this->usesRecord($this->formatStateUsing)
             || $this->usesRecord($this->isHidden)
             || $this->usesRecord($this->isVisible)
             || $this->usesRecord($this->visibleFrom)
-            || $this->usesRecord($this->hiddenFrom);
+            || $this->usesRecord($this->hiddenFrom)
+            || $this->usesRecord($this->url)
+            || $this->usesRecord($this->shouldOpenUrlInNewTab)
+            || $this->usesRecord($this->isClickDisabled);
     }
 
     protected function usesRecord(mixed $setting, bool $hasState = true): bool
@@ -163,7 +204,16 @@ abstract class Column
             return false;
         }
 
-        foreach (new ReflectionFunction($setting)->getParameters() as $parameter) {
+        $function = new ReflectionFunction($setting);
+
+        // A formatter that `money()`, `date()` and similar methods build passes the record only to the settings it captured.
+        $formatters = array_map(static fn (string $trait): string => (string) new ReflectionClass($trait)->getFileName(), [CanFormatText::class, CanFormatDates::class, CanFormatNumbers::class]);
+
+        if (in_array($function->getFileName(), $formatters, true)) {
+            return array_any($function->getClosureUsedVariables(), fn (mixed $value): bool => $this->usesRecord($value));
+        }
+
+        foreach ($function->getParameters() as $parameter) {
             $name = $parameter->getName();
 
             if ($name === 'record') {
@@ -306,11 +356,97 @@ abstract class Column
         return $this;
     }
 
+    /** Displayed when the record's value is blank. */
+    public function default(mixed $state): static
+    {
+        $this->default = $state;
+
+        return $this;
+    }
+
+    /** @param string | Expression<string | null> | Closure | null $placeholder */
+    public function placeholder(string | Expression | Closure | null $placeholder): static
+    {
+        $this->placeholder = $placeholder;
+
+        return $this;
+    }
+
     public function formatStateUsing(?Closure $callback): static
     {
         $this->formatStateUsing = $callback;
 
         return $this;
+    }
+
+    /** Opens the URL when the cell is clicked, instead of the row's URL or action. Validate untrusted destinations first. */
+    public function url(string | Closure | null $url, bool | Closure | null $shouldOpenInNewTab = null): static
+    {
+        if ($shouldOpenInNewTab !== null) {
+            $this->openUrlInNewTab($shouldOpenInNewTab);
+        }
+
+        $this->url = $url;
+
+        return $this;
+    }
+
+    public function openUrlInNewTab(bool | Closure $condition = true): static
+    {
+        $this->shouldOpenUrlInNewTab = $condition;
+
+        return $this;
+    }
+
+    /** Runs the action when the cell is clicked, instead of the row's URL or action. A `url()` takes precedence. */
+    public function action(?Action $action): static
+    {
+        $this->action = $action;
+
+        return $this;
+    }
+
+    /** Stops the cell from opening its URL, running its action or triggering the row's. */
+    public function disabledClick(bool | Closure $condition = true): static
+    {
+        $this->isClickDisabled = $condition;
+
+        return $this;
+    }
+
+    /** @internal */
+    public function getUrl(Context $context, Record $record): ?string
+    {
+        $url = $context->evaluate($this->url, parameters: ['column' => $this, 'record' => $record]);
+
+        if (($url !== null) && (! is_string($url))) {
+            throw new LogicException('A column URL must be a string or null.');
+        }
+
+        return ($url === '') ? null : $url;
+    }
+
+    /** @internal */
+    public function hasUrl(): bool
+    {
+        return $this->url !== null;
+    }
+
+    /** @internal */
+    public function shouldOpenUrlInNewTab(Context $context, Record $record): bool
+    {
+        return (bool) $context->evaluate($this->shouldOpenUrlInNewTab, parameters: ['column' => $this, 'record' => $record]);
+    }
+
+    public function getAction(): ?Action
+    {
+        return $this->action;
+    }
+
+    /** @internal */
+    public function isClickDisabled(Context $context, Record $record): bool
+    {
+        return (bool) $context->evaluate($this->isClickDisabled, parameters: ['column' => $this, 'record' => $record]);
     }
 
     /** @return array<string, mixed> */
@@ -327,7 +463,31 @@ abstract class Column
 
     protected function getState(Context $context, Record $record): mixed
     {
-        return $this->hasState ? $context->evaluate($this->state, parameters: ['column' => $this, 'record' => $record]) : ($record->attributes[$this->getName()] ?? null);
+        $state = $this->hasState ? $this->evaluate($this->state, $context, ['record' => $record]) : ($record->attributes[$this->getName()] ?? null);
+
+        return blank($state) ? $this->evaluate($this->default, $context, ['record' => $record]) : $state;
+    }
+
+    /**
+     * Evaluates a setting for this column, with `$column` and any `$record` or `$state` in `$parameters`.
+     *
+     * @param  array<string, mixed>  $parameters
+     */
+    protected function evaluate(mixed $value, Context $context, array $parameters = []): mixed
+    {
+        return $context->evaluate($value, parameters: ['column' => $this, ...$parameters]);
+    }
+
+    /** @param array<string, mixed> $parameters */
+    protected function getPlaceholder(Context $context, array $parameters): ?string
+    {
+        $placeholder = $this->evaluate($this->placeholder, $context, $parameters);
+
+        if (($placeholder !== null) && (! is_scalar($placeholder)) && (! $placeholder instanceof Stringable)) {
+            throw new LogicException('A column placeholder must be text.');
+        }
+
+        return filled($placeholder) ? (string) $placeholder : null;
     }
 
     /** @return array<string, mixed> */
@@ -340,6 +500,10 @@ abstract class Column
         $state = $this->normalizeState($state);
         $props = $this->getProps($context, $state);
         $props['state'] = is_int($state) && abs($state) > 9_007_199_254_740_991 ? (string) $state : $state;
+
+        if (blank($state) && (($placeholder = $this->getPlaceholder($context, ['record' => $record, 'state' => $state])) !== null)) {
+            $props['placeholder'] = $placeholder;
+        }
 
         return $props;
     }

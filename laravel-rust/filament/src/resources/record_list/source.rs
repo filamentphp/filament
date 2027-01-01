@@ -248,7 +248,7 @@ impl SourceSelection {
         };
         let mut input = ListOptions::new(
             &list.search,
-            list.values.clone(),
+            list.described_values(),
             list.sort.map(|field| field.name.to_owned()),
             list.direction,
             mode,
@@ -334,6 +334,21 @@ impl ResolvedList<Context> {
 
 impl Paginate<'_, Record<String>, Context> {
     pub(crate) async fn source_selection(
+        self,
+        request: Option<&DataRequest>,
+        table: Option<&Table>,
+    ) -> laravel::Result<SourceSelection> {
+        let ListSource::Resource(resource) = self.source else {
+            return Err(unsupported());
+        };
+        resource.check_scope(self.access)?;
+        resource.authorize_view_any(self.access).await?;
+        self.source_description(request, table).await
+    }
+
+    // Describing declared choices must not require the parent that a later tool call names.
+    // Execution enters through `source_selection()` and keeps its scope and access checks.
+    pub(crate) async fn source_description(
         mut self,
         request: Option<&DataRequest>,
         table: Option<&Table>,
@@ -342,8 +357,6 @@ impl Paginate<'_, Record<String>, Context> {
             return Err(unsupported());
         };
         let context = self.access;
-        resource.check_scope(context)?;
-        resource.authorize_view_any(context).await?;
         let source = resource.get_source();
         if !source.has_default_list() {
             return Err(laravel::abort(404));

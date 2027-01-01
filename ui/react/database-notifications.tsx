@@ -75,13 +75,14 @@ function Center({ scope, unreadCount, methodsUrl }: Props) {
         }
     })
 
+    /** Returns whether the request completed. */
     async function load(
         operation = 'getNotifications',
         target = 1,
         id?: string,
         background = false,
-    ) {
-        if (request.current) return
+    ): Promise<boolean> {
+        if (request.current) return false
         const controller = new AbortController()
         const pending = {
             controller,
@@ -112,7 +113,7 @@ function Center({ scope, unreadCount, methodsUrl }: Props) {
                     : controller.signal,
                 'manual',
             )
-            if (controller.signal.aborted) return
+            if (controller.signal.aborted) return false
             if (!result) throw new Error('Missing notification list')
             setCount(result.unreadCount)
             if (
@@ -120,7 +121,7 @@ function Center({ scope, unreadCount, methodsUrl }: Props) {
                 pending.reload ||
                 operation === 'getUnreadCount'
             )
-                return
+                return true
             setFailed(false)
             setList(result)
             setPage(target)
@@ -131,13 +132,15 @@ function Center({ scope, unreadCount, methodsUrl }: Props) {
             ) {
                 container.current?.focus()
             }
+            return true
         } catch (error) {
-            if (controller.signal.aborted) return
+            if (controller.signal.aborted) return false
             if (denied(error)) setCount(0)
-            else if (background) return
-            if (!isOpen.current || pending.reload) return
+            else if (background) return false
+            if (!isOpen.current || pending.reload) return false
             setFailed(true)
             setList(undefined)
+            return false
         } finally {
             if (request.current === pending) {
                 request.current = null
@@ -158,6 +161,18 @@ function Center({ scope, unreadCount, methodsUrl }: Props) {
                 }
             }
         }
+    }
+
+    /** Changes a notification for one of its buttons, which runs after the click, so a refresh mustn't swallow it. */
+    async function change(operation: string, target: number, id: string) {
+        if (request.current?.reading) {
+            request.current.controller.abort()
+            request.current = null
+        }
+        if (!(await load(operation, target, id)))
+            throw new Error(
+                t('filament-notifications::database.modal.load_error'),
+            )
     }
 
     return (
@@ -311,6 +326,33 @@ function Center({ scope, unreadCount, methodsUrl }: Props) {
                                         <NotificationContent
                                             notification={content}
                                             titleId={`${prefix}-${id}`}
+                                            actionHandlers={{
+                                                close: () =>
+                                                    change(
+                                                        'removeNotification',
+                                                        list.items.length === 1
+                                                            ? Math.max(
+                                                                  1,
+                                                                  page - 1,
+                                                              )
+                                                            : page,
+                                                        id,
+                                                    ),
+                                                markAsRead: () =>
+                                                    read ||
+                                                    change(
+                                                        'markNotificationAsRead',
+                                                        page,
+                                                        id,
+                                                    ),
+                                                markAsUnread: () =>
+                                                    !read ||
+                                                    change(
+                                                        'markNotificationAsUnread',
+                                                        page,
+                                                        id,
+                                                    ),
+                                            }}
                                         >
                                             <button
                                                 type="button"

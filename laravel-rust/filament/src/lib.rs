@@ -48,13 +48,17 @@ pub mod resources;
 pub mod schemas;
 mod size;
 mod slide_over_position;
+#[cfg(feature = "database")]
+mod sub_navigation_position;
 mod subject;
 pub mod support;
 pub mod tables;
 pub mod testing;
 mod text_size;
+mod theme_mode;
 mod tree;
 mod upload;
+mod user_menu_position;
 mod vertical_alignment;
 mod vite;
 mod width;
@@ -80,20 +84,23 @@ pub use localization::register_translations;
 pub use models::associate_with_tenant;
 pub use page::{Breadcrumb, Page, PageHeading};
 #[cfg(feature = "database")]
-pub use panel::tenancy::{HasTenants, TenantMenuItems};
-/// Built-in panel pages.
+pub use panel::tenancy::HasTenants;
+/// Built-in panel pages and page settings.
 #[cfg(feature = "database")]
 pub mod pages {
     pub use crate::panel::tenancy::pages as tenancy;
+    pub use crate::sub_navigation_position::SubNavigationPosition;
 }
-pub use panel::{Panel, Plugin, auth};
+pub use panel::{MenuItems, Panel, Plugin, auth};
 pub use realtime::Realtime;
 pub use schemas::Schema;
 pub use size::Size;
 pub use slide_over_position::SlideOverPosition;
 pub use subject::Subject;
 pub use text_size::TextSize;
+pub use theme_mode::ThemeMode;
 pub use upload::{Upload, UploadFile, UploadRequest};
+pub use user_menu_position::UserMenuPosition;
 pub use vertical_alignment::VerticalAlignment;
 pub use width::Width;
 

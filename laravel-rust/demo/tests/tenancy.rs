@@ -224,11 +224,11 @@ async fn the_demo_admin_shares_templates_but_keeps_projects_and_briefs_private(
         .equals("page.schema.1.schema.0.props.content", templates)
         .equals(
             "page.schema.0.schema.0.props.state",
-            json!({"name":"Harbour", "brief.summary":"Build a pier"}),
+            json!({"name":"Harbour", "brief.summary":"Build a pier", "labels":[], "templates":[]}),
         );
     get(south).await.assert_ok().assert_inertia().equals(
         "page.schema.0.schema.0.props.state",
-        json!({"name":"Garden", "brief.summary":"Plant a tree"}),
+        json!({"name":"Garden", "brief.summary":"Plant a tree", "labels":[], "templates":[]}),
     );
     for (editor, name) in [(north, "Harbour"), (south, "Garden")] {
         get(&format!("{editor}/list"))
@@ -287,7 +287,7 @@ async fn the_project_list_creates_a_private_project_and_its_brief() -> laravel::
         app.get(&edit).acting_as(&user).await.assert_ok().assert_inertia()
             .equals("page.title", "Edit Harbour")
             .equals("page.headerActions.0.props.label", "Refresh")
-            .equals("page.schema.0.props.state", json!({"name":"Harbour", "brief.summary":"Build a pier"}));
+            .equals("page.schema.0.props.state", json!({"name":"Harbour", "brief.summary":"Build a pier", "labels":[], "templates":[]}));
         let list = app.get(path).acting_as(&user).await.assert_ok().assert_inertia();
         app.post(list.prop("page.methodsUrl").unwrap().as_str().unwrap()).acting_as(&user)
             .json(json!({"component":list.prop("page.schema.0.key").unwrap(), "method":"openRecord", "arguments":{"key":project.id.to_string()}}))
@@ -300,4 +300,153 @@ async fn the_project_list_creates_a_private_project_and_its_brief() -> laravel::
         Ok(())
     })
     .await
+}
+
+fn find_table(node: &serde_json::Value) -> Option<&serde_json::Value> {
+    if node["props"]["columns"].is_array() {
+        return Some(node);
+    }
+    match node {
+        serde_json::Value::Array(items) => items.iter().find_map(find_table),
+        serde_json::Value::Object(fields) => fields.values().find_map(find_table),
+        _ => None,
+    }
+}
+
+fn record_action(table: &str, key: &str, action: &str) -> String {
+    let hex: String = key.bytes().map(|byte| format!("{byte:02x}")).collect();
+    format!("{table}.recordActions-{hex}.{action}")
+}
+
+fn submit(
+    component: String,
+    table: Option<(&str, &str)>,
+    state: serde_json::Value,
+) -> serde_json::Value {
+    let mut request = json!({
+        "component": component, "method": "applySurface",
+        "arguments": {"surface":"modal", "key":"modal", "request": {
+            "component":"form", "method":"submit", "state":state, "arguments":{}
+        }}
+    });
+    if let Some((table, key)) = table {
+        request["table"] = json!({"component":table, "key":key});
+    }
+    request
+}
+
+#[laravel::test]
+async fn membership_roles_stay_separate_from_workspace_access(
+    app: Application,
+) -> laravel::Result<()> {
+    app.seed(seeders::admin).await;
+    let user = async |email: &str| {
+        User::query()
+            .filter(User::email.eq(email))
+            .first_or_fail()
+            .await
+    };
+    let admin = user("admin@example.com").await?;
+    let colleague = user("colleague@example.com").await?;
+    let workspace = async |slug: &str| {
+        Organization::query()
+            .filter(Organization::slug.eq(slug))
+            .first_or_fail()
+            .await
+    };
+    let colleague_key = colleague.id.to_string();
+    for slug in ["north", "south"] {
+        let key = workspace(slug).await?.id.to_string();
+        let attach = submit(
+            record_action("organizations", &key, "attach"),
+            Some(("organizations", &key)),
+            json!({"recordId":colleague_key, "role":"manager"}),
+        );
+        app.post("/app/organizations")
+            .acting_as(&admin)
+            .json(attach)
+            .await
+            .assert_ok()
+            .assert_json_path("result.completion.close", true);
+    }
+    let roles = async || {
+        db::table("organization_user")
+            .filter(db::col("user_id").eq(colleague.id))
+            .order_by(db::col("organization_id").asc())
+            .pluck::<String>("role")
+            .await
+    };
+    assert_eq!(roles().await?, ["manager", "manager"]);
+    app.get("/workspace/north/projects")
+        .acting_as(&colleague)
+        .await
+        .assert_not_found();
+
+    let url = format!("/app/organizations/{}", workspace("south").await?.id);
+    let page = app
+        .get(&url)
+        .acting_as(&admin)
+        .await
+        .assert_ok()
+        .assert_inertia();
+    let page = page.prop("page").unwrap();
+    let table = find_table(page).expect("the members table");
+    let columns: Vec<_> = table["props"]["columns"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|column| column["name"].clone())
+        .collect();
+    assert_eq!(columns, [json!("name"), json!("pivot.role")]);
+    assert_eq!(
+        table["props"]["records"][0]["cells"][1]["props"]["state"],
+        "manager"
+    );
+    let table_key = table["key"].as_str().unwrap();
+    let component = record_action(table_key, &colleague_key, "edit");
+    let opened = app
+        .post(&url)
+        .acting_as(&admin)
+        .json(json!({
+            "component": component, "method": "prepareSurface",
+            "table": {"component":table_key, "key":colleague_key}, "arguments": {"surface":"modal"}
+        }))
+        .await
+        .assert_ok()
+        .json();
+    let props = &opened["result"]["schema"][0]["props"];
+    assert_eq!(props["state"], json!({"pivot.role":"manager"}), "{opened}");
+    let mut edit = submit(
+        component,
+        Some((table_key, &colleague_key)),
+        json!({"pivot.role":"contributor"}),
+    );
+    edit["arguments"]["request"]["editBaseline"] = props["editBaseline"].clone();
+    app.post(&url)
+        .acting_as(&admin)
+        .json(edit)
+        .await
+        .assert_ok()
+        .assert_json_path("result.completion.close", true);
+    // Editing the membership in one workspace leaves the shared account and the other
+    // workspace's role unchanged.
+    assert_eq!(roles().await?, ["manager", "contributor"]);
+    assert_eq!(user("colleague@example.com").await?.name, "Demo Colleague");
+    let attach = submit(
+        "headerActions.attach".to_owned(),
+        None,
+        json!({"recordId":admin.id.to_string(), "role":"manager"}),
+    );
+    app.post(&url)
+        .acting_as(&admin)
+        .json(attach)
+        .await
+        .assert_ok()
+        .assert_json_path("result.completion.close", true);
+    let admin_role = db::table("organization_user")
+        .filter(db::col("user_id").eq(admin.id))
+        .pluck::<String>("role")
+        .await?;
+    assert_eq!(admin_role, ["manager"]);
+    Ok(())
 }

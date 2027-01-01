@@ -87,6 +87,8 @@ type boundImporter[T any] struct {
 	definition Importer[T]
 	settings   *importSettings
 	resource   *Resource[T]
+	// parent keeps a nested resource's imported rows in its parent record.
+	parent *parentRelationship
 }
 
 type (
@@ -276,15 +278,18 @@ func (i boundImporter[T]) row(ctx *Context, columns []*ImportColumn, values, ori
 			return false, err
 		}
 	}
-	if stored == nil {
-		if hook, ok := i.definition.(importAfterCreate); ok {
-			return true, hook.AfterCreate(here)
-		}
-	} else if hook, ok := i.definition.(importAfterUpdate); ok {
-		return true, hook.AfterUpdate(here)
+	var err error
+	if hook, ok := i.definition.(importAfterCreate); ok && stored == nil {
+		err = hook.AfterCreate(here)
+	} else if hook, ok := i.definition.(importAfterUpdate); ok && stored != nil {
+		err = hook.AfterUpdate(here)
+	}
+	if err == nil && i.parent != nil {
+		// A row that left its parent, including through a hook, is refused and rolled back.
+		err = i.parent.check(current, record, true)
 	}
 
-	return true, nil
+	return err == nil, err
 }
 
 func (i boundImporter[T]) write(ctx *Context, columns []*ImportColumn, row *importRow, record, stored *T) error {
@@ -454,8 +459,20 @@ func (i boundImporter[T]) write(ctx *Context, columns []*ImportColumn, row *impo
 			}
 		}
 	}
+	var parent any
+	if i.parent != nil && stored == nil {
+		var err error
+		if parent, err = i.parent.assign(ctx, record); err != nil {
+			return err
+		}
+	}
 	if err := i.save(ctx, record, stored); err != nil {
 		return err
+	}
+	if parent != nil && i.parent.read.linked {
+		if err := i.parent.attach(ctx, parent, i.parent.childKey(record)); err != nil {
+			return err
+		}
 	}
 	for _, column := range writable {
 		if column.saveRelationships != nil {

@@ -156,6 +156,17 @@ func (p *tableProjection) resolveFields[T any](ctx *Context, resource *Resource[
 		return map[string]resourceField{}, map[string]bool{}, nil
 	}
 	names := intersectAllowed(slices.Sorted(maps.Keys(requested)), p.only)
+	// Access to a pivot value depends only on the owner, which the column checks.
+	var pivot []string
+	names = slices.DeleteFunc(names, func(name string) bool {
+		column := p.columns[name]
+		if column == nil || !isPivotAttribute(column.attributeCase) {
+			return false
+		}
+		pivot = append(pivot, name)
+
+		return true
+	})
 	if resource != nil && resource.attributes != nil {
 		allowed, err := p.definitions.readable(ctx, names)
 		if err != nil {
@@ -182,7 +193,10 @@ func (p *tableProjection) resolveFields[T any](ctx *Context, resource *Resource[
 			}
 		}
 	}
-	var attributes []*Attribute
+	attributes := make([]*Attribute, 0, len(names)+len(pivot))
+	for _, name := range pivot {
+		attributes = append(attributes, NewAttribute(name))
+	}
 	for _, name := range names {
 		attribute := requested[name]
 		if column := p.columns[name]; column != nil && column.attributeCase != nil {
@@ -309,12 +323,12 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 		selection.inputs = map[string][]string{}
 		private := map[string]*Attribute{}
 		fields = map[string]resourceField{}
-		// A user preference must not change the inputs of a visibility or
-		// state callback. Requires still adds inputs only to its own column.
+		// A user preference must not change the inputs of a visibility,
+		// state or default callback. Requires still adds inputs only to its own column.
 		if table.hasColumnsLayout || slices.ContainsFunc(manager.visible, func(column Column) bool {
 			layout := column.layoutBase()
 
-			return column.columnBase().stateCallback || layout.hidden.hasCallback() ||
+			return column.columnBase().stateCallback || column.columnBase().fallbackCallback || layout.hidden.hasCallback() ||
 				layout.visible != nil && layout.visible.hasCallback() || layout.hasDynamicBreakpoints()
 		}) {
 			maps.Copy(fields, public)
@@ -649,6 +663,12 @@ func tableModels[T any](ctx *Context, query *db.Query, columns []string, summari
 		switch summary.operation {
 		case "exists":
 			valueType = reflect.TypeFor[bool]()
+		case "pivot":
+			valueType = summary.field.columnType
+			for valueType.Kind() == reflect.Pointer {
+				valueType = valueType.Elem()
+			}
+			valueType = reflect.PointerTo(valueType)
 		case "count":
 		default:
 			valueType = reflect.TypeFor[*float64]()

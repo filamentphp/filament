@@ -2,6 +2,7 @@
 
 namespace Filament\Resources\Pages;
 
+use BackedEnum;
 use Filament\Localization;
 use Filament\Resources\Concerns\InteractsWithRelationshipTable;
 use Filament\Schema;
@@ -35,6 +36,16 @@ class ManageRelatedRecords extends RecordPage
     public function getBreadcrumb(): string
     {
         return $this->breadcrumb ?? ($this->record ? $this->getRelationshipTitle() : parent::getBreadcrumb());
+    }
+
+    public function getNavigationLabel(): string
+    {
+        return filled($this->navigationLabel) ? $this->navigationLabel : $this->getRelationshipTitle();
+    }
+
+    public function getNavigationIcon(): string | BackedEnum | null
+    {
+        return parent::getNavigationIcon() ?? $this->getRelatedResource()?->getNavigationIcon() ?? 'panels::resources.pages.manage-related-records.navigation-item';
     }
 
     public function configureContent(Schema $schema): Schema

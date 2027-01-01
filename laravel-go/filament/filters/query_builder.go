@@ -33,6 +33,14 @@ func NewTextConstraintFromAttribute(attributeCase filament.HasAttribute) *Constr
 	return filament.FromAttribute(attributeCase, NewTextConstraint)
 }
 
+// NewDateConstraint offers the standard date comparisons.
+func NewDateConstraint(name string) *Constraint { return filament.NewDateConstraint(name) }
+
+// NewDateConstraintFromAttribute offers date comparisons subject to the attribute's view decision.
+func NewDateConstraintFromAttribute(attributeCase filament.HasAttribute) *Constraint {
+	return filament.FromAttribute(attributeCase, NewDateConstraint)
+}
+
 // NewOperator starts a custom comparison and its inverse.
 func NewOperator(name string) *Operator { return filament.NewOperator(name) }
 
@@ -50,3 +58,18 @@ func NewEqualsOperator() *Operator { return filament.NewEqualsOperator() }
 
 // NewIsFilledOperator treats null and empty strings as blank.
 func NewIsFilledOperator() *Operator { return filament.NewIsFilledOperator() }
+
+// NewIsAfterOperator matches values on or after a date, a time or the start of a rolling window.
+func NewIsAfterOperator() *Operator { return filament.NewIsAfterOperator() }
+
+// NewIsBeforeOperator matches values on or before a date, a time or the start of a rolling window.
+func NewIsBeforeOperator() *Operator { return filament.NewIsBeforeOperator() }
+
+// NewIsDateOperator matches one calendar day.
+func NewIsDateOperator() *Operator { return filament.NewIsDateOperator() }
+
+// NewIsMonthOperator matches a month of any year, read from the stored value.
+func NewIsMonthOperator() *Operator { return filament.NewIsMonthOperator() }
+
+// NewIsYearOperator matches a calendar year.
+func NewIsYearOperator() *Operator { return filament.NewIsYearOperator() }

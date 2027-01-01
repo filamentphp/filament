@@ -55,6 +55,12 @@ var approvalMigration = db.Migration{Name: "2026_12_22_000002_create_approval_te
 	if err := schema.Create(ctx, "approval_orders", func(table *schema.Blueprint) { table.ID(); table.BigInteger("refunded") }); err != nil {
 		return err
 	}
+	if err := schema.Create(ctx, "approval_shops", func(table *schema.Blueprint) { table.ID() }); err != nil {
+		return err
+	}
+	if err := schema.Create(ctx, "approval_shop_orders", func(table *schema.Blueprint) { table.ID(); table.Integer("shop_id") }); err != nil {
+		return err
+	}
 
 	return schema.Create(ctx, "approval_users", func(table *schema.Blueprint) { table.ID(); table.String("name") })
 }}
@@ -2075,6 +2081,74 @@ func TestApprovalsRecordAcceptedBackgroundWorkAsTheOutcomeWithoutSettlingIt(t *t
 	}
 	_, err = sync.RunWithApproval(f.requester, orders, f.Target, approval)
 	assertStatus(t, err, 409)
+}
+
+type approvalShop struct {
+	ID     int64
+	Orders []approvalShopOrder `model:"has_many,foreign_key=shop_id"`
+}
+
+func (approvalShop) TableName() string { return "approval_shops" }
+
+type approvalShopOrder struct {
+	ID, ShopID int64
+	Shop       *approvalShop `model:"belongs_to,foreign_key=shop_id"`
+}
+
+func (approvalShopOrder) TableName() string { return "approval_shop_orders" }
+
+func TestApprovalsListANestedResourcesRequestsOnlyUnderTheirParentRecord(t *testing.T) {
+	review := filament.NewApproval().
+		AuthorizeRequestUsing(func(ctx context.Context, _ *approvalShopOrder, _ filament.ApprovalTarget) error {
+			return auth.Allow(auth.User[approvalUser](ctx).ID == requesterID)
+		}).
+		AuthorizeDecisionUsing(func(ctx context.Context, _ *approvalShopOrder, _ filament.ApprovalTarget) error {
+			return auth.Allow(auth.User[approvalUser](ctx).ID == reviewerID)
+		})
+	shops := filament.NewResource[approvalShop]().Slug("shops")
+	orders := filament.NewResource[approvalShopOrder]().Slug("orders").RecordTitleAttribute("id").
+		ParentResource(shops.AsParent().Relationship("Orders").InverseRelationship("Shop")).
+		Actions(actions.NewAction("refund").Label("Refund").RequiresApproval(review).
+			Schema([]filament.Component{forms.NewTextInput("amount")}).
+			Handler(func(_ context.Context, order *approvalShopOrder, _ map[string]any) (*approvalShopOrder, error) {
+				return order, nil
+			}))
+	refund, err := actions.Lookup(orders, "refund")
+	if err != nil {
+		t.Fatal(err)
+	}
+	refund.Subject(filament.NewSubject[approvalShopOrder]().ResolveUsing(func(ctx *filament.Context) (*approvalShopOrder, error) {
+		record, err := model.Find[approvalShopOrder](ctx, 42)
+		return &record, err
+	}))
+	orders.Pages(map[string]*filament.Page{"view": filament.NewResourcePage("/{record}").HeaderActions(refund)})
+	shops.Pages(map[string]*filament.Page{"view": filament.NewResourcePage("/{record}").Content([]filament.Component{schemas.NewInbox().Sources(actions.ApprovalsInbox(orders))})})
+	client := newClient(t, filament.NewPanel("staff").CanAccessPanel[approvalUser](true).Resources(shops, orders).Pages(
+		filament.NewPage("inbox").Content([]filament.Component{schemas.NewInbox().Sources(actions.ApprovalsInbox(orders))}),
+	))
+	ctx := client.Context()
+	if err := db.Table("approval_shops").Insert(ctx, db.Values{"id": 1}, db.Values{"id": 2}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Table("approval_shop_orders").Insert(ctx, db.Values{"id": 42, "shop_id": 1}); err != nil {
+		t.Fatal(err)
+	}
+	assertApprovalRequested(t, client.ActingAs(&approvalUser{ID: requesterID}).PostJSON("/staff/shops/1/orders/42", call("headerActions.refund", "applySurface", map[string]any{
+		"surface": "modal", "key": "modal", "mount": map[string]any{},
+		"request": call("form", "submit", map[string]any{}, map[string]any{"amount": "50"}),
+	}, nil)), "result.outcome")
+	reviewer := client.ActingAs(&approvalUser{ID: reviewerID})
+
+	listed := reviewer.Get("/staff/shops/1").AssertOK().Prop[[]map[string]any]("page.schema.0.schema")
+	if len(listed) != 1 || listed[0]["props"].(map[string]any)["title"] != "Review Refund on 42" {
+		t.Fatalf("got %v, want the refund listed under its shop", listed)
+	}
+	buttons := listed[0]["schema"].([]any)
+	if url := buttons[len(buttons)-1].(map[string]any)["props"].(map[string]any)["url"]; url != "/staff/shops/1/orders/42" {
+		t.Errorf("got the URL %v, want the order under its shop", url)
+	}
+	reviewer.Get("/staff/shops/2").AssertOK().AssertPropMissing("page.schema.0.schema")
+	reviewer.Get("/staff/inbox").AssertOK().AssertPropMissing("page.schema.0.schema")
 }
 
 type approvalInboxCase struct {

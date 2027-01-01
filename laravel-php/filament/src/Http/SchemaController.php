@@ -50,7 +50,7 @@ class SchemaController
             throw new LogicException("Invalid resource slug [{$name}].");
         }
 
-        $path = $isResource ? "_schemas/resources/{$name}" : "_schemas/{$name}";
+        $path = $isResource ? '_schemas/resources/' . $definition->getRoutePath($panel) : "_schemas/{$name}";
 
         foreach (['get', 'post'] as $method) {
             $route = Route::{$method}($path, self::class)

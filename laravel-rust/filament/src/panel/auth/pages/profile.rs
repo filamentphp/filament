@@ -64,10 +64,8 @@ impl AuthPage<ProfileFields> {
 
 impl<User> Accounts<User> {
     pub(in crate::panel) fn profile_problem(&self) -> Option<&'static str> {
-        if self.profile.is_none()
-            && (self.profile_action.is_some() || self.email_change.condition.is_some())
-        {
-            return Some("profile_action() and email_change_verification() require profile()");
+        if self.profile.is_none() && self.email_change.condition.is_some() {
+            return Some("email_change_verification() requires profile()");
         }
         if self
             .profile
@@ -139,6 +137,7 @@ impl<User: Authenticatable + Model, Tenant> Panel<User, Tenant> {
         let fields = columns.clone();
         let accounts = self.accounts_mut();
         accounts.pages.profile.simple = true;
+        accounts.user_identity.model();
         accounts.profile = Some(Profile {
             #[cfg(feature = "agents")]
             name: columns.name,
@@ -158,13 +157,12 @@ impl<User: Authenticatable + Model, Tenant> Panel<User, Tenant> {
         self
     }
 
-    /// Removes the profile page, action and email change routes.
+    /// Removes the profile page, its user menu link and email change routes.
     #[must_use]
     pub fn without_profile(mut self) -> Self {
         let accounts = self.accounts_mut();
         accounts.profile = None;
         accounts.pages.profile = AuthPage::default();
-        accounts.profile_action = None;
         accounts.email_change.condition = None;
         self
     }
@@ -194,23 +192,6 @@ impl<User: Authenticatable + Model, Tenant> Panel<User, Tenant> {
     #[must_use]
     pub fn simple_profile_page(mut self, simple: bool) -> Self {
         self.accounts_mut().pages.profile.simple = simple;
-        self
-    }
-
-    /// Customizes the profile link on protected pages.
-    #[must_use]
-    pub fn profile_action(
-        mut self,
-        configure: impl Fn(Action) -> Action + Send + Sync + 'static,
-    ) -> Self {
-        self.accounts_mut().profile_action = Some(Arc::new(configure));
-        self
-    }
-
-    /// Restores the default profile link without changing the profile page.
-    #[must_use]
-    pub fn without_profile_action(mut self) -> Self {
-        self.accounts_mut().profile_action = None;
         self
     }
 }
@@ -399,7 +380,7 @@ impl<User: Authenticatable + Model> ProfileColumns<User> {
                             return Ok(());
                         }
                         return email_change::requested_notification(new_email)
-                            .send(context.request());
+                            .send(context.request()).await;
                     }
                     if let Some(reservation) = changes.reservation.get()
                         && !reservation.publish(user, columns.email, None).await?
@@ -415,7 +396,7 @@ impl<User: Authenticatable + Model> ProfileColumns<User> {
                     Notification::new()
                         .title(crate::localization::get("filament-panels::auth/pages/edit-profile.notifications.saved.title"))
                         .success()
-                        .send(context.request())
+                        .send(context.request()).await
                 }
             })
     }

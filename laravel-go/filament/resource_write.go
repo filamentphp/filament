@@ -22,39 +22,75 @@ import (
 	"go.laravel.com/web"
 )
 
-func (a resourceAPI) writeInput(r *web.Request, document map[string]any) (map[string]any, int) {
+// writeInput returns a write's attributes. A related write may also send
+// values for the link to the parent in data.meta.pivot.
+func (a resourceAPI) writeInput(r *web.Request, document map[string]any, related bool) (map[string]any, *pivotInput, int) {
 	if r.Method == http.MethodDelete && len(document) == 0 {
-		return map[string]any{}, 0
+		return map[string]any{}, nil, 0
 	}
 	data, _ := document["data"].(map[string]any)
 	slug, typed := data["type"].(string)
 	input, object := data["attributes"].(map[string]any)
 	if r.Method == http.MethodDelete || len(document) != 1 || !typed || !object {
-		return nil, http.StatusBadRequest
+		return nil, nil, http.StatusBadRequest
 	}
 	if slug != a.resource.resourceSlug() {
-		return nil, http.StatusConflict
+		return nil, nil, http.StatusConflict
 	}
 	if r.Method == http.MethodPatch {
 		id, ok := data["id"].(string)
 		if !ok {
-			return nil, http.StatusBadRequest
+			return nil, nil, http.StatusBadRequest
 		}
 		if id != r.PathValue("key") {
-			return nil, http.StatusConflict
+			return nil, nil, http.StatusConflict
 		}
 		delete(data, "id")
 	}
+	var pivot *pivotInput
+	if meta, present := data["meta"]; present && related {
+		settings, _ := meta.(map[string]any)
+		var ok bool
+		if pivot, ok = apiPivotInput(settings[pivotState]); !ok || len(settings) != 1 {
+			return nil, nil, http.StatusBadRequest
+		}
+		delete(data, "meta")
+	}
 	if len(data) != 2 {
-		return nil, http.StatusBadRequest
+		return nil, nil, http.StatusBadRequest
 	}
 	for name := range input {
-		if _, err := strconv.ParseInt(name, 10, 64); err == nil || strings.TrimSpace(name) == "" {
-			return nil, http.StatusBadRequest
+		if !validAPIInputName(name) {
+			return nil, nil, http.StatusBadRequest
 		}
 	}
 
-	return input, 0
+	return input, pivot, 0
+}
+
+// apiPivotInput reads the values that a related write sends for the link to
+// the parent in meta.pivot, which agent tools share with the API. It reports
+// false unless they are an object of valid names.
+func apiPivotInput(value any) (*pivotInput, bool) {
+	values, ok := value.(map[string]any)
+	if !ok {
+		return nil, false
+	}
+	pivot := &pivotInput{values: values, supplied: true, direct: true}
+	for name := range values {
+		if !validAPIInputName(name) {
+			return nil, false
+		}
+		pivot.paths = append(pivot.paths, relatedPivotPath(name))
+	}
+
+	return pivot, true
+}
+
+func validAPIInputName(name string) bool {
+	_, err := strconv.ParseInt(name, 10, 64)
+
+	return err != nil && strings.TrimSpace(name) != ""
 }
 
 func (a resourceAPI) write(ctx context.Context, registered registeredAction, key string, input map[string]any, identifier *string, requestID, approvalID string) *web.Response {
@@ -248,7 +284,7 @@ func (a resourceAPI) savedRecord(ctx context.Context, saved any) (*apiObject, er
 		if err != nil {
 			return nil, err
 		}
-		data, err := a.object(*row, nil)
+		data, err := a.object(*row, nil, nil)
 
 		return &data, err
 	}
@@ -260,11 +296,17 @@ func (a resourceAPI) savedRecord(ctx context.Context, saved any) (*apiObject, er
 	if err != nil {
 		return nil, err
 	}
-	record, err := a.resource.apiReader().Find(db.Writer(ctx), key.Interface(), intersectAllowed(a.only, a.recordOnly)...)
+	reader := a.resource.apiReader()
+	record, err := reader.Find(db.Writer(ctx), key.Interface(), intersectAllowed(a.only, a.recordOnly)...)
 	if err != nil || record == nil {
 		return nil, err
 	}
-	data, err := a.object(*record, nil)
+	// Return the saved link's pivot values, so a client sees what it wrote.
+	pivot, err := a.pivotValues(db.Writer(ctx), reader, *record)
+	if err != nil {
+		return nil, err
+	}
+	data, err := a.object(*record, nil, pivot)
 
 	return &data, err
 }
@@ -295,7 +337,7 @@ func (r *Resource[T]) validateAPIAttributes(ctx *Context, only []string) error {
 		if writable[attribute.name] == nil {
 			continue
 		}
-		if err := attribute.validateAPIValue(ctx.Clone(), target, &invalid); err != nil {
+		if err := attribute.validateInput(ctx.Clone(), target, &invalid); err != nil {
 			return err
 		}
 	}
@@ -385,7 +427,7 @@ func (r *Resource[T]) apiWritableProperties(ctx *Context, api API, create bool) 
 	return properties, nil
 }
 
-func (a *Attribute) validateAPIValue(ctx *Context, model any, invalid *validation.Errors) error {
+func (a *Attribute) validateInput(ctx *Context, model any, invalid *validation.Errors) error {
 	rules, err := a.GetRules(ctx)
 	if err != nil {
 		return err
@@ -427,7 +469,13 @@ func (a *Attribute) validateAPIValue(ctx *Context, model any, invalid *validatio
 		if err != nil {
 			return err
 		}
-		if (a.options != nil || options != nil) && !enabledAPIOption(options, fmt.Sprint(value)) {
+		// A list column, as a checkbox list saves, must hold only enabled
+		// options. Any other column compares the whole value with them.
+		items := []any{value}
+		if list, isList := value.([]any); isList && listColumn(a.fieldType(model)) {
+			items = list
+		}
+		if (a.options != nil || options != nil) && slices.ContainsFunc(items, func(item any) bool { return !enabledAttributeOption(options, fmt.Sprint(item)) }) {
 			invalid.Add(a.name, localization.Get(ctx, "filament-forms::validation.select.invalid_option"))
 		}
 	}
@@ -435,13 +483,29 @@ func (a *Attribute) validateAPIValue(ctx *Context, model any, invalid *validatio
 	return nil
 }
 
-func enabledAPIOption(options []SelectOption, value string) bool {
+// listColumn reports whether field, a model's type for a column, holds a
+// list: a slice, an array or a [db.JSON] column.
+func listColumn(field reflect.Type) bool {
+	for field != nil && field.Kind() == reflect.Pointer {
+		field = field.Elem()
+	}
+	if field == nil {
+		return false
+	}
+	if field.Kind() == reflect.Slice || field.Kind() == reflect.Array {
+		return true
+	}
+
+	return field.PkgPath() == "go.laravel.com/db" && strings.HasPrefix(field.Name(), "JSON[")
+}
+
+func enabledAttributeOption(options []SelectOption, value string) bool {
 	return slices.ContainsFunc(options, func(option SelectOption) bool {
 		if option.Disabled {
 			return false
 		}
 		if option.Options != nil {
-			return enabledAPIOption(option.Options, value)
+			return enabledAttributeOption(option.Options, value)
 		}
 
 		return option.Value == value

@@ -141,6 +141,14 @@ pub(super) async fn paths<M: Model + Serialize, A: Send + Sync + 'static>(
         let only = api.record_fields::<M>()?;
         resource.api_record_fields(access, only.as_deref()).await
     };
+    // A nested record's `meta.pivot` carries these values when the caller may view them.
+    let mut pivot = Map::new();
+    if let Some(attributes) = resource.parent_pivot_attributes() {
+        for attribute in attributes.iter() {
+            let schema = inferred_schema(Some(attribute), None, context).await?;
+            pivot.insert(attribute.name().to_owned(), schema);
+        }
+    }
     for (path, endpoint) in routes {
         let operation = match endpoint {
             Endpoint::Record => "show".to_owned(),
@@ -156,6 +164,7 @@ pub(super) async fn paths<M: Model + Serialize, A: Send + Sync + 'static>(
             read.mode,
             read.grouped,
             resource.version.is_some(),
+            &pivot,
         );
         if let Some(summaries) = read.summaries {
             item["get"]["responses"]["200"]["content"][MEDIA_TYPE]["schema"]["properties"]["meta"]
@@ -608,6 +617,12 @@ pub(super) async fn parameters<A>(
     let attributes = properties
         .keys()
         .map(String::as_str)
+        .chain(
+            list.sortable
+                .iter()
+                .copied()
+                .filter(|name| matches!(*name, "id" | "type")),
+        )
         .filter(|name| !list.custom_sorts.iter().any(|(key, _)| key == name));
     let sorts = list
         .custom_sorts
@@ -771,6 +786,7 @@ pub(super) fn responses(
     mode: Option<PaginationMode>,
     grouped: bool,
     versioned: bool,
+    pivot: &Map<String, Value>,
 ) -> Value {
     let mut record = json!({
         "type": "object", "required": ["type", "id", "attributes"],
@@ -779,10 +795,14 @@ pub(super) fn responses(
             "attributes": {"type": "object", "properties": properties, "additionalProperties": false},
         },
     });
-    if grouped || versioned {
+    if grouped || versioned || !pivot.is_empty() {
         let mut meta = json!({"type":"object", "properties":{}});
         if versioned {
             meta["properties"]["readIdentifier"] = json!({"type":"string"});
+        }
+        if !pivot.is_empty() {
+            meta["properties"]["pivot"] =
+                json!({"type":"object", "properties":pivot, "additionalProperties":false});
         }
         if grouped {
             meta["properties"]["group"] = json!({

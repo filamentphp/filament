@@ -27,7 +27,7 @@ async fn global_search_opens_the_selected_product(app: Application) -> laravel::
         .get(url)
         .await
         .assert_inertia()
-        .equals("page.schema.1.props.heading", product.name);
+        .equals("page.schema.2.props.heading", product.name);
     admin
         .get("/admin/products?product=invalid")
         .await

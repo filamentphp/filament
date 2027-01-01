@@ -28,7 +28,9 @@ import type {
     FieldProps,
     FormValue,
     TextInputFieldProps,
+    TextInputMask,
 } from '../core/contract'
+import { applyMask, formatWithoutLoss } from '../core/mask'
 import { lcfirstPreservingAcronyms } from '../core/string'
 import { useClipboard, useFeedbackTooltip } from './clipboard'
 import { useField } from './component-methods'
@@ -78,6 +80,8 @@ export interface TextInputProps extends Partial<AffixProps> {
     inputMode?: string
     maxLength?: number
     minLength?: number
+    /** Formats the text as the user types, as `TextInputFieldProps` describes. The value holds the formatted text. */
+    mask?: TextInputMask | null
     /** Whether a password input has a button that reveals and hides what the user types. */
     revealable?: boolean
     /** Copies the displayed value, without affixes. Passwords must first be revealed. */
@@ -182,6 +186,7 @@ export function TextInput({
     inputMode,
     maxLength,
     minLength,
+    mask,
     revealable,
     datalist,
     copyable,
@@ -203,7 +208,9 @@ export function TextInput({
     )
     const [composition, setComposition] = useState<string | null>(null)
     const committedValue = value ?? uncontrolledValue
-    const inputValue = composition ?? committedValue
+    // A value from the server shows formatted when nothing is lost, but stays as it is until the user edits it.
+    const inputValue = composition ?? formatWithoutLoss(mask, committedValue)
+    const lastInputType = useRef<string | undefined>(undefined)
     const inputDefaultValue =
         value === undefined ? (defaultValue ?? '') : defaultValue
     const isRevealable = type === 'password' && revealable === true
@@ -217,8 +224,24 @@ export function TextInput({
     })
 
     const commit = (text: string) => {
+        const input = inputRef.current
+        if (mask && input) {
+            // Format in place, so the caret follows the characters the user typed.
+            const caret = input.selectionStart
+            const masked = applyMask(
+                mask,
+                text,
+                caret ?? text.length,
+                !!lastInputType.current?.match(/^delete.*Forward$/),
+            )
+            if (input.value !== masked.value) input.value = masked.value
+            if (caret !== null && input.matches(':focus')) {
+                input.setSelectionRange(masked.caret, masked.caret)
+            }
+            text = masked.value
+        }
         const nextValue = limitTextLength(
-            inputRef.current,
+            input,
             committedValue,
             text,
             maxLength,
@@ -276,6 +299,7 @@ export function TextInput({
     const className = [
         inputClassName(affixes, !!prefixActions, !!suffixActions),
         isRevealable && 'fi-revealable',
+        mask && 'fi-masked',
     ]
         .filter(Boolean)
         .join(' ')
@@ -283,8 +307,17 @@ export function TextInput({
         <input
             {...withInputAttributes(extraInputAttributes, props)}
             defaultValue={undefined}
+            onInputCapture={
+                mask
+                    ? (event) => {
+                          lastInputType.current = (
+                              event.nativeEvent as InputEvent
+                          ).inputType
+                      }
+                    : undefined
+            }
             onCompositionStart={
-                maxLength ? () => setComposition(inputValue) : undefined
+                maxLength || mask ? () => setComposition(inputValue) : undefined
             }
             onCompositionEnd={(event) => {
                 if (composition === null) return
@@ -542,6 +575,11 @@ function NumberInputField({
 
 const isNumberType = (type: unknown) => type === 'numeric' || type === 'integer'
 
+/** A numeric input that cleans up or masks its text holds the text, which the server converts. */
+const holdsText = (
+    props: Pick<TextInputFieldProps, 'hasStateCleanup' | 'mask'>,
+) => !!props.hasStateCleanup || !!props.mask
+
 const decimalPattern = /^-?([0-9]+)(?:\.([0-9]+))?$/
 
 // The SDK rounds step calculations to 15 digits, even for safe 16-digit integers.
@@ -612,12 +650,19 @@ export function convertTextInputValue(
     next: TextInputFieldProps,
     value: FormValue,
 ): FormValue {
+    // Submit the text as a changed mask shows it.
+    if (
+        typeof value === 'string' &&
+        JSON.stringify(previous.mask) !== JSON.stringify(next.mask)
+    ) {
+        value = formatWithoutLoss(next.mask, value)
+    }
     if (isNumberType(previous.type) === isNumberType(next.type)) {
         return value
     }
     if (
         isNumberType(next.type) &&
-        !next.hasStateCleanup &&
+        !holdsText(next) &&
         typeof value === 'string'
     ) {
         return numberValue(value, next.type === 'integer')
@@ -665,7 +710,7 @@ export function TextInputField({
     // Without a step, a numeric input takes any decimal, which the SDK's number input would snap.
     if (
         isNumberType(props.type) &&
-        !props.hasStateCleanup &&
+        !holdsText(props) &&
         (props.step !== null || props.type === 'integer') &&
         (field.value === null ||
             (typeof field.value === 'number' &&
@@ -723,7 +768,7 @@ function PlainTextInputField({
 }) {
     const commitNumber = () => {
         if (
-            !hasStateCleanup &&
+            !holdsText({ hasStateCleanup, mask: props.mask }) &&
             isNumberType(type) &&
             typeof field.value === 'string'
         ) {

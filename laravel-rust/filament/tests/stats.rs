@@ -120,8 +120,14 @@ async fn a_number_formatted_for_a_locale_sends_rounded_digits_with_its_locale_an
             .numeric_locale("de-DE")
             .numeric_decimal_separator(",")
             .numeric_thousands_separator("."),
-        stat().numeric().numeric_locale("de-DE").without_numeric_locale(),
-        stat().money("eur").money_locale("de-DE").without_money_locale(),
+        stat()
+            .numeric()
+            .numeric_locale("de-DE")
+            .without_numeric_locale(),
+        stat()
+            .money("eur")
+            .money_locale("de-DE")
+            .without_money_locale(),
         stat()
             .money_locale("de-DE")
             .money("eur")
@@ -130,19 +136,31 @@ async fn a_number_formatted_for_a_locale_sends_rounded_digits_with_its_locale_an
         Stat::new("Bold", HtmlString::new("<b>5</b>"))
             .numeric()
             .numeric_locale("de-DE"),
-        Stat::new("Unknown", "n/a").money("eur").money_locale("de-DE"),
+        Stat::new("Unknown", "n/a")
+            .money("eur")
+            .money_locale("de-DE"),
     ));
 
     let stats = rendered(&app, "ar").await;
     let localized: Vec<[Option<&Value>; 3]> = stats
         .iter()
-        .map(|stat| [stat.get("value"), stat.get("numberLocale"), stat.get("currency")])
+        .map(|stat| {
+            [
+                stat.get("value"),
+                stat.get("numberLocale"),
+                stat.get("currency"),
+            ]
+        })
         .collect();
     assert_eq!(
         localized,
         [
             [Some(&json!("1234.5")), Some(&json!("de-DE")), None],
-            [Some(&json!("1234.56")), Some(&json!("ar")), Some(&json!("EUR"))],
+            [
+                Some(&json!("1234.56")),
+                Some(&json!("ar")),
+                Some(&json!("EUR"))
+            ],
             [Some(&json!("1.234,5")), None, None],
             [Some(&json!("1,234.5")), None, None],
             [Some(&json!("€1,234.50")), None, None],

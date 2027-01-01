@@ -371,7 +371,9 @@ pub(super) fn color() -> Page {
             .placeholder("Not set")
             .copyable(true)
             .copyable_state(copy_color),
-        ColorEntry::new("accent").default("#123").tooltip(copy_color),
+        ColorEntry::new("accent")
+            .default("#123")
+            .tooltip(copy_color),
         ColorEntry::new("accent")
             .default("#456")
             .copyable(|context: Context| async move { Ok(context.entry_state() == "#456") }),

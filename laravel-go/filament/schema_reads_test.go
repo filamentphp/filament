@@ -89,6 +89,9 @@ var schemaReadsMigration = db.Migration{Name: "2026_12_23_000002_create_schema_r
 		"create table schema_projects (id integer primary key, organization_id integer, name text, email varchar(255) default 'parent@example.org', budget integer, tasks_count integer default 98765)",
 		"create table display_organizations (id integer primary key, name text, email text)",
 		"create table display_tasks (id integer primary key, project_id integer, amount bigint, title text, open boolean, deleted_at text)",
+		"create table summary_entries (id integer primary key, " + db.From(ctx).Dialect().Quote("group") + " text null, " + db.From(ctx).Dialect().Quote("order") + " integer)",
+		"create table summary_dated_entries (id integer primary key, placed_at timestamp null, amount integer)",
+		"create table summary_memberships (id integer primary key, project_id integer, role text, hours integer)",
 	} {
 		if _, err := db.Exec(ctx, statement); err != nil {
 			return err

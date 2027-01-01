@@ -137,7 +137,8 @@ class RichContent
     /** @param array<array-key, class-string<RichContentCustomBlock> | array<mixed> | Closure> | null $blocks */
     public function customBlocks(?array $blocks): static
     {
-        $this->customBlocks = $this->customBlockData = [];
+        $this->customBlocks = [];
+        $this->customBlockData = [];
         $groups = ['' => []];
 
         foreach ($blocks ?? [] as $key => $value) {

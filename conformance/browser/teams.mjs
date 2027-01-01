@@ -173,7 +173,9 @@ for (const [implementation, origin] of demos) {
             'aria-invalid',
             'true',
         )
-        await expect(nested.getByRole('alert')).toHaveText(/\S/)
+        await expect(memberNames(nested)).toHaveAccessibleDescription(
+            /required/i,
+        )
         await memberNames(nested).fill('Ada')
         await button(nested, 'Apply name').click()
         await expect(nested).toBeHidden()

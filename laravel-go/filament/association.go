@@ -28,6 +28,14 @@ type Association struct {
 	LinkedKeys     func(ctx *Context) ([]any, error)
 	AuthorizedKeys func(ctx *Context, value any) ([]any, error)
 	PivotData      func(ctx *Context) (db.Values, error)
+	// CanListOptions is set by a belongs_to_many field that lists every
+	// option it can save at once, as a relationship checkbox list does, and
+	// reports whether they all fit. While it reports false, the form disables
+	// the field, explains the option limit instead of the link limit, and
+	// neither submits nor saves the field, even before the parent record
+	// exists or in a form without persistence. Leave it nil for a field that
+	// lists only the links, as a select does.
+	CanListOptions func(ctx *Context) (bool, error)
 }
 
 func associationOf(field Field) *Association {
@@ -81,7 +89,12 @@ func (a *Association) editKey(owner *subjectScope, path string) (relatedKey, err
 func (a *Association) draftKeys(ctx *Context) ([]any, error) {
 	memo := memoOf(ctx)
 	if memo == nil || a.ForeignKey != "" {
-		return a.LinkedKeys(ctx)
+		return a.manageableKeys(ctx)
+	}
+	// Whether the options fit depends on the values, which filling the form
+	// completes after the first check, so only the links are remembered.
+	if listed, err := a.listsEveryOption(ctx); err != nil || !listed {
+		return nil, err
 	}
 	key := struct {
 		association *Association
@@ -99,22 +112,69 @@ func (a *Association) draftKeys(ctx *Context) ([]any, error) {
 	return linked, err
 }
 
-func (a *Association) bindSelection(ctx *Context, field *formField) error {
+// manageableKeys returns LinkedKeys, or nil while a field that lists every
+// option can't list them all, so it never edits links from a partial view.
+func (a *Association) manageableKeys(ctx *Context) ([]any, error) {
+	if listed, err := a.listsEveryOption(ctx); err != nil || !listed {
+		return nil, err
+	}
+
+	return a.LinkedKeys(ctx)
+}
+
+func (a *Association) listsEveryOption(ctx *Context) (bool, error) {
+	if a.CanListOptions == nil {
+		return true, nil
+	}
+
+	return a.CanListOptions(ctx)
+}
+
+// bindSelection disables a field that can't edit the whole set of links.
+// Without a persisted parent, only a field that lists every option has a
+// limit to check, and there are no links to load.
+func (a *Association) bindSelection(ctx *Context, field *formField, persisted bool) error {
+	listed, err := a.listsEveryOption(ctx)
+	if err != nil {
+		return err
+	}
+	if !listed {
+		a.withhold(ctx, field)
+
+		return nil
+	}
+	if !persisted {
+		// An empty selection lets a draft opened over the limit re-render once it fits again.
+		if a.CanListOptions != nil {
+			field.linkedKeys = []any{}
+		}
+
+		return nil
+	}
 	linked, err := a.draftKeys(ctx)
 	if err != nil {
 		return err
 	}
 	field.linkedKeys = linked
 	if linked == nil {
-		field.linksUnavailable = true
-		settings := *field.fieldSettings
-		settings.disabled = fixed(true)
-		settings.helperText = fixed(localization.Get(ctx, "filament-forms::components.select.relationship_limit_message", "limit", fields.MaxSelectLabels))
-		settings.deriveUsing = nil
-		field.fieldSettings = &settings
+		a.withhold(ctx, field)
 	}
 
 	return nil
+}
+
+// withhold disables the field and explains the limit it exceeds.
+func (a *Association) withhold(ctx *Context, field *formField) {
+	field.linksUnavailable = true
+	settings := *field.fieldSettings
+	settings.disabled = fixed(true)
+	key := "filament-forms::components.select.relationship_limit_message"
+	if a.CanListOptions != nil {
+		key = "filament-forms::components.checkbox_list.relationship_limit_message"
+	}
+	settings.helperText = fixed(localization.Get(ctx, key, "limit", fields.MaxSelectLabels))
+	settings.deriveUsing = nil
+	field.fieldSettings = &settings
 }
 
 func (a *Association) load(ctx *Context, path string) (any, error) {
@@ -160,7 +220,7 @@ func (a persistedAssociation) sync[T any](ctx *Context, saved *T, value any) err
 	if err != nil {
 		return err
 	}
-	linked, err := a.LinkedKeys(here)
+	linked, err := a.manageableKeys(here)
 	if err != nil || linked == nil {
 		return err
 	}

@@ -83,7 +83,7 @@ async fn export_ready(context: &Context) -> laravel::Result<()> {
         .success();
 
     notification.send_to_database(&user, context).await?;
-    notification.send(context.request())
+    notification.send(context.request()).await
 }
 ```
 
@@ -109,6 +109,29 @@ async fn assign_project(context: &Context, user: &User) -> laravel::Result<()> {
 `send_to_database()` stores the notification without signaling open pages. The list and unread count refresh on reconnect, so recipients can still read notifications they missed while offline or with the page closed.
 
 Inside a transaction, `send_to_database_and_dispatch()` uses a savepoint on the default connection to signal after the write commits. If your transaction guard disallows savepoints, call it after commit.
+
+## Marking notifications as read from actions
+
+Use `mark_as_read(true)` on a notification [action](overview#adding-actions-to-notifications) to mark the notification as read after its action is used from the list, or `mark_as_unread(true)` to mark it as unread:
+
+```rust
+use filament::Context;
+use filament::actions::Action;
+use filament::notifications::Notification;
+use crate::models::User;
+
+async fn import_finished(context: &Context, user: &User) -> laravel::Result<()> {
+    Notification::new()
+        .title("Import finished")
+        .actions([Action::new("view")
+            .url("/admin/imports/12")
+            .mark_as_read(true)])
+        .send_to_database(user, context)
+        .await
+}
+```
+
+Stored actions keep the URLs and page actions they were sent with. The destination page or action checks the recipient's access again when the action is used.
 
 ## Sending notifications from a background job
 

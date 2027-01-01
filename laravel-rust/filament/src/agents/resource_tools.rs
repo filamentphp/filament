@@ -94,6 +94,7 @@ impl ResourceTools {
         panel: impl Into<PanelScope>,
     ) -> laravel::Result<ai::Tools<A>> {
         let PanelScope { panel, tenant } = panel.into();
+        // tenantquery:allow find: This looks up a registered panel, not a model record.
         let panel = ToolPanel::find(&panel).await?;
         let id = &panel.settings.id;
         match (panel.settings.has_tenancy(), &tenant) {

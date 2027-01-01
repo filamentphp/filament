@@ -24,6 +24,12 @@ type Chart struct {
 	options     chartSetting[map[string]any]
 	assistive   chartSetting[any]
 	empty       chartSetting[bool]
+
+	filterOptions        *Prop[[]SelectOption]
+	defaultFilter        Prop[string]
+	filtersSchema        *Prop[[]Component]
+	deferredFilters      Prop[bool]
+	filtersTriggerAction func(*Context, *Action) (*Action, error)
 }
 
 // serverText is plain text or HTML, fixed or read by a callback.
@@ -194,9 +200,10 @@ func (c *Chart) WithoutEmptyState() *Chart {
 	return c
 }
 
-// GetKey infers a key from a fixed plain heading and state path only when needed.
+// GetKey infers a key from a fixed plain heading and state path when the
+// chart needs one or its data is a callback, which can read page state.
 func (c *Chart) GetKey() string {
-	if c.key != "" || !c.needsKey() {
+	if c.key != "" || !c.needsKey() && !c.data.hasCallback() {
 		return c.key
 	}
 	heading, _ := c.heading.(Prop[string])
@@ -217,10 +224,15 @@ func (c *Chart) Validate() error {
 func (c *Chart) Node() Node { return Node{Type: "chart"} }
 
 // Render returns the frame independently of the plot's loading state.
-func (c *Chart) Render(*Context) (Node, error) {
-	return Node{Type: "chart", Props: map[string]any{
+func (c *Chart) Render(ctx *Context) (Node, error) {
+	props := map[string]any{
 		"heading": c.heading, "description": c.description, "collapsible": c.collapsible,
-	}}, nil
+	}
+	if err := c.addFilterProps(ctx, props); err != nil {
+		return Node{}, err
+	}
+
+	return Node{Type: "chart", Props: props}, nil
 }
 
 func (c *Chart) componentBase() *componentSettings {

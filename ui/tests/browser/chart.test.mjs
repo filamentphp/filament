@@ -450,3 +450,158 @@ test('retrying a failed chart refresh keeps the last plot and the applied period
     expect(requests.length).toBeGreaterThanOrEqual(2)
     expect(new Set(requests)).toEqual(new Set(['year']))
 })
+
+test('chart filters apply only the newest choice and keep the plot when Cancel discards a draft', async (context) => {
+    const chartKey = 'orders::chart'
+    const plotKey = `${chartKey}.plot`
+    const filteredPlot = ({
+        filter = 'week',
+        filters = { limit: 3 },
+    } = {}) => ({
+        ...plot('bar', [Number(filters.limit)], {
+            data: {
+                labels: ['Jan'],
+                datasets: [
+                    {
+                        label: `${filter}:${filters.limit}`,
+                        data: [Number(filters.limit)],
+                    },
+                ],
+            },
+        }),
+        key: plotKey,
+        pageState: [`chartFilters.${chartKey}`],
+    })
+    const requests = []
+    let finishApply
+    const page = await schemaPage(context, [
+        {
+            type: 'chart',
+            key: chartKey,
+            props: {
+                heading: 'Orders',
+                description: null,
+                collapsible: false,
+                filter: {
+                    options: [
+                        { value: 'week', label: 'Last week' },
+                        { value: 'month', label: 'Last month' },
+                        { value: 'year', label: 'Last year' },
+                    ],
+                    value: 'week',
+                },
+                filtersForm: {
+                    schema: [
+                        {
+                            type: 'text-input',
+                            key: 'filters.limit',
+                            props: {
+                                name: 'limit',
+                                label: 'Limit',
+                                type: 'integer',
+                            },
+                        },
+                    ],
+                    applied: { limit: 3 },
+                    deferred: true,
+                    triggerAction: {
+                        props: {
+                            label: 'Filter',
+                            icon: 'widgets::chart-widget.filter',
+                            color: 'gray',
+                            trigger: 'iconButton',
+                        },
+                    },
+                },
+            },
+            schema: [filteredPlot()],
+        },
+    ])
+    await page.route('http://filament.test/', async (route) => {
+        if (route.request().method() !== 'POST') return route.fallback()
+        const request = route.request().postDataJSON()
+        requests.push(request)
+        if (request.method === 'filament:refresh')
+            return route.fulfill({
+                json: { result: filteredPlot(request.chartFilters[chartKey]) },
+            })
+        const { filter, filters } = request.arguments
+        if (filter === 'month')
+            await new Promise((resolve) => setTimeout(resolve, 1000))
+        if (filter === 'year')
+            return route.fulfill({
+                status: 500,
+                json: { message: 'Unavailable' },
+            })
+        if (filters && Number(filters.limit) < 1)
+            return route.fulfill({
+                status: 422,
+                json: {
+                    message: 'The limit field must be at least 1.',
+                    errors: {
+                        'filters.limit': [
+                            'The limit field must be at least 1.',
+                        ],
+                    },
+                },
+            })
+        if (filters && Number(filters.limit) === 7)
+            await new Promise((resolve) => {
+                finishApply = resolve
+            })
+        return route
+            .fulfill({ json: { result: { filters: filters ?? { limit: 3 } } } })
+            .catch(() => undefined)
+    })
+    const choice = page.getByRole('combobox', { name: 'Filter chart data' })
+    const choose = (label) => choice.selectOption({ label })
+
+    await choose('Last month')
+    await choose('Last week')
+    await page.waitForTimeout(1500)
+    await expect(choice).toHaveValue('week')
+    await expect(page.getByText('week:3: Jan: 3')).toHaveCount(1)
+    expect(
+        requests.filter((request) => request.method === 'filament:refresh'),
+    ).toEqual([])
+
+    await choose('Last month')
+    await choose('Last year')
+    await expect(choice).toHaveValue('week')
+    await expect(page.getByText('week:3: Jan: 3')).toHaveCount(1)
+
+    const trigger = page.getByRole('button', { name: 'Filter' })
+    const limit = page.getByRole('textbox', { name: 'Limit' })
+    await trigger.click()
+    await limit.fill('5')
+    await page.keyboard.press('Escape')
+    await trigger.click()
+    await expect(limit).toHaveValue('3')
+    expect(requests.map((request) => request.method)).not.toContain(
+        'filament:refresh',
+    )
+
+    await limit.fill('0')
+    await page.getByRole('button', { name: 'Apply' }).click()
+    await expect(
+        page.getByText('The limit field must be at least 1.'),
+    ).toBeVisible()
+    await expect(page.getByText('week:3: Jan: 3')).toHaveCount(1)
+
+    await limit.fill('7')
+    await page.getByRole('button', { name: 'Apply' }).click()
+    await expect(page.getByRole('button', { name: 'Apply' })).toBeDisabled()
+    await page.keyboard.press('Escape')
+    await expect(limit).toBeVisible()
+    await page.getByText('Orders', { exact: true }).click()
+    await expect(limit).toBeVisible()
+    finishApply()
+    await expect(page.getByText('week:7: Jan: 7')).toHaveCount(1)
+    await expect(limit).toBeHidden()
+    expect(requests.at(-1)).toMatchObject({
+        component: plotKey,
+        method: 'filament:refresh',
+        chartFilters: { [chartKey]: { filter: 'week', filters: { limit: 7 } } },
+    })
+    await checkAccessibility(page)
+})

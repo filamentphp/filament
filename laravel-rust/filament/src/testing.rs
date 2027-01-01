@@ -3,7 +3,6 @@
 
 mod actions;
 mod assertions;
-mod choice;
 mod form;
 mod schema;
 mod table;

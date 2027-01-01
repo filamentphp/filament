@@ -446,7 +446,7 @@ it('keeps the API and table embedding separate from data requests', function ():
     $this->postJson('/admin/_data/projects', [])->assertNotFound();
 });
 
-it('labels options by key when the caller may never view a standalone source\'s title', function (): void {
+it("labels options by key when the caller may never view a standalone source's title", function (): void {
     DataSource::make('populations')
         ->attributes(CountryAttribute::class)
         ->recordTitleAttribute('population')
@@ -465,7 +465,7 @@ it('labels options by key when the caller may never view a standalone source\'s 
     $this->postJson('/_data/populations', ['options' => ['search' => 'people', 'page' => 1]])->assertExactJson(['options' => [], 'hasMore' => false]);
 });
 
-it('offers only the values and title a standalone source\'s list selects', function (): void {
+it("offers only the values and title a standalone source's list selects", function (): void {
     DataSource::make('regions')
         ->attributes(CountryAttribute::class)
         ->recordTitleAttribute('name')

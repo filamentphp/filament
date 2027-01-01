@@ -165,6 +165,10 @@ type tenancyCases struct {
 		Path                   string
 		ProjectsByOrganization [][]int64
 	}
+	PageTables []struct {
+		Path   string
+		Values []string
+	}
 }
 
 func seedTenants(t *testing.T, client *laraveltest.Client) tenancyCases {
@@ -182,6 +186,56 @@ func seedTenants(t *testing.T, client *laraveltest.Client) tenancyCases {
 	}
 
 	return cases
+}
+
+func TestPageTableQueryCountsOnlyTheTenantsRecordsAndEveryRecordInTheSharedCatalogue(t *testing.T) {
+	count := func(table string) func(ctx *filament.Context) (int, error) {
+		return func(ctx *filament.Context) (int, error) {
+			query, err := ctx.PageTableQueryFor[tenantProject](table)
+			if err != nil {
+				return 0, err
+			}
+
+			return query.Count(ctx)
+		}
+	}
+	table := tables.NewTable().Columns(tables.NewTextColumn("sponsor_id"))
+	projects := filament.NewResource[tenantProject]().Slug("projects").Table(table)
+	shared := filament.NewResource[tenantProject]().Slug("catalogue").ScopeToTenant(false).Table(table)
+	panel := filament.NewPanel("app").CanAccessPanel[tenantMember](true).Tenant[organization]().TenantSlugAttribute("slug").
+		Resources(projects, shared).Pages(filament.NewPage("work").Content([]filament.Component{
+		schemas.NewStat("Owned", count("projects")),
+		schemas.NewStat("Shared", count("catalogue")),
+		projects.GetTable(),
+		shared.GetTable(),
+	}))
+	client := newClient(t, panel).ActingAs(&tenantMember{ID: 7, Memberships: []int64{1, 2}})
+	cases := seedTenants(t, client)
+	if err := db.Table("tenant_projects").Insert(client.Context(), cases.Projects...); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, visit := range cases.PageTables {
+		response := client.Get(visit.Path).AssertOK()
+		var rendered []string
+		for index := range 2 {
+			rendered = append(rendered, response.Prop[string](fmt.Sprintf("page.schema.%d.props.value", index)))
+		}
+		if diff := gocmp.Diff(visit.Values, rendered); diff != "" {
+			t.Errorf("%s: first render values (-want +got):\n%s", visit.Path, diff)
+		}
+
+		body := call("owned::stat", "filament:refresh", map[string]any{"components": []any{"owned::stat", "shared::stat"}}, nil)
+		body["pageTables"] = map[string]any{"projects": map[string]any{}, "catalogue": map[string]any{}}
+		var refreshed []string
+		for _, result := range client.PostJSON(response.Prop[string]("page.methodsUrl"), body).AssertOK().JSON[map[string]any]()["result"].([]any) {
+			value, _ := result.(map[string]any)["result"].(map[string]any)["props"].(map[string]any)["value"].(string)
+			refreshed = append(refreshed, value)
+		}
+		if diff := gocmp.Diff(visit.Values, refreshed); diff != "" {
+			t.Errorf("%s: refreshed values (-want +got):\n%s", visit.Path, diff)
+		}
+	}
 }
 
 func TestTenantResourcesScopeReadsBeforeCountingAndOpeningRecords(t *testing.T) {
@@ -485,6 +539,12 @@ func TestTenantCreateUsingReceivesTheTenantColumnAndCannotClaimAnotherTenantsRec
 			cases := seedTenants(t, client)
 			if err := db.Table("tenant_projects").Insert(client.Context(), cases.Projects...); err != nil {
 				t.Fatal(err)
+			}
+			// Explicit fixture keys do not advance PostgreSQL's sequence for the later create.
+			if db.From(client.Context()).Dialect() == db.Postgres {
+				if _, err := db.Exec(client.Context(), "select setval(pg_get_serial_sequence('tenant_projects', 'id'), (select max(id) from tenant_projects))"); err != nil {
+					t.Fatal(err)
+				}
 			}
 			methods := client.Get("/app/1/projects").AssertOK().Prop[string]("page.methodsUrl")
 			post := client.WithHeader("X-Filament-Form", "project")

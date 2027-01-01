@@ -123,6 +123,12 @@ pub(super) struct Customize(
     Arc<dyn Fn(Context, Action) -> CallbackFuture<Component> + Send + Sync>,
 );
 
+impl Customize {
+    pub(super) fn apply(&self, context: Context, action: Action) -> CallbackFuture<Component> {
+        (self.0)(context, action)
+    }
+}
+
 impl fmt::Debug for Customize {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.debug_struct("Customize").finish_non_exhaustive()
@@ -140,13 +146,19 @@ impl fmt::Debug for Customize {
 pub struct RepeaterActionCustomizer<Kind>(ActionCustomization, PhantomData<fn() -> Kind>);
 
 /// What a [`RepeaterActionCustomizer`] does to its default button.
-#[derive(Debug)]
-enum ActionCustomization {
+#[derive(Clone, Debug)]
+pub(super) enum ActionCustomization {
     /// Restores the default button.
     Default,
     /// Removes the button, which startup rejects in favour of the setting that hides it.
     Removed,
     Customized(Customize),
+}
+
+impl<Kind> RepeaterActionCustomizer<Kind> {
+    pub(super) fn into_customization(self) -> ActionCustomization {
+        self.0
+    }
 }
 
 impl<Kind> fmt::Debug for RepeaterActionCustomizer<Kind> {

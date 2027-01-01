@@ -1,0 +1,219 @@
+{
+    "description": "Masks reach the browser as a pattern, a registered dynamic mask with its arguments, a browser expression or a callback result, which may be no mask. The server never trusts them: it strips mask characters with ordinary cleanup, validates the cleaned value and converts a masked numeric input's text.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/text-inputs",
+                "json": {
+                    "component": "masks",
+                    "method": "afterStateUpdated",
+                    "updated": ["country"],
+                    "old": { "country": "" },
+                    "state": { "country": "GB" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": "$any",
+                    "schema": [
+                        {
+                            "$etc": true,
+                            "key": "masks.country",
+                            "props": { "$etc": true, "mask": null }
+                        },
+                        {
+                            "$etc": true,
+                            "key": "masks.phone",
+                            "props": {
+                                "$etc": true,
+                                "type": "tel",
+                                "mask": "(999) 999-9999"
+                            }
+                        },
+                        {
+                            "$etc": true,
+                            "key": "masks.amount",
+                            "props": {
+                                "$etc": true,
+                                "type": "numeric",
+                                "mask": {
+                                    "name": "money"
+                                }
+                            }
+                        },
+                        {
+                            "$etc": true,
+                            "key": "masks.minutes",
+                            "props": {
+                                "$etc": true,
+                                "type": "integer",
+                                "mask": "99",
+                                "suffix": "min"
+                            }
+                        },
+                        {
+                            "$etc": true,
+                            "key": "masks.card",
+                            "props": {
+                                "$etc": true,
+                                "mask": {
+                                    "name": "cardNumber",
+                                    "arguments": { "issuer": "any" }
+                                }
+                            }
+                        },
+                        {
+                            "$etc": true,
+                            "key": "masks.postcode",
+                            "props": { "$etc": true, "mask": "aa9 9aa" },
+                            "expressions": {
+                                "mask": {
+                                    "if": [
+                                        {
+                                            "eq": [
+                                                { "state": "country" },
+                                                { "value": "GB" }
+                                            ]
+                                        },
+                                        { "value": "aa9 9aa" },
+                                        { "value": "99999" }
+                                    ]
+                                }
+                            }
+                        },
+                        {
+                            "$etc": true,
+                            "key": "masks.total",
+                            "props": {
+                                "$etc": true,
+                                "mask": {
+                                    "name": "money",
+                                    "arguments": {
+                                        "decimalSeparator": ",",
+                                        "precision": 0
+                                    }
+                                }
+                            }
+                        },
+                        "$any"
+                    ]
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/text-inputs",
+                "json": {
+                    "component": "masks",
+                    "method": "afterStateUpdated",
+                    "updated": ["country"],
+                    "old": { "country": "GB" },
+                    "state": { "country": "US" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": "$any",
+                    "schema": [
+                        "$any",
+                        "$any",
+                        "$any",
+                        "$any",
+                        "$any",
+                        {
+                            "$etc": true,
+                            "key": "masks.postcode",
+                            "props": { "$etc": true, "mask": "99999" }
+                        },
+                        {
+                            "$etc": true,
+                            "key": "masks.total",
+                            "props": { "$etc": true, "mask": null }
+                        },
+                        "$any"
+                    ]
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/text-inputs",
+                "json": {
+                    "component": "masks",
+                    "method": "submit",
+                    "state": {
+                        "country": "US",
+                        "phone": "(555) 12",
+                        "amount": "1,2,3x",
+                        "minutes": "75",
+                        "card": "not a card",
+                        "postcode": "x",
+                        "total": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": {
+                        "phone": "The phone field must be 10 characters.",
+                        "amount": "The amount field must be a number.",
+                        "minutes": "The minutes field must not be greater than 59."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/text-inputs",
+                "json": {
+                    "component": "masks",
+                    "method": "submit",
+                    "state": {
+                        "country": "US",
+                        "phone": "(555) 123-4567",
+                        "amount": "1,234.50",
+                        "minutes": "45",
+                        "card": "4111 1111 1111 1111",
+                        "postcode": "12345",
+                        "total": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": {
+                        "state": "$any",
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "$etc": true,
+                                "props": {
+                                    "$etc": true,
+                                    "content": "amount: \"1234.5\", card: \"4111 1111 1111 1111\", country: \"US\", minutes: 45, phone: \"5551234567\", postcode: \"12345\", total: null"
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        }
+    ]
+}

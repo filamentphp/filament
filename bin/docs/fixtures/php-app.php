@@ -7,8 +7,10 @@ namespace App\Models {
     use Illuminate\Notifications\Notifiable;
 
     /**
+     * @property int $id
      * @property string $name
      * @property string $email
+     * @property bool $prefers_dark
      */
     class User extends \Illuminate\Foundation\Auth\User
     {
@@ -33,6 +35,7 @@ namespace App\Models {
     /**
      * @property string $name
      * @property string $status
+     * @property int $owner_id
      * @property-read Collection<int, User> $members
      */
     class Project extends Model
@@ -51,9 +54,19 @@ namespace App\Models {
 
     class Tag extends Model {}
 
+    /**
+     * @property string $name
+     * @property string $description
+     */
+    class Role extends Model {}
+
     class Category extends Model {}
 
     class Comment extends Model {}
+
+    class Course extends Model {}
+
+    class Lesson extends Model {}
 
     /**
      * @property int $price
@@ -123,6 +136,12 @@ namespace App\Filament\Resources\Products {
             return Attribute::make($this);
         }
     }
+}
+
+namespace App\Filament\Resources\Courses {
+    use Filament\Resources\Resource;
+
+    class CourseResource extends Resource {}
 }
 
 namespace App\Enums {

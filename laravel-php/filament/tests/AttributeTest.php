@@ -415,7 +415,7 @@ enum ShippingAttribute: string implements HasAttribute
     }
 }
 
-it('runs an attribute\'s callbacks for each request and resets an overridden label to the name', function (): void {
+it("runs an attribute's callbacks for each request and resets an overridden label to the name", function (): void {
     $field = TextInput::fromAttribute(ShippingAttribute::Cost);
     $euros = new Context(Request::create('/?currency=EUR&limit=20'));
     $pounds = new Context(Request::create('/'));
@@ -448,7 +448,7 @@ enum TicketAttribute: string implements HasAttribute
     }
 }
 
-it('filters by an attribute\'s enabled `SelectOption` choices and offers none for grouped choices', function (): void {
+it("filters by an attribute's enabled `SelectOption` choices and offers none for grouped choices", function (): void {
     $priority = SelectFilter::fromAttribute(TicketAttribute::Priority);
     $queue = SelectFilter::fromAttribute(TicketAttribute::Queue);
 

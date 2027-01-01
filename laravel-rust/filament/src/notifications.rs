@@ -3,12 +3,15 @@
 pub(crate) mod broadcast;
 mod destination;
 
+use std::collections::HashSet;
+
 use laravel::http::Request;
 use serde::{Serialize, Serializer};
 use serde_json::Value;
 
+use crate::actions::Action;
 use crate::props::Prop;
-use crate::{Alignment, Color, HtmlString, VerticalAlignment};
+use crate::{Alignment, Color, Context, HtmlString, VerticalAlignment};
 
 pub use destination::{Destination, Recipients};
 pub(crate) use destination::{Recipient, identify, token};
@@ -57,7 +60,7 @@ pub enum Status {
     Danger,
 }
 
-/// A reusable message. Serialization includes only the content.
+/// A reusable message. Serialization includes only the content, without its actions.
 #[derive(Clone, Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 #[must_use]
@@ -78,6 +81,8 @@ pub struct Notification {
     icon_color: Option<Color>,
     #[serde(skip_serializing_if = "Option::is_none")]
     color: Option<Color>,
+    #[serde(skip)]
+    actions: Vec<Action>,
 }
 
 #[expect(
@@ -165,28 +170,92 @@ impl Notification {
         self
     }
 
+    /// Adds [actions](Action) below the content, replacing those set before. Each opens a URL,
+    /// runs an action on a page or dispatches a browser event, and renders as a small link
+    /// unless it sets a trigger.
+    pub fn actions(mut self, actions: impl IntoIterator<Item = Action>) -> Self {
+        self.actions = actions.into_iter().collect();
+        self
+    }
+
     pub(crate) fn or_status(mut self, status: Status) -> Self {
         self.status.get_or_insert(status);
         self
     }
 
-    pub(crate) fn popup(&self) -> laravel::Result<Value> {
+    /// The content, with the buttons the sender can see in `context`.
+    pub(crate) async fn content(&self, context: &Context) -> laravel::Result<Value> {
         let mut data = serde_json::to_value(self)?;
+        if self.actions.is_empty() {
+            return Ok(data);
+        }
+
+        let mut actions = Vec::with_capacity(self.actions.len());
+        let mut names = HashSet::new();
+        for action in &self.actions {
+            // Visibility is checked once, when sending. Using a button checks access again.
+            if action.is_hidden_from_notification(context).await? {
+                continue;
+            }
+            if !names.insert(action.name()) {
+                return Err(laravel::Error::msg(format!(
+                    "a notification has more than one button named \"{}\"",
+                    action.name()
+                )));
+            }
+            let props = action.notification_props(context).await?;
+            actions.push(props);
+        }
+        if !actions.is_empty() {
+            data["actions"] = Value::Array(actions);
+        }
+        Ok(data)
+    }
+
+    pub(crate) async fn popup(&self, context: &Context) -> laravel::Result<Value> {
+        Ok(self.with_popup_settings(self.content(context).await?))
+    }
+
+    /// The popup without an ID, for a test to compare with the popups an action sent.
+    ///
+    /// # Panics
+    ///
+    /// Panics for a notification with actions or invalid content.
+    pub(crate) fn test_popup(&self) -> Value {
+        assert!(
+            self.actions.is_empty(),
+            "compare a notification with actions by its title"
+        );
+        let mut popup = self.with_popup_settings(serde_json::to_value(self).expect("valid popup"));
+        popup.as_object_mut().expect("popup").remove("id");
+        popup
+    }
+
+    fn with_popup_settings(&self, mut data: Value) -> Value {
         if let Some(id) = &self.id {
             data["id"] = Value::String(id.clone());
         }
         if self.persistent {
             data["persistent"] = Value::Bool(true);
         }
-        Ok(data)
+        data
     }
 
     /// Queues a popup for the method response or next panel page.
     ///
     /// # Errors
-    /// Returns an error for missing titles, invalid content or a missing session.
-    pub fn send(&self, request: &Request) -> laravel::Result<()> {
-        let mut data = self.popup()?;
+    /// Returns an error for missing titles, invalid content or buttons, or a missing session.
+    pub async fn send(&self, request: &Request) -> laravel::Result<()> {
+        self.send_in(request, &Context::current()).await
+    }
+
+    /// Queues a popup with the buttons the sender can see in `context`.
+    pub(crate) async fn send_in(
+        &self,
+        request: &Request,
+        context: &Context,
+    ) -> laravel::Result<()> {
+        let mut data = self.popup(context).await?;
         if self.id.is_none() {
             data["id"] = Value::String(laravel::str::random(32));
         }
@@ -201,6 +270,13 @@ impl Notification {
 impl From<Notification> for Prop<Notification> {
     fn from(notification: Notification) -> Self {
         Self::fixed(notification)
+    }
+}
+
+impl Prop<Notification> {
+    /// The popup an action or form sends as its feedback in `context`.
+    pub(crate) async fn popup(&self, context: &Context) -> laravel::Result<Value> {
+        self.resolve(context).await?.popup(context).await
     }
 }
 

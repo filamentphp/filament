@@ -140,7 +140,7 @@ pub(super) fn routes(route: &mut Router, path: &str, panel: &Arc<Settings>) {
             "invalid resource slug [{}]",
             resource.slug
         );
-        let url = format!("{prefix}/resources/{}", resource.slug);
+        let url = format!("{prefix}/resources/{}", resource.route_path);
         Definition::Resource(resource.clone()).register(route, &url, panel);
     }
     // Tenant panels identify the tenant of a data request without a page continuation.
@@ -190,6 +190,7 @@ impl Definition {
                 if request.uri().query().is_some_and(|query| !query.is_empty()) {
                     return Err(laravel::abort(422));
                 }
+                crate::resources::resolve_parents(context, &resource.ancestors, false).await?;
                 resource.definition.embedded_table(context).await?
             }
         };

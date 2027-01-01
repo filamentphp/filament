@@ -213,11 +213,13 @@ An embedded action can use `Schema()` or `RequiresConfirmation(true)`. Use `acti
 
 ### Linking existing records
 
-To [load and save links to existing records](persistence#linking-existing-records) instead of mapping your field's name to a column, implement `Association() *filament.Association`. Return the `Association()` of a [relationship select](select#integrating-with-a-model-relationship) configured with `AuthorizeOptionUsing()`.
+To [load and save links to existing records](persistence#linking-existing-records) instead of mapping your field's name to a column, implement `Association() *filament.Association`. Return the `Association()` of a [relationship select](select#integrating-with-a-model-relationship) or [relationship checkbox list](checkbox-list#integrating-with-a-model-relationship) configured with `AuthorizeOptionUsing()`.
 
-Delegate `Props()` to the same select for its options and selected labels, and `Methods()` for server search.
+Delegate `Props()` to the same field for its options and selected labels, and `Methods()` for a select's server search.
 
 If you provide your own `Association` for a `belongs_to_many` relationship, return the keys the user may manage from `LinkedKeys`. Return an empty slice for no links, or `nil` instead of a partial list if the field cannot edit the whole set. Filament checks again before syncing and leaves the links and pivot data untouched if `LinkedKeys` returns `nil`.
+
+If your field lists every option it can save at once, as a checkbox list does, set `CanListOptions` to report whether they all fit. While it returns `false`, Filament disables the field with a message about the option limit and neither submits nor saves it, even when creating a record or in a form without persistence.
 
 `AuthorizedKeys` runs inside the save transaction. Look up the submitted keys again, reject missing or unauthorized choices, and return the related records' own keys. Filament writes the links.
 

@@ -421,6 +421,7 @@ func (s *DataSource) load(ctx context.Context, options DataSourceOptions, select
 				if paginator != nil {
 					return nil, errors.New("filament: restrict data source records to the caller before paginating")
 				}
+
 				continue
 			}
 		}

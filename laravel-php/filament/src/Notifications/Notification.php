@@ -3,8 +3,13 @@
 namespace Filament\Notifications;
 
 use BackedEnum;
+use Closure;
+use Filament\Actions\Action;
 use Filament\Color;
+use Filament\Context;
 use Filament\Html;
+use Filament\Schemas\Components\Link;
+use Filament\Size;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
@@ -28,6 +33,9 @@ class Notification
     protected string | BackedEnum | null $color = null;
 
     protected bool $isPersistent = false;
+
+    /** @var array<Action> | Closure(): array<Action> */
+    protected array | Closure $actions = [];
 
     public function __construct(
         protected ?string $id = null,
@@ -111,6 +119,32 @@ class Notification
         return $this;
     }
 
+    /** @param  array<Action> | Closure(): array<Action>  $actions */
+    public function actions(array | Closure $actions): static
+    {
+        $this->actions = $actions;
+
+        return $this;
+    }
+
+    /** @return list<Action> */
+    public function getActions(): array
+    {
+        $actions = $this->actions instanceof Closure ? app()->call($this->actions) : $this->actions;
+
+        if (! is_array($actions)) {
+            throw new LogicException('Notification actions must be a list of actions.');
+        }
+
+        return array_values(array_map(static function (mixed $action): Action {
+            if (! $action instanceof Action) {
+                throw new LogicException('Notification actions must be a list of actions.');
+            }
+
+            return (clone $action)->defaultTrigger(Link::make()->size(Size::Small));
+        }, $actions));
+    }
+
     /** @return array<string, mixed> */
     public function toArray(): array
     {
@@ -127,7 +161,38 @@ class Notification
             'icon' => $icon,
             'iconColor' => $this->iconColor === null ? null : Color::resolveName($this->iconColor, 'notification icon'),
             'color' => $this->color === null ? null : Color::resolveName($this->color, 'notification'),
+            'actions' => $this->getActionProps(),
         ], static fn (mixed $value): bool => $value !== null);
+    }
+
+    /** @return list<array<string, mixed>> | null */
+    protected function getActionProps(): ?array
+    {
+        $actions = $this->getActions();
+
+        if ($actions === []) {
+            return null;
+        }
+
+        $context = app(Context::class, ['request' => request()]);
+        $props = [];
+
+        foreach ($actions as $action) {
+            // Visibility is checked once, when sending. Using a button checks access again.
+            if ($action->isHidden($context)) {
+                continue;
+            }
+
+            $name = $action->getKey();
+
+            if (isset($props[$name])) {
+                throw new LogicException("A notification has more than one button named [{$name}].");
+            }
+
+            $props[$name] = $action->getNotificationProps($context);
+        }
+
+        return $props === [] ? null : array_values($props);
     }
 
     /**

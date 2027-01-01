@@ -175,8 +175,11 @@ func TestSourceListChoicesAreLimitedToTheCasesSelectedByTheResource(t *testing.T
 	client.Get("/api/staff/invoices").AssertOK().AssertJSONPath("data.0.attributes", map[string]any{"number": "A1"})
 	client.PostJSON("/staff/_data/invoices", map[string]any{"sort": "number", "search": "A1"}).AssertOK().AssertDontSee("private")
 	for _, input := range []map[string]any{
-		{"sort": "notes"}, {"grouping": "notes"}, {"filters": map[string]any{"notes": "private"}},
-		{"columnSearches": map[string]any{"notes": "private"}}, {"attributes": []string{"notes"}},
+		{"sort": "notes"},
+		{"grouping": "notes"},
+		{"filters": map[string]any{"notes": "private"}},
+		{"columnSearches": map[string]any{"notes": "private"}},
+		{"attributes": []string{"notes"}},
 	} {
 		client.PostJSON("/staff/_data/invoices", input).AssertStatus(422)
 	}
@@ -243,6 +246,7 @@ func TestSourceResourceWithManualAttributesCannotReenableDisabledLists(t *testin
 			if options.Keys == nil {
 				t.Fatal("listed a lookup-only source")
 			}
+
 			return []filament.Record{{Key: "007", Attributes: map[string]any{"name": "Japan", "private": true}}}, nil
 		})
 	resource := filament.NewResourceFromSource(source).Attributes([]filament.ResourceAttribute{filament.NewAttribute("name")}).

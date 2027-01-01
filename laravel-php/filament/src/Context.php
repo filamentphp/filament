@@ -24,6 +24,7 @@ use Filament\Resources\Record;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\EmptyState;
 use Filament\Schemas\FormTargets;
+use Filament\Schemas\PageStateReads;
 use Filament\Schemas\ResolvedComponent;
 use Filament\Schemas\Slot;
 use Filament\Schemas\Tree;
@@ -42,6 +43,7 @@ use Illuminate\Events\NullDispatcher;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Reflector;
+use Illuminate\Validation\ValidationException;
 use IteratorAggregate;
 use LogicException;
 use ReflectionAttribute;
@@ -129,9 +131,18 @@ class Context
     public ?EditSnapshot $editSnapshot = null;
 
     /**
+     * The names of the pivot attributes that a related record action allows its form's fields to show.
+     *
      * @internal
      *
-     * @var array{schema: Schema, save: Closure(ModelPersistence, Context): void} | null
+     * @var list<string>
+     */
+    public array $pivotAttributes = [];
+
+    /**
+     * @internal
+     *
+     * @var array{schema: Schema, save: Closure(ModelPersistence, Context): void, inputPaths: list<string>} | null
      */
     public ?array $actionForm = null;
 
@@ -427,19 +438,139 @@ class Context
     public function getTable(): Table
     {
         $table = $this->wireRequest->table ?? null;
+        [$component, $key, $inSlot] = $this->closestTable() ?? throw new LogicException('This action needs a table.');
+        abort_unless($inSlot && $table instanceof stdClass && $key === ($table->component ?? null), 404);
+
+        return $component;
+    }
+
+    /**
+     * The table whose header, toolbar or layout slot holds the current component, while rendering it.
+     *
+     * @internal
+     */
+    public function getSlotTable(): ?Table
+    {
+        [$component, , $inSlot] = $this->closestTable() ?? [null, null, false];
+
+        return $inSlot ? $component : null;
+    }
+
+    /**
+     * The closest table around the current component, and whether the component is in its header, toolbar or layout slots.
+     *
+     * @return array{Table, string, bool} | null
+     */
+    private function closestTable(): ?array
+    {
         $child = null;
 
         foreach (array_reverse($this->resolvedComponent->ancestors ?? []) as $ancestor) {
             if ($ancestor->component instanceof Table) {
-                abort_unless($child instanceof Slot && in_array($child->getKey(), ['headerActions', 'toolbarActions', 'header', 'footer'], true) && $table instanceof stdClass && $ancestor->key === ($table->component ?? null), 404);
-
-                return $ancestor->component;
+                return [$ancestor->component, $ancestor->key, $child instanceof Slot && in_array($child->getKey(), ['headerActions', 'toolbarActions', 'header', 'footer'], true)];
             }
 
             $child = $ancestor->component;
         }
 
-        throw new LogicException('This action needs a table.');
+        return null;
+    }
+
+    /**
+     * The authorized query of the page's table with its active tab, filters and searches, covering every matching record on every page.
+     *
+     * @return Builder<Model>
+     */
+    public function getPageTableQuery(?string $table = null): Builder
+    {
+        $entry = $this->resolvedComponent ?? throw new LogicException('Reading the page table requires a component on the page.');
+
+        if ($this->entryFields === null) {
+            throw new LogicException('Read the page table in a component setting, such as a stat value, rather than a schema or visibility callback.');
+        }
+
+        $root = $entry->ancestors[0] ?? $entry;
+
+        // Without a key, the page state read refreshes an ancestor, which may contain the table.
+        if (blank($entry->component->getKey())) {
+            throw new LogicException('A component that reads the page table needs a `key()`.');
+        }
+
+        if ($root->parentKey !== '' || $this->surfacePath !== []) {
+            throw new LogicException('Only components outside forms and modals can read the page table.');
+        }
+
+        $tables = [];
+
+        foreach ($root->tree->entries as $candidate) {
+            if ($candidate->component instanceof Table && ($table === null || $candidate->key === $table) && ! array_any($candidate->ancestors, static fn (ResolvedComponent $ancestor): bool => $ancestor->component instanceof Table)) {
+                $tables[] = $candidate;
+            }
+        }
+
+        if (count($tables) !== 1) {
+            throw new LogicException($table === null
+                ? ($tables === [] ? 'The page has no table to read.' : 'The page has several tables. Pass the key of the table to read.')
+                : "The page has no table with the key [{$table}].");
+        }
+
+        $owner = $tables[0];
+
+        // Each refresh of the reader would render the table again with its initial state.
+        if ($owner === $entry || in_array($entry, $owner->ancestors, true)) {
+            throw new LogicException('The page table can\'t be read by the table or a component that contains it.');
+        }
+
+        $component = $owner->component;
+        $field = 'pageTables.' . $owner->key;
+        assert($component instanceof Table);
+        $formState = clone $this->state;
+        abort_if($owner->isHidden($this, $formState), 404);
+        $here = $owner->context($this, $formState);
+        // Query builder rules need the original JSON objects, which `readPageState()` decodes.
+        $body = $this->request->attributes->get('filament.wireRequest');
+        $sent = $this->readPageState($field) === null ? null : ($body instanceof stdClass ? $body->pageTables->{$owner->key} : null);
+
+        if ($sent !== null && ! $sent instanceof stdClass) {
+            throw ValidationException::withMessages([$field => Localization::get('filament-tables::validation.invalid_selection')]);
+        }
+
+        return $component->getPageQuery($here, $sent, $field);
+    }
+
+    /**
+     * The applied values of the page's filters form, validated on the server. A component that reads them refreshes when they change.
+     *
+     * @return array<array-key, mixed>
+     */
+    public function getPageFilters(): array
+    {
+        $slug = $this->request->route('filamentPage');
+        $page = is_string($slug) ? Panel::fromRequest($this->request)->getRegisteredPage($slug) : null;
+
+        return $page?->getAppliedFilters($this) ?? [];
+    }
+
+    /**
+     * Reads one page-state field from the request, such as `pageFilters` or `pageTables.orders`, and records the read on the component being rendered unless `$track` is false. It isn't validated.
+     *
+     * @internal
+     */
+    public function readPageState(string $path, bool $track = true): mixed
+    {
+        if ($track) {
+            PageStateReads::of($this->request)->record($path);
+        }
+
+        [$field, $key] = explode('.', $path, 2) + [1 => null];
+        $body = $this->request->attributes->get('filament.wireRequest');
+        $value = $body instanceof stdClass ? ($body->{$field} ?? null) : null;
+
+        if ($key !== null) {
+            $value = $value instanceof stdClass ? ($value->{$key} ?? null) : null;
+        }
+
+        return $value === null ? null : json_decode(json_encode($value, JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR);
     }
 
     public function validateSchema(string $key): void
@@ -710,7 +841,7 @@ class Context
         $item = $this->getParentRepeaterItemKey();
 
         if ($path === null || $item === null || $this->itemStateResolver === null) {
-            throw new LogicException('A repeater item\'s state is only available while an action inside the item runs.');
+            throw new LogicException("A repeater item's state is only available while an action inside the item runs.");
         }
 
         $dataPath = $this->getParentRepeater()?->getItemDataPath() ?? '';

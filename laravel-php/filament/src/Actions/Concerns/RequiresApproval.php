@@ -47,7 +47,7 @@ trait RequiresApproval
         }
 
         if ($approval?->isStandalone()) {
-            throw new LogicException('An action\'s approval uses the action\'s name, so remove the name from `Approval::make()`.');
+            throw new LogicException("An action's approval uses the action's name, so remove the name from `Approval::make()`.");
         }
 
         $this->approval = $approval === null ? null : clone $approval;

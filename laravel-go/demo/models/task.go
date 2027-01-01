@@ -9,4 +9,6 @@ type Task struct {
 	Position  int64     `json:"position"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
+
+	Project *Project `json:"project,omitzero" model:"belongs_to"`
 }

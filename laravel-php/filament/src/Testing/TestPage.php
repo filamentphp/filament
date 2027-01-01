@@ -87,7 +87,9 @@ class TestPage
         $this->schema = $schema;
         $this->tableKey = null;
         $this->tableSelections = [];
-        $this->forms = $this->changes = $this->errors = [];
+        $this->forms = [];
+        $this->changes = [];
+        $this->errors = [];
 
         foreach ($this->components($this->schema, []) as $component) {
             if ($component['type'] === 'form' && ! ($component['hidden'] ?? false) && isset($component['key'], $component['props']['state'])) {

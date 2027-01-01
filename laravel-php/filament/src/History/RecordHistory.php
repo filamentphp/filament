@@ -268,7 +268,7 @@ class RecordHistory implements TimelineSource
      */
     private function entries(Model $record, string $scope, array $readable, array $redacted, ?string $cursor, ?string $focus, ?Recovery $recovery): TimelinePage
     {
-        if (! $readable) {
+        if ($readable === []) {
             return new TimelinePage([], props: ['scope' => $scope]);
         }
 

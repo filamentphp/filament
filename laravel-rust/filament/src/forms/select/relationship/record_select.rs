@@ -3,7 +3,7 @@ use std::panic::Location;
 use std::sync::Arc;
 
 use laravel::OrAbort;
-use laravel::db::{self, Builder, Condition, FromRow, Row, col, expr};
+use laravel::db::{self, Builder, Condition, FromRow, Row, Values, col, expr};
 use laravel::model::{AnyRelation, Inverse, ManyToMany, Model, Relation};
 use laravel::stream::TryStreamExt;
 use laravel::validation::InvalidInput;
@@ -15,7 +15,7 @@ use super::{
     Association, Authorize, Label, MAX_LABELS, Modify, PivotKeys, Request, Select, SelectOption,
     SelectOptionLabel, Settings, column, selected_keys,
 };
-use crate::actions::ActionFailed;
+use crate::actions::{ActionFailed, PivotAttributes};
 use crate::models::foreign_key;
 use crate::props::Prop;
 use crate::resources::{AttributeName, attribute_value};
@@ -103,6 +103,19 @@ impl<M: Model, N: Model> RecordSelect<M, N> {
         self.native.name().rsplit("::").next().unwrap_or_default()
     }
 
+    pub(crate) fn check_pivot_attributes(&self, attributes: &PivotAttributes) {
+        if attributes.is_empty() {
+            return;
+        }
+        let table = self
+            .native
+            .join_table()
+            .expect("pivot attributes require a many-to-many relationship");
+        if let Err(error) = attributes.check(table) {
+            panic!("{error}");
+        }
+    }
+
     pub(crate) async fn selected(
         &self,
         context: &Context,
@@ -167,6 +180,7 @@ impl<M: Model, N: Model> RecordSelect<M, N> {
         context: &Context,
         record: N,
         pivot: Option<u64>,
+        values: &Values,
     ) -> laravel::Result<()> {
         let parent = context.subject::<M>()?.or_abort(404)?;
         let change = self
@@ -181,15 +195,16 @@ impl<M: Model, N: Model> RecordSelect<M, N> {
             let relationship = ManyToMany::<M, N>::__new(self.native, &parent);
             let keys = PivotKeys(std::slice::from_ref(key));
             if linking {
+                let attachment = (keys, values.clone());
                 if self.native.condition().is_none() {
-                    return relationship.attach(keys).await;
+                    return relationship.attach(attachment).await;
                 }
                 let links = context
                     .scope_query(relationship.clone().query())?
                     .filter(N::META.key.expr().eq(key.clone()))
                     .lock_for_update();
                 let before = links.clone().get().await?.len();
-                relationship.attach(keys).await?;
+                relationship.attach(attachment).await?;
                 if links.get().await?.len() != before + 1 {
                     return Err(ActionFailed.into());
                 }

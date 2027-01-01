@@ -6,7 +6,12 @@
         "interfaces.api.path": "/api/staff",
         "interfaces.api.authentication": { "state": "fixed", "value": "user" },
         "interfaces.api.openApi": true,
-        "interfaces.agent.resourceTools": { "panel": { "state": "fixed", "value": { "projects": ["read", "list"] } } },
+        "interfaces.agent.resourceTools": {
+            "panel": {
+                "state": "fixed",
+                "value": { "projects": ["read", "list"] }
+            }
+        },
         "resources.projects.access.viewAny": { "state": "none" },
         "resources.projects.access.query": { "state": "none" },
         "resources.projects.reads.record.api.route": "GET /api/staff/projects/{key}",

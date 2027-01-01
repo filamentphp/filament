@@ -14,6 +14,8 @@ type relatedValue struct {
 	name, operation string
 	field           resourceField
 	query           func() (*db.Query, error)
+	// order picks the first of several pivot values.
+	order string
 }
 
 type relatedReads map[string]*relatedRead
@@ -43,6 +45,15 @@ func (p *relatedProjection) target[T any](ctx *Context, resource *Resource[T], n
 			return nil, err
 		}
 		p.reads = reads
+	}
+	if table := p.table; table != nil {
+		for _, column := range table.columns {
+			if settings := column.columnBase(); settings.name == name && isPivotAttribute(settings.attributeCase) {
+				key, _ := modelKey[T]()
+
+				return table.pivotValue(ctx, settings, modelTable[T](), key.Column)
+			}
+		}
 	}
 	value := &relatedValue{name: name}
 	var condition any
@@ -113,6 +124,12 @@ func (v *relatedValue) scalar() (*db.Query, error) {
 		return query.SelectRaw("count(*)"), nil
 	case "exists":
 		return query.SelectRaw("case when count(*) > 0 then 1 else 0 end"), nil
+	case "pivot":
+		if v.order != "" {
+			query = query.OrderBy(v.order)
+		}
+
+		return query.Select(v.field.Column).Limit(1), nil
 	case "":
 		// Both directions order by the same representative of a list.
 		if v.field.related.many {

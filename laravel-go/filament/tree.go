@@ -127,6 +127,11 @@ type entry struct {
 	subject     *subjectScope
 	owner       *subjectScope
 	itemIndexes map[string]int
+	// pageStateReads is the page state that resolving it read, such as a
+	// visibility callback reading page filters, which it claims when it renders.
+	pageStateReads []string
+	// Hidden refreshes follow visibility, not schema or disabled dependencies.
+	visibilityPageStateReads []string
 }
 
 func (e *entry) form() *formSettings {
@@ -781,8 +786,15 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 			if settingsOf(component).hasPollingConfiguration() {
 				return errors.New("filament: poll the display collection instead of an individual display item")
 			}
+			methods, hasMethods := component.(MethodComponent)
 			switch component.(type) {
-			case Field, formComponent, MethodComponent, ActionGroupItem:
+			case Field, formComponent, ActionGroupItem:
+				hasMethods = true
+			default:
+				// A chart exposes methods only when it has filters.
+				hasMethods = hasMethods && len(methods.Methods()) > 0
+			}
+			if hasMethods {
 				return errors.New("filament: display items cannot contain fields, forms, actions or component methods")
 			}
 			if len(surfaces) > 0 {
@@ -945,11 +957,16 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 				return fmt.Errorf("filament: field %q needs an ordinary form for uploads or collections; remove SubmitDirectly", here.key)
 			}
 			index := t.push(here)
-			if here.owner != nil && here.owner.instance != nil {
-				if association := associationOf(component); association != nil && association.ForeignKey == "" {
+			// A field that lists every option checks its limit even without a
+			// saved parent or persistence, so it never shows or submits a partial list.
+			if association := associationOf(component); mode.live && association != nil && association.ForeignKey == "" {
+				persisted := here.owner != nil && here.owner.instance != nil
+				if persisted || association.CanListOptions != nil {
 					owner := t.contextFor(mode.ctx, index, mode.state)
-					owner.subject = here.owner
-					if err := association.bindSelection(owner, here.field); err != nil {
+					if here.owner != nil {
+						owner.subject = here.owner
+					}
+					if err := association.bindSelection(owner, here.field, persisted); err != nil {
 						return err
 					}
 				}
@@ -1149,8 +1166,8 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 			children, _ := settings.schema.Value()
 			mode.fieldRestriction = cmp.Or(settings.fieldRestriction, mode.fieldRestriction)
 			childMode := mode
-			if table, ok := component.(*Table); ok && !mode.live && len(table.recordActions) > 0 {
-				if err := t.walk(NewSchema(table.recordActions...), with(innerKeys, "recordActions-*"), innerState, index, mode); err != nil {
+			if table, ok := component.(*Table); ok && !mode.live && len(table.rowActions()) > 0 {
+				if err := t.walk(NewSchema(table.rowActions()...), with(innerKeys, "recordActions-*"), innerState, index, mode); err != nil {
 					return err
 				}
 			}
@@ -1191,12 +1208,14 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 						if _, action := component.(ActionGroupItem); action {
 							callback.itemKey, callback.itemIndex = t.actionItem(parent)
 						}
-						resolved, err := settings.schema.resolve(callback, mode.state)
+						err := t.recordPageState(mode.ctx, index, false, func() (err error) {
+							children, err = settings.schema.resolve(callback, mode.state)
+
+							return err
+						})
 						if err != nil {
 							return err
 						}
-
-						children = resolved
 					}
 				} else if child, ok := component.(*slot); ok {
 					children = child.fixedActions
@@ -1466,6 +1485,10 @@ func (e *entry) settings() (hidden, disabled Prop[bool]) {
 // attributeCase returns the case a field or entry was built from, whose
 // decisions apply to it, or nil.
 func (e *entry) attributeCase() HasAttribute {
+	if e.field != nil {
+		// A pivot field's case keeps its decisions on the parent.
+		return e.field.attributeCase
+	}
 	if attributed, ok := e.component.(interface{ AttributeCase() HasAttribute }); ok {
 		return attributed.AttributeCase()
 	}
@@ -1511,7 +1534,12 @@ func (t *tree) hiddenBySetting(ctx context.Context, index int, state *FormState)
 	// read every value, without the tree, and can't come back here.
 	here := t.contextFor(ctx, index, state)
 	here.where.tree = nil
-	value, err := hidden.resolve(here, state)
+	var value bool
+	err := t.recordPageState(ctx, index, true, func() (err error) {
+		value, err = hidden.resolve(here, state)
+
+		return err
+	})
 	if err == nil && remembered {
 		t.hiddenUsing[index] = value
 	}
@@ -1649,7 +1677,11 @@ func (t *tree) own(ctx context.Context, index int, state *FormState) (ownFlags, 
 
 	if updateDenial != nil {
 		flags.disabled = true
-	} else if flags.disabled, err = disabled.resolve(around, state); err != nil {
+	} else if err = t.recordPageState(ctx, index, false, func() (err error) {
+		flags.disabled, err = disabled.resolve(around, state)
+
+		return err
+	}); err != nil {
 		return ownFlags{}, err
 	} else {
 		flags.disabledWhen = disabled.exprAt(entry.container)

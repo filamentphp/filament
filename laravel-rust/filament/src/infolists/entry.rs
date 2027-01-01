@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use super::color_entry::ColorSettings;
 use super::icon_entry::IconSettings;
 use super::key_value_entry::KeyValueSettings;
-use super::text_entry::{DateFormat, TextSettings};
+use super::text_entry::TextSettings;
 use super::{Presentation, subject_value};
 use crate::actions::Action;
 use crate::expression::Node;
@@ -21,6 +21,7 @@ use crate::schemas::{Component, ComponentProps, ComponentSchema, CustomComponent
 use crate::subject::Instance;
 use crate::subject::Scope;
 use crate::support::state::LazyLoadedStateGroup;
+use crate::support::text::DateFormat;
 #[cfg(feature = "database")]
 use crate::tree::Tree;
 use crate::{Alignment, Attribute, Attributes, Context};
@@ -964,24 +965,15 @@ impl Settings {
         if self.key_value.is_some() {
             return KeyValueSettings::normalize(state);
         }
-        if let Some(content) = self.text.as_ref().and_then(|text| text.rich_content.as_ref()) {
-            return Ok(non_empty(
-                content
-                    .renderer(state)
-                    .to_html_with_context(context)
-                    .await?,
-            )
-            .into());
-        }
-        let separator = if let Some(color) = &self.color {
-            color
-                .separator
+        if let Some(text) = &self.text {
+            state = text.split(state, context).await?;
+        } else if !is_default
+            && !blank(&state)
+            && let Some(separator) = self
+                .color
                 .as_ref()
-                .filter(|_| !is_default && !blank(&state))
-        } else {
-            self.text.as_ref().and_then(|text| text.separator.as_ref())
-        };
-        if let (Some(separator), Value::String(text)) = (separator, &state)
+                .and_then(|color| color.separator.as_ref())
+            && let Value::String(text) = &state
             && let separator = separator.resolve(context).await?
             && !separator.is_empty()
         {

@@ -2,7 +2,6 @@
 mod tests;
 
 use std::collections::HashMap;
-use std::collections::hash_map::Entry;
 use std::slice;
 
 use laravel::OrAbort;
@@ -79,7 +78,12 @@ impl Notification {
     ) -> laravel::Result<()> {
         destination
             .into()
-            .store(users.recipients(), "notification", self, false)
+            .store(
+                users.recipients(),
+                "notification",
+                self.content(&Context::current()).await?,
+                false,
+            )
             .await
     }
 
@@ -94,7 +98,12 @@ impl Notification {
     ) -> laravel::Result<()> {
         destination
             .into()
-            .store(users.recipients(), "notification", self, true)
+            .store(
+                users.recipients(),
+                "notification",
+                self.content(&Context::current()).await?,
+                true,
+            )
             .await
     }
 
@@ -109,7 +118,12 @@ impl Notification {
     ) -> laravel::Result<()> {
         destination
             .into()
-            .store(slice::from_ref(user), "popup", self.popup()?, false)
+            .store(
+                slice::from_ref(user),
+                "popup",
+                self.popup(&Context::current()).await?,
+                false,
+            )
             .await
     }
 }
@@ -233,29 +247,36 @@ impl<'a> Mailbox<'a> {
             .select(["id", "data"])
             .get()
             .await?;
-        let mut visible = HashMap::new();
-        let mut bindings = HashMap::new();
+        let mut origins: HashMap<Location, Vec<(Uuid, String, Value)>> = HashMap::new();
         for row in rows {
             let stored: StoredSource = serde_json::from_str(&row.data)?;
-            let binding = match bindings.entry(stored.location) {
-                Entry::Occupied(entry) => entry.into_mut(),
-                Entry::Vacant(entry) => {
-                    let binding = entry.key().bind(self.context).await?;
-                    entry.insert(binding)
+            origins.entry(stored.location).or_default().push((
+                row.id,
+                stored.source,
+                stored.reference,
+            ));
+        }
+        let mut visible = HashMap::new();
+        for (location, references) in origins {
+            // Each origin rebinds under its own parents, which may differ from another origin's.
+            crate::resources::with_origin_parents(async {
+                let Some(binding) = location.bind(self.context).await? else {
+                    return Ok(());
+                };
+                for (id, key, reference) in references {
+                    let Some(source) = binding.source(&key) else {
+                        continue;
+                    };
+                    let result = source
+                        .resolve_database_notification(&binding.context, &reference)
+                        .await;
+                    if let Some(notification) = accessible(result)? {
+                        visible.insert(id, notification);
+                    }
                 }
-            };
-            let Some(binding) = binding else {
-                continue;
-            };
-            let Some(source) = binding.source(&stored.source) else {
-                continue;
-            };
-            let result = source
-                .resolve_database_notification(&binding.context, &stored.reference)
-                .await;
-            if let Some(notification) = accessible(result)? {
-                visible.insert(row.id, notification);
-            }
+                Ok::<_, laravel::Error>(())
+            })
+            .await?;
         }
         Ok(visible)
     }
@@ -347,7 +368,7 @@ impl<'a> Mailbox<'a> {
         let mut items = Vec::new();
         for row in rows.iter().take(50) {
             let content = match references.get(&row.id) {
-                Some(notification) => serde_json::to_value(notification)?,
+                Some(notification) => notification.content(self.context).await?,
                 None => serde_json::from_str(&row.data)?,
             };
             items.push(json!({ "id": row.id, "read": row.read_at.is_some(), "createdAt": row.created_at, "content": content }));

@@ -61,7 +61,10 @@ const signOut = {
         postToUrl: true,
     },
 }
-const authenticated = { ...panel, actions: [signOut] }
+const authenticated = {
+    ...panel,
+    userMenu: { name: 'Ada', before: [], groups: [[signOut]] },
+}
 const loginUrl = '/admin/login'
 const email = 'ada@example.com'
 const password = 'example password'
@@ -280,6 +283,8 @@ async function start(context, initial) {
 
 async function visit(page, role, name, url, response, data) {
     const target = `https://filament.test${url}`
+    if (role === 'menuitem')
+        await page.getByRole('button', { name: 'User menu' }).click()
     await page.route(
         target,
         (route) =>
@@ -972,7 +977,7 @@ test('changing initial direct form state resets only that form on a preserved pa
         email: secondEmail,
         token: 'second-link',
     })
-    await visit(page, 'button', 'Sign out', signOut.props.url, next, {})
+    await visit(page, 'menuitem', 'Sign out', signOut.props.url, next, {})
     await expect(page.getByLabel('Email address')).toHaveValue(secondEmail)
     await expect(secret).toHaveValue('')
     await expect(page.locator('input[type=hidden][name=token]')).toHaveValue(
@@ -1338,10 +1343,16 @@ test('panel actions post once through Inertia without changing ordinary URL acti
     })
     login.props.panel = {
         ...panel,
-        actions: [
-            post('Switch', '/switch'),
-            post('Remote', 'https://other.test/'),
-        ],
+        userMenu: {
+            name: 'Ada',
+            before: [],
+            groups: [
+                [
+                    post('Switch', '/switch'),
+                    post('Remote', 'https://other.test/'),
+                ],
+            ],
+        },
     }
     registration.props.panel = login.props.panel
     registration.props.page.schema.push(post('Download', '/download'))
@@ -1353,11 +1364,13 @@ test('panel actions post once through Inertia without changing ordinary URL acti
     })
     const requests = []
     page.on('request', (request) => requests.push(request))
-    await page.getByRole('button', { name: 'Remote' }).click()
+    await page.getByRole('button', { name: 'User menu' }).click()
+    await page.getByRole('menuitem', { name: 'Remote' }).click()
     await expect(
         page.getByText('POST navigation requires a same-origin URL.'),
     ).toBeVisible()
     expect(requests).toHaveLength(0)
+    await page.getByRole('button', { name: 'Dismiss notification' }).click()
 
     const hold = Promise.withResolvers()
     await page.route('https://filament.test/switch', async (route) => {
@@ -1367,7 +1380,8 @@ test('panel actions post once through Inertia without changing ordinary URL acti
             json: registration,
         })
     })
-    const action = page.getByRole('button', { name: 'Switch' })
+    const action = page.getByRole('menuitem', { name: 'Switch' })
+    await page.getByRole('button', { name: 'User menu' }).click()
     await page.evaluate(() => {
         document.addEventListener(
             'inertia:before',
@@ -1376,12 +1390,14 @@ test('panel actions post once through Inertia without changing ordinary URL acti
         )
     })
     await action.click()
+    await page.getByRole('button', { name: 'User menu' }).click()
     await expect(action).toBeEnabled()
     expect(requests).toHaveLength(0)
     await action.evaluate((button) => {
         button.click()
         button.click()
     })
+    await page.getByRole('button', { name: 'User menu' }).click()
     await expect(action).toBeDisabled()
     await expect.poll(() => requests.length).toBe(1)
     expect(requests[0].method()).toBe('POST')
@@ -1389,8 +1405,10 @@ test('panel actions post once through Inertia without changing ordinary URL acti
     expect(requests[0].headers()['x-xsrf-token']).toBe('example=')
     expect(requests[0].postDataJSON()).toEqual({})
     hold.resolve()
-    await expect(action).toBeEnabled()
     await expect(page.getByRole('heading')).toHaveText('Sign up')
+    await page.getByRole('button', { name: 'User menu' }).click()
+    await expect(action).toBeEnabled()
+    await page.keyboard.press('Escape')
     await expect(secret).toHaveValue('')
     expect(requests).toHaveLength(1)
 
@@ -1464,13 +1482,11 @@ test('login posts a boolean `remember`, displays validation errors and never rem
         password,
         remember: true,
     })
-    await expect(
-        page.getByRole('navigation').getByRole('button', { name: 'Sign out' }),
-    ).toBeVisible()
+    await expect(page.getByRole('button', { name: 'User menu' })).toBeVisible()
     await expect(page.getByRole('main')).toBeFocused()
     await visit(
         page,
-        'button',
+        'menuitem',
         'Sign out',
         signOut.props.url,
         { ...account('login'), clearHistory: true },
@@ -1551,9 +1567,10 @@ test('registration leads to verification with separate resend and sign-out actio
         method: 'action',
     })
     await expect(page.getByText('Email sent.').first()).toBeVisible()
+    await page.getByRole('button', { name: 'Dismiss notification' }).click()
     await visit(
         page,
-        'button',
+        'menuitem',
         'Sign out',
         signOut.props.url,
         account('login'),
@@ -1573,7 +1590,7 @@ test('a verification page without the resend form still offers sign-out', async 
     await expect(page.getByRole('button')).toHaveCount(1)
     await visit(
         page,
-        'button',
+        'menuitem',
         'Sign out',
         signOut.props.url,
         account('login'),

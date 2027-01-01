@@ -7,7 +7,11 @@ import {
     surfaceContent,
     surfaceField,
 } from './fixtures/repeater.mjs'
-import { checkAccessibility, schemaPage } from './schema-page.mjs'
+import {
+    checkAccessibility,
+    refreshResponse,
+    schemaPage,
+} from './schema-page.mjs'
 
 function record(key, name, status) {
     return {
@@ -5539,4 +5543,341 @@ test('table summaries read right to left in the table and in the stacked list', 
     expect(summaryBox.x).toBeGreaterThanOrEqual(0)
     expect(summaryBox.x + summaryBox.width).toBeLessThanOrEqual(390)
     await checkAccessibility(page)
+})
+
+test('a cell link or action replaces the row target for that cell and keeps both buttons reachable', async (context) => {
+    const action = 'orders.recordActions-6f31.changeStatus'
+    const text = (state, copyable = false) => ({
+        type: 'text-column',
+        props: { state, copyable },
+    })
+    const props = {
+        ...table.props,
+        columns: [
+            { name: 'customer', label: 'Customer', sortable: false },
+            { name: 'number', label: 'Number', sortable: false },
+            { name: 'status', label: 'Status', sortable: false },
+            { name: 'notes', label: 'Notes', sortable: false },
+            { name: 'priority', label: 'Priority', sortable: false },
+        ],
+        records: [
+            {
+                key: 'o1',
+                cells: [
+                    text('Ada', true),
+                    text('1001'),
+                    text('Open', true),
+                    text('Rush'),
+                    text('High'),
+                ],
+                cellTargets: {
+                    customer: { url: true, openUrlInNewTab: true },
+                    status: {
+                        action: {
+                            type: 'button',
+                            key: action,
+                            props: {
+                                label: 'Change status',
+                                action: { method: 'action', writing: true },
+                            },
+                        },
+                    },
+                    notes: { clickDisabled: true },
+                    priority: {
+                        action: {
+                            type: 'button',
+                            key: 'orders.recordActions-6f31.escalate',
+                            hidden: true,
+                        },
+                    },
+                },
+            },
+            {
+                key: 'o2',
+                cells: [
+                    text(null),
+                    text('1002'),
+                    text('Paid'),
+                    text('None'),
+                    text('Low'),
+                ],
+                cellTargets: { customer: { url: true } },
+            },
+        ],
+        filters: [],
+        total: 2,
+        paginationPageOptions: [],
+    }
+    const calls = []
+    const page = await schemaPage(
+        context,
+        [{ ...table, key: 'orders', props }],
+        (request) => {
+            calls.push([
+                request.method,
+                request.component,
+                request.arguments?.column ?? request.table?.key,
+            ])
+            if (request.method === 'openRecord')
+                return {
+                    result: request.arguments.column ? '#customer' : '#order',
+                }
+            if (request.method === 'getRecords') return { result: props }
+            return { result: 'Changed' }
+        },
+    )
+    const row = page.getByRole('button', {
+        name: 'Open record: Ada (o1)',
+        exact: true,
+    })
+    const customer = page.getByRole('button', { name: 'Ada', exact: true })
+    const status = page.getByRole('button', { name: 'Open', exact: true })
+    await expect(customer.getByRole('button')).toHaveCount(0)
+    await expect(status.getByRole('button')).toHaveCount(0)
+    await expect(row).toBeEnabled()
+    await row.focus()
+    await page.keyboard.press('Tab')
+    await expect(customer).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(status).toBeFocused()
+
+    await page.context().route('http://filament.test/', (route) =>
+        route.fulfill({
+            contentType: 'text/html',
+            body: '<!doctype html><title>Customer</title>',
+        }),
+    )
+    const [tab] = await Promise.all([
+        page.waitForEvent('popup'),
+        customer.click(),
+    ])
+    await expect.poll(() => tab.url()).toMatch(/#customer$/)
+    expect(await tab.evaluate(() => window.opener)).toBeNull()
+    await expect(page).not.toHaveURL(/#/)
+
+    await status.click()
+    await expect.poll(() => calls.length).toBe(3)
+    await page.getByText('Rush').click()
+    // A cell whose action is hidden for the record is plain text under the row's button.
+    const plain = await page.getByText('High').boundingBox()
+    await page.mouse.click(
+        plain.x + plain.width / 2,
+        plain.y + plain.height / 2,
+    )
+    await expect(page).toHaveURL(/#order$/)
+    expect(calls).toEqual([
+        ['openRecord', 'orders', 'customer'],
+        ['action', action, 'o1'],
+        ['getRecords', 'orders', undefined],
+        ['openRecord', 'orders', undefined],
+    ])
+    await checkAccessibility(page)
+})
+
+test('a text column copies, describes and expands its values without opening the row, while its text and tooltips still open the row', async (context) => {
+    const calls = []
+    const invoices = {
+        ...table,
+        props: {
+            ...table.props,
+            columns: [
+                { name: 'number', label: 'Invoice', sortable: false },
+                { name: 'due_at', label: 'Due', sortable: false },
+                { name: 'items', label: 'Items', sortable: false },
+                { name: 'notes', label: 'Notes', sortable: false },
+            ],
+            records: [
+                {
+                    key: '42',
+                    cells: [
+                        {
+                            type: 'text-column',
+                            props: {
+                                state: 'INV-42',
+                                copyable: true,
+                                copyMessage: 'Number copied',
+                                descriptionAbove: 'Customer',
+                                descriptionBelow: 'Northwind Traders',
+                            },
+                        },
+                        {
+                            type: 'text-column',
+                            props: {
+                                state: 'in 3 days',
+                                tooltip: 'Jan 3, 2027',
+                            },
+                        },
+                        {
+                            type: 'text-column',
+                            props: {
+                                state: null,
+                                items: [
+                                    { state: 'Design' },
+                                    { state: 'Hosting' },
+                                    { state: 'Support' },
+                                ],
+                                bulleted: true,
+                                limitList: 1,
+                            },
+                        },
+                        {
+                            type: 'text-column',
+                            props: { state: null, placeholder: 'No notes' },
+                        },
+                    ],
+                },
+            ],
+            total: 1,
+        },
+    }
+    const page = await schemaPage(
+        context,
+        [invoices],
+        (request) => {
+            calls.push(request.method)
+            if (request.method === 'openRecord') return { result: '#invoice' }
+            return { result: invoices.props }
+        },
+        // The page isn't a secure context, so a stand-in clipboard records the copied text.
+        (page) =>
+            page.addInitScript(() => {
+                Object.defineProperty(window, 'isSecureContext', {
+                    value: true,
+                })
+                Object.defineProperty(navigator, 'clipboard', {
+                    value: {
+                        writeText: async (text) => {
+                            window.copiedText = text
+                        },
+                    },
+                })
+            }),
+    )
+    const row = page.getByRole('row', { name: /INV-42/ })
+    await expect(row.getByText('Customer')).toBeVisible()
+    await expect(row.getByText('Northwind Traders')).toBeVisible()
+    const above = await row.getByText('Customer').boundingBox()
+    const value = await row
+        .getByText('INV-42', { exact: true })
+        .first()
+        .boundingBox()
+    expect(above.y).toBeLessThan(value.y)
+    await expect(row.getByText('No notes')).toBeVisible()
+    await expect(row.getByText('Hosting')).toBeHidden()
+
+    await row.getByRole('button', { name: 'Copy INV-42' }).click()
+    await expect(row.getByRole('status')).toHaveText('Number copied')
+    expect(await page.evaluate(() => window.copiedText)).toBe('INV-42')
+    await row.getByRole('button', { name: 'Show 2 more' }).click()
+    await expect(row.getByText('Hosting')).toBeVisible()
+    await row.getByText('in 3 days').hover()
+    await expect(page.getByRole('tooltip')).toHaveText('Jan 3, 2027')
+    expect(calls).not.toContain('openRecord')
+    await checkAccessibility(page)
+
+    // The row's link covers plain text, so a click there opens the row.
+    const description = await row.getByText('Northwind Traders').boundingBox()
+    await page.mouse.click(
+        description.x + description.width / 2,
+        description.y + description.height / 2,
+    )
+    await expect.poll(() => calls).toContain('openRecord')
+    await expect(
+        page.getByRole('button', { name: 'Open record: INV-42 (42)' }),
+    ).toHaveCount(1)
+
+    // A value with a tooltip sits above the row's link and opens the row itself.
+    calls.length = 0
+    await row.getByText('in 3 days').click()
+    await expect.poll(() => calls).toContain('openRecord')
+})
+
+test('a stat follows the applied query of the page table and its refresh keeps the sort and filter drafts', async (context) => {
+    const stat = (value) => ({
+        type: 'stat',
+        key: 'projects::stat',
+        props: {
+            label: 'Projects',
+            value,
+            prefix: null,
+            suffix: null,
+            placeholder: null,
+            description: null,
+            descriptionIcon: null,
+            descriptionIconPosition: 'after',
+            descriptionColor: null,
+            chart: null,
+            chartColor: null,
+            url: null,
+            openUrlInNewTab: false,
+        },
+        pageState: ['pageTables.projects'],
+    })
+    const props = { ...table.props, searchable: true }
+    const refreshes = []
+    const reads = []
+    const page = await schemaPage(
+        context,
+        [stat('All'), { ...table, props }],
+        (request) => {
+            if (request.method === 'filament:refresh') {
+                const { filters, search } = request.pageTables.projects
+                refreshes.push(request.pageTables)
+                return refreshResponse(request, () =>
+                    stat(
+                        search
+                            ? `Search ${search}`
+                            : `Status ${filters.status ?? 'any'}`,
+                    ),
+                )
+            }
+            const { page, sort, direction, search, filters } = request.arguments
+            reads.push(request.arguments)
+            return {
+                result: {
+                    ...props,
+                    page,
+                    sort,
+                    direction,
+                    search,
+                    appliedFilters: filters,
+                },
+            }
+        },
+    )
+    const value = page.locator('.fi-wi-stats-overview-stat-value')
+    const filters = page.getByRole('button', { name: /^Filters\b/ })
+    const name = page.getByRole('textbox', { name: 'Project name' })
+    await expect(value).toHaveText('All')
+
+    await page.getByRole('button', { name: 'Name', exact: true }).click()
+    await expect.poll(() => reads.length).toBe(1)
+    await page.getByRole('button', { name: 'Next' }).click()
+    await expect.poll(() => reads.length).toBe(2)
+    await filters.click()
+    await name.fill('Unfinished')
+    await page.keyboard.press('Escape')
+    expect(refreshes).toEqual([])
+
+    const search = page.getByRole('searchbox')
+    await search.fill('Oak')
+    await search.press('Enter')
+    await expect(value).toHaveText('Search Oak')
+    expect(refreshes).toEqual([{ projects: { filters: {}, search: 'Oak' } }])
+    expect(reads.at(-1)).toMatchObject({ search: 'Oak', sort: 'name' })
+    await filters.click()
+    await expect(name).toHaveValue('Unfinished')
+    await page.keyboard.press('Escape')
+
+    await search.fill('')
+    await search.press('Enter')
+    await expect(value).toHaveText('Status any')
+    await filters.click()
+    await page.getByRole('combobox', { name: 'Status' }).selectOption('closed')
+    await page.getByRole('button', { name: 'Apply' }).click()
+    await expect(value).toHaveText('Status closed')
+    expect(refreshes.at(-1)).toEqual({
+        projects: { filters: { status: 'closed', name: 'Unfinished' } },
+    })
+    expect(refreshes).toHaveLength(3)
 })

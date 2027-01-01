@@ -94,6 +94,7 @@ impl SourceResource {
                 read.mode,
                 read.grouped,
                 self.version.is_some(),
+                &Map::new(),
             );
             paths.insert(path,json!({"get":{"operationId":format!("{panel}.{}.{operation}",self.slug),"parameters":read.parameters,"responses":responses}}));
         }
@@ -120,7 +121,7 @@ impl SourceResource {
                 if let Some(name) = name {
                     query = query.list(name);
                 }
-                let selected = query.source_selection(None, None).await?;
+                let selected = query.source_description(None, None).await?;
                 (selected.fields, Some((selected.list, selected.mode)))
             }
         };
@@ -201,10 +202,6 @@ async fn source_schema(
 }
 
 impl ApiResource for SourceResource {
-    fn write_path(&self, _: &crate::actions::Action) -> String {
-        format!("/{}", self.slug)
-    }
-
     fn validate_source(&self) {
         assert!(
             self.query.has_default_list()

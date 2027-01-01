@@ -236,20 +236,9 @@ Run a queue worker if you use an asynchronous queue. Use `emailChangeVerificatio
 
 Listen for `Filament\Auth\Events\EmailChangeVerified` after the change commits. Use `$event->getUser()` for the updated user and `$event->getPreviousEmail()` for the old address.
 
-### Customizing the profile action
+### Customizing the profile link
 
-Protected panel pages display the profile link alongside the sign-out action when `login()` is enabled. Use `profileAction()` to customize the link, keeping it a URL action without a modal:
-
-```php
-use Filament\Actions\Action;
-use Filament\Panel;
-
-Panel::make('app')
-    ->canAccessPanel(true)
-    ->profile()
-    ->profileAction(static fn (Action $action): Action => $action->label('My account'))
-    ->register();
-```
+Protected panel pages show a link to the profile in the [user menu](user-menu). See [customizing the profile link](user-menu#customizing-the-profile-link) to change it.
 
 ## Disabling password reveal buttons
 
@@ -267,22 +256,9 @@ Panel::make('projects')
 
 <DynamicSetting language="php" methods="revealablePasswords()" expressions="none" />
 
-## Customizing the logout action
+## Customizing the logout link
 
-Use `logoutAction()` to customize the sign-out button on protected pages and the email verification prompt:
-
-```php
-use Filament\Actions\Action;
-use Filament\Panel;
-
-Panel::make('projects')
-    ->login()
-    ->canAccessPanel(true)
-    ->logoutAction(static fn (Action $action): Action => $action->label('Leave projects'))
-    ->register();
-```
-
-Keep the logout action as a URL action without a modal. To sign out through the panel, keep its default URL and POST method.
+The [user menu](user-menu) holds the sign-out action on protected pages and the email verification prompt. See [customizing the logout link](user-menu#customizing-the-logout-link) to change it.
 
 ## Customizing the authentication pages
 

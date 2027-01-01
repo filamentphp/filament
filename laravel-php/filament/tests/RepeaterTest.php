@@ -1223,7 +1223,7 @@ it('gives components inside items access to their nearest parent repeater and it
     ]);
 });
 
-it('renders `extraItemActions()` on each item and runs them with that item\'s state', function (): void {
+it("renders `extraItemActions()` on each item and runs them with that item's state", function (): void {
     Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('form')->fillUsing(static fn (): array => ['members' => ['ada' => ['name' => 'Ada'], 'grace' => ['name' => 'Grace']]])->schema([
             Repeater::make('members')
@@ -1246,7 +1246,7 @@ it('renders `extraItemActions()` on each item and runs them with that item\'s st
     ])->assertOk()->assertJsonPath('state', fn (array $patch): bool => ($patch['members.grace.name'] ?? null) === 'GRACE' && ! array_key_exists('members.ada.name', $patch));
 });
 
-it('validates only the action\'s item for `getParentRepeaterItemState()` and skips validation for its snapshot', function (): void {
+it("validates only the action's item for `getParentRepeaterItemState()` and skips validation for its snapshot", function (): void {
     $captured = [];
     Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('form')->fillUsing(static fn (): array => ['members' => ['ada' => ['name' => 'Ada', 'email' => ''], 'grace' => ['name' => 'Grace', 'email' => 'grace@example.com']]])->schema([

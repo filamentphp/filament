@@ -633,8 +633,16 @@ func TestImportActionRechecksTheRegisteredScopePermissionsAndSharedControlInTheW
 		shared     bool
 		ids        []int64
 	}{
-		{"north", "north", false, []int64{11, 13}}, {"south", "south", false, []int64{12}}, {"shared", "north", true, []int64{11, 12, 13}},
-		{"attribute", "north", false, nil}, {"pointer", "north", false, nil}, {"edit", "south", false, nil}, {"view", "north", false, nil}, {"action", "north", false, nil}, {"tenant", "north", false, nil}, {"page", "north", false, nil},
+		{"north", "north", false, []int64{11, 13}},
+		{"south", "south", false, []int64{12}},
+		{"shared", "north", true, []int64{11, 12, 13}},
+		{"attribute", "north", false, nil},
+		{"pointer", "north", false, nil},
+		{"edit", "south", false, nil},
+		{"view", "north", false, nil},
+		{"action", "north", false, nil},
+		{"tenant", "north", false, nil},
+		{"page", "north", false, nil},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			denied := ""
@@ -706,9 +714,17 @@ func TestImportColumnCastsScientificNumbersAndExactIntegerKeys(t *testing.T) {
 		integer bool
 		want    any
 	}{
-		{"1.23457E+12", false, 1234570000000.0}, {"2.5e-3", false, 0.0025}, {"9007199254740993.0", true, int64(9007199254740993)}, {"-0.5", true, int64(-1)},
-		{"£1,250.50", false, 1250.5}, {"12.3.4", false, nil}, {"1e+", false, nil}, {"1,23", true, nil},
-		{"1e999", false, nil}, {"1e3", true, nil}, {"9223372036854775808", true, nil},
+		{"1.23457E+12", false, 1234570000000.0},
+		{"2.5e-3", false, 0.0025},
+		{"9007199254740993.0", true, int64(9007199254740993)},
+		{"-0.5", true, int64(-1)},
+		{"£1,250.50", false, 1250.5},
+		{"12.3.4", false, nil},
+		{"1e+", false, nil},
+		{"1,23", true, nil},
+		{"1e999", false, nil},
+		{"1e3", true, nil},
+		{"9223372036854775808", true, nil},
 	} {
 		column := imports.NewImportColumn("value").Numeric(true)
 		if test.integer {

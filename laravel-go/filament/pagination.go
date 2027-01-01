@@ -239,6 +239,7 @@ func (s *resolvedList) cursorRanges[T any](ctx context.Context, query *model.Bui
 			ranges = slices.Insert(ranges, 0, same)
 		}
 	}
+
 	return ranges, nil
 }
 
@@ -352,6 +353,7 @@ func uncountedModels[T any](ctx context.Context, query *model.Builder[T], key db
 	if err != nil {
 		return nil, err
 	}
+
 	return selection.finishPage(ctx, rows, positions)
 }
 

@@ -61,6 +61,12 @@
                 },
                 "color": {
                     "$ref": "#/definitions/Color"
+                },
+                "actions": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/NotificationAction"
+                    }
                 }
             },
             "required": [
@@ -97,6 +103,191 @@
             "description": "A semantic, Tailwind or custom stylesheet color name.",
             "pattern": "^[a-z][a-z0-9-]*$"
         },
+        "NotificationAction": {
+            "type": "object",
+            "properties": {
+                "label": {
+                    "type": "string"
+                },
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes"
+                },
+                "trigger": {
+                    "$ref": "#/definitions/TriggerKind"
+                },
+                "icon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "color": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/Color"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "disabled": {
+                    "type": "boolean"
+                },
+                "size": {
+                    "type": "string",
+                    "enum": [
+                        "xs",
+                        "sm",
+                        "md",
+                        "lg",
+                        "xl"
+                    ]
+                },
+                "outlined": {
+                    "type": "boolean"
+                },
+                "hiddenLabel": {
+                    "type": "boolean"
+                },
+                "iconPosition": {
+                    "type": "string",
+                    "enum": [
+                        "before",
+                        "after"
+                    ]
+                },
+                "iconSize": {
+                    "type": "string",
+                    "enum": [
+                        "sm",
+                        "md",
+                        "lg"
+                    ]
+                },
+                "labeledFrom": {
+                    "type": "string",
+                    "enum": [
+                        "sm",
+                        "md",
+                        "lg",
+                        "xl",
+                        "2xl"
+                    ]
+                },
+                "tooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "badge": {
+                    "type": [
+                        "string",
+                        "number",
+                        "null"
+                    ]
+                },
+                "badgeColor": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/Color"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "name": {
+                    "type": "string"
+                },
+                "url": {
+                    "type": "string"
+                },
+                "openUrlInNewTab": {
+                    "type": "boolean"
+                },
+                "postToUrl": {
+                    "type": "boolean"
+                },
+                "page": {
+                    "type": "object",
+                    "properties": {
+                        "url": {
+                            "type": "string"
+                        },
+                        "action": {
+                            "type": "string"
+                        }
+                    },
+                    "required": [
+                        "url",
+                        "action"
+                    ],
+                    "additionalProperties": false,
+                    "description": "Runs the action with this local or full key on the page at `url`, on the same origin."
+                },
+                "dispatch": {
+                    "type": "object",
+                    "properties": {
+                        "event": {
+                            "type": "string"
+                        },
+                        "data": {
+                            "type": "object",
+                            "additionalProperties": {}
+                        }
+                    },
+                    "required": [
+                        "event"
+                    ],
+                    "additionalProperties": false,
+                    "description": "Dispatched on `window` as a `CustomEvent` with `data` as its `detail`."
+                },
+                "close": {
+                    "type": "boolean",
+                    "description": "Closes a popup, or removes a stored notification, after the button succeeds."
+                },
+                "markAsRead": {
+                    "type": "boolean"
+                },
+                "markAsUnread": {
+                    "type": "boolean"
+                }
+            },
+            "required": [
+                "label",
+                "name"
+            ],
+            "additionalProperties": false,
+            "description": "A button below a notification's content. It opens a URL, dispatches a browser event or runs an action on a page. Neither carries code, and the destination or the page checks access when the button is used."
+        },
+        "ExtraAttributes": {
+            "type": "object",
+            "additionalProperties": {
+                "anyOf": [
+                    {
+                        "type": "string"
+                    },
+                    {
+                        "type": "boolean",
+                        "const": true
+                    }
+                ]
+            },
+            "description": "HTML attributes by name, sent only when there are some. `true` adds an attribute without a value. A component's own attributes win, except `class`, which joins them, and event handler attributes are ignored."
+        },
+        "TriggerKind": {
+            "type": "string",
+            "enum": [
+                "button",
+                "link",
+                "iconButton",
+                "badge",
+                "dropdownItem"
+            ],
+            "description": "How an action or an action group is drawn. Inside a group's dropdown, actions are always dropdown items."
+        },
         "Notification": {
             "type": "object",
             "properties": {
@@ -123,6 +314,12 @@
                 },
                 "color": {
                     "$ref": "#/definitions/Color"
+                },
+                "actions": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/NotificationAction"
+                    }
                 },
                 "id": {
                     "type": "string"
@@ -1000,12 +1197,9 @@
                 "agent": {
                     "$ref": "#/definitions/AgentProps"
                 },
-                "actions": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/SchemaComponent"
-                    },
-                    "description": "Actions in the top bar or below a simple page."
+                "userMenu": {
+                    "$ref": "#/definitions/UserMenuProps",
+                    "description": "Absent for guests or when the panel hides the menu."
                 },
                 "tenantMenu": {
                     "$ref": "#/definitions/TenantMenuProps",
@@ -1057,6 +1251,60 @@
             ],
             "additionalProperties": false
         },
+        "UserMenuProps": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string",
+                    "description": "Plain-text name, shown with the avatar or its initials."
+                },
+                "avatarUrl": {
+                    "type": "string"
+                },
+                "position": {
+                    "type": "string",
+                    "const": "sidebar",
+                    "description": "At the foot of the sidebar when it's shown, instead of the topbar."
+                },
+                "before": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/SchemaComponent"
+                    },
+                    "description": "Actions with a negative sort, such as the profile link, shown before the theme switcher."
+                },
+                "themeSwitcher": {
+                    "type": "object",
+                    "properties": {
+                        "defaultThemeMode": {
+                            "$ref": "#/definitions/ThemeMode"
+                        }
+                    },
+                    "required": [
+                        "defaultThemeMode"
+                    ],
+                    "additionalProperties": false,
+                    "description": "Present when people may choose the panel's appearance, starting from its default."
+                },
+                "groups": {
+                    "type": "array",
+                    "items": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/definitions/SchemaComponent"
+                        }
+                    },
+                    "description": "The other action groups, divided from each other."
+                }
+            },
+            "required": [
+                "name",
+                "before",
+                "groups"
+            ],
+            "additionalProperties": false,
+            "description": "The signed-in user's name, avatar and URL actions."
+        },
         "SchemaComponent": {
             "anyOf": [
                 {
@@ -1096,6 +1344,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -1176,6 +1431,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -1254,6 +1516,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -1334,6 +1603,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -1412,6 +1688,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -1492,6 +1775,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -1570,6 +1860,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -1650,6 +1947,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -1728,6 +2032,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -1808,6 +2119,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -1886,6 +2204,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -1966,6 +2291,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -2044,6 +2376,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -2124,6 +2463,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -2202,6 +2548,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -2282,6 +2635,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -2360,6 +2720,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -2440,6 +2807,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -2518,6 +2892,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -2598,6 +2979,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -2677,6 +3065,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -2755,6 +3150,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -2846,6 +3248,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -2925,6 +3334,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -3003,6 +3419,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -3089,6 +3512,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -3167,6 +3597,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -3247,6 +3684,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -3325,6 +3769,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -3419,6 +3870,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -3497,6 +3955,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -3577,6 +4042,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -3655,6 +4127,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -3735,6 +4214,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -3813,6 +4299,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -3896,6 +4389,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -3974,6 +4474,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -4054,6 +4561,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -4132,6 +4646,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -4215,6 +4736,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -4296,6 +4824,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -4379,6 +4914,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -4460,6 +5002,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -4543,6 +5092,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -4624,6 +5180,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -4707,6 +5270,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -4785,6 +5355,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -4868,6 +5445,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -4949,6 +5533,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -5032,6 +5623,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -5113,6 +5711,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -5196,6 +5801,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -5274,6 +5886,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -5354,6 +5973,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -5432,6 +6058,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -5512,6 +6145,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -5590,6 +6230,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -5670,6 +6317,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -5748,6 +6402,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -5828,6 +6489,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -5906,6 +6574,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -5986,6 +6661,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -6064,6 +6746,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -6144,6 +6833,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -6157,6 +6853,178 @@
                         },
                         "props": {
                             "$ref": "#/definitions/RadioFieldProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "const": "checkbox-list"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "realtime": {
+                            "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
+                        },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
+                        "props": {
+                            "$ref": "#/definitions/CheckboxListFieldProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "const": "toggle-buttons"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "realtime": {
+                            "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
+                        },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
+                        "props": {
+                            "$ref": "#/definitions/ToggleButtonsFieldProps"
                         },
                         "expressions": {
                             "type": "object",
@@ -6222,6 +7090,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -6302,6 +7177,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -6380,6 +7262,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -6460,6 +7349,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -6538,6 +7434,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -6618,6 +7521,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -6696,6 +7606,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -6776,6 +7693,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -6854,6 +7778,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -6934,6 +7865,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -7012,6 +7950,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -7422,21 +8367,6 @@
                 "screen"
             ],
             "description": "A maximum width on Tailwind's scale."
-        },
-        "ExtraAttributes": {
-            "type": "object",
-            "additionalProperties": {
-                "anyOf": [
-                    {
-                        "type": "string"
-                    },
-                    {
-                        "type": "boolean",
-                        "const": true
-                    }
-                ]
-            },
-            "description": "HTML attributes by name, sent only when there are some. `true` adds an attribute without a value. A component's own attributes win, except `class`, which joins them, and event handler attributes are ignored."
         },
         "ModalSurfaceDefinition": {
             "type": "object",
@@ -8515,12 +9445,227 @@
                 },
                 "extraAttributes": {
                     "$ref": "#/definitions/ExtraAttributes"
+                },
+                "filter": {
+                    "type": "object",
+                    "properties": {
+                        "options": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "value": {
+                                        "type": "string"
+                                    },
+                                    "label": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "value",
+                                    "label"
+                                ],
+                                "additionalProperties": false
+                            }
+                        },
+                        "value": {
+                            "type": [
+                                "string",
+                                "null"
+                            ]
+                        }
+                    },
+                    "required": [
+                        "options",
+                        "value"
+                    ],
+                    "additionalProperties": false,
+                    "description": "One choice list that filters the data, applied as the user chooses. The browser sends the chosen value and the applied `filtersForm` values with every method request as `chartFilters`, by the chart's key, and validates them through the chart's `applyFilters` method."
+                },
+                "filtersForm": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "triggerAction": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                                "modal": {
+                                    "$ref": "#/definitions/PreparedProps%3CModalProps%3E"
+                                },
+                                "props": {
+                                    "$ref": "#/definitions/ActionTriggerProps"
+                                },
+                                "expressions": {
+                                    "type": "object",
+                                    "additionalProperties": {
+                                        "$ref": "#/definitions/Expression"
+                                    }
+                                }
+                            },
+                            "required": [
+                                "props"
+                            ]
+                        },
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/SchemaComponent"
+                            }
+                        },
+                        "applied": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/FormValue"
+                            },
+                            "description": "The applied values, as the browser sends them."
+                        },
+                        "drafts": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/FormValue"
+                            },
+                            "description": "Defaults that don't pass validation, shown in the form but not applied."
+                        },
+                        "deferred": {
+                            "type": "boolean",
+                            "description": "Apply changes when the user chooses Apply, not as they edit."
+                        },
+                        "columns": {
+                            "$ref": "#/definitions/Responsive%3CColumnCount%3E"
+                        }
+                    },
+                    "required": [
+                        "applied",
+                        "schema"
+                    ],
+                    "description": "Custom filter fields, in a dropdown beside the heading."
                 }
             },
             "required": [
                 "heading",
                 "description",
                 "collapsible"
+            ],
+            "additionalProperties": false
+        },
+        "PreparedProps<ModalProps>": {
+            "type": "object",
+            "properties": {
+                "props": {
+                    "$ref": "#/definitions/ModalProps"
+                },
+                "expressions": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/Expression"
+                    }
+                }
+            },
+            "required": [
+                "props"
+            ],
+            "additionalProperties": false,
+            "description": "Prepared props, with expressions evaluated against the enclosing form."
+        },
+        "ActionTriggerProps": {
+            "type": "object",
+            "properties": {
+                "label": {
+                    "type": "string"
+                },
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes"
+                },
+                "trigger": {
+                    "$ref": "#/definitions/TriggerKind"
+                },
+                "icon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "color": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/Color"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "disabled": {
+                    "type": "boolean"
+                },
+                "size": {
+                    "type": "string",
+                    "enum": [
+                        "xs",
+                        "sm",
+                        "md",
+                        "lg",
+                        "xl"
+                    ]
+                },
+                "outlined": {
+                    "type": "boolean"
+                },
+                "hiddenLabel": {
+                    "type": "boolean"
+                },
+                "iconPosition": {
+                    "type": "string",
+                    "enum": [
+                        "before",
+                        "after"
+                    ]
+                },
+                "iconSize": {
+                    "type": "string",
+                    "enum": [
+                        "sm",
+                        "md",
+                        "lg"
+                    ]
+                },
+                "labeledFrom": {
+                    "type": "string",
+                    "enum": [
+                        "sm",
+                        "md",
+                        "lg",
+                        "xl",
+                        "2xl"
+                    ]
+                },
+                "tooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "badge": {
+                    "type": [
+                        "string",
+                        "number",
+                        "null"
+                    ]
+                },
+                "badgeColor": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/Color"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                }
+            },
+            "required": [
+                "label"
             ],
             "additionalProperties": false
         },
@@ -9641,7 +10786,7 @@
                 "hiddenTrigger": {
                     "type": "boolean",
                     "const": true,
-                    "description": "Register the dialog without rendering a control."
+                    "description": "Register the action without rendering a control, for a dialog opened from a URL or a notification button."
                 },
                 "arguments": {
                     "type": "object",
@@ -9788,7 +10933,9 @@
                                         "collapse",
                                         "expand",
                                         "collapseAll",
-                                        "expandAll"
+                                        "expandAll",
+                                        "selectAll",
+                                        "deselectAll"
                                     ],
                                     "description": "Only present while the configured control retains its default operation."
                                 }
@@ -9872,17 +11019,6 @@
                 "label"
             ],
             "description": "A schema button, styled independently of whether it navigates or runs a method."
-        },
-        "TriggerKind": {
-            "type": "string",
-            "enum": [
-                "button",
-                "link",
-                "iconButton",
-                "badge",
-                "dropdownItem"
-            ],
-            "description": "How an action or an action group is drawn. Inside a group's dropdown, actions are always dropdown items."
         },
         "ActionGroupProps": {
             "type": "object",
@@ -11314,6 +12450,13 @@
                                     "recordAction": {
                                         "type": "string",
                                         "description": "The absolute key of the action activated by the row."
+                                    },
+                                    "cellTargets": {
+                                        "type": "object",
+                                        "additionalProperties": {
+                                            "$ref": "#/definitions/TableCellTarget"
+                                        },
+                                        "description": "What clicking a shown cell does instead of the row's URL or action, by column name."
                                     }
                                 },
                                 "required": [
@@ -11953,6 +13096,13 @@
                                     "recordAction": {
                                         "type": "string",
                                         "description": "The absolute key of the action activated by the row."
+                                    },
+                                    "cellTargets": {
+                                        "type": "object",
+                                        "additionalProperties": {
+                                            "$ref": "#/definitions/TableCellTarget"
+                                        },
+                                        "description": "What clicking a shown cell does instead of the row's URL or action, by column name."
                                     }
                                 },
                                 "required": [
@@ -12592,6 +13742,13 @@
                                     "recordAction": {
                                         "type": "string",
                                         "description": "The absolute key of the action activated by the row."
+                                    },
+                                    "cellTargets": {
+                                        "type": "object",
+                                        "additionalProperties": {
+                                            "$ref": "#/definitions/TableCellTarget"
+                                        },
+                                        "description": "What clicking a shown cell does instead of the row's URL or action, by column name."
                                     }
                                 },
                                 "required": [
@@ -13328,6 +14485,53 @@
             },
             "additionalProperties": false
         },
+        "TableCellTarget": {
+            "anyOf": [
+                {
+                    "type": "object",
+                    "properties": {
+                        "url": {
+                            "type": "boolean",
+                            "const": true
+                        },
+                        "openUrlInNewTab": {
+                            "type": "boolean",
+                            "const": true
+                        }
+                    },
+                    "required": [
+                        "url"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "action": {
+                            "$ref": "#/definitions/SchemaComponent"
+                        }
+                    },
+                    "required": [
+                        "action"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "clickDisabled": {
+                            "type": "boolean",
+                            "const": true
+                        }
+                    },
+                    "required": [
+                        "clickDisabled"
+                    ],
+                    "additionalProperties": false
+                }
+            ],
+            "description": "A cell's own click target. `url` resolves through `openRecord` with the column's name, and `action` renders in the row's action tree. `clickDisabled` cells trigger nothing, not even the row."
+        },
         "SelectOption": {
             "type": "object",
             "properties": {
@@ -13349,127 +14553,7 @@
                 "label"
             ],
             "additionalProperties": false,
-            "description": "One option of a select or radio group."
-        },
-        "PreparedProps<ModalProps>": {
-            "type": "object",
-            "properties": {
-                "props": {
-                    "$ref": "#/definitions/ModalProps"
-                },
-                "expressions": {
-                    "type": "object",
-                    "additionalProperties": {
-                        "$ref": "#/definitions/Expression"
-                    }
-                }
-            },
-            "required": [
-                "props"
-            ],
-            "additionalProperties": false,
-            "description": "Prepared props, with expressions evaluated against the enclosing form."
-        },
-        "ActionTriggerProps": {
-            "type": "object",
-            "properties": {
-                "label": {
-                    "type": "string"
-                },
-                "extraAttributes": {
-                    "$ref": "#/definitions/ExtraAttributes"
-                },
-                "trigger": {
-                    "$ref": "#/definitions/TriggerKind"
-                },
-                "icon": {
-                    "type": [
-                        "string",
-                        "null"
-                    ]
-                },
-                "color": {
-                    "anyOf": [
-                        {
-                            "$ref": "#/definitions/Color"
-                        },
-                        {
-                            "type": "null"
-                        }
-                    ]
-                },
-                "disabled": {
-                    "type": "boolean"
-                },
-                "size": {
-                    "type": "string",
-                    "enum": [
-                        "xs",
-                        "sm",
-                        "md",
-                        "lg",
-                        "xl"
-                    ]
-                },
-                "outlined": {
-                    "type": "boolean"
-                },
-                "hiddenLabel": {
-                    "type": "boolean"
-                },
-                "iconPosition": {
-                    "type": "string",
-                    "enum": [
-                        "before",
-                        "after"
-                    ]
-                },
-                "iconSize": {
-                    "type": "string",
-                    "enum": [
-                        "sm",
-                        "md",
-                        "lg"
-                    ]
-                },
-                "labeledFrom": {
-                    "type": "string",
-                    "enum": [
-                        "sm",
-                        "md",
-                        "lg",
-                        "xl",
-                        "2xl"
-                    ]
-                },
-                "tooltip": {
-                    "type": [
-                        "string",
-                        "null"
-                    ]
-                },
-                "badge": {
-                    "type": [
-                        "string",
-                        "number",
-                        "null"
-                    ]
-                },
-                "badgeColor": {
-                    "anyOf": [
-                        {
-                            "$ref": "#/definitions/Color"
-                        },
-                        {
-                            "type": "null"
-                        }
-                    ]
-                }
-            },
-            "required": [
-                "label"
-            ],
-            "additionalProperties": false
+            "description": "One option of a select, radio group, checkbox list or toggle buttons."
         },
         "TableSummary": {
             "type": "object",
@@ -13599,17 +14683,49 @@
             "type": "object",
             "properties": {
                 "state": {
-                    "type": [
-                        "string",
-                        "number",
-                        "boolean",
-                        "null"
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/TextContent"
+                        },
+                        {
+                            "type": "number"
+                        },
+                        {
+                            "type": "boolean"
+                        },
+                        {
+                            "type": "null"
+                        }
                     ]
                 },
-                "color": {
+                "prefix": {
                     "type": "string"
                 },
+                "suffix": {
+                    "type": "string"
+                },
+                "numberLocale": {
+                    "type": "string",
+                    "description": "Localize already rounded, ungrouped decimal text in the browser."
+                },
+                "currency": {
+                    "type": "string",
+                    "description": "ISO 4217 code for a localized monetary amount."
+                },
+                "copyableState": {
+                    "type": "string",
+                    "description": "Copied instead of the displayed plain text and affixes."
+                },
+                "color": {
+                    "$ref": "#/definitions/Color"
+                },
                 "icon": {
+                    "type": "string"
+                },
+                "iconColor": {
+                    "$ref": "#/definitions/Color"
+                },
+                "tooltip": {
                     "type": "string"
                 },
                 "items": {
@@ -13618,37 +14734,145 @@
                         "$ref": "#/definitions/TextColumnItem"
                     }
                 },
+                "placeholder": {
+                    "type": "string",
+                    "description": "Shown while the cell has no value."
+                },
+                "iconPosition": {
+                    "type": "string",
+                    "enum": [
+                        "before",
+                        "after"
+                    ],
+                    "description": "Defaults to `before`."
+                },
                 "badge": {
                     "type": "boolean"
+                },
+                "size": {
+                    "$ref": "#/definitions/TextSize"
+                },
+                "weight": {
+                    "$ref": "#/definitions/FontWeight"
+                },
+                "fontFamily": {
+                    "type": "string",
+                    "enum": [
+                        "sans",
+                        "serif",
+                        "mono"
+                    ]
+                },
+                "lineClamp": {
+                    "type": "number",
+                    "minimum": 1
+                },
+                "wrap": {
+                    "type": "boolean",
+                    "description": "Defaults to `false`."
+                },
+                "html": {
+                    "type": "boolean",
+                    "description": "Sanitizes the text and renders it as HTML."
+                },
+                "markdown": {
+                    "type": "boolean",
+                    "description": "Converts the text from Markdown before sanitizing it. Comes with `html`."
+                },
+                "copyable": {
+                    "type": "boolean"
+                },
+                "copyMessage": {
+                    "type": "string",
+                    "description": "Sent while copying is on."
+                },
+                "listWithLineBreaks": {
+                    "type": "boolean",
+                    "description": "Puts each item on its own line even when bullets are off."
+                },
+                "bulleted": {
+                    "type": "boolean"
+                },
+                "limitList": {
+                    "type": "number",
+                    "description": "Shows only this many items until the user expands the list.",
+                    "minimum": 1
+                },
+                "moreListItemsCount": {
+                    "type": "number",
+                    "description": "How many items the server left out of an already shortened list.",
+                    "minimum": 1
+                },
+                "descriptionAbove": {
+                    "$ref": "#/definitions/TextContent",
+                    "description": "Smaller text above the value."
+                },
+                "descriptionBelow": {
+                    "$ref": "#/definitions/TextContent",
+                    "description": "Smaller text below the value."
                 }
             },
             "additionalProperties": false,
             "required": [
                 "state"
-            ]
+            ],
+            "description": "A cell's value, or with a `null` state, its list of `items`. Text settings are sent only when they differ from their defaults."
         },
         "TextColumnItem": {
             "type": "object",
             "properties": {
                 "state": {
-                    "type": [
-                        "string",
-                        "number",
-                        "boolean",
-                        "null"
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/TextContent"
+                        },
+                        {
+                            "type": "number"
+                        },
+                        {
+                            "type": "boolean"
+                        },
+                        {
+                            "type": "null"
+                        }
                     ]
                 },
-                "color": {
+                "prefix": {
                     "type": "string"
                 },
+                "suffix": {
+                    "type": "string"
+                },
+                "numberLocale": {
+                    "type": "string",
+                    "description": "Localize already rounded, ungrouped decimal text in the browser."
+                },
+                "currency": {
+                    "type": "string",
+                    "description": "ISO 4217 code for a localized monetary amount."
+                },
+                "copyableState": {
+                    "type": "string",
+                    "description": "Copied instead of the displayed plain text and affixes."
+                },
+                "color": {
+                    "$ref": "#/definitions/Color"
+                },
                 "icon": {
+                    "type": "string"
+                },
+                "iconColor": {
+                    "$ref": "#/definitions/Color"
+                },
+                "tooltip": {
                     "type": "string"
                 }
             },
             "required": [
                 "state"
             ],
-            "additionalProperties": false
+            "additionalProperties": false,
+            "description": "One displayed value of a `text-column`. A plain value arrives as it is; a formatted one arrives as its text."
         },
         "CheckboxColumnProps": {
             "type": "object",
@@ -14006,6 +15230,17 @@
                     "type": "boolean",
                     "description": "Let the server clean up the raw text before applying length limits."
                 },
+                "mask": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/TextInputMask"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "Formats the text as the user types, or `null` for none. A `numeric` or `integer` input with a mask holds text, which the server converts."
+                },
                 "maxLength": {
                     "anyOf": [
                         {
@@ -14109,6 +15344,7 @@
                 "inputMode",
                 "label",
                 "live",
+                "mask",
                 "maxLength",
                 "maxValue",
                 "minLength",
@@ -14134,6 +15370,30 @@
             "type": "integer",
             "description": "Milliseconds. A configured delay of zero is sent as `null`.",
             "minimum": 1
+        },
+        "TextInputMask": {
+            "anyOf": [
+                {
+                    "type": "string"
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "name": {
+                            "type": "string"
+                        },
+                        "arguments": {
+                            "type": "object",
+                            "additionalProperties": {}
+                        }
+                    },
+                    "required": [
+                        "name"
+                    ],
+                    "additionalProperties": false
+                }
+            ],
+            "description": "A pattern such as `(999) 999-9999`, where `9` takes a digit, `a` a letter and `*` either, and other characters are added as the user reaches them. Or a dynamic mask the frontend registers by `name`, which works out the pattern from what the user has typed and receives `arguments`, such as the built-in `money` mask's `decimalSeparator`, `thousandsSeparator` and `precision`."
         },
         "TextInputLength": {
             "type": "integer",
@@ -16315,6 +17575,407 @@
             "additionalProperties": false,
             "description": "The `props` of a `radio` component. Its state is one option value or `null`."
         },
+        "CheckboxListFieldProps": {
+            "type": "object",
+            "properties": {
+                "hint": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintIcon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "A Heroicon name, or a custom icon's name."
+                },
+                "hintIconTooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintColor": {
+                    "$ref": "#/definitions/Color",
+                    "description": "The color of the hint and its icon."
+                },
+                "name": {
+                    "type": "string"
+                },
+                "itemIdentity": {
+                    "type": "string",
+                    "description": "Untrusted selector at `<name>.<item>.{itemIdentity}`. `type` is reserved for repeatable block types."
+                },
+                "label": {
+                    "type": "string"
+                },
+                "helperText": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "required": {
+                    "type": "boolean"
+                },
+                "disabled": {
+                    "type": "boolean"
+                },
+                "live": {
+                    "anyOf": [
+                        {
+                            "type": "object",
+                            "properties": {
+                                "onBlur": {
+                                    "type": "boolean"
+                                },
+                                "debounce": {
+                                    "anyOf": [
+                                        {
+                                            "$ref": "#/definitions/LiveDebounce"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
+                                    ]
+                                }
+                            },
+                            "required": [
+                                "onBlur",
+                                "debounce"
+                            ],
+                            "additionalProperties": false
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "How a live field sends its changes at once, through its form's `afterStateUpdated` method, which runs the pending hooks and renders the form again; `null` for a field that isn't live. `debounce` is in milliseconds, and `null` leaves it to the field."
+                },
+                "extraInputAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the field's input element, by attribute name, sent only when there are some. `true` adds an attribute without a value. The field's own attributes win, except `class` and `aria-describedby`, which join, and event handler attributes are ignored."
+                },
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the field's outer element, such as a text input's input wrapper."
+                },
+                "extraFieldWrapperAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the field wrapper around the label and content."
+                },
+                "markedAsRequired": {
+                    "type": "boolean",
+                    "description": "Whether the label shows the required mark; follows `required` when absent."
+                },
+                "hiddenLabel": {
+                    "type": "boolean",
+                    "description": "Hides the label visually, keeping it for screen readers."
+                },
+                "inlineLabel": {
+                    "type": "boolean",
+                    "description": "Shows the label beside the content instead of above it."
+                },
+                "autofocus": {
+                    "type": "boolean",
+                    "description": "Focuses the field's control when the page loads."
+                },
+                "allowHtmlValidationMessages": {
+                    "type": "boolean",
+                    "description": "Renders the field's validation messages as HTML, which the browser sanitizes."
+                },
+                "options": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/SelectOption"
+                    }
+                },
+                "descriptions": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/TextContent"
+                    },
+                    "description": "Supporting text keyed by option value."
+                },
+                "columns": {
+                    "$ref": "#/definitions/Responsive%3CColumnCount%3E"
+                },
+                "gridDirection": {
+                    "type": "string",
+                    "enum": [
+                        "column",
+                        "row"
+                    ]
+                },
+                "searchable": {
+                    "type": "boolean",
+                    "description": "Whether a search input filters the options by label and description, ignoring case and accents."
+                },
+                "searchPrompt": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "The search input's placeholder and accessible name. `null` keeps the English text, as for the message below."
+                },
+                "noSearchResultsMessage": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Shown when no option matches the search."
+                },
+                "bulkToggleable": {
+                    "type": "boolean",
+                    "description": "Whether buttons check or uncheck every enabled option the search shows."
+                },
+                "minItems": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/SelectItemCount"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "The fewest values the field accepts, or `null` for no minimum. The server checks the count on submit."
+                },
+                "maxItems": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/SelectItemCount"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "The most values the field accepts, or `null` for no maximum. At the maximum, unchecked options can't be checked. The server checks the count on submit."
+                }
+            },
+            "required": [
+                "bulkToggleable",
+                "descriptions",
+                "disabled",
+                "helperText",
+                "label",
+                "live",
+                "maxItems",
+                "minItems",
+                "name",
+                "noSearchResultsMessage",
+                "options",
+                "required",
+                "searchPrompt",
+                "searchable"
+            ],
+            "additionalProperties": false,
+            "description": "The `props` of a `checkbox-list` component. Its state is a list of option values, or `null` while a relationship has more options than it can list."
+        },
+        "SelectItemCount": {
+            "type": "integer",
+            "minimum": 1
+        },
+        "ToggleButtonsFieldProps": {
+            "type": "object",
+            "properties": {
+                "hint": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintIcon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "A Heroicon name, or a custom icon's name."
+                },
+                "hintIconTooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintColor": {
+                    "$ref": "#/definitions/Color",
+                    "description": "The color of the hint and its icon."
+                },
+                "name": {
+                    "type": "string"
+                },
+                "itemIdentity": {
+                    "type": "string",
+                    "description": "Untrusted selector at `<name>.<item>.{itemIdentity}`. `type` is reserved for repeatable block types."
+                },
+                "label": {
+                    "type": "string"
+                },
+                "helperText": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "required": {
+                    "type": "boolean"
+                },
+                "disabled": {
+                    "type": "boolean"
+                },
+                "live": {
+                    "anyOf": [
+                        {
+                            "type": "object",
+                            "properties": {
+                                "onBlur": {
+                                    "type": "boolean"
+                                },
+                                "debounce": {
+                                    "anyOf": [
+                                        {
+                                            "$ref": "#/definitions/LiveDebounce"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
+                                    ]
+                                }
+                            },
+                            "required": [
+                                "onBlur",
+                                "debounce"
+                            ],
+                            "additionalProperties": false
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "How a live field sends its changes at once, through its form's `afterStateUpdated` method, which runs the pending hooks and renders the form again; `null` for a field that isn't live. `debounce` is in milliseconds, and `null` leaves it to the field."
+                },
+                "extraInputAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the field's input element, by attribute name, sent only when there are some. `true` adds an attribute without a value. The field's own attributes win, except `class` and `aria-describedby`, which join, and event handler attributes are ignored."
+                },
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the field's outer element, such as a text input's input wrapper."
+                },
+                "extraFieldWrapperAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the field wrapper around the label and content."
+                },
+                "markedAsRequired": {
+                    "type": "boolean",
+                    "description": "Whether the label shows the required mark; follows `required` when absent."
+                },
+                "hiddenLabel": {
+                    "type": "boolean",
+                    "description": "Hides the label visually, keeping it for screen readers."
+                },
+                "inlineLabel": {
+                    "type": "boolean",
+                    "description": "Shows the label beside the content instead of above it."
+                },
+                "autofocus": {
+                    "type": "boolean",
+                    "description": "Focuses the field's control when the page loads."
+                },
+                "allowHtmlValidationMessages": {
+                    "type": "boolean",
+                    "description": "Renders the field's validation messages as HTML, which the browser sanitizes."
+                },
+                "options": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/SelectOption"
+                    }
+                },
+                "colors": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/Color"
+                    },
+                    "description": "Button colors keyed by option value. Options without one use `primary`."
+                },
+                "icons": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    },
+                    "description": "Icon names or aliases keyed by option value."
+                },
+                "tooltips": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    },
+                    "description": "Tooltips keyed by option value. A disabled option with a tooltip stays focusable to show it."
+                },
+                "multiple": {
+                    "type": "boolean"
+                },
+                "inline": {
+                    "type": "boolean",
+                    "description": "Shows the buttons in a row instead of `columns`."
+                },
+                "grouped": {
+                    "type": "boolean",
+                    "description": "Joins the buttons into one segmented row."
+                },
+                "fullWidth": {
+                    "type": "boolean",
+                    "description": "Stretches the buttons across the field's width."
+                },
+                "hiddenButtonLabels": {
+                    "type": "boolean",
+                    "description": "Shows only icons, keeping each label as the button's accessible name."
+                },
+                "size": {
+                    "type": "string",
+                    "enum": [
+                        "xs",
+                        "sm",
+                        "md",
+                        "lg",
+                        "xl"
+                    ]
+                },
+                "columns": {
+                    "$ref": "#/definitions/Responsive%3CColumnCount%3E"
+                },
+                "gridDirection": {
+                    "type": "string",
+                    "enum": [
+                        "column",
+                        "row"
+                    ]
+                }
+            },
+            "required": [
+                "colors",
+                "disabled",
+                "fullWidth",
+                "grouped",
+                "helperText",
+                "hiddenButtonLabels",
+                "icons",
+                "inline",
+                "label",
+                "live",
+                "multiple",
+                "name",
+                "options",
+                "required",
+                "size",
+                "tooltips"
+            ],
+            "additionalProperties": false,
+            "description": "The `props` of a `toggle-buttons` component. Its state is one option value or `null`, or a list of values when `multiple`."
+        },
         "FileUploadFieldProps": {
             "type": "object",
             "properties": {
@@ -17043,10 +18704,6 @@
             "minimum": 0
         },
         "SelectOptionsLimit": {
-            "type": "integer",
-            "minimum": 1
-        },
-        "SelectItemCount": {
             "type": "integer",
             "minimum": 1
         },
@@ -18415,6 +20072,8 @@
                             "checkbox",
                             "toggle",
                             "radio",
+                            "checkbox-list",
+                            "toggle-buttons",
                             "file-upload",
                             "select",
                             "modalTableSelect",
@@ -18441,6 +20100,12 @@
                 },
                 "pollingInterval": {
                     "$ref": "#/definitions/PollingInterval"
+                },
+                "pageState": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "lazyLoaded": {
                     "$ref": "#/definitions/LazyLoading"
@@ -18520,6 +20185,13 @@
                     "additionalProperties": {
                         "not": {}
                     }
+                },
+                "pageState": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "description": "The page state that decides whether it's hidden, so the browser can show it again."
                 }
             },
             "required": [
@@ -18548,6 +20220,12 @@
                 },
                 "pollingInterval": {
                     "$ref": "#/definitions/PollingInterval"
+                },
+                "pageState": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "lazyLoaded": {
                     "type": "object",
@@ -18670,6 +20348,15 @@
             ],
             "additionalProperties": false,
             "description": "The label a deferred entry shows around its loading state."
+        },
+        "ThemeMode": {
+            "type": "string",
+            "enum": [
+                "light",
+                "dark",
+                "system"
+            ],
+            "description": "A panel's appearance, or `system` to follow the operating system."
         },
         "TenantMenuProps": {
             "type": "object",
@@ -19040,9 +20727,24 @@
                 "footerLayout": {
                     "$ref": "#/definitions/SchemaLayout"
                 },
+                "subNavigation": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/NavigationGroup"
+                    },
+                    "description": "Links between related pages, such as a record's pages, with at least two entries."
+                },
+                "subNavigationPosition": {
+                    "$ref": "#/definitions/SubNavigationPosition",
+                    "description": "Where wide screens show the sub-navigation. Absent means `start`."
+                },
+                "filters": {
+                    "$ref": "#/definitions/PageFiltersProps",
+                    "description": "The page's filters form. The browser sends its applied values with every method request as `pageFilters`, and applies new values through the `filament:pageFilters` component's `apply` and `reset` methods."
+                },
                 "methodsUrl": {
                     "type": "string",
-                    "description": "The URL that runs a component's method from a POST whose JSON body holds `component` (its absolute key, such as `settings.city`), `method`, `arguments`, and the `state` of the form around it by state path, and that responds with a  {@link  MethodResponse } . A component's own methods only read, except writing methods such as a repeater's `add`, which the form sends in turn with its own. A form's `afterStateUpdated` and `submit` methods, and writing methods, send the user's changes: their body also holds the state paths of the fields `updated` since the server last saw them, in the order of their last change, and the `old` value of each. The server runs the hooks of those that have any. Uploads POST to this same URL with `X-Filament-Upload`, the component key and current state. They don't submit changes or run update hooks."
+                    "description": "The URL that runs a component's method from a POST whose JSON body holds `component` (its absolute key, such as `settings.city`), `method`, `arguments`, and the `state` of the form around it by state path, and that responds with a  {@link  MethodResponse } . A component's own methods only read, except writing methods such as a repeater's `add`, which the form sends in turn with its own. A form's `afterStateUpdated` and `submit` methods, and writing methods, send the user's changes: their body also holds the state paths of the fields `updated` since the server last saw them, in the order of their last change, and the `old` value of each. The server runs the hooks of those that have any. Every body also holds `pageTables`, the applied `tab`, `filters`, `search` and `columnSearches` of each table in the page's own schema, by its absolute key. Uploads POST to this same URL with `X-Filament-Upload`, the component key and current state. They don't submit changes or run update hooks."
                 },
                 "errorNotifications": {
                     "type": "object",
@@ -19060,6 +20762,82 @@
             ],
             "additionalProperties": false,
             "description": "The panel page being shown, sent as the `page` prop."
+        },
+        "SubNavigationPosition": {
+            "type": "string",
+            "enum": [
+                "start",
+                "end",
+                "top"
+            ],
+            "description": "`top` shows tabs above the content; small screens always show a menu."
+        },
+        "PageFiltersProps": {
+            "type": "object",
+            "properties": {
+                "schema": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/SchemaComponent"
+                    }
+                },
+                "applied": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/FormValue"
+                    },
+                    "description": "The applied values, as the browser sends them."
+                },
+                "drafts": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/FormValue"
+                    },
+                    "description": "Defaults that don't pass validation, shown in the form but not applied."
+                },
+                "deferred": {
+                    "type": "boolean",
+                    "description": "Apply changes when the user chooses Apply, not as they edit."
+                },
+                "columns": {
+                    "$ref": "#/definitions/Responsive%3CColumnCount%3E"
+                },
+                "triggerAction": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "modal": {
+                            "$ref": "#/definitions/PreparedProps%3CModalProps%3E"
+                        },
+                        "props": {
+                            "$ref": "#/definitions/ActionTriggerProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            }
+                        }
+                    },
+                    "required": [
+                        "props"
+                    ]
+                },
+                "layout": {
+                    "type": "string",
+                    "enum": [
+                        "dropdown",
+                        "modal"
+                    ],
+                    "description": "Opens the filters from a header button. Inline above the content by default."
+                }
+            },
+            "required": [
+                "applied",
+                "columns",
+                "schema"
+            ],
+            "additionalProperties": false
         },
         "ErrorNotification": {
             "anyOf": [
@@ -19751,6 +21529,12 @@
                 "radio": {
                     "$ref": "#/definitions/RadioFieldProps"
                 },
+                "checkbox-list": {
+                    "$ref": "#/definitions/CheckboxListFieldProps"
+                },
+                "toggle-buttons": {
+                    "$ref": "#/definitions/ToggleButtonsFieldProps"
+                },
                 "file-upload": {
                     "$ref": "#/definitions/FileUploadFieldProps"
                 },
@@ -19850,6 +21634,8 @@
                 "checkbox",
                 "toggle",
                 "radio",
+                "checkbox-list",
+                "toggle-buttons",
                 "file-upload",
                 "select",
                 "modalTableSelect",
@@ -20042,6 +21828,57 @@
                 },
                 "replacement": {
                     "$ref": "#/definitions/ActionReplacement"
+                },
+                "feedback": {
+                    "type": "object",
+                    "properties": {
+                        "successNotification": {
+                            "anyOf": [
+                                {
+                                    "$ref": "#/definitions/Notification"
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ]
+                        },
+                        "successNotificationTitle": {
+                            "type": [
+                                "string",
+                                "null"
+                            ]
+                        },
+                        "successRedirectUrl": {
+                            "type": [
+                                "string",
+                                "null"
+                            ]
+                        },
+                        "failureNotification": {
+                            "anyOf": [
+                                {
+                                    "$ref": "#/definitions/Notification"
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ]
+                        },
+                        "failureNotificationTitle": {
+                            "type": [
+                                "string",
+                                "null"
+                            ]
+                        },
+                        "failureRedirectUrl": {
+                            "type": [
+                                "string",
+                                "null"
+                            ]
+                        }
+                    },
+                    "additionalProperties": false,
+                    "description": "The feedback the action configures, for a notification button that ran it from another page."
                 },
                 "state": {
                     "type": "object",
@@ -20431,6 +22268,10 @@
                 },
                 "deselectRecordsAfterCompletion": {
                     "type": "boolean"
+                },
+                "message": {
+                    "type": "string",
+                    "description": "Summarizes an incomplete run, such as which records the user lacked permission to delete."
                 }
             },
             "required": [
@@ -20438,6 +22279,65 @@
                 "deselectRecordsAfterCompletion"
             ],
             "additionalProperties": false
+        },
+        "FiltersFormProps": {
+            "type": "object",
+            "properties": {
+                "schema": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/SchemaComponent"
+                    }
+                },
+                "applied": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/FormValue"
+                    },
+                    "description": "The applied values, as the browser sends them."
+                },
+                "drafts": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/FormValue"
+                    },
+                    "description": "Defaults that don't pass validation, shown in the form but not applied."
+                },
+                "deferred": {
+                    "type": "boolean",
+                    "description": "Apply changes when the user chooses Apply, not as they edit."
+                },
+                "columns": {
+                    "$ref": "#/definitions/Responsive%3CColumnCount%3E"
+                },
+                "triggerAction": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "modal": {
+                            "$ref": "#/definitions/PreparedProps%3CModalProps%3E"
+                        },
+                        "props": {
+                            "$ref": "#/definitions/ActionTriggerProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            }
+                        }
+                    },
+                    "required": [
+                        "props"
+                    ]
+                }
+            },
+            "required": [
+                "schema",
+                "applied"
+            ],
+            "additionalProperties": false,
+            "description": "A filters form whose applied values the server validates and passes to data callbacks."
         },
         "EditableColumnProps": {
             "type": "object",
@@ -20932,6 +22832,57 @@
                 },
                 "replacement": {
                     "$ref": "#/definitions/ActionReplacement"
+                },
+                "feedback": {
+                    "type": "object",
+                    "properties": {
+                        "successNotification": {
+                            "anyOf": [
+                                {
+                                    "$ref": "#/definitions/Notification"
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ]
+                        },
+                        "successNotificationTitle": {
+                            "type": [
+                                "string",
+                                "null"
+                            ]
+                        },
+                        "successRedirectUrl": {
+                            "type": [
+                                "string",
+                                "null"
+                            ]
+                        },
+                        "failureNotification": {
+                            "anyOf": [
+                                {
+                                    "$ref": "#/definitions/Notification"
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ]
+                        },
+                        "failureNotificationTitle": {
+                            "type": [
+                                "string",
+                                "null"
+                            ]
+                        },
+                        "failureRedirectUrl": {
+                            "type": [
+                                "string",
+                                "null"
+                            ]
+                        }
+                    },
+                    "additionalProperties": false,
+                    "description": "The feedback the action configures, for a notification button that ran it from another page."
                 },
                 "state": {
                     "type": "object",

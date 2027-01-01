@@ -2,6 +2,7 @@
 
 mod list_tab;
 mod manage_related_records;
+mod record_sub_navigation;
 mod view_record;
 
 use std::any::Any;
@@ -20,14 +21,16 @@ use url::form_urlencoded;
 
 use super::relation_managers::Relations;
 use super::{
-    Record, Resource, ResourceRecord, request_extension_access, request_user_access, valid_segment,
+    Record, Resource, ResourceRecord, parent, request_extension_access, request_user_access,
+    valid_segment,
 };
 pub use crate::Page;
 use crate::actions::{ActionHost, CreateAction, EditAction};
 #[cfg(feature = "agents")]
 use crate::agents::{Agent, Registration, ResolveSource};
-use crate::forms::Form;
+use crate::forms::{BoxFuture, Form};
 use crate::page::{AuthorizePage, BindRecord, PageTitle, ResourcePage};
+use crate::pages::SubNavigationPosition;
 use crate::panel::tenancy::{Verified, segment};
 use crate::panel::{Settings, origin};
 use crate::props::Prop;
@@ -36,6 +39,8 @@ use crate::{Context, Schema};
 pub use list_tab::ListTab;
 pub(crate) use manage_related_records::Managers;
 pub use manage_related_records::{ContentTabPosition, ManageRelatedRecords};
+pub(crate) use record_sub_navigation::Entry as SubNavigationEntry;
+pub use record_sub_navigation::RecordSubNavigationEntry;
 pub use view_record::ViewRecord;
 pub(crate) use view_record::{ViewFill, ViewPage, disabled_view_form, has_fields};
 
@@ -315,6 +320,10 @@ type EditPage<M, A> = fn(&Resource<M, A>, Page) -> (Page, PageTitle);
 type ConfigureView<M, A> = fn(&Resource<M, A>, &mut Page);
 type RecordTitle<M, A> = fn(&Resource<M, A>) -> Option<Prop<String>>;
 type BindActions<M, A> = fn(&Resource<M, A>, &mut Page, &str);
+/// The relative URL of a record page for the current page's record, with a context bound to that
+/// page and record, when the caller can open it.
+pub(crate) type SubNavigationLink =
+    for<'a> fn(&'a Context, &'a Page, &'a str) -> BoxFuture<'a, Option<(String, Context)>>;
 
 pub(super) struct Pages<M: ResourceRecord, A> {
     pub(super) panels: Panels,
@@ -337,6 +346,9 @@ pub(super) struct Pages<M: ResourceRecord, A> {
     title_case: bool,
     defaults: Page,
     protects_editors: bool,
+    sub_navigation: Option<Prop<Vec<RecordSubNavigationEntry>>>,
+    sub_navigation_link: Option<SubNavigationLink>,
+    sub_navigation_position: Option<SubNavigationPosition>,
 }
 
 impl<M: ResourceRecord, A> Pages<M, A> {
@@ -362,6 +374,9 @@ impl<M: ResourceRecord, A> Pages<M, A> {
             title_case: true,
             defaults: Page::new(""),
             protects_editors: false,
+            sub_navigation: None,
+            sub_navigation_link: None,
+            sub_navigation_position: None,
         }
     }
 }
@@ -514,14 +529,13 @@ impl<M: Model, A: 'static> Resource<M, A> {
         })
     }
 
-    async fn accessible_index_url(&self, context: &Context) -> laravel::Result<String> {
-        if let Some(page) = context.panel.resource_page(&self.slug, "index")
-            && let Some(destination) = origin::destination(context, page, None, None).await?
-            && page.can_access(&destination).await?
-        {
-            return self.url().context(context).build();
+    /// The list a user returns to, if they can open it. A nested resource falls back to its
+    /// parent's pages.
+    pub(super) async fn accessible_index_url(&self, context: &Context) -> laravel::Result<String> {
+        match self.accessible_list_url(context, true).await? {
+            Some(url) => Ok(url),
+            None => self.parent_fallback_url(context).await,
         }
-        Ok(String::new())
     }
 
     async fn accessible_edit_record(
@@ -753,6 +767,24 @@ impl<M: Model, A: 'static> Resource<M, A> {
     where
         M: Serialize,
     {
+        Ok(self
+            .authorized_record_page(context, page, access, model)
+            .await?
+            .map(|(key, _)| key))
+    }
+
+    /// The record's route key and a context bound to the page and record, when the caller can
+    /// open it.
+    async fn authorized_record_page(
+        &self,
+        context: &Context,
+        page: &Page,
+        access: &A,
+        model: &M,
+    ) -> laravel::Result<Option<(String, Context)>>
+    where
+        M: Serialize,
+    {
         if M::META.route_key != M::META.key.name()
             && !self
                 .form_columns(access, model)
@@ -772,7 +804,7 @@ impl<M: Model, A: 'static> Resource<M, A> {
         {
             return Ok(None);
         }
-        Ok(Some(key))
+        Ok(Some((key, bound)))
     }
 
     /// Like [`pages()`](Self::pages), using verified access added by middleware.
@@ -862,6 +894,27 @@ impl<M: Model, A: 'static> Resource<M, A> {
             })
         });
         self.pages.route_key = Some(RouteParam::to_route_param);
+        self.pages.sub_navigation_link = Some(|context, page, name| {
+            Box::pin(async move {
+                let resource = context.resource::<M, A>(context.resource_slug().or_abort(404)?)?;
+                let access = resource.table_access.expect("resource page caller")(context).await?;
+                let record = context.subject::<M>()?.or_abort(404)?;
+                let Some((key, bound)) = resource
+                    .authorized_record_page(context, page, &access, &record)
+                    .await?
+                else {
+                    return Ok(None);
+                };
+                let url = resource
+                    .url()
+                    .context(context)
+                    .page(name)
+                    .record(key)
+                    .absolute(false)
+                    .build()?;
+                Ok(Some((url, bound)))
+            })
+        });
         #[cfg(feature = "agents")]
         {
             self.agent_tools = Some(super::api::tools::Handlers::new());
@@ -998,6 +1051,21 @@ impl<M: ResourceRecord, A: 'static> Resource<M, A> {
                     .page(page)
                     .absolute(absolute)
                     .build()
+            }
+        })
+    }
+
+    /// The relative URL where a nested resource's breadcrumb lists its records, or an empty
+    /// string.
+    fn list_url(&self) -> Prop<String> {
+        let identity = Arc::clone(&self.identity);
+        Prop::from(move |context: Context| {
+            let resource = context.resource_by_identity::<M, A>(&identity);
+            async move {
+                Ok(resource?
+                    .accessible_list_url(&context, false)
+                    .await?
+                    .unwrap_or_default())
             }
         })
     }
@@ -1240,11 +1308,42 @@ impl<M: ResourceRecord, A: 'static> Resource<M, A> {
         self
     }
 
+    /// Links each record page to these pages for the same record, by name, using each page's
+    /// navigation settings. A [`NavigationItem`](crate::navigation::NavigationItem) adds a custom
+    /// link. A callback receives the record as the context's subject.
+    ///
+    /// Each named page must be a record page of this resource, and registering the panel panics
+    /// when a fixed list names another page. Entries the caller can't open for the record are left
+    /// out, and the sub-navigation is hidden when fewer than two remain.
+    #[must_use]
+    pub fn record_sub_navigation(
+        mut self,
+        navigation: impl Into<Prop<Vec<RecordSubNavigationEntry>>>,
+    ) -> Self {
+        self.pages.sub_navigation = Some(navigation.into());
+        self
+    }
+
+    /// Sets where this resource's pages show their sub-navigation, instead of the panel's
+    /// [`sub_navigation_position`](crate::Panel::sub_navigation_position).
+    #[must_use]
+    pub fn sub_navigation_position(mut self, position: SubNavigationPosition) -> Self {
+        self.pages.sub_navigation_position = Some(position);
+        self
+    }
+
     pub(crate) fn plural_label(&self) -> String {
         self.pages
             .plural
             .clone()
             .unwrap_or_else(|| self.pages.label.plural())
+    }
+
+    pub(crate) fn default_navigation_icon(&self) -> Option<String> {
+        self.pages
+            .defaults
+            .navigation_icon_name(false)
+            .map(str::to_owned)
     }
 
     pub(crate) fn title_case_plural_label(&self) -> String {
@@ -1259,6 +1358,18 @@ impl<M: ResourceRecord, A: 'static> Resource<M, A> {
         label
     }
 
+    pub(super) fn breadcrumb_label(&self) -> String {
+        self.pages
+            .defaults
+            .breadcrumb
+            .clone()
+            .unwrap_or_else(|| self.title_case_plural_label())
+    }
+
+    #[expect(
+        clippy::too_many_lines,
+        reason = "each page kind configures its route in one match"
+    )]
     pub(super) fn register_pages(&self) -> Vec<Arc<Page>> {
         if self.pages.routes.is_empty() {
             return Vec::new();
@@ -1268,9 +1379,34 @@ impl<M: ResourceRecord, A: 'static> Resource<M, A> {
             "invalid resource page slug [{}]",
             self.slug
         );
+        // Name a misspelled sub-navigation page at boot instead of failing its record pages.
+        for entry in self
+            .pages
+            .sub_navigation
+            .as_ref()
+            .and_then(Prop::value)
+            .into_iter()
+            .flatten()
+        {
+            if let SubNavigationEntry::Page(name) = &entry.0 {
+                assert!(
+                    self.pages.routes.iter().any(|(route, page)| route == name
+                        && matches!(
+                            page.route_kind,
+                            Some(Kind::Edit(_) | Kind::View(_) | Kind::Record(_))
+                        )),
+                    "record sub-navigation page [{name}] on resource [{}] must be a record page",
+                    self.slug
+                );
+            }
+        }
         let label = self.title_case_plural_label();
         let defaults = self.pages.defaults.clone().title(&label);
-        let index_url = self.page_url("index", false);
+        let index_url = if self.parent.is_some() {
+            self.list_url()
+        } else {
+            self.page_url("index", false)
+        };
         self.pages
             .routes
             .iter()
@@ -1335,13 +1471,23 @@ impl<M: ResourceRecord, A: 'static> Resource<M, A> {
                     page.managers.relations.clone_from(&self.pages.relations);
                 }
                 let resource = ResourcePage {
+                    identity: Arc::clone(&self.identity),
                     slug: self.slug.clone(),
+                    route_path: self.route_path(),
+                    ancestors: self.ancestors(),
+                    titles_parent: false,
                     name: name.clone(),
                     breadcrumb: defaults.breadcrumb.as_ref().unwrap_or(&label).clone(),
                     index_url: index_url.clone(),
                     creating: matches!(kind, Kind::Create),
                     protects_editors: self.pages.protects_editors,
                     authorize: self.pages.authorize.expect("page access"),
+                    sub_navigation: self
+                        .pages
+                        .sub_navigation
+                        .clone()
+                        .zip(self.pages.sub_navigation_link),
+                    sub_navigation_position: self.pages.sub_navigation_position,
                     #[cfg(feature = "agents")]
                     agent_source: self.pages.agent_source.expect("page agent source"),
                 };
@@ -1360,6 +1506,7 @@ impl<M: ResourceRecord, A: 'static> Resource<M, A> {
             context: None,
             tenant: None,
             record: None,
+            parents: Vec::new(),
             query: Vec::new(),
             absolute: true,
         }
@@ -1377,6 +1524,7 @@ pub struct ResourceUrl<'a> {
     context: Option<&'a Context>,
     tenant: Option<&'a (dyn Any + Send + Sync)>,
     record: Option<String>,
+    parents: Vec<(String, String)>,
     query: Vec<(String, String)>,
     absolute: bool,
 }
@@ -1409,6 +1557,15 @@ impl<'a> ResourceUrl<'a> {
     /// Supplies a model, resource record or key for the `{record}` path segment.
     pub fn record(mut self, record: impl RouteParam) -> Self {
         self.record = Some(record.to_route_param());
+        self
+    }
+
+    /// Supplies a model, resource record or key for a parent's path segment of a nested
+    /// resource, such as `parent("course", &course)`. Defaults to the parent the current request
+    /// verified.
+    pub fn parent(mut self, parameter: impl Into<String>, record: impl RouteParam) -> Self {
+        self.parents
+            .push((parameter.into(), record.to_route_param()));
         self
     }
 
@@ -1457,7 +1614,40 @@ impl<'a> ResourceUrl<'a> {
                 self.slug, self.page
             ))
         })?;
-        let mut slug = page.slug().to_owned();
+        let mut segments = Vec::new();
+        for part in page.slug().split('/') {
+            let Some(parameter) = part
+                .strip_prefix('{')
+                .and_then(|part| part.strip_suffix('}'))
+                .filter(|parameter| *parameter != "record")
+            else {
+                segments.push(part.to_owned());
+                continue;
+            };
+            let key = self
+                .parents
+                .iter()
+                .rev()
+                .find(|(name, _)| name == parameter)
+                .map(|(_, key)| key.clone())
+                .or_else(|| {
+                    let ancestors = &page.resource.as_ref()?.ancestors;
+                    parent::current_route_key(ancestors, parameter)
+                })
+                .ok_or_else(|| {
+                    laravel::Error::msg(format!(
+                        "supply the [{parameter}] parent for page [{}] of resource [{}]",
+                        self.page, self.slug
+                    ))
+                })?;
+            segments.push(segment(&key).map_err(|_| {
+                laravel::Error::msg(format!(
+                    "supply a key for the [{parameter}] parent of resource [{}]",
+                    self.slug
+                ))
+            })?);
+        }
+        let mut slug = segments.join("/");
         if slug.contains("{record}") {
             let key = self
                 .record

@@ -103,7 +103,7 @@ class ProcessFile implements ShouldBeEncrypted, ShouldQueue
         abort_if($identity->target !== null, 404);
 
         QueuedPage::run([
-            ...array_intersect_key($this->payload, array_flip(['route', 'page', 'record', 'query', 'tenant'])),
+            ...array_intersect_key($this->payload, array_flip(['route', 'page', 'record', 'parents', 'query', 'tenant'])),
             'panel' => $identity->panel,
             'guard' => $identity->guard,
             'requesterType' => $identity->requesterType,

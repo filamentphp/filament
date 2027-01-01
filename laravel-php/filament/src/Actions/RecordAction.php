@@ -370,6 +370,8 @@ abstract class RecordAction extends Action
             return $context->withSubjectScope(null);
         }
 
+        ParentRelationship::keepLink($record, $fresh);
+
         return $context->withSubjectScope(new SubjectScope($model, $fresh, $context->getSubjectScope()?->parent));
     }
 
@@ -456,7 +458,19 @@ abstract class RecordAction extends Action
         $resource = $this->resource();
         $context = $context->withSubjectScope(new SubjectScope($this->records()->getRecordType(), $record));
 
-        return $this instanceof DeleteAction ? [] : $resource->validateApiAttributes($api, $context->at(new FormState($input)), $record, $input);
+        if ($this instanceof DeleteAction) {
+            return [];
+        }
+
+        // The request's `data.meta.pivot` holds values for the link to the parent. The save validates them against the link.
+        $pivot = [];
+
+        if ($this->parentRelationship !== null && array_key_exists('pivot', $input)) {
+            $pivot['pivot'] = $input['pivot'];
+            unset($input['pivot']);
+        }
+
+        return [...$resource->validateApiAttributes($api, $context->at(new FormState($input)), $record, $input), ...$pivot];
     }
 
     protected function invokeHandler(int | string | null $key, mixed $data, ?Context $context, ?ActionReceipt $receipt = null, bool &$started = false): mixed
@@ -536,11 +550,12 @@ abstract class RecordAction extends Action
         $source = $resource->getSource() ?? throw new LogicException('A source action needs a data source.');
         $record = $this->checkedRecord;
         $tenant = $resource->getSourceTenant();
+        $parentRecord = $resource->getParentRecord();
         $this->evaluate($this->before, $context, $parameters);
         $this->checkWriteFeedback();
         $started = true;
 
-        $result = $this->writeSource($source, $record instanceof Record ? $record : null, $parameters['data'], $tenant);
+        $result = $this->writeSource($source, $record instanceof Record ? $record : null, $parameters['data'], $tenant, $parentRecord);
 
         if ($result instanceof Record) {
             $context = $context->withSubjectScope(new SubjectScope(Record::class, $result));
@@ -558,7 +573,7 @@ abstract class RecordAction extends Action
         return $result;
     }
 
-    protected function writeSource(DataSource $source, ?Record $record, mixed $data, ?Model $tenant): Record | bool
+    protected function writeSource(DataSource $source, ?Record $record, mixed $data, ?Model $tenant, ?Model $parentRecord): Record | bool
     {
         throw new LogicException('Unsupported source action.');
     }

@@ -2,7 +2,7 @@
 
 use Acme\Billing\Models\Invoice;
 
-it('adds invoices in the admin panel\'s currency without replacing its own pages', function (): void {
+it("adds invoices in the admin panel's currency without replacing its own pages", function (): void {
     $page = $this->get('/admin/invoices')->assertOk()->viewData('page')['props'];
     expect(data_get($page, 'panel.navigation.0.items.*.label'))->toContain('Dashboard', 'Projects', 'Invoices')
         ->and(data_get($page, 'page.schema.0.props.records.0.cells.*.props.state'))->toBe(['Contoso', '45.50', 'GBP']);

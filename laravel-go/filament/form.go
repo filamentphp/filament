@@ -328,7 +328,12 @@ func (f *formSettings) bindSubject(ctx context.Context, key string) (*Context, e
 		}
 		setting.authorize = f.persistence.authorizeRead
 
-		return setting.context(here, key)
+		bound, err := setting.context(here, key)
+		if err != nil {
+			return nil, err
+		}
+
+		return bound, f.bindPivotOwner(bound)
 	}
 
 	return f.subject.context(here, key)
@@ -698,6 +703,9 @@ func (f *formSettings) treeForEdits(ctx context.Context, key string, state *Form
 	if err != nil {
 		return nil, err
 	}
+	if err := f.checkPivotFields(resolved); err != nil {
+		return nil, err
+	}
 
 	memoOf(ctx).keepTree(key, resolved)
 
@@ -913,7 +921,6 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 	if err != nil {
 		return nil, err
 	}
-
 	owner := -1
 	if only != nil && only.path == "" {
 		owner = resolved.indexOf(only.component)
@@ -1067,6 +1074,10 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 		// The form keeps the stored value, but a request that changes it is refused rather than ignored.
 		if inScope && fieldResolved.updateDenied {
 			sent, ok := getPath(request.State, entry.path)
+			if !ok {
+				// The browser sends each field's value under its state path.
+				sent, ok = request.State[entry.path]
+			}
 			held := state.Get(entry.path)
 			// The browser holds a collection as its item keys.
 			if field.itemSchema != nil {
@@ -1080,13 +1091,7 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 					return nil, err
 				}
 				if denial != nil {
-					message := denial.Error()
-					if message == auth.Allow(false).Error() {
-						message = localization.Get(here, "filament-forms::validation.form.unauthorized")
-					} else if decision, ok := errors.AsType[*auth.Denial](denial); ok && decision.Message == "" && message == decision.Error() {
-						message = localization.Status(here, decision.Status)
-					}
-					invalid[entry.path] = message
+					invalid[entry.path] = attributeDenialMessage(here, denial)
 					skipped = append(skipped, index)
 
 					continue
@@ -1492,6 +1497,7 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 		surface.owner.actionFields = declared
 		if surface.modal.actionSubject != nil {
 			surface.owner.State = values
+			surface.owner.actionInputPaths = slices.Collect(maps.Keys(request.State))
 			mount := make(map[string]any, len(surface.owner.mount)+1)
 			maps.Copy(mount, surface.owner.mount)
 			mount["another"] = request.Arguments["another"]
@@ -2927,6 +2933,18 @@ func levels(key string) []string {
 // or submission, that a disabled component can't take.
 func errDisabledComponent(ctx context.Context) error {
 	return web.Errorf(http.StatusForbidden, "%s", localization.Get(ctx, "filament-schemas::errors.disabled"))
+}
+
+func attributeDenialMessage(ctx context.Context, denial error) string {
+	message := denial.Error()
+	if message == auth.Allow(false).Error() {
+		return localization.Get(ctx, "filament-forms::validation.form.unauthorized")
+	}
+	if decision, ok := errors.AsType[*auth.Denial](denial); ok && decision.Message == "" && message == decision.Error() {
+		return localization.Status(ctx, decision.Status)
+	}
+
+	return message
 }
 
 func errForbiddenSurface(ctx context.Context) error {

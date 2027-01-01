@@ -3210,6 +3210,10 @@ async fn action_hooks_require_a_handler_after_operation_replacement() {
 }
 
 #[laravel::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "the test checks each invalid configuration in turn"
+)]
 async fn invalid_actions_and_fixed_surface_schemas_fail_startup() {
     for component in [
         Component::from(Action::new("bad").schema([TextInput::new("name")]).url("/")),

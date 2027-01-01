@@ -2,12 +2,12 @@ use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
 
-use super::option_disabling::{DisableOptionWhen, OptionDisabling};
+use super::option_builders::{grid_props, has_invalid_option, invalid_option, option_builders};
+use super::option_disabling::OptionDisabling;
 use super::select::{boolean_text, fixed_values, submitted_choice};
 use super::{
     BoxFuture, Field, FieldBase, FieldName, ResolvedField, SelectOption, SelectOptionLabel, to_text,
 };
-use crate::expression::Node;
 use crate::props::{Prop, Props};
 use crate::schemas::Responsive;
 use crate::{Attribute, Attributes, Context, GridDirection};
@@ -48,6 +48,7 @@ pub struct Radio {
 }
 
 field_builders!(Radio);
+option_builders!(Radio);
 
 impl Radio {
     /// Creates a radio group for the form value `name`, with no option selected.
@@ -81,6 +82,27 @@ impl Radio {
             Some(options) => field.options(options),
             None => field,
         }
+    }
+
+    /// Creates a radio group for a value stored on the link to the owner of a related record action,
+    /// as [`from_pivot_attribute`](super::from_pivot_attribute) describes, with the attribute's
+    /// options. Its state path is `pivot.` and the attribute's name.
+    ///
+    /// # Panics
+    /// Panics unless the attribute defines its options, since the field's subject is the related
+    /// record, not the link.
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn from_pivot_attribute(case: impl Attributes) -> Self {
+        let field = super::from_pivot_attribute(case, Self::new);
+        let attribute = field.field.attribute_case().expect("a pivot attribute");
+        let options = attribute.option_list().cloned().unwrap_or_else(|| {
+            panic!(
+                "define the options of pivot attribute [{}] on the attribute",
+                attribute.name()
+            )
+        });
+        field.options(options)
     }
 
     /// Sets the choices as `(value, label)` pairs or individual [`SelectOption`]s. Replaces
@@ -121,51 +143,6 @@ impl Radio {
         self
     }
 
-    /// Sets text or [`HtmlString`](crate::HtmlString) descriptions by option value.
-    #[must_use]
-    pub fn descriptions(
-        mut self,
-        descriptions: impl Into<Prop<BTreeMap<String, SelectOptionLabel>>>,
-    ) -> Self {
-        self.descriptions = descriptions.into();
-        self
-    }
-
-    /// The supporting text for an option value, if configured.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the descriptions cannot be resolved.
-    pub async fn description(
-        &self,
-        value: &str,
-        context: &Context,
-    ) -> laravel::Result<Option<SelectOptionLabel>> {
-        let mut descriptions = self.descriptions.resolve(context).await?;
-        if !descriptions.is_empty() {
-            return Ok(descriptions.remove(value));
-        }
-        Ok(self
-            .options
-            .resolve(context)
-            .await?
-            .into_iter()
-            .find(|option| option.value == value)
-            .and_then(|mut option| {
-                option.resolve_variant();
-                option.description
-            }))
-    }
-
-    /// Whether an option value has supporting text.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the descriptions cannot be resolved.
-    pub async fn has_description(&self, value: &str, context: &Context) -> laravel::Result<bool> {
-        Ok(self.description(value, context).await?.is_some())
-    }
-
     /// Sets whether the options sit beside one another instead of in a grid.
     #[must_use]
     pub fn inline(mut self, inline: impl Into<Prop<bool>>) -> Self {
@@ -180,79 +157,8 @@ impl Radio {
         self
     }
 
-    /// Sets how many columns of options to show, as in [`Schema::columns`](crate::Schema::columns).
-    ///
-    /// # Panics
-    ///
-    /// Panics for a zero count or an empty array.
-    #[must_use]
-    pub fn columns(mut self, columns: impl Into<Responsive<usize>>) -> Self {
-        self.columns.merge_columns(columns.into());
-        self
-    }
-
-    /// Sets how to fill the grid, down each column by default.
-    #[must_use]
-    pub fn grid_direction(mut self, direction: impl Into<Prop<GridDirection>>) -> Self {
-        self.grid_direction = Some(direction.into());
-        self
-    }
-
-    /// Restores the default column order.
-    #[must_use]
-    pub fn without_grid_direction(mut self) -> Self {
-        self.grid_direction = None;
-        self
-    }
-
-    /// Disables options based on the field context, exact option value and plain text label.
-    /// Pass `true` to disable all options or `false` to remove previous conditions.
-    #[must_use]
-    pub fn disable_option_when(mut self, disable: impl Into<DisableOptionWhen>) -> Self {
-        self.disabling.disable_when(disable);
-        self
-    }
-
-    /// Adds another condition instead of replacing earlier [`disable_option_when()`](Self::disable_option_when) calls.
-    #[must_use]
-    pub fn merge_disable_option_when(mut self, disable: impl Into<DisableOptionWhen>) -> Self {
-        self.disabling.merge(disable.into());
-        self
-    }
-
-    /// Makes the field live and distinct, disabling choices taken in other repeater items.
-    #[must_use]
-    pub fn disable_options_when_selected_in_sibling_repeater_items(mut self) -> Self {
-        self.disabling.siblings = true;
-        self.distinct().live(true)
-    }
-
-    /// Makes the field live and distinct while `condition` holds, clearing the same choice
-    /// in other repeater items when the user selects it here.
-    #[must_use]
-    pub fn fix_indistinct_state(mut self, condition: impl Into<Prop<bool>>) -> Self {
-        let condition = condition.into();
-        self.disabling
-            .fix_indistinct_state(&mut self.field, condition.clone());
-        self.live(condition)
-    }
-
-    /// The first enabled label for each value in the current field context.
-    ///
-    /// # Errors
-    ///
-    /// Returns a callback's error or an error for grouped options.
-    pub async fn enabled_options(
-        &self,
-        context: &Context,
-    ) -> laravel::Result<BTreeMap<String, SelectOptionLabel>> {
-        let mut enabled = BTreeMap::new();
-        for option in self.loaded_options(context).await? {
-            if !option.disabled {
-                enabled.entry(option.value).or_insert(option.label);
-            }
-        }
-        Ok(enabled)
+    async fn described_options(&self, context: &Context) -> laravel::Result<Vec<SelectOption>> {
+        self.options.resolve(context).await
     }
 
     async fn loaded_options(&self, context: &Context) -> laravel::Result<Vec<SelectOption>> {
@@ -305,18 +211,13 @@ impl Field for Radio {
     fn props<'a>(&'a self, context: &'a Context, _: &'a ResolvedField) -> BoxFuture<'a, Props> {
         Box::pin(async move {
             let options = self.loaded_options(context).await?;
-            let mut props = if self.disabling.configured() {
+            let props = if self.disabling.configured() {
                 Props::new().insert("options", options)
             } else {
                 Props::new().resolved("options", options, &self.options, context)
             };
-            if !self.columns.is_default() {
-                props = props.insert("columns", &self.columns);
-            }
-            if let Some(direction) = &self.grid_direction {
-                props = props.prop("gridDirection", direction, context).await?;
-            }
-            props
+            grid_props(props, &self.columns, self.grid_direction.as_ref(), context)
+                .await?
                 .prop("descriptions", &self.descriptions, context)
                 .await?
                 .prop("inline", &self.inline, context)
@@ -399,25 +300,5 @@ impl Field for Radio {
             return Err(vec![OPTION_ERROR.to_owned()]);
         }
         Ok(())
-    }
-}
-
-fn invalid_option(option: &SelectOption) -> bool {
-    option.options.is_some() || option.value.is_empty()
-}
-
-// The browser can follow a different branch without asking the server for new options.
-fn has_invalid_option(node: &Node) -> bool {
-    match node {
-        Node::Value(Value::Array(options)) => options
-            .iter()
-            .any(|option| option.get("options").is_some() || option["value"] == ""),
-        Node::If(_, then, otherwise) => has_invalid_option(then) || has_invalid_option(otherwise),
-        Node::Switch {
-            cases, otherwise, ..
-        } => {
-            cases.iter().any(|(_, then)| has_invalid_option(then)) || has_invalid_option(otherwise)
-        }
-        _ => false,
     }
 }

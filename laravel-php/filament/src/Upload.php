@@ -11,6 +11,7 @@ use Filament\Forms\Components\Field;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Item;
 use Filament\Forms\PendingUploadMoves;
+use Filament\Schemas\ComponentOrigin;
 use Filament\Schemas\ResolvedComponent;
 use finfo;
 use GuzzleHttp\Psr7\StreamWrapper;
@@ -1035,10 +1036,12 @@ class Upload
         $tenant = $context->getTenantIdentity();
         $user = $context->request->user();
         $record = $context->request->route()?->originalParameter('record');
+        $parents = ComponentOrigin::parentParameters($context->request->route());
 
         return hash('sha256', serialize([
             $context->request->route('filamentPanel'), $context->request->route('filamentPage'),
             ...($record === null ? [] : [$record]),
+            ...($parents === [] ? [] : [$parents]),
             ...($tenant === null ? [] : [$tenant, $user instanceof Authenticatable ? $user->getAuthIdentifier() : null]),
             $form, $this->entry->key, $this->getName(), $this->temporaryDisk, $scope, $token,
         ]));

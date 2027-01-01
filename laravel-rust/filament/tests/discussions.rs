@@ -12,14 +12,16 @@ use std::io;
 use filament::collaboration::Discussion;
 use filament::forms::{Form, Hidden, Repeater};
 use filament::resources::Resource;
+use filament::resources::pages::{EditRecord, ListRecords};
 use filament::schemas::{CollaborationCenter, Presence, Section, Timeline};
+use filament::tables::TextColumn;
 use filament::{Context, HasTenants, Page, Panel, Schema, Subject};
 use laravel::auth::{Access, Authenticatable, RememberToken};
 use laravel::config::broadcasting::Reverb;
 use laravel::db::{self, col, values};
 use laravel::hash::PasswordHash;
 use laravel::http::{Next, Request, Response, middleware};
-use laravel::model::{Model, create, model};
+use laravel::model::{BelongsTo, HasMany, Model, create, model};
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -36,6 +38,22 @@ db::migrations!(fn notifications = "tests/fixtures/notifications");
 struct Organization {
     id: u64,
     handle: String,
+}
+
+#[model(table = "projects")]
+struct Venture {
+    id: u64,
+    name: String,
+    #[has_many(foreign_key = "project_id")]
+    tasks: HasMany<VentureTask>,
+}
+
+#[model(table = "project_tasks")]
+struct VentureTask {
+    id: u64,
+    project_id: u64,
+    #[belongs_to(foreign_key = "project_id")]
+    venture: BelongsTo<Venture>,
 }
 
 #[model]
@@ -1517,4 +1535,91 @@ async fn losing_panel_tenant_or_application_access_invalidates_mentions_and_stal
             json!([])
         );
     }
+}
+
+#[laravel::test]
+async fn the_center_rebinds_a_parent_record_page_that_embeds_a_nested_table() -> laravel::Result<()>
+{
+    let ventures = Resource::<Venture, User>::new(Venture::query);
+    let tasks = Resource::<VentureTask, User>::new(VentureTask::query)
+        .parent_resource(ventures.as_parent().relationship(Venture::tasks))
+        .table(|table| table.columns([TextColumn::new(VentureTask::id)]))
+        .pages([("index", ListRecords::route("/"))]);
+    let table = tasks.get_table();
+    let ventures = ventures.pages([(
+        "edit",
+        EditRecord::route("/{record}/edit").content((
+            Timeline::new().sources([Discussion::for_record::<Venture>()
+                .authorize_using(|_, _: User| async { Ok(true) })]),
+            table,
+        )),
+    )]);
+    let app = user::configure([])
+        .with_env("BCRYPT_ROUNDS", "4")
+        .with_migrations(users())
+        .with_migrations(tenancy())
+        .with_migrations(discussions())
+        .with_providers(move |providers| {
+            providers.add(
+                Panel::new("nested")
+                    .login::<User>()
+                    .can_access_panel(|_: &User| true)
+                    .resources([ventures])
+                    .resources([tasks])
+                    .pages([Page::new("center").content([CollaborationCenter::new()])]),
+            );
+        })
+        .create();
+    app.scope(async || {
+        db::table("projects")
+            .insert(values! { id: 11, name: "Launch" })
+            .await?;
+        db::table("project_tasks")
+            .insert(values! { id: 5, project_id: 11 })
+            .await?;
+        let alice = create!(User {
+            name: "Alice",
+            email: "alice@example.com",
+            password: "password"
+        })
+        .await?;
+        let bob = create!(User {
+            name: "Bob",
+            email: "bob@example.com",
+            password: "password"
+        })
+        .await?;
+        let page = "/nested/ventures/11/edit";
+        let url = methods(&app, &alice, page).await;
+        let records = app
+            .post(&url)
+            .acting_as(&alice)
+            .json(common::call(
+                "venture-tasks",
+                "getRecords",
+                json!({"page":1}),
+                json!({}),
+            ))
+            .await
+            .assert_ok()
+            .json()["result"]["records"]
+            .clone();
+        assert_eq!(records[0]["key"], "5", "{records}");
+        let scope = sources(&app, &alice, &url).await[0]["props"]["scope"].clone();
+        call(
+            &app,
+            &alice,
+            &url,
+            "discussion:post",
+            json!({"scope":scope,"body":"Update"}),
+        )
+        .await
+        .assert_ok();
+        let unread = center(&app, &bob, "/nested/center", "unread", 1).await;
+        assert_eq!(unread["counts"]["unread"], 1, "{unread}");
+        let link = unread["items"][0]["url"].as_str().unwrap_or_default();
+        assert!(link.starts_with(page), "{unread}");
+        Ok(())
+    })
+    .await
 }

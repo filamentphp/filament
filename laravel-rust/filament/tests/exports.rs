@@ -1030,6 +1030,70 @@ async fn an_export_keeps_explicit_aggregates_but_never_reads_stored_values_under
     .await
 }
 
+struct BooleanExporter;
+
+impl Exporter<Order> for BooleanExporter {
+    fn columns(&self) -> Vec<ExportColumn> {
+        let flags = json!([true, false, null]);
+        vec![
+            ExportColumn::new("found").exists(Order::items),
+            ExportColumn::new("prefixed").state(false).prefix("is:"),
+            ExportColumn::new("suffixed").state(false).suffix("/1"),
+            ExportColumn::new("limited").state(false).limit(5).words(1),
+            ExportColumn::new("formatted")
+                .state("draft")
+                .format_state_using(|_, _| async { Ok(json!(false)) }),
+            ExportColumn::new("list").state(flags.clone()),
+            ExportColumn::new("json").state(flags).list_as_json(true),
+        ]
+    }
+}
+
+#[laravel::test]
+async fn false_is_exported_as_zero_except_in_json_lists() -> laravel::Result<()> {
+    let export = ExportAction::new()
+        .exporter(BooleanExporter)
+        .column_mapping(false);
+    let orders = Resource::<_, User>::new(Order::query)
+        .relationships([Order::items])
+        .actions([&export])
+        .table(|table| {
+            table
+                .columns([TextColumn::new(Order::number)])
+                .default_sort(Order::number)
+        });
+    let table = orders
+        .get_table()
+        .toolbar_actions([orders.action("export")?]);
+    let app = panel_app(orders, Page::new("reports").content([table]));
+    app.scope(async || {
+        let (_, user) = seed().await?;
+        app.post(PAGE)
+            .acting_as(&user)
+            .json(submit(
+                &json!({"state":{"format":"csv"}, "table":{"component":"orders"}}),
+                "export",
+            ))
+            .await
+            .assert_ok()
+            .assert_json_path("result.outcome", "accepted");
+        work(&app).await?;
+        let csv = app
+            .get(link().await?)
+            .acting_as(&user)
+            .await
+            .assert_ok()
+            .text();
+        let formatted = "is:0,0/1,0,0,\"1, 0, \",\"[true,false,null]\"";
+        assert_eq!(
+            csv.lines().skip(1).collect::<Vec<_>>(),
+            ["1", "0", "0", "1"].map(|found| format!("{found},{formatted}"))
+        );
+        Ok(())
+    })
+    .await
+}
+
 struct RelatedExporter;
 
 impl Exporter<Order> for RelatedExporter {

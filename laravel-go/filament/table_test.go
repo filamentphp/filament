@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -932,6 +933,42 @@ func TestTableTextColumnsDisplayNativeTimesAndPassThemUnchangedToFormatStateUsin
 		AssertProp("page.schema.0.props.records.0.cells.3.props.state", "2026-03-04T05:06:07+02:00")
 }
 
+func TestTableTextColumnCallbacksReadTheRowForDefaultsPlaceholdersAndDescriptions(t *testing.T) {
+	owner := func(ctx *filament.Context) string { return fmt.Sprint(ctx.ColumnRecord().Attributes["owner"]) }
+	client := newPage(t, tables.NewTable().Columns(
+		tables.NewTextColumn("name").Default(func(_ *filament.Context, record filament.Record) (any, error) {
+			return "Draft " + fmt.Sprint(record.Key), nil
+		}).Description(func(ctx *filament.Context) (string, error) { return "By " + owner(ctx), nil }),
+		tables.NewTextColumn("notes").Placeholder(func(ctx *filament.Context) (string, error) { return "Ask " + owner(ctx), nil }).
+			Description("Never sent for a blank cell"),
+		tables.NewTextColumn("tags").Separator(",").Placeholder("No tags"),
+		newStatusColumn("status").Default("open").Placeholder("Never sent for a filled cell"),
+		tables.NewTextColumn("due_at").DateTimeTooltip().Tooltip(" "),
+	).Records(func(*filament.Context, filament.ListOptions) ([]filament.Record, error) {
+		return []filament.Record{{Key: "p7", Attributes: map[string]any{"name": "", "owner": "Ada", "notes": nil, "tags": " , ", "due_at": "2026-03-04"}}}, nil
+	}))
+	client.Get(editPage).AssertOK().
+		AssertProp("page.schema.0.props.records.0.cells.0.props", map[string]any{"state": "Draft p7", "descriptionBelow": "By Ada"}).
+		AssertProp("page.schema.0.props.records.0.cells.1.props", map[string]any{"state": nil, "placeholder": "Ask Ada"}).
+		AssertProp("page.schema.0.props.records.0.cells.2.props", map[string]any{"state": nil, "placeholder": "No tags"}).
+		AssertProp("page.schema.0.props.records.0.cells.3.props", map[string]any{"state": "open"}).
+		AssertProp("page.schema.0.props.records.0.cells.4.props", map[string]any{"state": "2026-03-04"})
+}
+
+func TestTableTextColumnDescriptionsReadAResourceAttributeTheColumnRequires(t *testing.T) {
+	table := tables.NewTable().Query[project](model.Query[project]()).Columns(
+		tables.NewTextColumn("name").Requires("status").Description(func(ctx *filament.Context) (string, error) {
+			return fmt.Sprint(ctx.ColumnRecord().Attributes["status"]), nil
+		}),
+	)
+	client := newPage(t, table)
+	if err := model.Create(client.Context(), &project{ID: 7, Name: "Travel", Status: "closed"}); err != nil {
+		t.Fatal(err)
+	}
+	client.PostJSON(methodsURL, call("table", "getRecords", nil, nil)).AssertOK().
+		AssertJSONPath("result.records.0.cells.0.props", map[string]any{"state": "Travel", "descriptionBelow": "closed"})
+}
+
 type referenceColumn struct {
 	filament.ColumnBase[*referenceColumn]
 }
@@ -1095,4 +1132,26 @@ func TestResourceTablesAreCopiesThatAPageMayChange(t *testing.T) {
 		AssertProp("page.schema.1.props.records.0.key", "2").AssertProp("page.schema.1.props.hasRecordUrl", false).
 		AssertProp("page.schema.1.props.paginationPageOptions", []int{5}).AssertProp("page.schema.1.props.filters.0.props.name", "name").
 		AssertProp("page.schema.1.schema.0.schema.0.props.heading", "Nothing here")
+}
+
+func TestTableRejectsACellActionNamedLikeARecordActionOfTheSameRow(t *testing.T) {
+	table := tables.NewTable().
+		Columns(tables.NewTextColumn("status").Action(actions.NewAction("edit"))).
+		Records(func(*filament.Context, filament.ListOptions) ([]filament.Record, error) { return nil, nil }).
+		RecordActions(actions.NewAction("edit"))
+
+	err := startupError(filament.NewPanel("admin").Pages(filament.NewPage("overview").Content(filament.NewSchema(table))))
+
+	if want := `more than one component has the key "table.recordActions-*.edit"`; err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("got %v, want an error containing %q", err, want)
+	}
+}
+
+func TestEditableColumnsKeepTheirOwnClickWithoutCellTargets(t *testing.T) {
+	if _, ok := reflect.TypeFor[*tables.TextColumn]().MethodByName("Action"); !ok {
+		t.Fatal("got a text column without Action, want one")
+	}
+	if _, ok := reflect.TypeFor[*tables.CheckboxColumn]().MethodByName("Action"); ok {
+		t.Fatal("got a checkbox column with Action, want none")
+	}
 }

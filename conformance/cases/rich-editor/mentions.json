@@ -24,10 +24,31 @@
                                             "props": {
                                                 "$etc": true,
                                                 "activePanel": "mergeTags",
-                                                "mergeTags": [{ "id": "name", "label": "Customer" }],
+                                                "mergeTags": [
+                                                    {
+                                                        "id": "name",
+                                                        "label": "Customer"
+                                                    }
+                                                ],
                                                 "mentions": [
-                                                    { "$etc": true, "triggerCharacter": "@", "isSearchable": true, "hasDynamicLabels": true, "items": [] },
-                                                    { "$etc": true, "triggerCharacter": "#", "isSearchable": false, "items": [{ "id": "0", "label": "News" }] }
+                                                    {
+                                                        "$etc": true,
+                                                        "triggerCharacter": "@",
+                                                        "isSearchable": true,
+                                                        "hasDynamicLabels": true,
+                                                        "items": []
+                                                    },
+                                                    {
+                                                        "$etc": true,
+                                                        "triggerCharacter": "#",
+                                                        "isSearchable": false,
+                                                        "items": [
+                                                            {
+                                                                "id": "0",
+                                                                "label": "News"
+                                                            }
+                                                        ]
+                                                    }
                                                 ]
                                             }
                                         },
@@ -66,7 +87,10 @@
                     "arguments": { "triggerCharacter": "@", "search": "Ad" }
                 }
             },
-            "response": { "status": 200, "json": { "result": [{ "id": "01", "label": "Ada" }] } }
+            "response": {
+                "status": 200,
+                "json": { "result": [{ "id": "01", "label": "Ada" }] }
+            }
         },
         {
             "request": {
@@ -87,7 +111,15 @@
                     }
                 }
             },
-            "response": { "status": 200, "json": { "result": { "@": { "01": "Ada", "0": "Lin" }, "#": { "0": "News" } } } }
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "@": { "01": "Ada", "0": "Lin" },
+                        "#": { "0": "News" }
+                    }
+                }
+            }
         },
         {
             "request": {
@@ -103,7 +135,13 @@
                     }
                 }
             },
-            "response": { "status": 200, "json": { "$etc": true, "errors": { "body": "You can't add this mention." } } }
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "errors": { "body": "You can't add this mention." }
+                }
+            }
         },
         {
             "request": {

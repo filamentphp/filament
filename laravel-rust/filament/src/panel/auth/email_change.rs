@@ -434,6 +434,6 @@ async fn fulfill<User: Authenticatable + Model>(
         })
         .await?
         .unwrap_or_else(stale_notification);
-    result.send(request)?;
+    result.send(request).await?;
     Ok(Redirect::to(handler.panel.route(PROFILE)))
 }

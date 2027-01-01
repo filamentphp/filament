@@ -16,10 +16,12 @@ type collectionButtons map[string]func(ctx *Context, owner, count int) ([]Compon
 
 // The buttons of a collection and of each item, in the order they appear.
 var (
-	collectionOperations = []string{"add", "collapseAll", "expandAll"}
+	collectionOperations = []string{"add", "collapseAll", "expandAll", "selectAll", "deselectAll"}
 	itemOperations       = []string{"reorder", "moveUp", "moveDown", "clone", "delete", "collapse", "expand", "addBetween", extraItemActions, "edit"}
 	// browserOperations happen in the browser, which never calls their handler.
-	browserOperations = []string{"collapse", "expand", "collapseAll", "expandAll"}
+	browserOperations = []string{"collapse", "expand", "collapseAll", "expandAll", "selectAll", "deselectAll"}
+	// linkOperations are a field's bulk toggles, which sit among its options as small links.
+	linkOperations = []string{"selectAll", "deselectAll"}
 )
 
 const extraItemActions = "extraItemActions"
@@ -28,6 +30,7 @@ const extraItemActions = "extraItemActions"
 var actionLabels = map[string]string{
 	"addBetween": "add_between", "edit": "edit", "clone": "clone", "delete": "delete", "reorder": "reorder", "moveUp": "move_up", "moveDown": "move_down",
 	"collapse": "collapse", "expand": "expand", "collapseAll": "collapse_all", "expandAll": "expand_all",
+	"selectAll": "select_all", "deselectAll": "deselect_all",
 }
 
 // collectionButton is an action a collection configures as one of its
@@ -66,8 +69,8 @@ func (a *ActionBase[Self]) hasActionSchema() bool { return a.actionSchema != nil
 // restores the default with a nil configure, which returns nil to keep the
 // supplied action. The developer's label stays in the collection's scope,
 // falls back to the default label when blank, and configure's label wins over
-// it.
-func (r *ItemsBase[Self]) collectionActionUsing(operation string, label *Prop[string], newAction func() collectionButton, configure func(ctx *Context, action Component) (Component, error)) {
+// it. A field without items can only bind operations that run in the browser.
+func (r *FieldBase[Self]) collectionActionUsing(operation string, label *Prop[string], newAction func() collectionButton, configure func(ctx *Context, action Component) (Component, error)) {
 	if configure == nil {
 		delete(r.buttons, operation)
 
@@ -194,6 +197,9 @@ func (b collectionButtons) slots(owner int, item string, position, count int) []
 			button.name += "Button"
 		}
 		button.ComponentBase = NewComponentBase(button)
+		if slices.Contains(linkOperations, operation) {
+			button.smallTriggers()
+		}
 		// A browser item can be named `addButton`, but cannot contain `@`.
 		button.Key("@" + button.name).Schema(func(ctx *Context) ([]Component, error) {
 			ctx.itemKey, ctx.itemIndex = item, position

@@ -536,7 +536,8 @@ impl SourceResource {
                 Form::new("input")
                     .schema(schema)
                     .action_input(bound, &input)
-                    .await?,
+                    .await?
+                    .0,
             )?
         };
         let mut fields = self.declared_source_fields(context, true)?;

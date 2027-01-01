@@ -15,6 +15,27 @@ export interface NotificationContentProps {
     icon?: string
     iconColor?: Color
     color?: Color
+    actions?: NotificationAction[]
+}
+
+/**
+ * A button below a notification's content. It opens a URL, dispatches a
+ * browser event or runs an action on a page. Neither carries code, and the
+ * destination or the page checks access when the button is used.
+ */
+export interface NotificationAction extends ActionTriggerProps {
+    name: string
+    url?: string
+    openUrlInNewTab?: boolean
+    postToUrl?: boolean
+    /** Runs the action with this local or full key on the page at `url`, on the same origin. */
+    page?: { url: string; action: string }
+    /** Dispatched on `window` as a `CustomEvent` with `data` as its `detail`. */
+    dispatch?: { event: string; data?: Record<string, unknown> }
+    /** Closes a popup, or removes a stored notification, after the button succeeds. */
+    close?: boolean
+    markAsRead?: boolean
+    markAsUnread?: boolean
 }
 
 export interface Notification extends NotificationContentProps {
@@ -190,8 +211,8 @@ export interface Panel {
     realtimeNavigationBadges?: RealtimeSubscription[]
     globalSearch?: GlobalSearchProps
     agent?: AgentProps
-    /** Actions in the top bar or below a simple page. */
-    actions?: SchemaComponent[]
+    /** Absent for guests or when the panel hides the menu. */
+    userMenu?: UserMenuProps
     /** Absent without tenancy or when the panel hides the menu. */
     tenantMenu?: TenantMenuProps
     topNavigation?: boolean
@@ -214,6 +235,24 @@ export interface TenantMenuProps {
     /** Actions sorted before the tenant list. */
     before: SchemaComponent[]
     /** Action groups after the tenant list, divided from each other. */
+    groups: SchemaComponent[][]
+}
+
+/** A panel's appearance, or `system` to follow the operating system. */
+export type ThemeMode = 'light' | 'dark' | 'system'
+
+/** The signed-in user's name, avatar and URL actions. */
+export interface UserMenuProps {
+    /** Plain-text name, shown with the avatar or its initials. */
+    name: string
+    avatarUrl?: string
+    /** At the foot of the sidebar when it's shown, instead of the topbar. */
+    position?: 'sidebar'
+    /** Actions with a negative sort, such as the profile link, shown before the theme switcher. */
+    before: SchemaComponent[]
+    /** Present when people may choose the panel's appearance, starting from its default. */
+    themeSwitcher?: { defaultThemeMode: ThemeMode }
+    /** The other action groups, divided from each other. */
     groups: SchemaComponent[][]
 }
 
@@ -375,6 +414,16 @@ export interface Page {
     schemaLayout?: SchemaLayout
     footer?: SchemaComponent[]
     footerLayout?: SchemaLayout
+    /** Links between related pages, such as a record's pages, with at least two entries. */
+    subNavigation?: NavigationGroup[]
+    /** Where wide screens show the sub-navigation. Absent means `start`. */
+    subNavigationPosition?: SubNavigationPosition
+    /**
+     * The page's filters form. The browser sends its applied values with
+     * every method request as `pageFilters`, and applies new values through
+     * the `filament:pageFilters` component's `apply` and `reset` methods.
+     */
+    filters?: PageFiltersProps
 
     /**
      * The URL that runs a component's method from a POST whose JSON body holds
@@ -387,6 +436,9 @@ export interface Page {
      * body also holds the state paths of the fields `updated` since the
      * server last saw them, in the order of their last change, and the `old`
      * value of each. The server runs the hooks of those that have any.
+     * Every body also holds `pageTables`, the applied `tab`, `filters`,
+     * `search` and `columnSearches` of each table in the page's own schema,
+     * by its absolute key.
      * Uploads POST to this same URL with `X-Filament-Upload`, the component
      * key and current state. They don't submit changes or run update hooks.
      */
@@ -398,6 +450,9 @@ export interface Page {
      */
     errorNotifications?: Record<string, ErrorNotification>
 }
+
+/** `top` shows tabs above the content; small screens always show a menu. */
+export type SubNavigationPosition = 'start' | 'end' | 'top'
 
 /**
  * A `hidden` failure shows nothing. A `disabled` one falls back to the
@@ -596,6 +651,8 @@ export interface SchemaComponentProps {
     checkbox: CheckboxFieldProps
     toggle: ToggleFieldProps
     radio: RadioFieldProps
+    'checkbox-list': CheckboxListFieldProps
+    'toggle-buttons': ToggleButtonsFieldProps
     'file-upload': FileUploadFieldProps
     select: SelectFieldProps
     modalTableSelect: ModalTableSelectFieldProps
@@ -657,6 +714,12 @@ export type BuiltInSchemaComponent = {
         hidden?: false
         realtime?: RealtimeSubscription
         pollingInterval?: PollingInterval
+        /**
+         * The page-state paths the component's data reads, such as
+         * `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`.
+         * The browser refreshes the component when one of them changes.
+         */
+        pageState?: string[]
         lazyLoaded?: LazyLoading
         /**
          * An expression that hides the component in the browser while it's
@@ -696,6 +759,7 @@ export interface CustomSchemaComponent {
     hidden?: false
     realtime?: RealtimeSubscription
     pollingInterval?: PollingInterval
+    pageState?: string[]
     lazyLoaded?: LazyLoading
     hiddenWhen?: Expression
     itemsFrom?: string
@@ -721,6 +785,8 @@ export interface HiddenSchemaComponent {
     key?: string
     hidden: true
     props: Record<string, never>
+    /** The page state that decides whether it's hidden, so the browser can show it again. */
+    pageState?: string[]
 }
 
 /**
@@ -841,6 +907,16 @@ export interface MethodResponse<Result = unknown> {
         preserve?: Record<string, unknown>
     }
     replacement?: ActionReplacement
+    /** The feedback the action configures, for a notification button that ran it from another page. */
+    feedback?: Pick<
+        ActionProps,
+        | 'successNotification'
+        | 'successNotificationTitle'
+        | 'successRedirectUrl'
+        | 'failureNotification'
+        | 'failureNotificationTitle'
+        | 'failureRedirectUrl'
+    >
     /** The values the hooks changed in the form. */
     state?: Record<string, FormValue>
     /** Extends the comparison for newly revealed paths or replaces it after a form refresh. */
@@ -1068,6 +1144,20 @@ export interface ChartProps {
     description: TextContent | null
     collapsible: boolean
     extraAttributes?: ExtraAttributes
+    /**
+     * One choice list that filters the data, applied as the user chooses.
+     * The browser sends the chosen value and the applied `filtersForm`
+     * values with every method request as `chartFilters`, by the chart's
+     * key, and validates them through the chart's `applyFilters` method.
+     */
+    filter?: {
+        options: { value: string; label: string }[]
+        value: string | null
+    }
+    /** Custom filter fields, in a dropdown beside the heading. */
+    filtersForm?: FiltersFormProps & {
+        triggerAction: NonNullable<FiltersFormProps['triggerAction']>
+    }
 }
 
 export interface ChartDataProps {
@@ -1294,7 +1384,7 @@ export interface ActionProps extends ActionTriggerProps {
     bulk?: true
     /** Check the saved outcome if a write loses its response. */
     retryable?: true
-    /** Register the dialog without rendering a control. */
+    /** Register the action without rendering a control, for a dialog opened from a URL or a notification button. */
     hiddenTrigger?: true
     arguments?: Record<string, unknown>
     keyBindings?: string[]
@@ -1336,6 +1426,8 @@ export interface ActionProps extends ActionTriggerProps {
             | 'expand'
             | 'collapseAll'
             | 'expandAll'
+            | 'selectAll'
+            | 'deselectAll'
     } | null
     surface?: string | null
     /** Only simple operations may skip their confirmation. Input schemas always open. */
@@ -1565,6 +1657,29 @@ export interface BulkActionResult {
         status: 'completed' | 'rejected' | 'failed' | 'unattempted' | 'unknown'
     }[]
     deselectRecordsAfterCompletion: boolean
+    /** Summarizes an incomplete run, such as which records the user lacked permission to delete. */
+    message?: string
+}
+
+/** A filters form whose applied values the server validates and passes to data callbacks. */
+export interface FiltersFormProps {
+    schema: SchemaComponent[]
+    /** The applied values, as the browser sends them. */
+    applied: Record<string, FormValue>
+    /** Defaults that don't pass validation, shown in the form but not applied. */
+    drafts?: Record<string, FormValue>
+    /** Apply changes when the user chooses Apply, not as they edit. */
+    deferred?: boolean
+    columns?: Responsive<ColumnCount>
+    triggerAction?: PreparedProps<ActionTriggerProps> & {
+        modal?: PreparedProps<ModalProps>
+    }
+}
+
+export interface PageFiltersProps extends FiltersFormProps {
+    /** Opens the filters from a header button. Inline above the content by default. */
+    layout?: 'dropdown' | 'modal'
+    columns: Responsive<ColumnCount>
 }
 
 export interface TableFiltersProps {
@@ -1579,6 +1694,15 @@ export interface TableColumnVisibility {
     visibleFrom?: FlexProps['from']
     hiddenFrom?: FlexProps['from']
 }
+
+/**
+ * A cell's own click target. `url` resolves through `openRecord` with the column's name, and `action`
+ * renders in the row's action tree. `clickDisabled` cells trigger nothing, not even the row.
+ */
+export type TableCellTarget =
+    | { url: true; openUrlInNewTab?: true }
+    | { action: SchemaComponent }
+    | { clickDisabled: true }
 
 /** Layout leaves refer to the same named columns used for sorting and editing. */
 export type TableLayout = TableColumnVisibility & {
@@ -1690,6 +1814,8 @@ export type TableProps = Pagination & {
         hasRecordUrl?: true
         /** The absolute key of the action activated by the row. */
         recordAction?: string
+        /** What clicking a shown cell does instead of the row's URL or action, by column name. */
+        cellTargets?: Record<string, TableCellTarget>
     }[]
     maxSelectableRecords?: number
     selectsCurrentPageOnly?: true
@@ -1785,15 +1911,68 @@ export interface CheckboxColumnProps extends EditableColumnProps {
     state: boolean
 }
 
+/**
+ * A cell's value, or with a `null` state, its list of `items`. Text settings
+ * are sent only when they differ from their defaults.
+ */
 export interface TextColumnProps extends TextColumnItem {
     items?: TextColumnItem[]
+    /** Shown while the cell has no value. */
+    placeholder?: string
+    /** Defaults to `before`. */
+    iconPosition?: 'before' | 'after'
     badge?: boolean
+    size?: TextSize
+    weight?: FontWeight
+    fontFamily?: 'sans' | 'serif' | 'mono'
+    /** @minimum 1 */
+    lineClamp?: number
+    /** Defaults to `false`. */
+    wrap?: boolean
+    /** Sanitizes the text and renders it as HTML. */
+    html?: boolean
+    /** Converts the text from Markdown before sanitizing it. Comes with `html`. */
+    markdown?: boolean
+    copyable?: boolean
+    /** Sent while copying is on. */
+    copyMessage?: string
+    /** Puts each item on its own line even when bullets are off. */
+    listWithLineBreaks?: boolean
+    bulleted?: boolean
+    /**
+     * Shows only this many items until the user expands the list.
+     * @minimum 1
+     */
+    limitList?: number
+    /**
+     * How many items the server left out of an already shortened list.
+     * @minimum 1
+     */
+    moreListItemsCount?: number
+    /** Smaller text above the value. */
+    descriptionAbove?: TextContent
+    /** Smaller text below the value. */
+    descriptionBelow?: TextContent
 }
 
+/**
+ * One displayed value of a `text-column`. A plain value arrives as it is;
+ * a formatted one arrives as its text.
+ */
 export interface TextColumnItem {
-    state: string | number | boolean | null
-    color?: string
+    state: TextContent | number | boolean | null
+    prefix?: string
+    suffix?: string
+    /** Localize already rounded, ungrouped decimal text in the browser. */
+    numberLocale?: string
+    /** ISO 4217 code for a localized monetary amount. */
+    currency?: string
+    /** Copied instead of the displayed plain text and affixes. */
+    copyableState?: string
+    color?: Color
     icon?: string
+    iconColor?: Color
+    tooltip?: string
 }
 
 export interface InboxProps {
@@ -2320,6 +2499,11 @@ export interface TextInputFieldProps extends FieldProps, AffixProps {
     placeholder: string | null
     /** Let the server clean up the raw text before applying length limits. */
     hasStateCleanup?: boolean
+    /**
+     * Formats the text as the user types, or `null` for none. A `numeric` or
+     * `integer` input with a mask holds text, which the server converts.
+     */
+    mask: TextInputMask | null
     /** The most Unicode code points the input takes, or `null` for no limit. */
     maxLength: TextInputLength | null
     /** The fewest Unicode code points the input needs, or `null` for no minimum. */
@@ -2360,6 +2544,17 @@ export interface TextInputFieldProps extends FieldProps, AffixProps {
     step: TextInputStep | null
 }
 
+/**
+ * A pattern such as `(999) 999-9999`, where `9` takes a digit, `a` a letter
+ * and `*` either, and other characters are added as the user reaches them.
+ * Or a dynamic mask the frontend registers by `name`, which works out the
+ * pattern from what the user has typed and receives `arguments`, such as the
+ * built-in `money` mask's `decimalSeparator`, `thousandsSeparator` and
+ * `precision`.
+ */
+export type TextInputMask =
+    string | { name: string; arguments?: Record<string, unknown> }
+
 /** The `props` of a `checkbox` component. Its state is `true` or `false`. */
 export interface CheckboxFieldProps extends FieldProps {
     /** Shows the label beside the box instead of above it. `inlineLabel` takes precedence. */
@@ -2391,7 +2586,60 @@ export interface RadioFieldProps extends FieldProps {
     gridDirection?: 'column' | 'row'
 }
 
-/** One option of a select or radio group. */
+/**
+ * The `props` of a `checkbox-list` component. Its state is a list of option
+ * values, or `null` while a relationship has more options than it can list.
+ */
+export interface CheckboxListFieldProps extends FieldProps {
+    options: SelectOption[]
+    /** Supporting text keyed by option value. */
+    descriptions: Record<string, TextContent>
+    columns?: Responsive<ColumnCount>
+    gridDirection?: 'column' | 'row'
+    /** Whether a search input filters the options by label and description, ignoring case and accents. */
+    searchable: boolean
+    /** The search input's placeholder and accessible name. `null` keeps the English text, as for the message below. */
+    searchPrompt: string | null
+    /** Shown when no option matches the search. */
+    noSearchResultsMessage: string | null
+    /** Whether buttons check or uncheck every enabled option the search shows. */
+    bulkToggleable: boolean
+    /** The fewest values the field accepts, or `null` for no minimum. The server checks the count on submit. */
+    minItems: SelectItemCount | null
+    /**
+     * The most values the field accepts, or `null` for no maximum. At the
+     * maximum, unchecked options can't be checked. The server checks the count on submit.
+     */
+    maxItems: SelectItemCount | null
+}
+
+/**
+ * The `props` of a `toggle-buttons` component. Its state is one option value
+ * or `null`, or a list of values when `multiple`.
+ */
+export interface ToggleButtonsFieldProps extends FieldProps {
+    options: SelectOption[]
+    /** Button colors keyed by option value. Options without one use `primary`. */
+    colors: Record<string, Color>
+    /** Icon names or aliases keyed by option value. */
+    icons: Record<string, string>
+    /** Tooltips keyed by option value. A disabled option with a tooltip stays focusable to show it. */
+    tooltips: Record<string, string>
+    multiple: boolean
+    /** Shows the buttons in a row instead of `columns`. */
+    inline: boolean
+    /** Joins the buttons into one segmented row. */
+    grouped: boolean
+    /** Stretches the buttons across the field's width. */
+    fullWidth: boolean
+    /** Shows only icons, keeping each label as the button's accessible name. */
+    hiddenButtonLabels: boolean
+    size: 'xs' | 'sm' | 'md' | 'lg' | 'xl'
+    columns?: Responsive<ColumnCount>
+    gridDirection?: 'column' | 'row'
+}
+
+/** One option of a select, radio group, checkbox list or toggle buttons. */
 export interface SelectOption {
     value: string
     label: TextContent

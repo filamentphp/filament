@@ -5,6 +5,7 @@ namespace Filament\Resources;
 use Closure;
 use Filament\Context;
 use Filament\Resources\Filters\BaseFilter;
+use Filament\Resources\Filters\QueryBuilder as QueryBuilderFilter;
 use Filament\Tables\Columns\Summarizers\Summarizer;
 use Filament\Tables\Enums\PaginationMode;
 use Filament\Tables\Grouping\Group;
@@ -53,6 +54,9 @@ class ListSelection
 
     /** @var array<string, array{string, string, string, ?Closure}> */
     public array $aggregates = [];
+
+    /** @var array<string, true> */
+    public array $pivotColumns = [];
 
     private string $cursorScope;
 
@@ -118,6 +122,24 @@ class ListSelection
         public array $filterDrafts,
         public PaginationMode $paginationMode,
     ) {}
+
+    /**
+     * The validated filter values, with the rule descriptions that data sources other than models apply.
+     *
+     * @return array<string, mixed>
+     */
+    public function describedValues(): array
+    {
+        $values = $this->values;
+
+        foreach ($values as $name => $value) {
+            if ((($this->filters[$name] ?? null) instanceof QueryBuilderFilter) && is_array($value)) {
+                $values[$name] = $this->filters[$name]->describe($value);
+            }
+        }
+
+        return $values;
+    }
 
     /** @return array<string, string> */
     public function filterAttributes(): array

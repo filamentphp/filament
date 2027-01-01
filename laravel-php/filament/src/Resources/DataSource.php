@@ -11,6 +11,8 @@ use Illuminate\Contracts\Pagination\Paginator;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Route;
 use LogicException;
+use ReflectionFunction;
+use ReflectionParameter;
 
 /** @phpstan-import-type Pagination from ListSelection */
 class DataSource
@@ -40,6 +42,19 @@ class DataSource
     public static function make(?string $name = null): static
     {
         return app(static::class, $name === null ? [] : ['name' => $name]);
+    }
+
+    /**
+     * Whether each configured read and write callback requests the parameter, so it can scope the service request.
+     *
+     * @internal
+     */
+    public function requestsInEveryCallback(string $parameter): bool
+    {
+        return array_all(
+            array_filter([$this->records, $this->createUsing, $this->updateUsing, $this->deleteUsing]),
+            static fn (Closure $callback): bool => array_any(new ReflectionFunction($callback)->getParameters(), static fn (ReflectionParameter $candidate): bool => $candidate->getName() === $parameter),
+        );
     }
 
     public function getName(): ?string
@@ -159,9 +174,9 @@ class DataSource
      *
      * @param  array<string, mixed>  $data
      */
-    public function create(array $data, ?Model $tenant = null): Record
+    public function create(array $data, ?Model $tenant = null, ?Model $parentRecord = null): Record
     {
-        $record = $this->evaluate($this->createUsing ?? throw new LogicException('This source does not support creation.'), compact('data', 'tenant'));
+        $record = $this->evaluate($this->createUsing ?? throw new LogicException('This source does not support creation.'), ['data' => $data, 'tenant' => $tenant, 'parentRecord' => $parentRecord]);
 
         if (! $record instanceof Record || (string) $record->key === '') {
             throw new LogicException('Return the created record with its key.');
@@ -175,9 +190,9 @@ class DataSource
      *
      * @param  array<string, mixed>  $data
      */
-    public function update(Record $record, array $data, ?Model $tenant = null): Record
+    public function update(Record $record, array $data, ?Model $tenant = null, ?Model $parentRecord = null): Record
     {
-        $saved = $this->evaluate($this->updateUsing ?? throw new LogicException('This source does not support updates.'), compact('record', 'data', 'tenant'));
+        $saved = $this->evaluate($this->updateUsing ?? throw new LogicException('This source does not support updates.'), ['record' => $record, 'data' => $data, 'tenant' => $tenant, 'parentRecord' => $parentRecord]);
 
         if (! $saved instanceof Record || (string) $saved->key !== (string) $record->key) {
             throw new LogicException('Return the updated record with its original key.');
@@ -187,19 +202,19 @@ class DataSource
     }
 
     /** @internal */
-    public function delete(Record $record, ?Model $tenant = null): void
+    public function delete(Record $record, ?Model $tenant = null, ?Model $parentRecord = null): void
     {
-        $this->evaluate($this->deleteUsing ?? throw new LogicException('This source does not support deletion.'), compact('record', 'tenant'));
+        $this->evaluate($this->deleteUsing ?? throw new LogicException('This source does not support deletion.'), ['record' => $record, 'tenant' => $tenant, 'parentRecord' => $parentRecord]);
     }
 
     /** @internal */
-    public function find(int | string $key, ?Model $tenant = null): ?Record
+    public function find(int | string $key, ?Model $tenant = null, ?Model $parentRecord = null): ?Record
     {
         if (! $this->hasRecord()) {
             throw new LogicException('This source does not support record lookups.');
         }
 
-        [$rows] = $this->load(new DataRequest(key: (string) $key), 1, tenant: $tenant);
+        [$rows] = $this->load(new DataRequest(key: (string) $key), 1, tenant: $tenant, parentRecord: $parentRecord);
 
         return isset($rows[$key]) ? app(Record::class, ['key' => $key, 'attributes' => $rows[$key]]) : null;
     }
@@ -281,7 +296,7 @@ class DataSource
      * @param  (Closure(Record): bool) | null  $canView
      * @return array<string, mixed>
      */
-    public function readList(DataRequest $request, RecordList $list, array $offered, array $declared, ?array $only, ?string $title, ?Model $tenant = null, ?Closure $canView = null, ?string $slug = null): array
+    public function readList(DataRequest $request, RecordList $list, array $offered, array $declared, ?array $only, ?string $title, ?Model $tenant = null, ?Closure $canView = null, ?string $slug = null, ?Model $parentRecord = null): array
     {
         if ($list->getSummarizers() !== []) {
             throw new LogicException('A data source does not support summaries.');
@@ -305,7 +320,7 @@ class DataSource
                 throw new InvalidSelection('optionLabels');
             }
 
-            [$rows] = $this->load($request, max($options), tenant: $tenant, canView: $canView, offered: $offered);
+            [$rows] = $this->load($request, max($options), tenant: $tenant, canView: $canView, offered: $offered, parentRecord: $parentRecord);
 
             $labels = [];
 
@@ -342,7 +357,7 @@ class DataSource
         $attributes = $request->selectAttributes($selection->attributes);
 
         $scope = $slug === null ? [] : ['data', $slug, $request->list];
-        [$rows, $pagination] = $this->load($request, $selection->perPage, $selection, $tenant, $scope, $canView, $offered);
+        [$rows, $pagination] = $this->load($request, $selection->perPage, $selection, $tenant, $scope, $canView, $offered, $parentRecord);
 
         if ($request->hasOptions) {
             return [
@@ -386,15 +401,16 @@ class DataSource
      * @param  array<string, Attribute> | null  $offered
      * @return array{array<int | string, array<string, mixed>>, Pagination}
      */
-    public function load(DataRequest $request, int $recordsPerPage, ?ListSelection $selection = null, ?Model $tenant = null, array $scope = [], ?Closure $canView = null, ?array $offered = null): array
+    public function load(DataRequest $request, int $recordsPerPage, ?ListSelection $selection = null, ?Model $tenant = null, array $scope = [], ?Closure $canView = null, ?array $offered = null, ?Model $parentRecord = null): array
     {
         $keys = $request->key === null ? $request->optionLabels : [$request->key];
         $page = $request->page;
         $position = $selection?->resolveCursor(['source', $this->name, ...$scope], $page, $request->cursor);
         $results = $this->evaluate($this->records ?? throw new LogicException('A standalone data source needs `records()`.'), [
             'tenant' => $tenant,
+            'parentRecord' => $parentRecord,
             'list' => $request->list,
-            'filters' => $selection->values ?? [],
+            'filters' => $selection?->describedValues() ?? [],
             'sortColumn' => $selection?->sort,
             'sortDirection' => $selection->direction ?? 'asc',
             'grouping' => $selection?->grouping?->getId(),

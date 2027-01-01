@@ -2,7 +2,7 @@ use bigdecimal::BigDecimal;
 
 // The browser uses Laravel's interval and positional rules (ui/core/choice.ts),
 // not the host's named CLDR categories.
-pub(super) fn choose<'a>(line: &'a str, count: usize, locale: &str) -> &'a str {
+pub(crate) fn choose<'a>(line: &'a str, count: usize, locale: &str) -> &'a str {
     let language = locale.split(['-', '_']).next().unwrap();
     let index = plural_index(language, count);
     let mut selected = line;

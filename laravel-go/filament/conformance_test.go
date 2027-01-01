@@ -652,6 +652,7 @@ func conformanceFixture() *filament.Panel {
 			if options.Direction == "desc" {
 				slices.Reverse(rows)
 			}
+
 			return slices.DeleteFunc(rows, func(row filament.Record) bool {
 				return options.ListOptions.Search != nil && !strings.Contains(row.Attributes["name"].(string), *options.ListOptions.Search)
 			}), nil
@@ -768,6 +769,9 @@ func conformanceFixture() *filament.Panel {
 			forms.NewRadio("notify").Boolean().Inline(true),
 		})}),
 		conformanceTypedRadios(),
+		conformanceCheckboxList(),
+		conformanceMemberRoles(),
+		conformanceToggleButtons(),
 		conformanceSelects(),
 		conformanceSelectActions(),
 		conformanceSelectLabels(),
@@ -786,6 +790,7 @@ func conformanceFixture() *filament.Panel {
 		conformanceCallouts(),
 		conformanceEmptyStates(),
 		chartsConformancePage(),
+		pageFiltersConformancePage(),
 		statsConformancePage(),
 		conformanceIcons(),
 		optionPredicatesConformancePage(),
@@ -801,6 +806,7 @@ func conformanceFixture() *filament.Panel {
 		fieldSlotsConformancePage(),
 		sectionLabelsConformancePage(),
 		actionsConformancePage(),
+		notificationButtonsConformancePage(),
 		notificationsConformancePage(),
 		outcomesConformancePage(),
 		entriesConformancePage(),
@@ -835,9 +841,12 @@ func conformanceFixture() *filament.Panel {
 		approvalConformancePage(),
 		tableHeaderConformancePage(),
 		recordActionsConformancePage(),
+		cellTargetsConformancePage(),
 		tableLayoutConformancePage(),
 		tablesConformancePage(),
+		textColumnsConformancePage(),
 		tableFiltersConformancePage(),
+		tableDatesConformancePage(),
 		enumPresentationConformancePage(),
 		liveTasksConformancePage(),
 		formSettingsConformancePage(),
@@ -1777,6 +1786,21 @@ func textInputsConformancePage() *filament.Page {
 				}),
 			}),
 		),
+		recordingConformanceForm("masks",
+			forms.NewTextInput("country").Live(true),
+			forms.NewTextInput("phone").Tel().Mask("(999) 999-9999").StripCharacters([]string{"(", ")", " ", "-"}).Length(10),
+			forms.NewTextInput("amount").Numeric().Mask(forms.NewMoneyMask()).StripCharacters(",").MinValue(0),
+			forms.NewTextInput("minutes").Integer().Mask("99").Suffix("min").MinValue(0).MaxValue(59),
+			forms.NewTextInput("card").Mask(forms.NewMask("cardNumber").Arguments(map[string]any{"issuer": "any"})),
+			forms.NewTextInput("postcode").Mask(filament.When(filament.State("country").Is("GB"), "aa9 9aa", "99999")),
+			forms.NewTextInput("total").Mask(func(ctx *filament.Context) (*forms.Mask, error) {
+				if ctx.String("country") == "GB" {
+					return forms.NewMoneyMask().MoneyDecimalSeparator(",").MoneyPrecision(0), nil
+				}
+
+				return nil, nil
+			}),
+		),
 		recordingConformanceForm("suggestions",
 			forms.NewTextInput("manufacturer").Datalist([]string{"BMW", "Ford", "Toyota"}).Live(true),
 			models(),
@@ -2596,6 +2620,53 @@ func conformanceTypedRadios() *filament.Page {
 		forms.NewRadio("public").Options([]forms.SelectOption{forms.NewSelectOption(false, "Private"), forms.NewSelectOption(true, "Public")}),
 		forms.NewRadio("notify").Boolean(),
 		forms.NewRadio("stage").Options([]forms.SelectOption{archived}).Disabled(true).SubmittedWhenDisabled(true),
+	)})
+}
+
+func conformanceCheckboxList() *filament.Page {
+	return filament.NewPage("checkbox-list").Content([]filament.Component{recordingConformanceFormWithFill("choices",
+		map[string]any{"technologies": []any{"tailwind"}, "statuses": []any{orderStatusShipped}, "priorities": []any{2}, "plain": nil},
+		forms.NewCheckboxList("technologies").
+			Options([][2]string{{"tailwind", "Tailwind CSS"}, {"alpine", "Alpine.js"}, {"laravel", "Laravel"}, {"livewire", "Livewire"}}).
+			Descriptions(map[string]string{"tailwind": "A utility-first CSS framework."}).
+			DisableOptionWhen(func(_ *filament.Context, value, _ string) (bool, error) { return value == "livewire", nil }).
+			Columns(filament.Columns{"md": 2}).
+			GridDirection(filament.GridDirectionRow).
+			Searchable(true).
+			SearchPrompt("Search technologies").
+			BulkToggleable(true).
+			MinItems(1).
+			MaxItems(2),
+		forms.NewCheckboxList("statuses").Options(forms.SelectOptions(orderStatuses...)).BulkToggleable(true).
+			SelectAllAction(func(action *filament.Action) *filament.Action { return action.Label("Select every status") }),
+		forms.NewCheckboxList("priorities").Options([]forms.SelectOption{forms.NewSelectOption(1, "Low"), forms.NewSelectOption(2, "High")}),
+		forms.NewCheckboxList("plain").Options([][2]string{{"a", "A"}, {"b", "B"}}).Required(true),
+	)})
+}
+
+func conformanceToggleButtons() *filament.Page {
+	return filament.NewPage("toggle-buttons").Content([]filament.Component{recordingConformanceFormWithFill("choices",
+		map[string]any{"shipping": shipped, "liked": false, "priority": 0, "technologies": []any{"laravel"}},
+		forms.NewToggleButtons("shipping").
+			Options(forms.SelectOptions(awaitingPickup, shipped)).
+			Colors(map[string]filament.Color{"pending": filament.ColorWarning}).
+			Tooltips(map[string]string{"sent": "Already with the carrier."}).
+			DisableOptionWhen(func(_ *filament.Context, value, _ string) (bool, error) { return value == "sent", nil }).
+			Required(true),
+		forms.NewToggleButtons("liked").Boolean().Grouped(true),
+		forms.NewToggleButtons("priority").
+			Options([]forms.SelectOption{forms.NewSelectOption(0, "Normal"), forms.NewSelectOption(1, "High")}).
+			Icons(map[string]string{"0": filament.HeroiconOutlinedMinus, "1": filament.HeroiconOutlinedArrowUp}).
+			HiddenButtonLabels(true).
+			Inline(true).
+			Size(filament.SizeSmall),
+		forms.NewToggleButtons("technologies").
+			Multiple(true).
+			Options([][2]string{{"tailwind", "Tailwind CSS"}, {"alpine", "Alpine.js"}, {"laravel", "Laravel"}}).
+			Columns(filament.Columns{"md": 2}).
+			GridDirection(filament.GridDirectionRow).
+			FullWidth(true).
+			Required(true),
 	)})
 }
 
@@ -3884,6 +3955,11 @@ func TestEveryConformanceCasePasses(t *testing.T) {
 				}
 			}
 			var uploaded, realtimeScope, navigationScope, editBaseline, detailsBaseline, comparison string
+			if strings.HasPrefix(filepath.ToSlash(name), "cases/checkbox-list/relationship-") {
+				if err := seedMemberRoles(client.Context()); err != nil {
+					t.Fatal(err)
+				}
+			}
 			if strings.HasPrefix(filepath.ToSlash(name), "cases/persistence/") {
 				if err := model.Create(client.Context(), &persistedArticle{ID: 7, Title: "Original", Owner: "not for the browser"}); err != nil {
 					t.Fatal(err)

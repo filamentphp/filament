@@ -3,6 +3,7 @@ package filament_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -22,13 +23,42 @@ import (
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
 	"go.laravel.com/schema"
+	"go.laravel.com/validation"
+	"go.laravel.com/validation/rule"
+	"go.laravel.com/webtest"
 )
 
 type relationProject struct {
-	ID    int64
-	Name  string
-	Tasks []relationTask `model:"has_many,foreign_key=project_id"`
-	Links []relationTask `model:"belongs_to_many,table=relation_links,parent_column=project_id,related_column=task_id"`
+	ID          int64
+	Name        string
+	Tasks       []relationTask       `model:"has_many,foreign_key=project_id"`
+	Links       []relationTask       `model:"belongs_to_many,table=relation_links,parent_column=project_id,related_column=task_id"`
+	Assignments []relationAssignment `model:"belongs_to_many,table=relation_links,parent_column=project_id,related_column=task_id"`
+}
+
+type RelationTask = relationTask
+
+type relationAssignment struct {
+	RelationTask
+	Join struct {
+		ID   int64
+		Role *string
+	} `model:"join"`
+}
+
+type assignmentRole struct{}
+
+func (assignmentRole) Attribute() *filament.Attribute {
+	return filament.NewAttribute("role").Rules([]validation.Rule{rule.Required, rule.String}).
+		Options([]filament.SelectOption{filament.NewSelectOption("manager", "Manager"), filament.NewSelectOption("contributor", "Contributor")}).
+		AuthorizeView(func(ctx *filament.Context) error {
+			project, err := ctx.Subject[relationProject]()
+			if err != nil {
+				return err
+			}
+
+			return auth.Allow(project != nil && project.ID == 1)
+		})
 }
 
 type relationTask struct {
@@ -52,16 +82,19 @@ var relationManagerMigration = db.Migration{Name: "2026_12_30_000001_create_rela
 	}); err != nil {
 		return err
 	}
+
 	return schema.Create(ctx, "relation_links", func(table *schema.Blueprint) {
 		table.ID()
 		table.BigInteger("project_id")
 		table.BigInteger("task_id")
+		table.String("role").Nullable()
 	})
 }}
 
 type relationCases struct {
 	Projects, Tasks, Links                             []db.Values
 	VisibleKeys, DescendingLinks                       []string
+	Roles                                              map[string]string
 	ViewTab, ArabicViewTab, PageTitle, ArabicPageTitle string
 	Denied                                             int
 }
@@ -82,6 +115,7 @@ func relationClient(t *testing.T, panel *filament.Panel) (*laraveltest.Client, r
 			t.Fatal(err)
 		}
 	}
+
 	return client, fixture
 }
 
@@ -93,6 +127,7 @@ func relationResources() (*filament.Resource[relationProject], *filament.Resourc
 		if err != nil {
 			return 0, err
 		}
+
 		return task.ID, nil
 	}))
 	inspect := actions.NewAction("inspect").Action(filament.NewMethod(func(ctx *filament.Context, _ struct{}) (string, error) {
@@ -100,6 +135,7 @@ func relationResources() (*filament.Resource[relationProject], *filament.Resourc
 		if err != nil {
 			return "", err
 		}
+
 		return task.Name, nil
 	}))
 	tasks := filament.NewResource[relationTask]().Slug("tasks").PluralModelLabel("tasks").
@@ -110,12 +146,14 @@ func relationResources() (*filament.Resource[relationProject], *filament.Resourc
 		Table(tables.NewTable().Columns(tables.NewTextColumn("name").Sortable(true), tables.NewTextColumn("project_id").Toggleable(true)).
 			Filters([]filament.ListFilter{filters.NewTextFilter("name")}).PersistFiltersInSession(true).
 			RecordActions(change, inspect))
+
 	return projects, tasks
 }
 
 func relationAction(component, key, action string) map[string]any {
 	request := call(fmt.Sprintf("%s.recordActions-%x.%s", component, key, action), "action", nil, nil)
 	request["table"] = map[string]any{"component": component, "key": key}
+
 	return request
 }
 
@@ -130,6 +168,7 @@ func TestRelationManagersLoadOnlyAuthorizedGroupsAndRecheckBothResources(t *test
 				if err != nil || owner.Name != "Atlas" {
 					t.Fatalf("got owner %v, %v, want Atlas", owner, err)
 				}
+
 				return query.WhereEq("name", "Review").OrWhereEq("name", "Release")
 			})
 		})
@@ -270,6 +309,7 @@ func TestRelationManagersKeepTheEditFormAndItsRefreshTargetOnTheContentTab(t *te
 				if ctx.SubjectType() != nil {
 					t.Fatal("table header inherited the owner as its record")
 				}
+
 				return "Task summary", nil
 			}),
 		))
@@ -627,6 +667,33 @@ func TestRelationManagersKeepNestedModalWritesOutOfReadOnlyViewPages(t *testing.
 	client.PostJSON(path, request).AssertOK().AssertJSONPath("result.result", 1)
 }
 
+func TestRelationManagersLeaveWritingCellActionsOutOfReadOnlyViewPagesWithoutShiftingOthers(t *testing.T) {
+	projects, tasks := relationResources()
+	rename := actions.NewAction("rename").Action(filament.NewWriteMethod(func(*filament.Context, struct{}) (string, error) {
+		return "Renamed", nil
+	}))
+	peek := actions.NewAction("peek").Action(filament.NewMethod(func(ctx *filament.Context, _ struct{}) (string, error) {
+		task, err := ctx.Subject[relationTask]()
+		if err != nil {
+			return "", err
+		}
+
+		return "Peek " + task.Name, nil
+	}))
+	manager := filament.NewRelationManager[relationProject, relationTask]("tasks").Key("work").RelatedResource(tasks).
+		Table(func(table *tables.Table) *tables.Table {
+			return table.Columns(tables.NewTextColumn("name").Action(rename), tables.NewTextColumn("project_id").Action(peek))
+		})
+	projects.Relations(manager).Pages(map[string]*filament.Page{"view": filament.NewViewRecord("/{record}")})
+	client, _ := relationClient(t, filament.NewPanel("app").Resources(projects, tasks))
+	const path = "/app/projects/1"
+	client.PostJSON(path, call("relation-work.tasks", "getRecords", nil, nil)).AssertOK().
+		AssertJSONMissingPath("result.records.0.cellTargets.name").
+		AssertJSONPath("result.records.0.cellTargets.project_id.action.key", fmt.Sprintf("relation-work.tasks.recordActions-%x.peek", "11"))
+	client.PostJSON(path, relationAction("relation-work.tasks", "11", "peek")).AssertOK().AssertJSONPath("result", "Peek Review")
+	client.PostJSON(path, relationAction("relation-work.tasks", "11", "rename")).AssertNotFound()
+}
+
 func TestRelationManagersDisableBulkActionsAndReorderingOnlyForLinkKeys(t *testing.T) {
 	projects, tasks := relationResources()
 	archive := actions.NewAction("archive").RecordHandler(func(_ context.Context, task *relationTask) (int64, error) {
@@ -759,6 +826,7 @@ func TestRelationManagersPageThroughTiedLinksOnceInEitherDirection(t *testing.T)
 						keys = append(keys, row.Key)
 					}
 					response.AssertJSONPath("result.summaries.page.columns.name.0.state", fmt.Sprint(len(keys)))
+
 					return keys, result.NextCursor, result.PreviousCursor
 				}
 				first, next, _ := read(1, "")
@@ -784,4 +852,165 @@ func TestRelationManagersPageThroughTiedLinksOnceInEitherDirection(t *testing.T)
 			}
 		})
 	}
+}
+
+func assignRoles(t *testing.T, client *laraveltest.Client, fixture relationCases) {
+	t.Helper()
+	for link, role := range fixture.Roles {
+		if _, err := db.Table("relation_links").WhereEq("id", link).Update(client.Context(), db.Values{"role": role}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func cellStates(t *testing.T, response *webtest.Response, path string) (columns []string, records map[string][]any) {
+	t.Helper()
+	var table struct {
+		Columns []struct {
+			Name string `json:"name"`
+		} `json:"columns"`
+		Records []struct {
+			Key   string `json:"key"`
+			Cells []struct {
+				Props map[string]any `json:"props"`
+			} `json:"cells"`
+		} `json:"records"`
+	}
+	encoded, err := json.Marshal(response.AssertOK().Prop[map[string]any](path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(encoded, &table); err != nil {
+		t.Fatal(err)
+	}
+	for _, column := range table.Columns {
+		columns = append(columns, column.Name)
+	}
+	records = map[string][]any{}
+	for _, record := range table.Records {
+		for _, cell := range record.Cells {
+			records[record.Key] = append(records[record.Key], cell.Props["state"])
+		}
+	}
+
+	return columns, records
+}
+
+func assignmentsPage(columns func(*tables.Table) *tables.Table) *filament.Panel {
+	projects, tasks := relationResources()
+	projects.Pages(map[string]*filament.Page{
+		"tasks": filament.NewManageRelatedRecords("/{record}/tasks").Relationship[relationProject, relationTask]("assignments").RelatedResource(tasks).Table(columns),
+	})
+
+	return filament.NewPanel("app").Resources(projects, tasks)
+}
+
+func TestRelationManagersShowTheRoleOfEachLinkOnlyWhenTheOwnerAllowsIt(t *testing.T) {
+	panel := assignmentsPage(func(table *tables.Table) *tables.Table {
+		return table.AllowDuplicates(true).Columns(
+			tables.NewTextColumn("name"),
+			tables.NewTextColumnFromPivotAttribute(assignmentRole{}).Sortable(true).Searchable(true),
+		)
+	})
+	client, fixture := relationClient(t, panel)
+	assignRoles(t, client, fixture)
+	read := func(project int, arguments map[string]any) *webtest.Response {
+		return client.PostJSON(fmt.Sprintf("/app/projects/%d/tasks", project), call("tasks", "getRecords", arguments, nil))
+	}
+	keys := func(response *webtest.Response) []string {
+		var found []string
+		for _, record := range response.AssertOK().JSON[struct {
+			Result struct {
+				Records []struct {
+					Key string `json:"key"`
+				} `json:"records"`
+			} `json:"result"`
+		}]().Result.Records {
+			found = append(found, record.Key)
+		}
+
+		return found
+	}
+	columns, records := cellStates(t, client.Get("/app/projects/1/tasks"), "page.schema.0.props")
+	assertJSONEqual(t, columns, []string{"name", "pivot.role"})
+	if len(records) != 5 {
+		t.Fatalf("got %v, want each of Atlas's links", records)
+	}
+	for link, cells := range records {
+		if len(cells) != 2 || cells[1] != fixture.Roles[link] {
+			t.Fatalf("got %v for link %s, want %s", cells, link, fixture.Roles[link])
+		}
+	}
+	assertJSONEqual(t, keys(read(1, map[string]any{"sort": "pivot.role", "direction": "desc"})), []string{"23", "31", "29", "21", "25"})
+	assertJSONEqual(t, keys(read(1, map[string]any{"search": "contrib"})), []string{"25", "21"})
+
+	orion := client.Get("/app/projects/2/tasks").AssertOK().AssertDontSee("ontributor")
+	columns, records = cellStates(t, orion, "page.schema.0.props")
+	assertJSONEqual(t, columns, []string{"name"})
+	for _, cells := range records {
+		if len(cells) != 1 {
+			t.Fatalf("got %v, want only the name", cells)
+		}
+	}
+	read(2, map[string]any{"sort": "pivot.role"}).AssertStatus(422)
+	read(2, map[string]any{"search": "contrib"}).AssertStatus(422)
+}
+
+func TestRelationManagersShowTheFirstLinksRoleWhenATaskAppearsOnce(t *testing.T) {
+	panel := assignmentsPage(func(table *tables.Table) *tables.Table {
+		return table.Columns(tables.NewTextColumn("name"), tables.NewTextColumnFromPivotAttribute(assignmentRole{}))
+	})
+	client, fixture := relationClient(t, panel)
+	assignRoles(t, client, fixture)
+	_, records := cellStates(t, client.Get("/app/projects/1/tasks"), "page.schema.0.props")
+	assertJSONEqual(t, records, map[string][]any{"11": {"Review", fixture.Roles["25"]}, "13": {"Draft", fixture.Roles["21"]}})
+}
+
+func TestRelationManagersEditTheRoleOnTheLinkOfADuplicateRowAndRefuseAnAmbiguousLink(t *testing.T) {
+	edit := actions.NewEditAction().AllowPivotAttributes(assignmentRole{}).
+		Schema(filament.NewSchema(forms.NewTextInput("name").Required(true), forms.NewSelectFromPivotAttribute(assignmentRole{})))
+	panel := assignmentsPage(func(table *tables.Table) *tables.Table {
+		return table.AllowDuplicates(true).RecordActions(edit)
+	})
+	client, fixture := relationClient(t, panel)
+	assignRoles(t, client, fixture)
+	const path = "/app/projects/1/tasks"
+	open := relationAction("tasks", "29", "edit")
+	open["method"], open["arguments"] = "prepareSurface", map[string]any{"surface": "modal"}
+	response := client.PostJSON(path, open).AssertOK().AssertJSONPath("result.schema.0.props.state", map[string]any{"name": "Review", "pivot.role": fixture.Roles["29"]})
+	save := saveEditAction(open["component"].(string), editActionBaseline(t, response), map[string]any{"name": "Reviewed", "pivot.role": "contributor"})
+	save["table"] = open["table"]
+	client.PostJSON(path, save).AssertOK().AssertJSONPath("result.completion.close", true)
+	roles := func() map[string]string {
+		rows, err := db.Table("relation_links").WhereEq("task_id", 11).Select("id", "role").Get[struct {
+			ID   int64
+			Role string
+		}](client.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := map[string]string{}
+		for _, row := range rows {
+			found[fmt.Sprint(row.ID)] = row.Role
+		}
+
+		return found
+	}
+	want := map[string]string{"25": "contributor", "27": "contributor", "29": "contributor", "31": "manager"}
+	assertJSONEqual(t, roles(), want)
+	client.AssertDatabaseHas("relation_tasks", db.Values{"id": 11, "name": "Reviewed"})
+
+	standalone := actions.NewEditAction().Relationship[relationProject]("assignments", &relationProject{ID: 1}).Record[relationTask](&relationTask{ID: 11}).
+		AllowPivotAttributes(assignmentRole{}).
+		Schema(filament.NewSchema(forms.NewTextInput("name")))
+	ctx := client.Context()
+	if _, err := standalone.RunRecord[relationTask](ctx, map[string]any{"name": "Ambiguous", "pivot.role": "manager"}); !errors.Is(err, filament.ErrActionFailed) {
+		t.Fatalf("got %v, want an ambiguous link refused", err)
+	}
+	client.AssertDatabaseHas("relation_tasks", db.Values{"id": 11, "name": "Reviewed"})
+	if _, err := standalone.RunRecord[relationTask](ctx, map[string]any{"name": "Renamed"}); err != nil {
+		t.Fatal(err)
+	}
+	client.AssertDatabaseHas("relation_tasks", db.Values{"id": 11, "name": "Renamed"})
+	assertJSONEqual(t, roles(), want)
 }

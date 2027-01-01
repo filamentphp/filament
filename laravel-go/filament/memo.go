@@ -31,6 +31,16 @@ type memo struct {
 	// remembered holds what fields.Remember loaded, with the form values it
 	// loaded them for.
 	remembered map[any]rememberedValue
+	// rowLink is the link a table row that lists each link separately identified.
+	rowLink *rowLink
+	// route is the request whose route names a nested resource's parent
+	// records, and routePage its page. Memos created inside the request,
+	// such as for a transaction, keep them along with the verified parents.
+	route     *web.Request
+	routePage *Page
+	parents   map[parentLookup]any
+	// pageState is shared by every memo of the request.
+	pageState *pageState
 }
 
 type memoKey struct{}
@@ -39,18 +49,34 @@ func (p *Panel) withMemo(request *web.Request, page *Page) context.Context {
 	ctx := withMemo(request)
 	memo := memoOf(ctx)
 	memo.panel, memo.page = p, page
+	if page != nil {
+		memo.routePage = page
+	}
 
 	return ctx
 }
 
 func withMemo(ctx context.Context) context.Context {
 	request, _ := ctx.(*web.Request)
-
-	return context.WithValue(ctx, memoKey{}, &memo{
+	created := &memo{
 		fills: map[string]*FormState{}, filling: map[string]func() (*FormState, error){}, trees: map[string]*tree{}, collections: map[string]map[string]Field{}, subjects: map[string]resolvedSubject{},
 		remembered: map[any]rememberedValue{},
 		request:    request,
-	})
+		route:      request,
+		parents:    map[parentLookup]any{},
+		pageState:  &pageState{},
+	}
+	if outer := memoOf(ctx); outer != nil {
+		created.parents = outer.parents
+		if outer.pageState != nil {
+			created.pageState = outer.pageState
+		}
+		if request == nil {
+			created.route, created.routePage = outer.route, outer.routePage
+		}
+	}
+
+	return context.WithValue(ctx, memoKey{}, created)
 }
 
 // memoOf returns the memo of the request ctx is for, or nil outside one,

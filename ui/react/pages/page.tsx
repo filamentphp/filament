@@ -19,6 +19,7 @@ import { sendNotification } from '../notification-queue'
 import { createLazyGroups, LazyGroupsContext } from '../lazy-content'
 import { useRealtimeNavigation } from '../navigation-updates'
 import { Notifications } from '../notifications'
+import { PageFilters } from '../page-filters'
 import { PageHeader } from '../page-header'
 import { usePageNavigation } from '../page-navigation'
 import { PanelIdContext } from '../panel-id'
@@ -26,6 +27,7 @@ import { PanelLayout } from '../panel-layout'
 import { PresenceScope } from '../presence'
 import { Schema } from '../schema'
 import { SimpleLayout } from '../simple-layout'
+import { SubNavigation, SubNavigationMenu } from '../sub-navigation'
 import { bindTabPage } from '../tab-history'
 import { TranslationProvider } from '../translations'
 import { rememberShownPage, UnsavedChangesAlerts } from '../unsaved-changes'
@@ -165,15 +167,36 @@ export function PageContent({ page }: { page: PageData }) {
         />
     )
 
+    const filters = page.filters && !page.simple && (
+        <PageFilters filters={page.filters} />
+    )
+
     return (
         <FormTargets schema={components}>
             <PresenceScope>
                 {page.simple ? (
                     content
+                ) : page.subNavigation?.length ? (
+                    <>
+                        <SubNavigationMenu navigation={page.subNavigation} />
+                        <PageHeader page={page} />
+                        <SubNavigation
+                            navigation={page.subNavigation}
+                            position={page.subNavigationPosition}
+                        >
+                            <div className="fi-page-content">{content}</div>
+                        </SubNavigation>
+                    </>
                 ) : (
                     <>
-                        <PageHeader page={page} />
-                        <div className="fi-page-content">{content}</div>
+                        <PageHeader
+                            page={page}
+                            actions={page.filters?.layout && filters}
+                        />
+                        <div className="fi-page-content">
+                            {!page.filters?.layout && filters}
+                            {content}
+                        </div>
                     </>
                 )}
                 {!!page.footer?.length && (

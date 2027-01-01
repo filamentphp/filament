@@ -16,6 +16,7 @@ use App\Filament\EmptyStates;
 use App\Filament\FileUploads;
 use App\Filament\FollowUpCalls;
 use App\Filament\Icons;
+use App\Filament\MembershipAttribute;
 use App\Filament\Posts;
 use App\Filament\ProductResource;
 use App\Filament\Products;
@@ -34,9 +35,11 @@ use App\Filament\WorkspaceProjects;
 use App\Models\Organization;
 use App\Models\Project;
 use App\Models\ProjectTemplate;
+use App\Models\Task;
 use App\Models\User;
 use Filament\Actions\Action;
 use Filament\Actions\Approvals;
+use Filament\Actions\AttachAction;
 use Filament\Actions\CreateAction;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
@@ -44,12 +47,15 @@ use Filament\Actions\ViewAction;
 use Filament\Auth\MultiFactor\App\AppAuthentication;
 use Filament\Facades\FilamentHistory;
 use Filament\Facades\FilamentRealtime;
+use Filament\Forms\Components\CheckboxList;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Heroicon;
 use Filament\History\Tracking;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Navigation\NavigationGroup;
 use Filament\Page;
+use Filament\Pages\Enums\SubNavigationPosition;
 use Filament\Pages\Tenancy\EditTenantProfile;
 use Filament\Panel;
 use Filament\Resources\Attribute;
@@ -71,13 +77,16 @@ use Filament\Resources\Resource;
 use Filament\Schema;
 use Filament\Schemas\Components\CollaborationCenter;
 use Filament\Schemas\Components\Inbox;
+use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
+use Filament\UserMenuPosition;
 use Illuminate\Container\Attributes\CurrentUser;
 use Illuminate\Container\Attributes\RouteParameter;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\Lang;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
 use Laravel\Fortify\Features;
@@ -117,6 +126,9 @@ class FilamentServiceProvider extends ServiceProvider
             ->multiFactorAuthentication(AppAuthentication::make()->recoverable())
             ->profile()
             ->emailChangeVerification()
+            ->userMenuItems([
+                Action::make('documentation')->icon(Heroicon::BookOpen)->url('https://filamentphp.com/docs')->openUrlInNewTab(),
+            ])
             ->canAccessPanel(static fn (User $user): bool => $user->is_admin)
             ->viteTheme('resources/css/filament/admin/theme.css')
             ->navigationGroups([
@@ -157,9 +169,48 @@ class FilamentServiceProvider extends ServiceProvider
             ->form(Schema::make()->components([TextInput::make('name')->required()->maxLength(100)]))
             ->actions([CreateAction::make(), ViewAction::make(), EditAction::make(), DeleteAction::make()]);
 
+        $attach = AttachAction::make()
+            ->relationship('members', 'name')
+            ->authorizeOptionUsing(static fn (User $record): bool => $record->is_admin)
+            ->allowPivotAttributes([MembershipAttribute::Role])
+            ->preloadRecordSelect()
+            ->recordSelect(static fn (Select $select) => $select->hiddenLabel(false)->label(static fn (): string => Lang::string('Member')))
+            ->modal(static fn (Modal $modal) => $modal->heading(static fn (): string => Lang::string('Attach member')))
+            ->attachAnother(false);
+
+        $organizations = Resource::make(Organization::class)
+            ->infolist(Schema::make()->components([TextEntry::make('slug')->label('Workspace')]))
+            ->actions([
+                $attach->schema([
+                    $attach->getRecordSelect(),
+                    Select::fromAttribute(MembershipAttribute::Role),
+                ]),
+                ViewAction::make(),
+            ])
+            ->relations([
+                'members' => RelationManager::make('members')
+                    ->title(static fn (): string => Lang::string('Members'))
+                    ->readOnly(false)
+                    ->lazyLoaded(false)
+                    ->table(Table::make()
+                        ->columns([
+                            TextColumn::make('name')->label(static fn (): string => Lang::string('Name')),
+                            TextColumn::fromPivotAttribute(MembershipAttribute::Role),
+                        ])
+                        ->recordActions([
+                            EditAction::make()
+                                ->allowPivotAttributes([MembershipAttribute::Role])
+                                ->schema([
+                                    Select::fromPivotAttribute(MembershipAttribute::Role),
+                                ]),
+                        ])),
+            ]);
+
         Panel::make('app')
             ->brandName('App')
+            ->darkMode(isForced: true)
             ->sidebarFullyCollapsibleOnDesktop()
+            ->userMenu(position: UserMenuPosition::Sidebar)
             ->middleware(['auth'])
             ->resources([
                 $sharedTemplates
@@ -170,15 +221,19 @@ class FilamentServiceProvider extends ServiceProvider
                     ->pages(['index' => ManageRecords::route('/')
                         ->subheading('These templates are shared across all workspaces.')
                         ->headerActions([$sharedTemplates->getAction('create')])]),
-                Resource::make(Organization::class)
+                $organizations
                     ->modelLabel('workspace')
                     ->authorizeResourceUsing(static fn (User $user): bool => $user->is_admin)
                     ->modifyQueryUsing(static fn (Builder $query, User $user) => $query->where('user_id', $user->id))
                     ->table(Table::make()
                         ->columns([TextColumn::make('slug')->label('Workspace')->sortable()])
+                        ->recordActions([$organizations->getAction('attach'), $organizations->getAction('view')])
                         ->defaultSort('slug')
                         ->recordUrl(static fn (Record $record): string => $workspace->getResource('projects')->getUrl(tenant: Organization::query()->findOrFail($record->key))))
-                    ->pages(['index' => ListRecords::route('/')->subheading('Select a workspace to view its projects.')]),
+                    ->pages([
+                        'index' => ListRecords::route('/')->subheading('Select a workspace to view its projects.'),
+                        'view' => ViewRecord::route('/{record}')->headerActions([$organizations->getAction('attach')]),
+                    ]),
                 Resource::fromSource($countries)
                     ->table(Table::make()->columns([TextColumn::make('name'), TextColumn::make('region')])->poll('10s'))
                     ->pages(['index' => ListRecords::route('/')]),
@@ -237,6 +292,18 @@ class FilamentServiceProvider extends ServiceProvider
                 Section::make()->relationship('brief')->contained(false)->schema([
                     TextInput::make('summary')->label('Brief summary')->required()->maxLength(255),
                 ]),
+                CheckboxList::fromAttribute(ProjectAttribute::Labels)
+                    ->helperText(static fn (): string => Lang::string('Urgent is set by the on-call team.'))
+                    ->disableOptionWhen(static fn (string $value): bool => $value === 'urgent')
+                    ->searchable()
+                    ->bulkToggleable()
+                    ->columns(4),
+                CheckboxList::make('templates')
+                    ->label(static fn (): string => Lang::string('Templates'))
+                    ->relationship(titleAttribute: 'name')
+                    // Every template is shared across workspaces.
+                    ->authorizeOptionUsing(static fn (): bool => true)
+                    ->columns(['md' => 3]),
             ]))
             ->actions([
                 CreateAction::make()
@@ -244,6 +311,23 @@ class FilamentServiceProvider extends ServiceProvider
                     ->preserveFormDataWhenCreatingAnother(['brief.summary']),
                 EditAction::make(),
             ]);
+
+        // Tasks reach the workspace through their project. The project's tasks page lists them, and each task opens under its project.
+        $taskResource = Resource::make(Task::class)
+            ->parentResource($projects)
+            ->scopeToTenant(false)
+            ->recordTitleAttribute('name')
+            ->form(Schema::make()->components([
+                TextInput::make('name')->label('Task name')->required()->maxLength(100),
+            ]))
+            ->table($tasks)
+            ->actions([CreateAction::make(), EditAction::make()])
+            ->pages([
+                'create' => CreateRecord::route('/create'),
+                'edit' => EditRecord::route('/{record}/edit'),
+            ]);
+        // The tasks table appears on a project's pages, so each link stays under that project.
+        $tasks->recordUrl(static fn (Record $record): string => $taskResource->getUrl('edit', ['record' => $record]));
 
         $workspace->brandName('Workspace')
             ->topNavigation()
@@ -288,22 +372,29 @@ class FilamentServiceProvider extends ServiceProvider
                                 ->url(static fn (Project $record): string => $projects->getUrl('tasks', ['record' => $record])),
                         ]),
                         'view' => ViewRecord::route('/{record}')->combinedRelationManagerTabsWithContent(),
-                        'tasks' => ManageRelatedRecords::route('/{record}/tasks')->relationship('tasks')->table($tasks),
-                        'brief' => EditRecord::route('/{record}/edit/brief')->form([
+                        'tasks' => ManageRelatedRecords::route('/{record}/tasks')->relationship('tasks')->relatedResource($taskResource)->headerActions([
+                            Action::make('createTask')->label('New task')
+                                ->url(static fn (Project $record): string => $taskResource->getUrl('create', ['project' => $record])),
+                        ]),
+                        'brief' => EditRecord::route('/{record}/edit/brief')->navigationLabel('Brief')->navigationIcon(Heroicon::OutlinedDocumentText)->form([
                             Section::make()->relationship('brief')->contained(false)->schema([
                                 TextInput::make('summary')->label('Brief summary')->required()->maxLength(255),
                             ]),
                         ]),
                         'summary' => RecordPage::route('/{record}/summary')
+                            ->navigationIcon(Heroicon::OutlinedClipboardDocumentList)
                             ->headerActions([
                                 Action::make('editBrief')->label('Edit brief')
                                     ->visible(static fn (Project $record): bool => $projects->canEdit($record))
                                     ->url(static fn (Project $record): string => $projects->getUrl('brief', ['record' => $record])),
                             ])
                             ->content([
-                                Text::make(static fn (Project $record): string => $record->brief?->summary ?? 'This project has no brief yet.'),
+                                Text::make(static fn (Project $record): string => $record->brief->summary ?? 'This project has no brief yet.'),
                             ]),
-                    ]),
+                    ])
+                    ->recordSubNavigation(['view', 'edit', 'brief', 'summary', 'tasks'])
+                    ->subNavigationPosition(SubNavigationPosition::Top),
+                $taskResource,
                 $templates,
             ])
             ->pages([

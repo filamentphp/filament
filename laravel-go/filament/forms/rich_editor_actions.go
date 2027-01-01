@@ -99,9 +99,14 @@ var gridPresets = []struct {
 	name                string
 	columns, start, end int
 }{
-	{"two", 2, 0, 0}, {"three", 3, 0, 0}, {"four", 4, 0, 0}, {"five", 5, 0, 0},
-	{"two_start_third", 2, 1, 2}, {"two_end_third", 2, 2, 1},
-	{"two_start_fourth", 2, 1, 3}, {"two_end_fourth", 2, 3, 1},
+	{"two", 2, 0, 0},
+	{"three", 3, 0, 0},
+	{"four", 4, 0, 0},
+	{"five", 5, 0, 0},
+	{"two_start_third", 2, 1, 2},
+	{"two_end_third", 2, 2, 1},
+	{"two_start_fourth", 2, 1, 3},
+	{"two_end_fourth", 2, 3, 1},
 }
 
 func gridAction() filament.Surface {
@@ -137,8 +142,10 @@ func gridAction() filament.Surface {
 								ctx.Set("startSpan", preset.start)
 								ctx.Set("endSpan", preset.end)
 							}
+
 							break
 						}
+
 						return nil
 					}),
 				NewSelect("fromBreakpoint").Label(localization.Get(ctx, formKey+"from_breakpoint.label")).Default("lg").Options(breakpoints),

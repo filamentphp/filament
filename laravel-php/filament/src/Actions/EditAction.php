@@ -16,6 +16,7 @@ use Filament\Resources\Resource;
 use Filament\Schemas\Tree;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Support\Arr;
 use LogicException;
 
@@ -67,9 +68,9 @@ class EditAction extends RecordAction
         return $this->resource?->inspectAuthorization($inspection, 'update');
     }
 
-    protected function writeSource(DataSource $source, ?Record $record, mixed $data, ?Model $tenant): Record
+    protected function writeSource(DataSource $source, ?Record $record, mixed $data, ?Model $tenant, ?Model $parentRecord): Record
     {
-        return $source->update($record ?? abort(404), $this->formData($data), $tenant);
+        return $source->update($record ?? abort(404), $this->formData($data), $tenant, $parentRecord);
     }
 
     protected function recordAccess(Model | Record | null $record): Response
@@ -109,7 +110,7 @@ class EditAction extends RecordAction
 
         $mapping = ModelPersistence::make()->forActionEdit($this->records, $this->getActionAuthorizationResponse(...));
 
-        if ($this->fillForm !== null || $this->mutateRecordDataUsing !== null) {
+        if ($this->fillForm !== null || $this->mutateRecordDataUsing !== null || $this->pivotAttributes !== []) {
             $mapping->mutateDataBeforeFillUsing($this->mutateFill(...));
         }
 
@@ -126,6 +127,8 @@ class EditAction extends RecordAction
             return $this->splitFormFill($this->fillForm)[0];
         }
 
+        $data = $this->fillPivotData($context, $data);
+
         if ($this->fillForm !== null) {
             $context = $context->withSurfaceOwnerState();
         }
@@ -135,6 +138,43 @@ class EditAction extends RecordAction
         return $callback === null ? $data : $this->formData($this->evaluate($callback, $context, [
             'action' => $this, 'record' => $context->getSubject(), 'data' => $data,
         ]));
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private function fillPivotData(Context $context, array $data): array
+    {
+        $record = $context->getSubject();
+
+        if ($this->pivotAttributes === [] || ! $record instanceof Model) {
+            return $data;
+        }
+
+        $action = $this->forForm($context);
+        $relationship = $action->parentRelationship?->resolve($action->records($context));
+
+        if (! $relationship instanceof BelongsToMany) {
+            throw new LogicException('Pivot attributes require a many-to-many relationship.');
+        }
+
+        // Fill only the values the caller may view, from the one link the action changes. Lock it while checking a save for conflicts.
+        $pivot = $action->pivotLink($relationship, $record, lock: $context->editSnapshot?->locking === true);
+
+        if ($pivot === null) {
+            return $data;
+        }
+
+        $values = [];
+
+        foreach ($this->pivotAttributes as $name => $case) {
+            if ($case->getAttribute()->getViewAuthorizationResponse($relationship->getParent())->allowed()) {
+                $values[$name] = $pivot->getAttribute($name);
+            }
+        }
+
+        return $values === [] ? $data : [...$data, 'pivot' => $values];
     }
 
     public function getForm(): Form

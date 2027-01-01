@@ -21,3 +21,10 @@ func NewTimePicker(name string) *TimePicker {
 func NewTimePickerFromAttribute(attributeCase filament.HasAttribute) *TimePicker {
 	return filament.FromAttribute(attributeCase, NewTimePicker)
 }
+
+// NewTimePickerFromPivotAttribute returns a time picker for a value on the link
+// to the parent record, named pivot.{name}, with its attribute's label and
+// rules, as [filament.FromPivotAttribute] describes.
+func NewTimePickerFromPivotAttribute(attributeCase filament.HasAttribute) *TimePicker {
+	return filament.FromPivotAttribute(attributeCase, NewTimePicker)
+}

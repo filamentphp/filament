@@ -204,6 +204,7 @@ func (r *modelRecords[T]) bindExport(template *Action) registeredAction {
 		if r.host == nil {
 			return localization.Get(ctx, "filament-actions::export.modal.heading", "label", localization.Get(ctx, "filament-tables::table.default_plural_model_label")), nil
 		}
+
 		return localization.Get(ctx, "filament-actions::export.modal.heading", "label", r.host.pluralLabel()), nil
 	})
 	template.Modal(func(modal *Modal) {

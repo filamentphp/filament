@@ -109,7 +109,8 @@ trait NarrowsSourceList
         $requestedSorts = [];
         $only = array_keys($declared);
         $sorts = [...$only, ...array_keys($named)];
-        $searchable = $individual = array_values(array_filter($only, static fn (string $name): bool => ! str_contains($name, '.')));
+        $searchable = array_values(array_filter($only, static fn (string $name): bool => ! str_contains($name, '.')));
+        $individual = $searchable;
         $inferSearch = $lists[0]->getSearchableAttributes() === null;
 
         foreach ($lists as $list) {

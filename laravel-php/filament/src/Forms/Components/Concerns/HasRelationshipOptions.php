@@ -6,7 +6,6 @@ use BackedEnum;
 use Closure;
 use Filament\Context;
 use Filament\Forms\SelectOption;
-use Filament\Forms\SelectOptionPage;
 use Filament\Localization;
 use Filament\Persistence\Association;
 use Illuminate\Auth\Access\Response;
@@ -41,36 +40,13 @@ trait HasRelationshipOptions
 
     protected ?Closure $authorizeOptionUsing = null;
 
-    protected ?Closure $relationshipOptionLabels = null;
-
     /** @var Closure(mixed ...): (string | Htmlable) | null */
     protected ?Closure $getOptionLabelFromRecordUsing = null;
 
     protected bool $shouldIgnoreRelationshipRecord = false;
 
-    protected bool | Closure $isPreloaded = false;
-
-    /** @var bool | Closure(mixed ...): bool | null */
-    protected bool | Closure | null $isSearchForcedCaseInsensitive = null;
-
-    /** @var list<string> | null */
-    protected ?array $searchColumns = null;
-
     /** @var array<string, mixed> | Closure(mixed ...): array<string, mixed> */
     protected array | Closure $pivotData = [];
-
-    public function relationship(string | Closure | null $name = null, string | Closure | null $titleAttribute = null, ?Closure $modifyQueryUsing = null, bool $ignoreRecord = false): static
-    {
-        $this->relationshipName = $name ?? $this->getName();
-        $this->relationshipTitleAttribute = $titleAttribute;
-        $this->modifyRelationshipQueryUsing = $modifyQueryUsing;
-        $this->shouldIgnoreRelationshipRecord = $ignoreRecord;
-        $this->relationshipOptionLabels = static fn (self $component, Context $context, array $values): array => $component->relationshipOptions($context, $values);
-
-        return $this
-            ->options(static fn (self $component, Context $context, ?string $search, int $page, int $perPage): SelectOptionPage => $component->getOptionsPageFromRelationship($context, $search, $page, $perPage))
-            ->getOptionLabelsUsing($this->relationshipOptionLabels);
-    }
 
     public function hasRelationship(): bool
     {
@@ -145,44 +121,6 @@ trait HasRelationshipOptions
         $label = data_get($record, str_replace('->', '.', $title));
 
         return is_scalar($label) ? (string) $label : '';
-    }
-
-    public function preload(bool | Closure $condition = true): static
-    {
-        $this->isPreloaded = $condition;
-
-        return $this;
-    }
-
-    public function isPreloaded(Context $context): bool
-    {
-        return $this->evaluateBoolean($this->isPreloaded, $context);
-    }
-
-    /** As in Classic, a multiple select is searchable until `searchable(false)`. Other remote options search only with `searchable()`. */
-    public function isSearchable(Context $context): bool
-    {
-        $default = ($this->hasRelationship() || ! $this->searchesServer()) ? $this->getMultipleSetting($context) : false;
-
-        return $this->evaluateBoolean($this->isSearchable ?? $default, $context, $this->hasRelationship() ? null : 'searchable');
-    }
-
-    /** @return list<string> | null */
-    public function getSearchColumns(?Context $context = null): ?array
-    {
-        return $this->searchColumns;
-    }
-
-    public function forceSearchCaseInsensitive(bool | Closure | null $condition = true): static
-    {
-        $this->isSearchForcedCaseInsensitive = $condition;
-
-        return $this;
-    }
-
-    public function isSearchForcedCaseInsensitive(Context $context): ?bool
-    {
-        return $this->evaluate($this->isSearchForcedCaseInsensitive, $context);
     }
 
     /** @param array<string, mixed> | Closure $data */
@@ -412,67 +350,6 @@ trait HasRelationshipOptions
         return [$query, $key, $query->qualifyColumn($key)];
     }
 
-    /** Pages count only authorized options, so a later page rechecks the records before it. */
-    public function getOptionsPageFromRelationship(Context $context, ?string $search, int $page, int $perPage): SelectOptionPage
-    {
-        $search = $search === '' ? null : $search;
-
-        if ($search === null && $this->isSearchable($context) && ! $this->isPreloaded($context)) {
-            return SelectOptionPage::make([], hasMore: false);
-        }
-
-        [$query, $key] = $this->optionSource($context, $search, false);
-
-        if ($search !== null) {
-            $columns = array_map($query->qualifyColumn(...), $this->getSearchColumns($context) ?? [$this->getRelationshipTitleAttribute($context) ?? $key]);
-            $insensitive = $this->isSearchForcedCaseInsensitive($context) ?? true;
-            $query->withGlobalScope('filament_search', static fn (Builder $query) => $query->where(static function (Builder $query) use ($columns, $search, $insensitive): void {
-                foreach ($columns as $column) {
-                    if ($insensitive) {
-                        $query->orWhereLike($column, '%' . $search . '%');
-                    } else {
-                        $query->orWhere($column, 'like', '%' . $search . '%');
-                    }
-                }
-            }));
-        }
-
-        if ($query->getQuery()->columns === null) {
-            $query->select($query->qualifyColumn('*'));
-        }
-
-        $skip = ($page - 1) * $perPage;
-        $options = [];
-        $seen = [];
-
-        foreach ($query->lazy($perPage + 1) as $record) {
-            $value = $record->getAttribute($key);
-
-            // A joined or unioned modifier can return a record more than once.
-            if ((! is_string($value) && ! is_int($value) && ! $value instanceof BackedEnum) || isset($seen[$text = (string) ($value instanceof BackedEnum ? $value->value : $value)])) {
-                continue;
-            }
-            $seen[$text] = true;
-
-            if (! $this->canUseOption($context, $record)) {
-                continue;
-            }
-
-            if ($skip > 0) {
-                $skip--;
-
-                continue;
-            }
-
-            if (count($options) === $perPage) {
-                return SelectOptionPage::make($options, hasMore: true);
-            }
-            $options[] = SelectOption::make($value, $this->getOptionLabelFromRecord($context, $record));
-        }
-
-        return SelectOptionPage::make($options, hasMore: false);
-    }
-
     /**
      * @param  array<array-key, mixed>  $values
      * @param  BelongsTo<Model, Model> | BelongsToMany<Model, Model> | null  $relationship
@@ -640,6 +517,14 @@ trait HasRelationshipOptions
         return $selection;
     }
 
+    /**
+     * The labels of related options the field doesn't disable, keyed by value.
+     *
+     * @param  list<SelectOption>  $options
+     * @return array<array-key, string | array{html: string, plain: string}>
+     */
+    abstract protected function getEnabledRelationshipLabels(Context $context, array $options): array;
+
     public function getAuthorizedOptionKeys(Context $context, BelongsTo | BelongsToMany $relationship, mixed $value, string $path): array
     {
         return array_column($this->authorizedOptions($context, $value, $path, $relationship), 0);
@@ -674,7 +559,7 @@ trait HasRelationshipOptions
         }
 
         $options = $this->selectedOptions($context, array_values($keys), $relationship, $lock);
-        $enabled = $this->getEnabledLabels(static::flattenOptions($this->applyOptionDisabling($context, $this->normalizeOptions(array_column($options, 0)))));
+        $enabled = $this->getEnabledRelationshipLabels($context, array_column($options, 0));
         $canonical = [];
 
         foreach ($options as [$option, $record]) {

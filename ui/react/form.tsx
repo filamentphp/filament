@@ -998,6 +998,7 @@ export function Form({
                 // before a queued submit reads the values.
                 setValues: (next, schema, response, removedItem) =>
                     flushSync(() => {
+                        const previous = latestValues.current
                         // Reconcile first. If it fails, the editor must stay mounted to show the outcome.
                         setValues(next, schema)
                         if (response?.nodes) {
@@ -1019,12 +1020,42 @@ export function Form({
                             setResetVersion((version) => version + 1)
                             setSubscription(response.submitted.realtime)
                             setStale(undefined)
-                        } else if (!response?.savedPaths && response?.state)
-                            // Only newly revealed paths get an original value.
-                            baseline.current = {
-                                ...response.state,
+                        } else if (!response?.savedPaths && response?.state) {
+                            const returned = response.state
+                            const original = {
+                                ...returned,
                                 ...baseline.current,
                             }
+                            if (response.editBaseline !== undefined) {
+                                for (const [path, items] of Object.entries(
+                                    returned,
+                                )) {
+                                    const before = previous[path]
+                                    const saved = original[path]
+                                    if (
+                                        !Array.isArray(items) ||
+                                        !Array.isArray(before) ||
+                                        !Array.isArray(saved)
+                                    )
+                                        continue
+                                    // A hook can reveal saved rows, but echoed local rows stay unsaved.
+                                    const revealed = items.filter(
+                                        (item) =>
+                                            typeof item === 'string' &&
+                                            !before.includes(item) &&
+                                            Object.keys(returned).some((name) =>
+                                                name.startsWith(
+                                                    `${path}.${item}.`,
+                                                ),
+                                            ),
+                                    )
+                                    original[path] = [
+                                        ...new Set([...saved, ...revealed]),
+                                    ]
+                                }
+                            }
+                            baseline.current = withoutAddedItems(original)
+                        }
                         if (removedItem) {
                             setErrors((errors) =>
                                 Object.fromEntries(

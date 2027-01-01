@@ -236,6 +236,7 @@ pub struct RecordSelection<M: Model, A: Authenticatable> {
     actor: A::Id,
     panel: Option<String>,
     tenant: Option<String>,
+    parents: Vec<(String, String)>,
     pub(crate) connection: Option<String>,
     list: Option<String>,
     filters: Filters,
@@ -268,6 +269,7 @@ impl<M: Model + Serialize, A: Authenticatable> RecordSelection<M, A> {
             actor: access.auth_id(),
             panel: CurrentPanel::id(),
             tenant: Verified::current().map(|tenant| tenant.key),
+            parents: resource.parent_route_keys(),
             connection: targets.connection,
             list: None,
             filters: list
@@ -294,6 +296,7 @@ impl<M: Model + Serialize, A: Authenticatable> RecordSelection<M, A> {
             || access.auth_id() != self.actor
             || CurrentPanel::id() != self.panel
             || Verified::current().map(|tenant| tenant.key) != self.tenant
+            || resource.parent_route_keys() != self.parents
         {
             return Err(invalid_selection("scope"));
         }
@@ -546,6 +549,7 @@ impl<'a, M: Model + Serialize, A: Authenticatable, const ALL: bool> IntoFuture
                 actor: self.access.auth_id(),
                 panel: CurrentPanel::id(),
                 tenant: Verified::current().map(|tenant| tenant.key),
+                parents: self.resource.parent_route_keys(),
                 connection: targets.connection,
                 list: self.list,
                 filters: self.filters,

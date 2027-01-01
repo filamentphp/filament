@@ -254,7 +254,15 @@ trait HasRecords
             return $setRecordLocales($this->cachedTableRecords = $this->hydratePivotRelationForTableRecords($query->get()));
         }
 
-        return $setRecordLocales($this->cachedTableRecords = $this->hydratePivotRelationForTableRecords($this->paginateTableQuery($query)));
+        $records = $this->paginateTableQuery($query->clone());
+
+        if ($this->isTablePageOutOfRange($records)) {
+            $this->setLivewirePage($this->getFallbackTablePage($records, $query), $this->getTablePaginationPageName());
+
+            $records = $this->paginateTableQuery($query);
+        }
+
+        return $setRecordLocales($this->cachedTableRecords = $this->hydratePivotRelationForTableRecords($records));
     }
 
     /**

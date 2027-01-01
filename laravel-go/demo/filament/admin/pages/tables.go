@@ -7,7 +7,9 @@ import (
 	"strings"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/filters"
+	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/schemas"
 	"github.com/filamentphp/filament-laravel-go/tables"
 	"go.laravel.com/model"
@@ -30,6 +32,9 @@ func newStatusColumn(name string) *statusColumn {
 }
 
 type tableProject struct{ key, name, status, team string }
+
+// projectEditsKey stores the statuses changed in the table, by project key.
+const projectEditsKey = "project-edits"
 
 var projects = []tableProject{
 	{"p1", "Account migration", "open", "Platform"},
@@ -60,8 +65,8 @@ func Tables(projectResource *filament.Resource[models.Project]) *filament.Page {
 		tables.NewTable().Key("recent").
 			Columns(
 				tables.NewTextColumn("name").Sortable(true).Searchable(true),
-				newStatusColumn("status").Toggleable(true),
-				tables.NewTextColumn("team").Toggleable(true).Searchable(true).SearchableIsIndividual(true),
+				newStatusColumn("status").Toggleable(true).Action(changeStatus()),
+				tables.NewTextColumn("team").Toggleable(true).Searchable(true).SearchableIsIndividual(true).URL("/admin/teams"),
 			).
 			ReorderableColumns(true).
 			SearchPlaceholder("Search projects and teams").
@@ -99,8 +104,44 @@ func Tables(projectResource *filament.Resource[models.Project]) *filament.Page {
 	))
 }
 
-func loadProjects(_ *filament.Context, options filament.ListOptions) (*pagination.Paginator[filament.Record], error) {
-	matches := slices.DeleteFunc(slices.Clone(projects), func(project tableProject) bool {
+func changeStatus() *actions.Action {
+	return actions.NewAction("changeStatus").
+		Schema([]filament.Component{
+			forms.NewSelect("status").Options([][2]string{{"open", "Open"}, {"closed", "Closed"}}).Required(true),
+		}).
+		FillForm(func(ctx *filament.Context) (map[string]any, error) {
+			record, err := ctx.Subject[filament.Record]()
+			if err != nil {
+				return nil, err
+			}
+
+			return map[string]any{"status": record.Attributes["status"]}, nil
+		}).
+		Action(filament.NewWriteMethod(func(ctx *filament.Context, data map[string]string) (any, error) {
+			record, err := ctx.Subject[filament.Record]()
+			if err != nil {
+				return nil, err
+			}
+			session := ctx.Request().Session()
+			edits, _ := session.Value[map[string]string](projectEditsKey)
+			if edits == nil {
+				edits = map[string]string{}
+			}
+			edits[record.Key.(string)] = data["status"]
+			session.Put(projectEditsKey, edits)
+
+			return nil, nil
+		})).
+		SuccessNotificationTitle("Status updated")
+}
+
+func loadProjects(ctx *filament.Context, options filament.ListOptions) (*pagination.Paginator[filament.Record], error) {
+	edited := slices.Clone(projects)
+	edits, _ := ctx.Request().Session().Value[map[string]string](projectEditsKey)
+	for index, project := range edited {
+		edited[index].status = cmp.Or(edits[project.key], project.status)
+	}
+	matches := slices.DeleteFunc(edited, func(project tableProject) bool {
 		name, team := strings.ToLower(project.name), strings.ToLower(project.team)
 		for _, word := range options.SearchWords {
 			term := strings.ToLower(word)

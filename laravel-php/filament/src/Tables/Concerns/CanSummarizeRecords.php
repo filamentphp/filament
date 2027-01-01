@@ -263,7 +263,6 @@ trait CanSummarizeRecords
     /**
      * @param  array<string, array{string, Summarizer}>  $summarizers
      * @param  array<string, mixed>  $values
-     * @return object
      */
     private function summaryColumns(array $summarizers, array $values): object
     {

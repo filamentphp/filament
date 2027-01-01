@@ -29,7 +29,7 @@ class PluginExtensions
     private SplObjectStorage $elements;
 
     public function __construct(
-        private DOMDocument $document,
+        private readonly DOMDocument $document,
     ) {
         $this->elements = new SplObjectStorage;
     }
@@ -151,7 +151,7 @@ class PluginExtensions
             }
         }
 
-        return $safe ? ['attrs' => $safe] : [];
+        return $safe !== [] ? ['attrs' => $safe] : [];
     }
 
     /**

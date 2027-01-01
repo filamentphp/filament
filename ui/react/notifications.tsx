@@ -9,6 +9,7 @@ import {
 
 import type { ColorMap } from '../core/colors'
 import type {
+    Notification,
     NotificationContentProps,
     NotificationSettings,
     RealtimeSubscription,
@@ -21,7 +22,12 @@ import {
 import { useColor } from './colors'
 import { Icon } from './icon'
 import {
+    NotificationActions,
+    type NotificationActionHandlers,
+} from './notification-actions'
+import {
     dismissOtherPanelNotifications,
+    notificationDuration,
     restoreNotifications,
     setNotificationDuration,
     toaster,
@@ -39,13 +45,17 @@ const iconColors: ColorMap = {
 export function NotificationContent({
     notification,
     titleId,
+    actionHandlers,
     children,
 }: {
     notification: NotificationContentProps
     titleId?: string
+    /** What the notification's buttons can do to it after they succeed. */
+    actionHandlers?: NotificationActionHandlers
     children?: ReactNode
 }) {
-    const { title, body, status, icon, iconColor, color } = notification
+    const { title, body, status, icon, iconColor, color, actions } =
+        notification
     const background = useColor(color, badgeColors)
     const foreground = useColor(iconColor ?? status, iconColors)
     const heading = useInlineContent(title)
@@ -68,6 +78,12 @@ export function NotificationContent({
                     <div className="fi-no-notification-body">
                         <bdi>{description.label}</bdi>
                     </div>
+                )}
+                {!!actions?.length && (
+                    <NotificationActions
+                        actions={actions}
+                        handlers={actionHandlers}
+                    />
                 )}
             </div>
             {children}
@@ -166,6 +182,20 @@ export function Notifications({
                                 notification={
                                     item.data as NotificationContentProps
                                 }
+                                actionHandlers={{
+                                    close: () => toaster.dismiss(item.id),
+                                    hold: () => {
+                                        toaster.update(item.id, {
+                                            duration: Infinity,
+                                        })
+                                        return () =>
+                                            toaster.update(item.id, {
+                                                duration: notificationDuration(
+                                                    item.data as Notification,
+                                                ),
+                                            })
+                                    },
+                                }}
                             >
                                 <ToastClose
                                     className="fi-no-notification-close-btn"

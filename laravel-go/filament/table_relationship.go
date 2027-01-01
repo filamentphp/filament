@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 
 	"go.laravel.com/db"
 	"go.laravel.com/model"
@@ -16,6 +17,24 @@ type tableRelationship struct {
 	parent      *parentRelationship
 	linkColumn  string
 	query       func() (*db.Query, *db.Query)
+	// pivot is set for a many-to-many relationship.
+	pivot *tablePivot
+}
+
+type tablePivot struct {
+	relationshipTable
+	// owner is the verified owner record.
+	owner any
+	// rows selects a pivot column of the owner's links beside each related key
+	// and, with an id, each link's key.
+	rows func(column string) *db.Query
+	id   bool
+}
+
+type relationshipTable struct {
+	table, parentColumn, relatedColumn string
+	// join is the relationship's join model, or nil without one.
+	join reflect.Type
 }
 
 // AllowDuplicates displays each many-to-many link, keyed by the join table's id.
@@ -40,10 +59,11 @@ func (t *Table) usesLinkKeys() bool {
 }
 
 func bindRelationshipTable[T, Owner any](ctx *Context, table *Table, owner *Owner, name string, related ResourceReader) error {
-	pivot, kind, err := relationshipDetails[Owner, T](name)
+	link, kind, err := relationshipDetails[Owner, T](name)
 	if err != nil {
 		return err
 	}
+	pivot := link.table
 	// Resolve once for this owner so the query, controls and available methods agree.
 	var linkColumn string
 	if pivot != "" {
@@ -75,6 +95,22 @@ func bindRelationshipTable[T, Owner any](ctx *Context, table *Table, owner *Owne
 			return keys, links
 		},
 	}
+	if pivot != "" {
+		if err := table.bindPivot(link); err != nil {
+			return err
+		}
+		relation := table.relationship
+		relation.pivot = &tablePivot{relationshipTable: link, owner: owner}
+		relation.pivot.id = link.join != nil && slices.ContainsFunc(db.Fields(link.join), func(field db.Field) bool { return field.Column == "id" })
+		relation.pivot.rows = func(column string) *db.Query {
+			selected := []string{link.table + "." + link.relatedColumn + " as filament_related_key", link.table + "." + column + " as " + column}
+			if relation.pivot.id {
+				selected = append(selected, link.table+".id as filament_link_key")
+			}
+			// tenantquery:allow model.Related: The pivot values only correlate with the outer query, which applies resource or standalone model ownership.
+			return model.Related[T](owner, name).Reorder().Select(key.Column).Reselect(selected...)
+		}
+	}
 	if kind == "has_many" || kind == "belongs_to_many" {
 		resource, _ := ctx.ResourcePage()
 		parent := resource.actionRelationship(name)
@@ -87,7 +123,7 @@ func bindRelationshipTable[T, Owner any](ctx *Context, table *Table, owner *Owne
 	return nil
 }
 
-func relationshipDetails[Owner, T any](name string) (string, string, error) {
+func relationshipDetails[Owner, T any](name string) (relationshipTable, string, error) {
 	parent := reflect.TypeFor[Owner]()
 	for field := range parent.Fields() {
 		if !field.IsExported() || db.ColumnName(field.Name) != name || field.Type.Kind() != reflect.Slice {
@@ -96,29 +132,94 @@ func relationshipDetails[Owner, T any](name string) (string, string, error) {
 		kind, tags, _ := strings.Cut(field.Tag.Get("model"), ",")
 		switch kind {
 		case "has_many", "has_many_through", "morph_many":
-			return "", kind, nil
+			return relationshipTable{}, kind, nil
 		case "belongs_to_many", "morph_to_many", "morphed_by_many":
+			parentName, relatedName := db.ColumnName(parent.Name()), db.ColumnName(reflect.TypeFor[T]().Name())
+			link := relationshipTable{parentColumn: parentName + "_id", relatedColumn: relatedName + "_id", join: joinModel(field.Type.Elem(), reflect.TypeFor[T]())}
 			var morph string
 			for tag := range strings.SplitSeq(tags, ",") {
 				option, value, _ := strings.Cut(tag, "=")
 				switch option {
 				case "table":
-					return value, kind, nil
+					link.table = value
 				case "name":
 					morph = value
+				case "parent_column":
+					link.parentColumn = value
+				case "related_column":
+					link.relatedColumn = value
 				}
 			}
-			if morph != "" {
-				return db.TableName(morph), kind, nil
+			if link.table == "" && morph != "" {
+				link.table = db.TableName(morph)
 			}
-			names := []string{db.ColumnName(parent.Name()), db.ColumnName(reflect.TypeFor[T]().Name())}
-			slices.Sort(names)
+			if link.table == "" {
+				names := []string{parentName, relatedName}
+				slices.Sort(names)
+				link.table = strings.Join(names, "_")
+			}
 
-			return strings.Join(names, "_"), kind, nil
+			return link, kind, nil
 		}
 	}
 
-	return "", "", fmt.Errorf("filament: expected a collection relationship %q on %s", name, parent)
+	return relationshipTable{}, "", fmt.Errorf("filament: expected a collection relationship %q on %s", name, parent)
+}
+
+// bindPivot checks that the join model declares each pivot column.
+func (t *Table) bindPivot(link relationshipTable) error {
+	for _, column := range t.columns {
+		settings := column.columnBase()
+		if !isPivotAttribute(settings.attributeCase) {
+			continue
+		}
+		name := strings.TrimPrefix(settings.name, pivotState+".")
+		if err := checkPivotColumns(link.join, link.parentColumn, link.relatedColumn, []*Attribute{NewAttribute(name)}); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// canViewPivotColumn reports whether the caller may view a pivot column,
+// which depends only on the owner.
+func (t *Table) canViewPivotColumn(ctx *Context, settings *columnSettings) (bool, error) {
+	if t.relationship == nil || t.relationship.pivot == nil {
+		return false, nil
+	}
+
+	return resourceAllowed(NewAttributeFromAttribute(publicAttributeCase(settings.attributeCase)).ViewAuthorization(ctx, t.relationship.pivot.owner))
+}
+
+// pivotValue reads a pivot column from each row's link. A row that stands
+// for several links shows the first by its key.
+func (t *Table) pivotValue(ctx *Context, settings *columnSettings, outer, key string) (*relatedValue, error) {
+	allowed, err := t.canViewPivotColumn(ctx, settings)
+	if err != nil || !allowed {
+		return nil, err
+	}
+	relation := t.relationship
+	column := strings.TrimPrefix(settings.name, pivotState+".")
+	value := &relatedValue{name: settings.name, operation: "pivot", field: resourceField{
+		Field: db.Field{Column: "filament_pivot." + column}, attribute: NewAttribute(settings.name),
+		columnType: NewAttribute(column).Type(reflect.New(relation.pivot.join).Interface()),
+	}}
+	duplicates := relation.linkColumn != ""
+	if relation.pivot.id && !duplicates {
+		value.order = "filament_pivot.filament_link_key"
+	}
+	value.query = sync.OnceValues(func() (*db.Query, error) {
+		// tenantquery:allow db.TableSub: Alias the owner's links before correlating, including for self-relations.
+		query := db.TableSub(relation.pivot.rows(column), "filament_pivot").WhereColumn("filament_pivot.filament_related_key", "=", outer+"."+key)
+		if duplicates {
+			query = query.WhereColumn("filament_pivot.filament_link_key", "=", "filament_links.filament_link_key")
+		}
+
+		return query, nil
+	})
+
+	return value, nil
 }
 
 func (t *Table) restrictQuery[T any](ctx *Context, query *model.Builder[T], selection *resolvedList, key string) (*model.Builder[T], error) {

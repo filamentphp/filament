@@ -5,6 +5,7 @@ import { xsrfToken } from '../core/xsrf'
 import type { WriteRequest } from './form-updates'
 import { isMethodResponse, MethodError } from './method-error'
 import { sendNotification } from './notification-queue'
+import { getPageState } from './page-state'
 
 /** The page's `methodsUrl`, which runs its components' methods. */
 export const MethodsUrlContext = createContext<string | null>(null)
@@ -13,8 +14,9 @@ export const EmbeddedSchemaContext = createContext<string | null>(null)
 /**
  * Runs a component's method on the server. It posts the values of the form
  * around the component instead of putting them in the URL, where logs would
- * keep them. `afterStateUpdated` sends the changed fields, whose hooks run,
- * and renders the form again. A response other than a success rejects with
+ * keep them, along with the page's state, such as its applied filters.
+ * `afterStateUpdated` sends the changed fields, whose hooks run, and renders
+ * the form again. A response other than a success rejects with
  * a {@link MethodError}.
  */
 export async function callMethod<Result>(
@@ -89,7 +91,7 @@ export async function callMethod<Result>(
             'Content-Type': 'application/json',
             ...(token && { 'X-XSRF-TOKEN': token }),
         },
-        body: JSON.stringify(body),
+        body: JSON.stringify({ ...getPageState(methodsUrl), ...body }),
     }).catch(() => {
         throw new MethodError('The server did not respond.', 0)
     })

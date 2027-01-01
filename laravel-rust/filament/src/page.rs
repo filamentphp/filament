@@ -1,3 +1,6 @@
+mod filters;
+mod state;
+
 use std::collections::BTreeMap;
 use std::marker::PhantomData;
 use std::sync::Arc;
@@ -8,6 +11,7 @@ use laravel::config::filesystems::Filesystems;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
+use crate::actions::Action;
 #[cfg(feature = "agents")]
 use crate::agents::{Agent, AgentContext, Registration, ResolveSource};
 use crate::context::ActionStop;
@@ -16,32 +20,70 @@ use crate::forms::BoxFuture;
 #[cfg(feature = "database")]
 use crate::forms::CallbackFuture;
 use crate::navigation::{Badge, BadgeSetting, setting};
+#[cfg(feature = "database")]
+use crate::navigation::{GroupProps, record_sub_navigation};
 use crate::notifications::Text;
+#[cfg(feature = "database")]
+use crate::pages::SubNavigationPosition;
 use crate::panel::MethodRequest;
 use crate::props::Prop;
 #[cfg(feature = "database")]
-use crate::resources::pages::{Kind, Managers};
+use crate::resources::Ancestor;
+#[cfg(feature = "database")]
+use crate::resources::pages::{Kind, Managers, RecordSubNavigationEntry, SubNavigationLink};
 #[cfg(feature = "database")]
 use crate::schemas::presence;
 use crate::schemas::{
-    Component, Dispatch, Flex, Inner, InvalidArguments, Layout, MethodMode, Node, SchemaLayout,
+    Component, Dispatch, Flex, Inner, InvalidArguments, Layout, MethodMode, Node, Responsive,
+    SchemaLayout,
 };
+use crate::tables::FiltersLayout;
 use crate::tree::{self, Mode, Tree};
 use crate::{Color, Context, HtmlString, Schema};
+use filters::PageFilters;
+pub(crate) use state::{Frame, PageState};
 
 pub(crate) type AuthorizePage = for<'a> fn(&'a Context, &'a str, bool) -> BoxFuture<'a, Access>;
 #[cfg(feature = "database")]
 pub(crate) type BindRecord = fn(Context) -> CallbackFuture<(Context, Access)>;
 
+/// The method a notification button calls to run an action on the page.
+const NOTIFICATION_ACTION: &str = "filament:notificationAction";
+
+/// The settings a notification button reports, so the browser can show what the page would.
+const NOTIFICATION_FEEDBACK: [&str; 6] = [
+    "successNotification",
+    "successNotificationTitle",
+    "successRedirectUrl",
+    "failureNotification",
+    "failureNotificationTitle",
+    "failureRedirectUrl",
+];
+
 #[derive(Clone, Debug)]
 pub(crate) struct ResourcePage {
+    #[cfg(feature = "database")]
+    pub(crate) identity: Arc<()>,
     pub(crate) slug: String,
+    /// The resource's slug, after each parent's slug and route parameter.
+    #[cfg(feature = "database")]
+    pub(crate) route_path: String,
+    /// Each parent of a nested resource, from the outermost.
+    #[cfg(feature = "database")]
+    pub(crate) ancestors: Arc<[Ancestor]>,
+    /// Whether the browser title names the parent record, since the page has no title of its own.
+    #[cfg(feature = "database")]
+    pub(crate) titles_parent: bool,
     pub(crate) name: String,
     pub(crate) breadcrumb: String,
     pub(crate) index_url: Prop<String>,
     pub(crate) creating: bool,
     pub(crate) protects_editors: bool,
     pub(crate) authorize: AuthorizePage,
+    #[cfg(feature = "database")]
+    pub(crate) sub_navigation: Option<(Prop<Vec<RecordSubNavigationEntry>>, SubNavigationLink)>,
+    #[cfg(feature = "database")]
+    pub(crate) sub_navigation_position: Option<SubNavigationPosition>,
     #[cfg(feature = "agents")]
     pub(crate) agent_source: ResolveSource,
 }
@@ -171,8 +213,11 @@ pub struct Page {
     pub(crate) navigation_parent_item: Prop<String>,
     pub(crate) navigation_badge: Badge,
     pub(crate) registers_navigation: Prop<bool>,
+    #[cfg(feature = "database")]
+    sub_navigation_position: Option<SubNavigationPosition>,
     pub(crate) schema: Schema,
     pub(crate) error_notifications: ErrorNotifications,
+    filters: Arc<PageFilters>,
 }
 
 impl Page {
@@ -220,8 +265,11 @@ impl Page {
             navigation_parent_item: "".into(),
             navigation_badge: Badge::default(),
             registers_navigation: true.into(),
+            #[cfg(feature = "database")]
+            sub_navigation_position: None,
             schema: Schema::default(),
             error_notifications: ErrorNotifications::default(),
+            filters: Arc::default(),
         }
     }
 
@@ -603,6 +651,15 @@ impl Page {
         self
     }
 
+    /// Sets where the page shows its sub-navigation, instead of its resource's or the panel's
+    /// [`sub_navigation_position`](crate::Panel::sub_navigation_position).
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn sub_navigation_position(mut self, position: SubNavigationPosition) -> Self {
+        self.sub_navigation_position = Some(position);
+        self
+    }
+
     /// Whether the page's forms ask before navigation discards their unsaved edits. Resource
     /// create and edit pages follow
     /// [`Panel::unsaved_changes_alerts`](crate::Panel::unsaved_changes_alerts) by default, and
@@ -622,6 +679,95 @@ impl Page {
         {
             self.has_content = true;
         }
+        self
+    }
+
+    /// Sets the fields that filter the page's data. Components read the applied values with
+    /// [`Context::page_filters`], and refresh when they change. Components of different types go
+    /// in a tuple.
+    #[must_use]
+    pub fn filters_form(mut self, schema: impl Into<Schema>) -> Self {
+        Arc::make_mut(&mut self.filters).form = schema.into();
+        self
+    }
+
+    /// Waits for the user to apply filter edits, or applies each edit as they make it when
+    /// false, the default.
+    ///
+    /// # Panics
+    /// Panics for a form expression. Use a fixed flag or a context callback.
+    #[must_use]
+    pub fn defer_filters(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        let condition = condition.into();
+        assert!(
+            !condition.is_expression(),
+            "filter timing does not support form expressions"
+        );
+        Arc::make_mut(&mut self.filters).deferred = Some(condition);
+        self
+    }
+
+    /// Whether the session remembers the filters each user applied, for this panel, tenant and
+    /// page. Defaults to true.
+    #[must_use]
+    pub fn persist_filters_in_session(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        Arc::make_mut(&mut self.filters).persists_in_session = Some(condition.into());
+        self
+    }
+
+    /// Opens the filters from a header button in a dropdown or a modal, instead of showing them
+    /// above the content.
+    ///
+    /// # Panics
+    /// Panics for a layout other than [`FiltersLayout::AboveContent`],
+    /// [`FiltersLayout::Dropdown`] and [`FiltersLayout::Modal`].
+    #[must_use]
+    pub fn filters_layout(mut self, layout: FiltersLayout) -> Self {
+        assert!(
+            matches!(
+                layout,
+                FiltersLayout::AboveContent | FiltersLayout::Dropdown | FiltersLayout::Modal
+            ),
+            "page filters display above the content, in a dropdown or in a modal"
+        );
+        Arc::make_mut(&mut self.filters).layout = Some(layout);
+        self
+    }
+
+    /// Sets the filters form's column count from `Lg` up, or a count at each specified
+    /// breakpoint. Above the content, defaults to 2 from `Md`, 3 from `Xl` and 4 from `TwoXl`.
+    /// Dropdowns and modals default to one column.
+    ///
+    /// # Panics
+    /// Panics for an array with no breakpoints or a zero count.
+    #[must_use]
+    pub fn filters_form_columns(mut self, columns: impl Into<Responsive<usize>>) -> Self {
+        Arc::make_mut(&mut self.filters).columns = Some(columns.into().checked());
+        self
+    }
+
+    /// Restores the default filters form columns for its layout.
+    #[must_use]
+    pub fn without_filters_form_columns(mut self) -> Self {
+        Arc::make_mut(&mut self.filters).columns = None;
+        self
+    }
+
+    /// Customizes the button that opens the filters in a dropdown or a modal, including the
+    /// modal's presentation.
+    #[must_use]
+    pub fn filters_trigger_action(
+        mut self,
+        customize: impl Fn(Action) -> Action + Send + Sync + 'static,
+    ) -> Self {
+        Arc::make_mut(&mut self.filters).trigger_action = Some(Arc::new(customize));
+        self
+    }
+
+    /// Restores the default filters button and modal presentation.
+    #[must_use]
+    pub fn without_filters_trigger_action(mut self) -> Self {
+        Arc::make_mut(&mut self.filters).trigger_action = None;
         self
     }
 
@@ -658,29 +804,52 @@ impl Page {
     #[cfg(feature = "database")]
     pub(crate) fn on_resource(
         mut self,
-        resource: ResourcePage,
+        mut resource: ResourcePage,
         defaults: &Self,
         title: PageTitle,
     ) -> Self {
-        format!("{}/{}", resource.slug, self.slug.trim_start_matches('/'))
-            .trim_end_matches('/')
-            .clone_into(&mut self.slug);
+        format!(
+            "{}/{}",
+            resource.route_path,
+            self.slug.trim_start_matches('/')
+        )
+        .trim_end_matches('/')
+        .clone_into(&mut self.slug);
+        let nested = !resource.ancestors.is_empty();
+        resource.titles_parent = nested && self.title.is_none();
         self.title.get_or_insert(title);
-        if resource.name != "index" || defaults.registers_navigation.value() == Some(&false) {
-            self.registers_navigation = false.into();
+        // Other pages appear in their record's sub-navigation with their own settings.
+        if resource.name == "index" {
+            if nested || defaults.registers_navigation.value() == Some(&false) {
+                self.registers_navigation = false.into();
+            }
+            self.navigation_label
+                .get_or_insert_with(|| defaults.navigation_label_text());
+            if self.navigation_icon.is_none() {
+                self.navigation_icon.clone_from(&defaults.navigation_icon);
+                self.active_navigation_icon = self
+                    .active_navigation_icon
+                    .or_else(|| defaults.active_navigation_icon.clone());
+            }
+            self.navigation_group = self
+                .navigation_group
+                .or_else(|| defaults.navigation_group.clone());
+            self.navigation_sort = self.navigation_sort.or(defaults.navigation_sort);
+        } else if self.navigation_icon.is_none() {
+            self.navigation_icon = match &self.route_kind {
+                Some(Kind::Edit(_)) => {
+                    Some("panels::resources.pages.edit-record.navigation-item".to_owned())
+                }
+                Some(Kind::View(_)) => {
+                    Some("panels::resources.pages.view-record.navigation-item".to_owned())
+                }
+                _ => self.managers.related.as_ref().map(|related| {
+                    related.icon.clone().unwrap_or_else(|| {
+                        "panels::resources.pages.manage-related-records.navigation-item".to_owned()
+                    })
+                }),
+            };
         }
-        self.navigation_label
-            .get_or_insert_with(|| defaults.navigation_label_text());
-        if self.navigation_icon.is_none() {
-            self.navigation_icon.clone_from(&defaults.navigation_icon);
-            self.active_navigation_icon = self
-                .active_navigation_icon
-                .or_else(|| defaults.active_navigation_icon.clone());
-        }
-        self.navigation_group = self
-            .navigation_group
-            .or_else(|| defaults.navigation_group.clone());
-        self.navigation_sort = self.navigation_sort.or(defaults.navigation_sort);
         self.error_notifications
             .inherit(&defaults.error_notifications);
         #[cfg(feature = "agents")]
@@ -729,9 +898,25 @@ impl Page {
     }
 
     pub(crate) fn navigation_label_text(&self) -> String {
-        self.navigation_label
-            .clone()
-            .unwrap_or_else(|| self.title_text())
+        if let Some(label) = &self.navigation_label {
+            return label.clone();
+        }
+        #[cfg(feature = "database")]
+        match &self.route_kind {
+            Some(Kind::Edit(_)) => {
+                return crate::localization::get(
+                    "filament-panels::resources/pages/edit-record.navigation_label",
+                );
+            }
+            Some(Kind::View(_)) => {
+                return crate::localization::get(
+                    "filament-panels::resources/pages/view-record.navigation_label",
+                );
+            }
+            _ if let Some(related) = &self.managers.related => return related.label.clone(),
+            _ => {}
+        }
+        self.title_text()
     }
 
     pub(crate) fn navigation_icon_name(&self, active: bool) -> Option<&str> {
@@ -804,6 +989,22 @@ impl Page {
             return items.resolve(context).await;
         }
         let resource = self.resource.as_ref();
+        #[cfg(feature = "database")]
+        if self.manages_records
+            && let Some(resource) = resource
+            && !resource.ancestors.is_empty()
+        {
+            // A nested resource that manages its records on this one page still leads back
+            // through its parents.
+            let mut breadcrumbs =
+                crate::resources::parent_breadcrumbs(context, &resource.ancestors).await?;
+            breadcrumbs.push(Breadcrumb::new(
+                self.breadcrumb
+                    .clone()
+                    .unwrap_or_else(|| resource.breadcrumb.clone()),
+            ));
+            return Ok(breadcrumbs);
+        }
         // The resource manages its records on this one page.
         #[cfg(feature = "database")]
         let resource = resource.filter(|_| !self.manages_records);
@@ -815,8 +1016,23 @@ impl Page {
                 .map(Breadcrumb::new)
                 .collect());
         };
+        #[cfg(feature = "database")]
+        let mut breadcrumbs =
+            crate::resources::parent_breadcrumbs(context, &resource.ancestors).await?;
+        #[cfg(not(feature = "database"))]
+        let mut breadcrumbs = Vec::new();
         let mut parent = Breadcrumb::new(resource.breadcrumb.clone());
-        if let Some(index) = context.panel.resource_page(&resource.slug, "index")
+        #[cfg(feature = "database")]
+        let nested = !resource.ancestors.is_empty();
+        #[cfg(not(feature = "database"))]
+        let nested = false;
+        if nested {
+            // A nested resource links to the list the user can open, which may be a parent page.
+            let url = resource.index_url.resolve(context).await?;
+            if !url.is_empty() {
+                parent = parent.url(url);
+            }
+        } else if let Some(index) = context.panel.resource_page(&resource.slug, "index")
             && index.can_access(context).await?
         {
             parent = parent.url(resource.index_url.resolve(context).await?);
@@ -848,13 +1064,44 @@ impl Page {
             }
             title.to_owned()
         });
-        let mut items = vec![parent];
-        items.extend(record_title.map(Breadcrumb::new));
-        items.push(Breadcrumb::new(label));
-        Ok(items)
+        breadcrumbs.push(parent);
+        breadcrumbs.extend(record_title.map(Breadcrumb::new));
+        breadcrumbs.push(Breadcrumb::new(label));
+        Ok(breadcrumbs)
+    }
+
+    /// Lets [`Context::page_filters`] read this page's filters during the request.
+    pub(crate) fn share_filters(&self, context: &Context) {
+        if !self.filters.form.components.is_empty() {
+            let _ = context
+                .memo()
+                .page_state
+                .page
+                .set((Arc::clone(&self.filters), self.slug.clone()));
+        }
+    }
+
+    async fn filters_props(&self, context: &Context) -> laravel::Result<Option<Value>> {
+        self.share_filters(context);
+        let page_state = &context.memo().page_state;
+        let filters = if self.is_simple {
+            None
+        } else {
+            match self.filters.props(context, &self.slug).await? {
+                Some((props, values)) => {
+                    *tree::lock(&page_state.applied_filters) = Some(values);
+                    Some(props)
+                }
+                None => None,
+            }
+        };
+        page_state.take_unclaimed();
+        Ok(filters)
     }
 
     pub(crate) async fn props(&self, url: String, context: &Context) -> laravel::Result<PageProps> {
+        let filters = self.filters_props(context).await?;
+        let page_state = &context.memo().page_state;
         let (tree, layout) = self.tree_with_layout(context).await?;
         #[cfg(feature = "database")]
         let record_title = match &self.route_kind {
@@ -881,9 +1128,26 @@ impl Page {
         let breadcrumbs = self
             .resolve_breadcrumbs(context, &title, record_title)
             .await?;
+        let heading = self.heading.clone().unwrap_or_else(|| title.clone());
+        // The browser title names the parent, so tabs under different parents stay distinguishable.
+        #[cfg(feature = "database")]
+        let title = match &self.resource {
+            Some(resource) if resource.titles_parent => {
+                match crate::resources::parent_title(context, &resource.ancestors).await? {
+                    Some(parent) => format!("{title} - {parent}"),
+                    None => title,
+                }
+            }
+            _ => title,
+        };
         let mut schema = tree
             .render_all(&tree.roots, context, context.state())
             .await?;
+        if !page_state.take_unclaimed().is_empty() {
+            return Err(laravel::Error::msg(
+                "a component that reads page state, such as page filters, needs a key() and must be read-only, so it can refresh when the state changes",
+            ));
+        }
         let mut areas = BTreeMap::new();
         let mut layouts = BTreeMap::new();
         for &key in self.area_keys.iter().rev() {
@@ -910,20 +1174,61 @@ impl Page {
             }
             None => false,
         };
+        #[cfg(feature = "database")]
+        let (sub_navigation, sub_navigation_position) = self.sub_navigation(context).await?;
         Ok(PageProps {
             simple: self.is_simple,
             unsaved_data_changes_alert,
-            heading: self.heading.clone().unwrap_or_else(|| title.clone()),
+            heading,
             title,
             subheading: self.subheading.clone(),
             methods_url: url,
+            filters,
             schema,
             breadcrumbs,
             areas,
             layouts,
             schema_layout: layout.resolve(context).await?,
+            #[cfg(feature = "database")]
+            sub_navigation,
+            #[cfg(feature = "database")]
+            sub_navigation_position,
             error_notifications: None,
         })
+    }
+
+    /// The record's sub-navigation and its position other than the start, when it has at least
+    /// two links.
+    #[cfg(feature = "database")]
+    async fn sub_navigation(
+        &self,
+        context: &Context,
+    ) -> laravel::Result<(Vec<GroupProps>, Option<SubNavigationPosition>)> {
+        if self.is_simple {
+            return Ok((Vec::new(), None));
+        }
+        let navigation = record_sub_navigation(self, context).await?;
+        if navigation.is_empty() {
+            return Ok((navigation, None));
+        }
+        let position = match self.sub_navigation_position.or_else(|| {
+            self.resource
+                .as_ref()
+                .and_then(|resource| resource.sub_navigation_position)
+        }) {
+            Some(position) => position,
+            None => {
+                context
+                    .panel
+                    .sub_navigation_position
+                    .resolve(context)
+                    .await?
+            }
+        };
+        Ok((
+            navigation,
+            (position != SubNavigationPosition::Start).then_some(position),
+        ))
     }
 
     /// What's wrong with the setup of the page's components, each after the page's location,
@@ -1163,10 +1468,39 @@ impl Page {
         mut request: MethodRequest,
         dispatch: Dispatch<'_>,
     ) -> laravel::Result<Option<Value>> {
+        let from_notification = request.method == NOTIFICATION_ACTION;
+        if from_notification {
+            if request.form.as_deref().is_some_and(|form| !form.is_empty()) {
+                return Ok(None);
+            }
+            // The button only names the action, so it runs as its own button would, without input.
+            request = MethodRequest::action_without_input(request.component);
+        }
+        self.share_filters(context);
+        if request.component == "filament:pageFilters" {
+            return self.apply_filters(context, &request, dispatch).await;
+        }
+
         let mut scoped = context.clone();
         scoped.record_action = request.take_record_action()?;
         let context = &scoped;
         let tree = self.tree(context).await?;
+        let mut feedback = None;
+        if from_notification {
+            let Some((key, values)) =
+                Self::notification_action(&tree, context, &request.component).await?
+            else {
+                return Ok(None);
+            };
+            request.component = key;
+            feedback = values;
+        }
+        let with_feedback = |mut response: Value| {
+            if let Some(feedback) = &feedback {
+                response["feedback"] = feedback.clone();
+            }
+            response
+        };
         if matches!(
             request.method.as_str(),
             "filament:authorizeRealtime" | "filament:refreshSubject"
@@ -1208,7 +1542,7 @@ impl Page {
             return Self::dispatch(&tree, context, request, dispatch).await;
         }
         let error = match Self::dispatch(&tree, context, request, dispatch).await {
-            Ok(response) => return Ok(response),
+            Ok(response) => return Ok(response.map(with_feedback)),
             Err(error) => error,
         };
 
@@ -1238,6 +1572,66 @@ impl Page {
             response = json!({ "result": response });
         }
         Ok(Some(response))
+    }
+
+    async fn apply_filters(
+        &self,
+        context: &Context,
+        request: &MethodRequest,
+        dispatch: Dispatch<'_>,
+    ) -> laravel::Result<Option<Value>> {
+        if !matches!(dispatch, Dispatch::Page) || self.is_simple {
+            return Err(laravel::abort(404));
+        }
+        let result = self
+            .filters
+            .apply(
+                context,
+                &self.slug,
+                &request.method,
+                request.arguments.as_ref(),
+            )
+            .await?;
+        Ok(Some(json!({ "result": result })))
+    }
+
+    /// The absolute key of the action a notification button names, and the feedback it reports,
+    /// or `None` when the page refuses to run it. The action checks access as its own button
+    /// would.
+    async fn notification_action(
+        tree: &Tree,
+        context: &Context,
+        name: &str,
+    ) -> laravel::Result<Option<(String, Option<Value>)>> {
+        let Some((index, node)) = tree.find_action(name) else {
+            return Ok(None);
+        };
+        if tree
+            .ancestors(index)
+            .iter()
+            .any(|ancestor| tree.entries[*ancestor].form().is_some())
+            || node.surfaces.has_modal()
+            || !node.methods.contains_key("action")
+            || !tree.usable(index, context, context.state(), false).await?
+        {
+            return Ok(None);
+        }
+
+        let props = tree.render(index, context, context.state()).await?.props;
+        let feedback: Map<String, Value> = NOTIFICATION_FEEDBACK
+            .iter()
+            .filter_map(|name| {
+                props
+                    .get(*name)
+                    .filter(|value| !value.is_null())
+                    .map(|value| ((*name).to_owned(), value.clone()))
+            })
+            .collect();
+        let key = tree.entries[index].key.clone().or_abort(404)?;
+        Ok(Some((
+            key,
+            (!feedback.is_empty()).then_some(Value::Object(feedback)),
+        )))
     }
 
     pub(crate) async fn dispatch(
@@ -1380,6 +1774,8 @@ pub(crate) struct PageProps {
     #[serde(skip_serializing_if = "Option::is_none")]
     subheading: Option<String>,
     methods_url: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    filters: Option<Value>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     breadcrumbs: Vec<Breadcrumb>,
     #[serde(flatten)]
@@ -1389,6 +1785,12 @@ pub(crate) struct PageProps {
     schema: Vec<Node>,
     #[serde(skip_serializing_if = "SchemaLayout::is_default")]
     schema_layout: SchemaLayout,
+    #[cfg(feature = "database")]
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    sub_navigation: Vec<GroupProps>,
+    #[cfg(feature = "database")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sub_navigation_position: Option<SubNavigationPosition>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) error_notifications: Option<BTreeMap<String, ErrorNotification>>,
 }
