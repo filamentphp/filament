@@ -240,6 +240,7 @@ describe('column manager reordering', function (): void {
 
         $page = visit('/column-manager-reordering-browser-test');
         $page->click($trigger)
+            ->assertVisible('[data-testid="column-manager-is_published-move-up"]')
             ->keys('[data-testid="column-manager-is_published-move-up"]', 'Enter')
             ->assertScript($groupOrder, ['column::is_published', 'column::rating'])
             ->click('#reorderable-columns button:has-text("Apply columns")')
