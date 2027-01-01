@@ -2841,7 +2841,7 @@ class Form extends Component
             if ($canMap && $mapItem !== null) {
                 $mapPaths[$path] = $namedPaths;
             } elseif ($canMap) {
-                $itemPaths[$path] = array_map(static fn (string | int $key): string => (string) $key . ($name === null ? '' : '.' . $name), array_keys($keyed));
+                $itemPaths[$path] = array_map(static fn (string | int $key): string => $key . ($name === null ? '' : '.' . $name), array_keys($keyed));
             }
         }
 

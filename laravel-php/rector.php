@@ -5,6 +5,7 @@ use Rector\CodeQuality\Rector\BooleanOr\RepeatedOrEqualToInArrayRector;
 use Rector\CodeQuality\Rector\If_\ArrayExplicitBoolCompareRector;
 use Rector\CodingStyle\Rector\String_\SimplifyQuoteEscapeRector;
 use Rector\Config\RectorConfig;
+use Rector\DeadCode\Rector\Concat\RemoveConcatAutocastRector;
 use Rector\Php71\Rector\FuncCall\RemoveExtraParametersRector;
 use Rector\Php80\Rector\Class_\ClassPropertyAssignToConstructorPromotionRector;
 
@@ -18,6 +19,7 @@ return RectorConfig::configure()
         ArrayExplicitBoolCompareRector::class,
         SimplifyDeMorganBinaryRector::class,
         RepeatedOrEqualToInArrayRector::class,
+        RemoveConcatAutocastRector::class,
         SimplifyQuoteEscapeRector::class,
     ])
     ->withSkip([
