@@ -306,7 +306,7 @@ it('keeps the failed rows when the database commits but the worker misses the ac
     ($this->submit)(['file' => $file, 'columnMap.sku' => 'sku', 'columnMap.stock' => 'stock', 'warehouse' => 'West'])
         ->assertOk()->assertJsonPath('result.outcome', 'accepted');
     $job = Queue::pop();
-    Event::listen(TransactionCommitting::class, static function (TransactionCommitting $event): void {
+    Event::listen(TransactionCommitting::class, static function (TransactionCommitting $event): never {
         Event::forget(TransactionCommitting::class);
         $event->connection->getPdo()->commit();
 
