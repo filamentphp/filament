@@ -56,7 +56,7 @@ class Chart extends Component
     /** @var string | Closure(mixed ...): (string | null) | null */
     protected string | Closure | null $plotPollingInterval = null;
 
-    /** @var array<string, string> | Closure(mixed ...): (array<string, string> | null) | null */
+    /** @var array<array-key, string> | Closure(mixed ...): (array<array-key, string> | null) | null */
     protected array | Closure | null $filterOptions = null;
 
     /** @var string | Closure(mixed ...): (string | null) | null */
@@ -173,7 +173,7 @@ class Chart extends Component
         return $this;
     }
 
-    /** @param  array<string, string> | Closure | null  $options */
+    /** @param  array<array-key, string> | Closure | null  $options */
     public function filters(array | Closure | null $options): static
     {
         $this->filterOptions = $options;
@@ -354,7 +354,7 @@ class Chart extends Component
         return $props;
     }
 
-    /** @return array<string, string> | null */
+    /** @return array<array-key, string> | null */
     protected function getFilterOptions(Context $context): ?array
     {
         return $context->prop('filters', $this->filterOptions, $this);

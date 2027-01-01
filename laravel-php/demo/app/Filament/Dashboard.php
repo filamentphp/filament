@@ -52,10 +52,19 @@ class Dashboard extends Page
     protected static function createdWithinFilters(Context $context, string $model): Builder
     {
         $filters = $context->getPageFilters();
+        $query = $context->newQuery($model);
+        $startDate = $filters['startDate'] ?? null;
+        $endDate = $filters['endDate'] ?? null;
 
-        return $context->newQuery($model)
-            ->when($filters['startDate'] ?? null, static fn (Builder $query, string $date) => $query->whereDate('created_at', '>=', $date))
-            ->when($filters['endDate'] ?? null, static fn (Builder $query, string $date) => $query->whereDate('created_at', '<=', $date));
+        if (is_string($startDate) && filled($startDate)) {
+            $query->whereDate('created_at', '>=', $startDate);
+        }
+
+        if (is_string($endDate) && filled($endDate)) {
+            $query->whereDate('created_at', '<=', $endDate);
+        }
+
+        return $query;
     }
 
     public function configureContent(Schema $schema): Schema
@@ -93,7 +102,7 @@ class Dashboard extends Page
                     $totals = static::createdWithinFilters($context, Task::class)
                         ->where('created_at', '>=', $months->first())
                         ->get(['created_at'])
-                        ->countBy(static fn (Task $task): string => $task->created_at->format('Y-m'));
+                        ->countBy(static fn (Task $task): string => $task->created_at?->format('Y-m') ?? '');
 
                     return [
                         'labels' => $months->map(static fn (CarbonImmutable $month): string => $month->format('M Y'))->all(),

@@ -1081,7 +1081,7 @@ impl Page {
         }
     }
 
-    pub(crate) async fn props(&self, url: String, context: &Context) -> laravel::Result<PageProps> {
+    async fn filters_props(&self, context: &Context) -> laravel::Result<Option<Value>> {
         self.share_filters(context);
         let page_state = &context.memo().page_state;
         let filters = if self.is_simple {
@@ -1096,6 +1096,12 @@ impl Page {
             }
         };
         page_state.take_unclaimed();
+        Ok(filters)
+    }
+
+    pub(crate) async fn props(&self, url: String, context: &Context) -> laravel::Result<PageProps> {
+        let filters = self.filters_props(context).await?;
+        let page_state = &context.memo().page_state;
         let (tree, layout) = self.tree_with_layout(context).await?;
         #[cfg(feature = "database")]
         let record_title = match &self.route_kind {
@@ -1472,19 +1478,7 @@ impl Page {
         }
         self.share_filters(context);
         if request.component == "filament:pageFilters" {
-            if !matches!(dispatch, Dispatch::Page) || self.is_simple {
-                return Err(laravel::abort(404));
-            }
-            let result = self
-                .filters
-                .apply(
-                    context,
-                    &self.slug,
-                    &request.method,
-                    request.arguments.as_ref(),
-                )
-                .await?;
-            return Ok(Some(json!({ "result": result })));
+            return self.apply_filters(context, &request, dispatch).await;
         }
 
         let mut scoped = context.clone();
@@ -1578,6 +1572,27 @@ impl Page {
             response = json!({ "result": response });
         }
         Ok(Some(response))
+    }
+
+    async fn apply_filters(
+        &self,
+        context: &Context,
+        request: &MethodRequest,
+        dispatch: Dispatch<'_>,
+    ) -> laravel::Result<Option<Value>> {
+        if !matches!(dispatch, Dispatch::Page) || self.is_simple {
+            return Err(laravel::abort(404));
+        }
+        let result = self
+            .filters
+            .apply(
+                context,
+                &self.slug,
+                &request.method,
+                request.arguments.as_ref(),
+            )
+            .await?;
+        Ok(Some(json!({ "result": result })))
     }
 
     /// The absolute key of the action a notification button names, and the feedback it reports,
