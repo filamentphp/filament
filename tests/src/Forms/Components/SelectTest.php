@@ -2045,12 +2045,12 @@ describe('relationship state', function (): void {
 
         $select->saveStateToRelationship();
 
-        expect($messages->map->fresh()->pluck('ticket_id')->all())->toBe([$ticket->id, $ticket->id]);
+        expect($messages->map->fresh()->pluck('ticket.id')->all())->toBe([$ticket->id, $ticket->id]);
 
         $select->state([...$select->getState(), (string) $otherTicketMessage->id]);
         $select->saveStateToRelationship();
 
-        expect($messages->push($otherTicketMessage)->map->fresh()->pluck('ticket_id')->all())->toBe([$ticket->id, $ticket->id, $ticket->id]);
+        expect($messages->push($otherTicketMessage)->map->fresh()->pluck('ticket.id')->all())->toBe([$ticket->id, $ticket->id, $ticket->id]);
     });
 
     it('can save an unchanged `HasOne` relationship when its foreign key is required', function (): void {
@@ -2067,7 +2067,7 @@ describe('relationship state', function (): void {
 
         $select->saveStateToRelationship();
 
-        expect($profile->fresh()->user_id)->toBe($profile->user_id);
+        expect($profile->fresh()->user)->toBeSameModel($profile->user);
     });
 
     it('loads and saves a `HasMany` relationship by the key of the related model', function (bool $isEagerLoaded): void {

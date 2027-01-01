@@ -424,7 +424,7 @@ describe('saving relationships', function (): void {
 
         $select->saveStateToRelationship();
 
-        expect($profile->fresh()->user_id)->toBe($profile->user_id);
+        expect($profile->fresh()->user)->toBeSameModel($profile->user);
     });
 
     it('loads and saves a `HasMany` relationship by the key of the related model', function (bool $isEagerLoaded): void {
