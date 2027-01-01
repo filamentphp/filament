@@ -1,0 +1,430 @@
+{
+    "description": "A table's number constraints offer minimum, maximum, between and equals operators, validate numbers and integers on the server, describe each rule to the records callback with its validated numbers as decimal text or integers, and reject a range that ends before it starts.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/table-numbers",
+                "headers": {
+                    "X-Inertia": "true"
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "key": "orders",
+                                    "props": {
+                                        "$etc": true,
+                                        "filters": [
+                                            {
+                                                "$etc": true,
+                                                "type": "rule-builder",
+                                                "props": {
+                                                    "$etc": true,
+                                                    "constraints": [
+                                                        {
+                                                            "name": "total",
+                                                            "label": "Total",
+                                                            "group": null,
+                                                            "icon": "query-builder::constraints.number",
+                                                            "operators": [
+                                                                {
+                                                                    "$etc": true,
+                                                                    "name": "isMin",
+                                                                    "label": "Is minimum",
+                                                                    "inverseLabel": "Is less than",
+                                                                    "defaults": {
+                                                                        "number": null
+                                                                    },
+                                                                    "schema": [
+                                                                        {
+                                                                            "$etc": true,
+                                                                            "type": "text-input",
+                                                                            "key": "settings.number",
+                                                                            "props": {
+                                                                                "$etc": true,
+                                                                                "name": "number",
+                                                                                "label": "Number",
+                                                                                "required": true,
+                                                                                "type": "numeric"
+                                                                            }
+                                                                        }
+                                                                    ]
+                                                                },
+                                                                {
+                                                                    "$etc": true,
+                                                                    "name": "isMax",
+                                                                    "label": "Is maximum",
+                                                                    "inverseLabel": "Is greater than",
+                                                                    "defaults": {
+                                                                        "number": null
+                                                                    }
+                                                                },
+                                                                {
+                                                                    "$etc": true,
+                                                                    "name": "isBetween",
+                                                                    "label": "Is between",
+                                                                    "inverseLabel": "Is not between",
+                                                                    "defaults": {
+                                                                        "from": null,
+                                                                        "to": null
+                                                                    },
+                                                                    "schema": [
+                                                                        {
+                                                                            "$etc": true,
+                                                                            "type": "grid",
+                                                                            "schema": [
+                                                                                {
+                                                                                    "$etc": true,
+                                                                                    "type": "text-input",
+                                                                                    "key": "settings.from",
+                                                                                    "props": {
+                                                                                        "$etc": true,
+                                                                                        "name": "from",
+                                                                                        "label": "From",
+                                                                                        "required": true,
+                                                                                        "type": "numeric"
+                                                                                    }
+                                                                                },
+                                                                                {
+                                                                                    "$etc": true,
+                                                                                    "type": "text-input",
+                                                                                    "key": "settings.to",
+                                                                                    "props": {
+                                                                                        "$etc": true,
+                                                                                        "name": "to",
+                                                                                        "label": "To",
+                                                                                        "required": true,
+                                                                                        "type": "numeric"
+                                                                                    }
+                                                                                }
+                                                                            ]
+                                                                        }
+                                                                    ]
+                                                                },
+                                                                {
+                                                                    "$etc": true,
+                                                                    "name": "equals",
+                                                                    "label": "Equals",
+                                                                    "inverseLabel": "Does not equal",
+                                                                    "defaults": {
+                                                                        "number": null
+                                                                    }
+                                                                },
+                                                                {
+                                                                    "$etc": true,
+                                                                    "name": "isFilled",
+                                                                    "label": "Is filled",
+                                                                    "inverseLabel": "Is blank"
+                                                                }
+                                                            ]
+                                                        },
+                                                        {
+                                                            "name": "items",
+                                                            "label": "Items",
+                                                            "group": null,
+                                                            "icon": "query-builder::constraints.number",
+                                                            "operators": [
+                                                                {
+                                                                    "$etc": true,
+                                                                    "name": "isMin",
+                                                                    "label": "Is minimum",
+                                                                    "inverseLabel": "Is less than",
+                                                                    "defaults": {
+                                                                        "number": null
+                                                                    },
+                                                                    "schema": [
+                                                                        {
+                                                                            "$etc": true,
+                                                                            "type": "text-input",
+                                                                            "key": "settings.number",
+                                                                            "props": {
+                                                                                "$etc": true,
+                                                                                "name": "number",
+                                                                                "label": "Number",
+                                                                                "required": true,
+                                                                                "type": "integer"
+                                                                            }
+                                                                        }
+                                                                    ]
+                                                                },
+                                                                {
+                                                                    "$etc": true,
+                                                                    "name": "isMax",
+                                                                    "label": "Is maximum",
+                                                                    "inverseLabel": "Is greater than",
+                                                                    "defaults": {
+                                                                        "number": null
+                                                                    }
+                                                                },
+                                                                {
+                                                                    "$etc": true,
+                                                                    "name": "isBetween",
+                                                                    "label": "Is between",
+                                                                    "inverseLabel": "Is not between",
+                                                                    "defaults": {
+                                                                        "from": null,
+                                                                        "to": null
+                                                                    }
+                                                                },
+                                                                {
+                                                                    "$etc": true,
+                                                                    "name": "equals",
+                                                                    "label": "Equals",
+                                                                    "inverseLabel": "Does not equal",
+                                                                    "defaults": {
+                                                                        "number": null
+                                                                    }
+                                                                }
+                                                            ]
+                                                        }
+                                                    ]
+                                                }
+                                            }
+                                        ]
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/table-numbers",
+                "json": {
+                    "component": "orders",
+                    "method": "getRecords",
+                    "arguments": {
+                        "filters": {
+                            "queryBuilder": {
+                                "boolean": "or",
+                                "rules": [
+                                    {
+                                        "constraint": "total",
+                                        "operator": "isBetween",
+                                        "settings": {
+                                            "from": 100,
+                                            "to": 500
+                                        }
+                                    },
+                                    {
+                                        "constraint": "total",
+                                        "operator": "isMax.inverse",
+                                        "settings": {
+                                            "number": 2500.125
+                                        }
+                                    },
+                                    {
+                                        "boolean": "and",
+                                        "rules": [
+                                            {
+                                                "constraint": "items",
+                                                "operator": "equals.inverse",
+                                                "settings": {
+                                                    "number": 3
+                                                }
+                                            },
+                                            {
+                                                "constraint": "total",
+                                                "operator": "isFilled.inverse"
+                                            }
+                                        ]
+                                    }
+                                ]
+                            }
+                        }
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "$etc": true,
+                        "records": [
+                            {
+                                "$etc": true,
+                                "key": "isBetween|\"100\"|\"500\""
+                            },
+                            {
+                                "$etc": true,
+                                "key": "isMax.inverse|\"2500.125\""
+                            },
+                            {
+                                "$etc": true,
+                                "key": "equals.inverse|3"
+                            },
+                            {
+                                "$etc": true,
+                                "key": "isFilled.inverse|"
+                            }
+                        ],
+                        "filterIndicators": [
+                            {
+                                "$etc": true,
+                                "filter": "queryBuilder",
+                                "label": "Total is between 100 and 500 or Total is greater than 2,500.125 or (Items does not equal 3 and Total is blank)"
+                            }
+                        ],
+                        "appliedFilters": {
+                            "$etc": true,
+                            "queryBuilder": {
+                                "boolean": "or",
+                                "rules": [
+                                    {
+                                        "constraint": "total",
+                                        "operator": "isBetween",
+                                        "settings": {
+                                            "from": 100,
+                                            "to": 500
+                                        }
+                                    },
+                                    {
+                                        "constraint": "total",
+                                        "operator": "isMax.inverse",
+                                        "settings": {
+                                            "number": 2500.125
+                                        }
+                                    },
+                                    {
+                                        "boolean": "and",
+                                        "rules": [
+                                            {
+                                                "constraint": "items",
+                                                "operator": "equals.inverse",
+                                                "settings": {
+                                                    "number": 3
+                                                }
+                                            },
+                                            {
+                                                "constraint": "total",
+                                                "operator": "isFilled.inverse"
+                                            }
+                                        ]
+                                    }
+                                ]
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/table-numbers",
+                "json": {
+                    "component": "orders",
+                    "method": "getRecords",
+                    "arguments": {
+                        "filters": {
+                            "queryBuilder": {
+                                "boolean": "and",
+                                "rules": [
+                                    {
+                                        "constraint": "total",
+                                        "operator": "isBetween",
+                                        "settings": {
+                                            "from": 500,
+                                            "to": 100
+                                        }
+                                    }
+                                ]
+                            }
+                        }
+                    }
+                }
+            },
+            "response": {
+                "status": 422,
+                "json": {
+                    "$etc": true,
+                    "errors": {
+                        "arguments.filters.queryBuilder.rules.0.settings.to": "$any"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/table-numbers",
+                "json": {
+                    "component": "orders",
+                    "method": "getRecords",
+                    "arguments": {
+                        "filters": {
+                            "queryBuilder": {
+                                "boolean": "and",
+                                "rules": [
+                                    {
+                                        "constraint": "items",
+                                        "operator": "isMax",
+                                        "settings": {
+                                            "number": 2.5
+                                        }
+                                    }
+                                ]
+                            }
+                        }
+                    }
+                }
+            },
+            "response": {
+                "status": 422,
+                "json": {
+                    "$etc": true,
+                    "errors": {
+                        "arguments.filters.queryBuilder.rules.0.settings.number": "$any"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/table-numbers",
+                "json": {
+                    "component": "orders",
+                    "method": "getRecords",
+                    "arguments": {
+                        "filters": {
+                            "queryBuilder": {
+                                "boolean": "and",
+                                "rules": [
+                                    {
+                                        "constraint": "total",
+                                        "operator": "equals",
+                                        "settings": {
+                                            "number": "a lot"
+                                        }
+                                    }
+                                ]
+                            }
+                        }
+                    }
+                }
+            },
+            "response": {
+                "status": 422,
+                "json": {
+                    "$etc": true,
+                    "errors": {
+                        "arguments.filters.queryBuilder.rules.0.settings.number": "$any"
+                    }
+                }
+            }
+        }
+    ]
+}

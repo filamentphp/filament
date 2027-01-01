@@ -1297,7 +1297,17 @@ mod access {
                     .map(|item| item["name"].as_str().unwrap())
                     .collect::<Vec<_>>()
             };
-            assert_eq!(names(0), ["note"]);
+            // The integer total also infers a number constraint for callers who may view it.
+            let mut inferred = vec![];
+            if caller["table"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("total"))
+            {
+                inferred.push("total");
+            }
+            inferred.push("note");
+            assert_eq!(names(0), inferred, "{role}");
             assert_eq!(json!(names(1)), caller["table"], "{role}");
 
             let document = app

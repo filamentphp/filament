@@ -92,13 +92,23 @@ func (r *Resource[T]) tableFields(ctx *Context, read *listRead, only []string) (
 			return nil, err
 		}
 	}
+	filters, err := table.defaults.resolvedFilters(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// A query builder can compare any related value or aggregate column.
+	queriesRelated := slices.ContainsFunc(filters, func(filter ListFilter) bool {
+		_, ok := filter.(*QueryBuilder)
+
+		return ok
+	})
 	// Search all authorized bindings before projecting the visible cells.
 	read.searchFields = map[string]bool{}
 	for _, column := range table.columns {
 		settings := column.columnBase()
 		if settings.state == nil && !settings.bound() {
 			projection.columns[settings.name] = settings
-			if settings.sortable != nil || settings.sortQuery != nil || settings.search.enabled != nil || slices.ContainsFunc(table.defaults.sortQueries, func(sort listSort) bool { return sort.name == settings.name }) {
+			if queriesRelated || settings.sortable != nil || settings.sortQuery != nil || settings.search.enabled != nil || slices.ContainsFunc(table.defaults.sortQueries, func(sort listSort) bool { return sort.name == settings.name }) {
 				requested[settings.name] = settings.Attribute
 			}
 			if names, ok := settings.sortQuery.([]string); ok && settings.aggregate == nil {

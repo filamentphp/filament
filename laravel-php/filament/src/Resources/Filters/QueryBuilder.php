@@ -7,6 +7,7 @@ use Filament\Localization;
 use Filament\QueryBuilder\Constraints\BooleanConstraint;
 use Filament\QueryBuilder\Constraints\Constraint;
 use Filament\QueryBuilder\Constraints\DateConstraint;
+use Filament\QueryBuilder\Constraints\NumberConstraint;
 use Filament\QueryBuilder\Constraints\Operators\Operator;
 use Filament\QueryBuilder\Constraints\TextConstraint;
 use Filament\QueryBuilder\Forms\Components\RuleBuilder;
@@ -132,27 +133,43 @@ class QueryBuilder extends QueryFilter
 
     /**
      * @param  array<string, Attribute>  $attributes
+     * @param  array<string, Closure(bool=, ?string=): Builder<Model>>  $related  The authorized subqueries of the related values and aggregates among `$attributes`.
      *
      * @internal
      */
-    public function forAttributes(array $attributes, ?Model $model): ?static
+    public function forAttributes(array $attributes, ?Model $model, array $related = []): ?static
     {
         $filter = clone $this;
 
         if ($filter->constraints === null && $model !== null) {
-            foreach ($attributes as $name => $attribute) {
-                $case = $attribute->getAttributeCase();
+            // Related values and aggregates the table reads aren't attributes of the model.
+            foreach ($attributes + array_fill_keys(array_keys($related), null) as $name => $attribute) {
+                $case = $attribute?->getAttributeCase();
                 $definition = $case?->getAttribute();
 
-                if ($definition?->getOptions($model) !== null || $model->hasAnyGetMutator($name)) {
+                if (isset($related[$name])) {
+                    // A related value's type belongs to another model, but a count or other aggregate is always a number.
+                    $operation = str_contains($name, '.') ? null : ($related[$name]()->getQuery()->aggregate['function'] ?? null);
+
+                    if (in_array($operation, ['count', 'sum', 'avg', 'min', 'max'], true)) {
+                        $constraint = $case === null ? NumberConstraint::make($name) : NumberConstraint::fromAttribute($case);
+                        $filter->constraints([$constraint->integer($operation === 'count')]);
+                    }
+
+                    continue;
+                }
+
+                // Rules on the model's key aren't useful filters.
+                if (($name === $model->getKeyName()) || $definition?->getOptions($model) !== null || $model->hasAnyGetMutator($name)) {
                     continue;
                 }
 
                 $cast = $model->getCasts()[$name] ?? null;
                 $castType = is_string($cast) ? strtolower(explode(':', $cast, 2)[0]) : null;
+                $type = $cast === null ? $definition?->getType($model) : $castType;
                 $hasTime = in_array($castType, ['datetime', 'immutable_datetime'], true) || (($cast === null) && in_array($name, $model->getDates(), true));
 
-                if (($cast === 'string') || ($cast === null && $definition?->getType($model) === 'string')) {
+                if (($cast === 'string') || ($cast === null && $type === 'string')) {
                     $constraint = $case === null ? TextConstraint::make($name) : TextConstraint::fromAttribute($case);
                     $filter->constraints([$constraint->nullable()]);
                 } elseif ($hasTime || in_array($castType, ['date', 'immutable_date'], true)) {
@@ -161,6 +178,9 @@ class QueryBuilder extends QueryFilter
                 } elseif (in_array($castType, ['bool', 'boolean'], true) || ($cast === null && $definition?->getType($model) === 'bool')) {
                     $constraint = $case === null ? BooleanConstraint::make($name) : BooleanConstraint::fromAttribute($case);
                     $filter->constraints([$constraint->nullable()]);
+                } elseif (in_array($type, ['int', 'integer', 'float', 'double', 'real', 'decimal'], true)) {
+                    $constraint = $case === null ? NumberConstraint::make($name) : NumberConstraint::fromAttribute($case);
+                    $filter->constraints([$constraint->integer(in_array($type, ['int', 'integer'], true))->nullable()]);
                 }
             }
         }
@@ -173,12 +193,19 @@ class QueryBuilder extends QueryFilter
         foreach ($declared as $name => $constraint) {
             $target = $constraint->getAttribute();
 
-            if (! isset($attributes[$target]) || str_contains($target, '.') || str_contains($target, '->') || ! $constraint->canViewAttribute()) {
+            // Only number constraints compare related values and aggregates, through their authorized subqueries.
+            $isRelated = isset($related[$target]);
+
+            if (! ($isRelated || isset($attributes[$target])) || ($isRelated ? ! $constraint instanceof NumberConstraint : str_contains($target, '.')) || str_contains($target, '->') || ! $constraint->canViewAttribute()) {
                 continue;
             }
 
             $constraint->attribute($target);
-            $operators = $constraint->getOperators();
+
+            if ($constraint instanceof NumberConstraint) {
+                $constraint->relatedQuery($related[$target] ?? null);
+            }
+            $operators = array_filter($constraint->getOperators(), static fn (Operator $operator): bool => (! $isRelated) || $operator->comparesRelated());
 
             if ($operators !== []) {
                 $filter->constraints[$name] = $constraint;

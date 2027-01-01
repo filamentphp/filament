@@ -28,7 +28,9 @@ func (booleanOperator) validate(context.Context, *Constraint, map[string]any) (s
 	return "", "", nil
 }
 
-func (booleanOperator) summary(context.Context, *Constraint, Rule) ([]any, error) { return nil, nil }
+func (booleanOperator) summary(_ context.Context, _ *Constraint, _ Rule, attribute string) (string, []any, error) {
+	return attribute, nil, nil
+}
 
 func (booleanOperator) describe(_ context.Context, _ *Constraint, rule Rule) (map[string]any, error) {
 	return map[string]any{"value": !rule.IsInverse}, nil

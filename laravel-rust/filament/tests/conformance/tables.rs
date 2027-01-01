@@ -3,8 +3,7 @@ use std::sync::{Arc, Mutex};
 use filament::actions::{Action, ActionGroup, ActionGroupItem};
 use filament::forms::{Form, Radio, Select, TextInput};
 use filament::infolists::TextEntry;
-use filament::query_builder::BooleanConstraint;
-use filament::query_builder::DateConstraint;
+use filament::query_builder::{BooleanConstraint, DateConstraint, NumberConstraint};
 use filament::resources::filters::{QueryBuilder, SelectFilter};
 use filament::resources::{
     Attribute as ResourceAttribute, AttributeName, DataSource, Record, RecordList, Resource,
@@ -656,6 +655,43 @@ pub(super) fn booleans() -> Page {
                         rule["attribute"].as_str().unwrap_or_default(),
                         rule["operator"].as_str().unwrap_or_default(),
                     );
+                    Record::new(key, Vec::<(String, Value)>::new())
+                })
+                .collect::<Vec<_>>())
+        })])
+}
+
+pub(super) fn numbers() -> Page {
+    Page::new("table-numbers").content([Table::new()
+        .key("orders")
+        .columns([TextColumn::new("total"), TextColumn::new("items")])
+        .filters([QueryBuilder::new().constraints([
+            NumberConstraint::new("total").nullable(true),
+            NumberConstraint::new("items").integer(true),
+        ])])
+        // Each record key describes one rule's validated numbers, including those in a nested
+        // group, as the records callback receives them.
+        .records(|_, options| async move {
+            let rules = options
+                .filters
+                .get("queryBuilder")
+                .and_then(|group| group["rules"].as_array())
+                .into_iter()
+                .flatten()
+                .flat_map(|rule| match rule["rules"].as_array() {
+                    Some(rules) => rules.clone(),
+                    None => vec![rule.clone()],
+                });
+            Ok(rules
+                .map(|rule| {
+                    let settings: Vec<_> = rule["settings"]
+                        .as_object()
+                        .into_iter()
+                        .flatten()
+                        .map(|(_, value)| value.to_string())
+                        .collect();
+                    let operator = rule["operator"].as_str().unwrap_or_default();
+                    let key = format!("{operator}|{}", settings.join("|"));
                     Record::new(key, Vec::<(String, Value)>::new())
                 })
                 .collect::<Vec<_>>())

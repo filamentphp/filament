@@ -1503,7 +1503,7 @@ impl<A> Table<A> {
         {
             return Err(invalid_selection("sort"));
         }
-        list.retain_viewable_filters(access, |target| Ok(fields.contains(target.name)))
+        list.retain_viewable_filters(access, |target| Ok(fields.contains(target.name)), |_| None)
             .await?;
         list.fields = Some(fields);
         Ok(list)

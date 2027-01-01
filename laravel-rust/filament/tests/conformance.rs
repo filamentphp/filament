@@ -529,6 +529,7 @@ fn fixture() -> Panel {
         tables::select_filters(),
         tables::dates(),
         tables::booleans(),
+        tables::numbers(),
         tables::text_columns(),
         tables::column_layout(),
         tables::icon_columns(),

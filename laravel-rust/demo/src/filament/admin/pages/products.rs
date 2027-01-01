@@ -8,7 +8,7 @@ use filament::actions::{
 };
 use filament::forms::TextInput;
 use filament::infolists::TextEntry;
-use filament::query_builder::{BooleanConstraint, DateConstraint, TextConstraint};
+use filament::query_builder::{BooleanConstraint, DateConstraint, NumberConstraint, TextConstraint};
 use filament::resources::filters::{Filter, QueryBuilder};
 use filament::resources::{Record, Resource};
 use filament::schemas::{Breakpoint, Grid, Section, Stat, Timeline};
@@ -220,6 +220,8 @@ pub fn resource_and_page() -> (Arc<Resource<Product, User>>, Page) {
                         ),
                         QueryBuilder::new().constraints([
                             TextConstraint::new(Product::name),
+                            NumberConstraint::from_attribute(ProductAttribute::Price),
+                            NumberConstraint::from_attribute(ProductAttribute::Stock).integer(true),
                             DateConstraint::new(Product::published_at)
                                 .label("Publishing date")
                                 .nullable(true),

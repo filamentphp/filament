@@ -6,11 +6,11 @@ use jiff::civil::{Date, DateTime};
 use jiff::tz::TimeZone;
 use jiff::{RoundMode, Span, Timestamp, Unit, ZonedDateTime, ZonedDateTimeRound};
 #[cfg(feature = "database")]
-use laravel::db::{self, Condition, Expr};
+use laravel::db::{self, Condition, Driver, Expr};
 use serde_json::{Map, Value, json};
 
 use super::operator::Comparison;
-use super::{Constraint, IsFilledOperator, Operator, OperatorContext};
+use super::{Constraint, IsFilledOperator, Operator, OperatorContext, Related};
 use crate::expression::state;
 use crate::forms::{DatePicker, DateTimePicker, Select, SelectOption, TextInput};
 use crate::resources::AttributeName;
@@ -281,6 +281,7 @@ impl<A> Comparison<A> for DateOperator {
         &self,
         access: &A,
         constraint: &Constraint<A>,
+        _: Option<Related>,
     ) -> laravel::Result<Arc<dyn Comparison<A>>> {
         let timezone = (constraint.timezone.0)(access);
         let zone = TimeZone::get(&timezone).map_err(|error| {
@@ -383,6 +384,7 @@ impl<A> Comparison<A> for DateOperator {
         column: Expr,
         value_type: Option<TypeId>,
         rule: &OperatorContext,
+        _: Driver,
     ) -> laravel::Result<Condition> {
         if self.kind == Kind::Month {
             let month = column.month();

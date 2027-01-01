@@ -110,7 +110,7 @@ pub use data_source::{DataSource, DataSourceOptions};
 #[cfg(feature = "database")]
 pub use display::IntoRelationships;
 #[cfg(feature = "database")]
-pub(crate) use display::{Aggregate, DisplayPlan, DisplaySource, Relationships};
+pub(crate) use display::{Aggregate, DisplayPlan, DisplaySource, RelatedValues, Relationships};
 #[cfg(feature = "database")]
 pub use pagination::RecordPage;
 pub(crate) use pagination::{CursorScope, Pagination};

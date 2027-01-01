@@ -39,8 +39,9 @@ type constraintChoices struct {
 var _ ListFilter = (*QueryBuilder)(nil)
 
 // NewQueryBuilder infers text constraints for readable model strings without
-// options, date constraints for calendar dates and times, and boolean
-// constraints for bools.
+// options, number constraints for integers, floats, decimals and a table's
+// count and aggregate columns, date constraints for calendar dates and times,
+// and boolean constraints for bools.
 func NewQueryBuilder() *QueryBuilder {
 	return (&QueryBuilder{filter: *NewFilter("queryBuilder")}).Label(func(ctx context.Context) (string, error) {
 		return localization.Get(ctx, "filament-query-builder::query-builder.label"), nil
@@ -171,9 +172,13 @@ func (q *QueryBuilder) ResolveValue(ctx context.Context, value any) (any, error)
 
 func (q *QueryBuilder) condition() *Filter { return &q.filter }
 
-func (q *QueryBuilder) forFields(ctx context.Context, fields map[string]resourceField, table bool) (*QueryBuilder, error) {
+// forFields offers the declared or inferred constraints on readable fields.
+// Only number constraints compare the related values and aggregates in
+// related, through their authorized, tenant-scoped subqueries. The table is
+// nil for other lists.
+func (q *QueryBuilder) forFields(ctx context.Context, fields map[string]resourceField, related map[string]*relatedValue, table *Table) (*QueryBuilder, error) {
 	resolved := *q
-	resolved.table = table
+	resolved.table = table != nil
 	resolved.available = map[string]constraintChoices{}
 	resolved.constraints = nil
 	declared := q.constraints
@@ -185,6 +190,20 @@ func (q *QueryBuilder) forFields(ctx context.Context, fields map[string]resource
 				declared = append(declared, constraint)
 			}
 		}
+		// Related values and aggregates follow the table's columns.
+		columns := map[string]int{}
+		if table != nil {
+			for index, column := range table.columns {
+				columns[column.columnBase().name] = index
+			}
+		}
+		for _, name := range slices.SortedFunc(maps.Keys(related), func(left, right string) int {
+			return cmp.Compare(columns[left], columns[right])
+		}) {
+			if constraint := related[name].inferredConstraint(); constraint != nil {
+				declared = append(declared, constraint)
+			}
+		}
 	}
 	for _, constraint := range declared {
 		// Freeze the target before checking it. Neither the browser nor a later
@@ -193,7 +212,12 @@ func (q *QueryBuilder) forFields(ctx context.Context, fields map[string]resource
 		if err != nil {
 			return nil, err
 		}
-		if field, ok := fields[target]; !ok || field.related != nil || strings.Contains(target, ".") || strings.Contains(target, "->") {
+		value := related[target]
+		if value != nil {
+			if !constraint.number || strings.Contains(target, "->") {
+				continue
+			}
+		} else if field, ok := fields[target]; !ok || field.related != nil || strings.Contains(target, ".") || strings.Contains(target, "->") {
 			continue
 		}
 		denial, err := attributeDenial(ctx, constraint.attributeCase, false, nil)
@@ -203,8 +227,18 @@ func (q *QueryBuilder) forFields(ctx context.Context, fields map[string]resource
 		if denial != nil {
 			continue
 		}
+		if value != nil {
+			local := *constraint
+			local.related = value
+			constraint = &local
+		}
 		choices := constraintChoices{constraint: constraint, attribute: target, operators: map[string]*Operator{}}
 		for _, operator := range constraint.operators {
+			// Only number comparisons and base queries read a related value. Other
+			// operators would read the target as a column of the model.
+			if _, number := operator.comparison.(numberOperator); value != nil && operator.baseQuery == nil && (operator.query != nil || !number) {
+				continue
+			}
 			visible, err := operator.isVisible(ctx)
 			if err != nil {
 				return nil, err

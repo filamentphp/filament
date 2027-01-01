@@ -12,12 +12,12 @@ use laravel::str::Str;
 use laravel_database::db::{BuilderInternals, ExprInternals};
 use serde_json::{Map, Value};
 
-use super::Constraint;
+use super::{Constraint, Related};
 use crate::forms::{Form, TextInput};
 use crate::props::{Prop, default_label};
 use crate::resources::Rule;
 #[cfg(feature = "database")]
-use crate::resources::matches_keys;
+use crate::resources::{RelatedValues, matches_keys};
 use crate::schemas::ComponentSchema;
 #[cfg(feature = "database")]
 use crate::tables::PaginationMode;
@@ -81,11 +81,13 @@ type BaseQuery<A> = Arc<
 /// A built-in operator's settings form, validation, summary and condition. Data sources other
 /// than models receive its description instead of its condition.
 pub(super) trait Comparison<A>: Send + Sync {
-    /// The comparison with the constraint's settings for this caller.
+    /// The comparison with the constraint's settings for this caller, on a related value when
+    /// the target is one.
     fn resolve(
         &self,
         access: &A,
         constraint: &Constraint<A>,
+        related: Option<Related>,
     ) -> laravel::Result<Arc<dyn Comparison<A>>>;
 
     /// The settings form.
@@ -97,8 +99,18 @@ pub(super) trait Comparison<A>: Send + Sync {
     /// The replacements of the default summary besides `attribute`.
     fn summary(&self, settings: &Value) -> Vec<(&'static str, String)>;
 
+    /// The attribute in the default summary, such as an aggregate of it.
+    fn summary_attribute(&self, attribute: String, _settings: &Value) -> String {
+        attribute
+    }
+
     /// What data sources other than models receive beside the rule's settings.
     fn describe(&self, rule: &OperatorContext) -> Map<String, Value>;
+
+    /// Whether the comparison applies to related values and aggregates the table reads.
+    fn compares_related(&self) -> bool {
+        false
+    }
 
     /// The condition on the qualified column, whose attribute holds `value_type` when known.
     #[cfg(feature = "database")]
@@ -107,7 +119,23 @@ pub(super) trait Comparison<A>: Send + Sync {
         column: Expr,
         value_type: Option<TypeId>,
         rule: &OperatorContext,
+        driver: Driver,
     ) -> laravel::Result<Condition>;
+
+    /// The condition on a related value's scalar subquery, or on the values of a path to several
+    /// related records.
+    #[cfg(feature = "database")]
+    fn related_condition(
+        &self,
+        _value: Expr,
+        _values: Option<&RelatedValues>,
+        _rule: &OperatorContext,
+        _driver: Driver,
+    ) -> laravel::Result<Condition> {
+        Err(laravel::Error::msg(
+            "this comparison can't compare related values",
+        ))
+    }
 }
 
 /// A comparison and its inverse, with optional settings collected by a form.
@@ -269,6 +297,21 @@ impl<A> Operator<A> {
         self
     }
 
+    /// Whether a rule can compare a related value or aggregate with this operator.
+    pub(crate) fn compares_related(&self) -> bool {
+        #[cfg(feature = "database")]
+        if self.base_query.is_some() {
+            return true;
+        }
+        #[cfg(feature = "database")]
+        if self.query.is_some() {
+            return false;
+        }
+        self.comparison
+            .as_ref()
+            .is_some_and(|comparison| comparison.compares_related())
+    }
+
     pub(crate) fn is_visible(&self, access: &A, constraint: &Constraint<A>) -> bool {
         !(self.hidden.0)(access)
             && (self.visible.0)(access)
@@ -293,9 +336,12 @@ impl<A> Operator<A> {
             .attribute_label
             .as_ref()
             .map(|label| (label.0)(access, rule));
-        let label = attribute_label.as_deref().unwrap_or(label);
+        let mut label = attribute_label.as_deref().unwrap_or(label).to_owned();
+        if let Some(comparison) = &self.comparison {
+            label = comparison.summary_attribute(label, rule.settings);
+        }
         if let Some(translation) = self.translation {
-            let mut replacements = vec![("attribute", label.to_owned())];
+            let mut replacements = vec![("attribute", label)];
             if let Some(comparison) = &self.comparison {
                 replacements.extend(comparison.summary(rule.settings));
             } else {
@@ -397,7 +443,7 @@ impl<A> Operator<A> {
             return Ok(if rule.is_inverse { !matches } else { matches });
         }
         if let Some(comparison) = &self.comparison {
-            return comparison.condition(column, value_type, rule);
+            return comparison.condition(column, value_type, rule, scope.driver()?);
         }
         let Some(cast) = &self.cast_to_string else {
             return Err(laravel::Error::msg("an operator on a model needs a query"));
@@ -410,6 +456,29 @@ impl<A> Operator<A> {
         };
         let blank = column.is_null() | empty;
         Ok(if rule.is_inverse { blank } else { !blank })
+    }
+
+    /// The condition on a related value or aggregate, for an operator that
+    /// [`compares_related()`](Self::compares_related).
+    #[cfg(feature = "database")]
+    pub(crate) fn related_condition<M: Model>(
+        &self,
+        access: &A,
+        scope: &Builder<M>,
+        mode: PaginationMode,
+        value: Expr,
+        values: Option<&RelatedValues>,
+        rule: &OperatorContext,
+    ) -> laravel::Result<Condition> {
+        if let Some(build) = &self.base_query {
+            return build(access, scope, mode, rule);
+        }
+        let comparison = self
+            .comparison
+            .as_ref()
+            .filter(|comparison| comparison.compares_related())
+            .ok_or_else(|| laravel::Error::msg("this operator can't compare related values"))?;
+        comparison.related_condition(value, values, rule, scope.driver()?)
     }
 }
 

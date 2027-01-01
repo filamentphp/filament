@@ -1,5 +1,6 @@
 use std::str::FromStr;
 
+use bigdecimal::BigDecimal;
 use fixed_decimal::Decimal as FixedDecimal;
 use icu_decimal::DecimalFormatter;
 use icu_decimal::options::DecimalFormatterOptions;
@@ -208,6 +209,16 @@ impl<A> Formatting<A> {
                 Ok(localized_money(&locale, &digits, &currency)?.into())
             }
         }
+    }
+}
+
+/// A number in the application's locale, keeping every decimal place it has.
+pub(crate) fn localized_number(number: &BigDecimal) -> laravel::Result<String> {
+    let places = usize::try_from(number.fractional_digit_count()).unwrap_or(0);
+    let name = locale_name(None);
+    match locale(&name).filter(|_| !is_english(&name)) {
+        None => Ok(text::digits(number, 0, places, true)),
+        Some(locale) => localized(&locale, &text::digits(number, 0, places, false)),
     }
 }
 

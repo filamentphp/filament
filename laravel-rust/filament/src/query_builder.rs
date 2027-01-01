@@ -2,6 +2,7 @@
 
 mod boolean;
 mod date;
+mod number;
 mod operator;
 
 use std::sync::Arc;
@@ -13,6 +14,9 @@ pub use boolean::{BooleanConstraint, IsTrueOperator};
 pub use date::{
     DateConstraint, IsAfterOperator, IsBeforeOperator, IsDateOperator, IsMonthOperator,
     IsYearOperator,
+};
+pub use number::{
+    IsBetweenOperator, IsMaxOperator, IsMinOperator, NumberConstraint, NumberEqualsOperator,
 };
 pub use operator::{
     ContainsOperator, EndsWithOperator, EqualsOperator, IsFilledOperator, Operator,
@@ -31,8 +35,11 @@ pub struct Constraint<A = Context> {
     attribute: Option<Rule<A, Option<AttributeName>>>,
     case: Option<Arc<Attribute>>,
     nullable: Rule<A, bool>,
+    integer: Rule<A, bool>,
     time: Rule<A, bool>,
     timezone: Rule<A, String>,
+    /// Whether it is a number constraint, the only kind that compares related values.
+    pub(crate) number: bool,
 }
 
 impl<A> Constraint<A> {
@@ -54,8 +61,10 @@ impl<A> Constraint<A> {
             attribute: None,
             case: None,
             nullable: false.into(),
+            integer: false.into(),
             time: false.into(),
             timezone: "UTC".into(),
+            number: false,
         }
     }
 
@@ -156,6 +165,13 @@ impl<A> Constraint<A> {
         self
     }
 
+    /// Accepts only whole numbers. Only affects the number operators.
+    #[must_use]
+    pub fn integer(mut self, condition: impl Into<Rule<A, bool>>) -> Self {
+        self.integer = condition.into();
+        self
+    }
+
     /// Compares dates and times instead of calendar dates. Only affects the date operators.
     #[must_use]
     pub fn time(mut self, condition: impl Into<Rule<A, bool>>) -> Self {
@@ -171,15 +187,17 @@ impl<A> Constraint<A> {
         self
     }
 
-    /// The operator with this caller's settings for the constraint.
+    /// The operator with this caller's settings for the constraint, on a related value when the
+    /// target is one.
     pub(crate) fn resolve_operator(
         &self,
         access: &A,
         operator: &Operator<A>,
+        related: Option<Related>,
     ) -> laravel::Result<Operator<A>> {
         let mut operator = operator.clone();
         if let Some(comparison) = operator.comparison.take() {
-            operator.comparison = Some(comparison.resolve(access, self)?);
+            operator.comparison = Some(comparison.resolve(access, self, related)?);
         }
         Ok(operator)
     }
@@ -217,6 +235,19 @@ impl<A> Constraint<A> {
         }
         self
     }
+}
+
+/// How a constraint's target reads other records through the table's authorized subqueries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(
+    not(feature = "database"),
+    expect(dead_code, reason = "only model tables read related values")
+)]
+pub(crate) enum Related {
+    /// One value per record: a to-one path, or a count or other aggregate column.
+    Value,
+    /// A path to several related records, which rules can also aggregate.
+    Values,
 }
 
 /// Constructors for constraints with the built-in text operators.

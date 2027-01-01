@@ -41,8 +41,9 @@ type operatorComparison interface {
 	form(ctx context.Context, constraint *Constraint) ([]Component, error)
 	// validate returns the settings field to reject, with the reason.
 	validate(ctx context.Context, constraint *Constraint, settings map[string]any) (field, message string, err error)
-	// summary returns the replacements of the default summary.
-	summary(ctx context.Context, constraint *Constraint, rule Rule) ([]any, error)
+	// summary returns the attribute label and the other replacements of the
+	// default summary.
+	summary(ctx context.Context, constraint *Constraint, rule Rule, attribute string) (string, []any, error)
 	describe(ctx context.Context, constraint *Constraint, rule Rule) (map[string]any, error)
 	condition(ctx context.Context, constraint *Constraint, rule Rule) (func(*db.Query) *db.Query, error)
 }
@@ -129,7 +130,7 @@ func (o *Operator) Form[V []Component | func(context.Context) ([]Component, erro
 }
 
 // WithoutForm removes the custom settings fields, restoring a built-in date
-// operator's own.
+// or number operator's own.
 func (o *Operator) WithoutForm() *Operator {
 	o.form = nil
 	return o
@@ -254,7 +255,7 @@ func (o *Operator) describe(ctx context.Context, rule Rule, constraint *Constrai
 	}
 	var values []any
 	if o.comparison != nil {
-		if values, err = o.comparison.summary(ctx, constraint, rule); err != nil {
+		if attribute, values, err = o.comparison.summary(ctx, constraint, rule, attribute); err != nil {
 			return "", err
 		}
 	} else if o.textPattern != nil {

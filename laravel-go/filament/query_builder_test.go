@@ -200,8 +200,16 @@ func TestQueryBuilderChecksTheCallersListAndTheConstraintsOwnCase(t *testing.T) 
 		reader := client.ActingAs(&accessCaller{ID: 1, Role: caller.Role})
 		const inferred = "page.schema.0.props.filters.0.props.constraints"
 		const custom = "page.schema.0.props.filters.1.props.constraints"
+		// The integer total also infers a number constraint for callers who may view it.
+		names := []string{"note"}
+		if slices.Contains(caller.Table, "total") {
+			names = append(names, "total")
+		}
 		response := reader.WithHeader("X-Inertia", "true").Get("/admin/orders").AssertOK().
-			AssertPropCount(inferred, 1).AssertProp(inferred+".0.name", "note").AssertPropCount(custom, len(caller.Table))
+			AssertPropCount(inferred, len(names)).AssertPropCount(custom, len(caller.Table))
+		for index, name := range names {
+			response.AssertProp(fmt.Sprintf("%s.%d.name", inferred, index), name)
+		}
 		for index, name := range caller.Table {
 			response.AssertProp(fmt.Sprintf("%s.%d.name", custom, index), name)
 		}

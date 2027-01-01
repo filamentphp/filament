@@ -33,6 +33,15 @@ func NewTextConstraintFromAttribute(attributeCase filament.HasAttribute) *Constr
 	return filament.FromAttribute(attributeCase, NewTextConstraint)
 }
 
+// NewNumberConstraint offers the standard number comparisons, including on a
+// related value or aggregate column the table reads.
+func NewNumberConstraint(name string) *Constraint { return filament.NewNumberConstraint(name) }
+
+// NewNumberConstraintFromAttribute offers number comparisons subject to the attribute's view decision.
+func NewNumberConstraintFromAttribute(attributeCase filament.HasAttribute) *Constraint {
+	return filament.FromAttribute(attributeCase, NewNumberConstraint)
+}
+
 // NewDateConstraint offers the standard date comparisons.
 func NewDateConstraint(name string) *Constraint { return filament.NewDateConstraint(name) }
 
@@ -66,6 +75,18 @@ func NewEqualsOperator() *Operator { return filament.NewEqualsOperator() }
 
 // NewIsFilledOperator treats null and empty strings as blank.
 func NewIsFilledOperator() *Operator { return filament.NewIsFilledOperator() }
+
+// NewIsMinOperator matches numbers greater than or equal to a number.
+func NewIsMinOperator() *Operator { return filament.NewIsMinOperator() }
+
+// NewIsMaxOperator matches numbers less than or equal to a number.
+func NewIsMaxOperator() *Operator { return filament.NewIsMaxOperator() }
+
+// NewIsBetweenOperator matches numbers from the first to the second, including both.
+func NewIsBetweenOperator() *Operator { return filament.NewIsBetweenOperator() }
+
+// NewNumberEqualsOperator matches one number.
+func NewNumberEqualsOperator() *Operator { return filament.NewNumberEqualsOperator() }
 
 // NewIsAfterOperator matches values on or after a date, a time or the start of a rolling window.
 func NewIsAfterOperator() *Operator { return filament.NewIsAfterOperator() }

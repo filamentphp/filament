@@ -654,7 +654,7 @@ class RecordList
      * @param  array<string, true>  $declared
      * @param  array<string, string>  $columnSearches
      * @param  (Closure(array<string, Attribute>): array<string, Attribute>) | null  $groupAttributes
-     * @param  array<string, Closure(bool=): Builder<Model>>  $related
+     * @param  array<string, Closure(bool=, ?string=): Builder<Model>>  $related
      *
      * @internal
      */
@@ -809,7 +809,7 @@ class RecordList
 
         foreach ($prepared->definitions as $filter) {
             if ($filter instanceof QueryBuilder) {
-                $filter = $filter->forAttributes($attributes, $model);
+                $filter = $filter->forAttributes($attributes, $model, $related);
 
                 if ($filter !== null) {
                     $available[$filter->getName()] = $filter;

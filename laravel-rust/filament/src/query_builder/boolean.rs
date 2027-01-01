@@ -3,11 +3,11 @@ use std::any::TypeId;
 use std::sync::Arc;
 
 #[cfg(feature = "database")]
-use laravel::db::{Condition, Expr};
+use laravel::db::{Condition, Driver, Expr};
 use serde_json::{Map, Value};
 
 use super::operator::Comparison;
-use super::{Constraint, IsFilledOperator, Operator, OperatorContext};
+use super::{Constraint, IsFilledOperator, Operator, OperatorContext, Related};
 use crate::resources::AttributeName;
 use crate::{Attributes, Schema};
 
@@ -69,7 +69,12 @@ impl IsTrueOperator {
 struct IsTrue;
 
 impl<A> Comparison<A> for IsTrue {
-    fn resolve(&self, _: &A, _: &Constraint<A>) -> laravel::Result<Arc<dyn Comparison<A>>> {
+    fn resolve(
+        &self,
+        _: &A,
+        _: &Constraint<A>,
+        _: Option<Related>,
+    ) -> laravel::Result<Arc<dyn Comparison<A>>> {
         Ok(Arc::new(Self))
     }
 
@@ -96,6 +101,7 @@ impl<A> Comparison<A> for IsTrue {
         column: Expr,
         _: Option<TypeId>,
         rule: &OperatorContext,
+        _: Driver,
     ) -> laravel::Result<Condition> {
         Ok(column.eq(!rule.is_inverse))
     }

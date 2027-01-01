@@ -6,6 +6,8 @@ use Closure;
 use Filament\Context;
 use Filament\Localization;
 use Filament\Resources\Attribute;
+use Filament\Resources\Filters\BaseFilter;
+use Filament\Resources\Filters\QueryBuilder;
 use Filament\Resources\ListSearch;
 use Filament\Resources\ListSelection;
 use Filament\Tables\Columns\Column;
@@ -113,10 +115,12 @@ trait CanSearchRecords
     /**
      * @param  array<string, Attribute>  $requested
      * @param  array<string, Closure | null>  $namedSorts
+     * @param  list<BaseFilter>  $filters  A query builder among these can compare any related value or aggregate column.
      * @return array<string, Attribute>
      */
-    private function withQueryColumns(array $requested, array $namedSorts): array
+    private function withQueryColumns(array $requested, array $namedSorts, array $filters = []): array
     {
+        $queriesRelatedValues = array_any($filters, static fn (BaseFilter $filter): bool => $filter instanceof QueryBuilder);
         $targets = $this->extraSearchableColumns;
 
         foreach ($this->getColumns() ?? [] as $name => $column) {
@@ -128,7 +132,7 @@ trait CanSearchRecords
                 array_push($targets, ...$sort);
             }
 
-            if (($column->readsRelationship() || $column->hasAggregate()) && (isset($namedSorts[$name]) || $column->hasSortSetting() || $column->getSearchColumns() || $column->getSearchQuery())) {
+            if (($column->readsRelationship() || $column->hasAggregate()) && ($queriesRelatedValues || isset($namedSorts[$name]) || $column->hasSortSetting() || $column->getSearchColumns() || $column->getSearchQuery())) {
                 $targets[] = $name;
             }
         }

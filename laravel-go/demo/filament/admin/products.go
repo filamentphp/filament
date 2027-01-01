@@ -182,6 +182,8 @@ func products() *filament.Resource[models.Product] {
 			}),
 			filters.NewQueryBuilder().Constraints(
 				filters.NewTextConstraint("name"),
+				filters.NewNumberConstraintFromAttribute(ProductPrice),
+				filters.NewNumberConstraintFromAttribute(ProductStock).Integer(true),
 				filters.NewDateConstraint("published_at").Label("Publishing date").Nullable(true),
 				filters.NewBooleanConstraint("is_featured").Label("Featured").Nullable(true),
 			),

@@ -388,25 +388,25 @@ func (d dateOperator) validate(ctx context.Context, constraint *Constraint, sett
 	return field, localization.Get(ctx, "filament-query-builder::validation.date.range"), nil
 }
 
-func (d dateOperator) summary(ctx context.Context, constraint *Constraint, rule Rule) ([]any, error) {
+func (d dateOperator) summary(ctx context.Context, constraint *Constraint, rule Rule, attribute string) (string, []any, error) {
 	if d == "isMonth" {
 		month, err := dateSelection{settings: rule.Settings}.number("month")
 
-		return []any{"month", monthLabel(ctx, time.Month(month))}, err
+		return attribute, []any{"month", monthLabel(ctx, time.Month(month))}, err
 	}
 	selection, err := d.selection(ctx, constraint, rule.Settings)
 	if err != nil {
-		return nil, err
+		return "", nil, err
 	}
 	point, instant, err := selection.point(ctx)
 	if err != nil {
-		return nil, err
+		return "", nil, err
 	}
 	if d == "isYear" {
-		return []any{"year", strconv.Itoa(point.Year())}, nil
+		return attribute, []any{"year", strconv.Itoa(point.Year())}, nil
 	}
 
-	return []any{"date", selection.format(ctx, point, instant)}, nil
+	return attribute, []any{"date", selection.format(ctx, point, instant)}, nil
 }
 
 func (d dateOperator) describe(ctx context.Context, constraint *Constraint, rule Rule) (map[string]any, error) {

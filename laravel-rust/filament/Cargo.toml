@@ -36,6 +36,10 @@ name = "date_constraints"
 required-features = ["database"]
 
 [[test]]
+name = "number_constraints"
+required-features = ["database"]
+
+[[test]]
 name = "persistence"
 required-features = ["database"]
 

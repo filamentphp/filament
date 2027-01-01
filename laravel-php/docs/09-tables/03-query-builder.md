@@ -17,13 +17,13 @@ QueryBuilder::make()
     ]);
 ```
 
-Each constraint must target a direct attribute the caller can view without a record on this table or API list. Filament excludes relationship paths such as `owner.name` and JSON paths such as `metadata->code`, and rejects rules on unavailable attributes.
+Each constraint must target a direct attribute the caller can view without a record on this table or API list. Filament excludes relationship paths such as `owner.name` and JSON paths such as `metadata->code`, except for [number constraints on related records](#comparing-related-records), and rejects rules on unavailable attributes.
 
 Users can add, edit, clone and delete rules and nested groups. **Apply filters** updates the results and shows a summary of the applied rules. Removing the indicator clears the whole query.
 
 ## Inferring constraints from attributes
 
-Omit `constraints()` to offer text constraints for readable model attributes with a known string type and no options, date constraints for attributes cast to a date or date and time, including timestamps, and boolean constraints for attributes cast to `boolean`. Date constraints for dates and times use [`time()`](#filtering-dates-and-times). For example, cast `name` to `string` on the model:
+Omit `constraints()` to offer text constraints for readable model attributes with a known string type and no options, number constraints for attributes cast to an integer, float or decimal, date constraints for attributes cast to a date or date and time, including timestamps, and boolean constraints for attributes cast to `boolean`. Number constraints for integers use [`integer()`](#allowing-only-integers), and a table's [count and aggregate columns](#comparing-counts-and-aggregates) also get number constraints. Date constraints for dates and times use [`time()`](#filtering-dates-and-times). For example, cast `name` to `string` on the model:
 
 ```php
 use Filament\Resources\Filters\QueryBuilder;
@@ -31,7 +31,7 @@ use Filament\Resources\Filters\QueryBuilder;
 QueryBuilder::make();
 ```
 
-Use `constraints()` to replace inference, including for columns without a declared type. To use an [attribute](../resources/attributes)'s label and view rules, pass its enum case to `TextConstraint::fromAttribute()`, `DateConstraint::fromAttribute()` or `BooleanConstraint::fromAttribute()`.
+Filament doesn't infer a constraint for the model's key. Use `constraints()` to replace inference, including for columns without a declared type. To use an [attribute](../resources/attributes)'s label and view rules, pass its enum case to `TextConstraint::fromAttribute()`, `BooleanConstraint::fromAttribute()`, `NumberConstraint::fromAttribute()` or `DateConstraint::fromAttribute()`.
 
 ## Using text constraints
 
@@ -63,6 +63,67 @@ BooleanConstraint::make('is_archived');
 Neither operator matches blank values. Inferred boolean constraints also offer **Is blank** and **Is filled**, and `nullable()` adds them to an explicit constraint. Blank means `null`, so `false` counts as filled.
 
 <DynamicSetting language="php" methods="nullable()" expressions="none" />
+
+## Using number constraints
+
+Use `NumberConstraint` to filter numbers. Users can check whether the number is a minimum, a maximum, between two numbers or equal to a number, or choose the opposite of each operator, such as “is less than” or “is not between”:
+
+```php
+use Filament\QueryBuilder\Constraints\NumberConstraint;
+
+NumberConstraint::make('total');
+```
+
+“Is minimum”, “is maximum” and “is between” include the numbers the user enters. Filament validates the numbers on the server and compares them with stored values at their full precision. Rules never match blank numbers, in either direction.
+
+Inferred number constraints on attributes also offer **Is blank** and **Is filled**, and `nullable()` adds them to an explicit constraint. Rules on related values, counts and aggregates don't offer them.
+
+<DynamicSetting language="php" methods="nullable()" expressions="none" />
+
+### Allowing only integers
+
+Use `integer()` to accept only whole numbers:
+
+```php
+use Filament\QueryBuilder\Constraints\NumberConstraint;
+
+NumberConstraint::make('stock')
+    ->integer();
+```
+
+<DynamicSetting language="php" methods="integer()" expressions="none" />
+
+### Comparing related records
+
+Target a related attribute that the table shows, such as a `lines.amount` column, to compare related records. Users can choose to compare the sum, average, minimum or maximum of the related values. Without an aggregate, a rule matches when any related record matches:
+
+```php
+use Filament\QueryBuilder\Constraints\NumberConstraint;
+use Filament\Tables\Columns\TextColumn;
+
+TextColumn::make('lines.amount');
+
+NumberConstraint::make('amount')
+    ->attribute('lines.amount')
+    ->label('Line amount');
+```
+
+Rules only compare related records the caller can read, through relationships the resource allows, and need the caller to view the related attribute. Filament offers only the number operators and custom operators with `baseQuery()` on these constraints. A `baseQuery()` callback receives the model's query, not the related value, so it must add the relationship condition itself.
+
+### Comparing counts and aggregates
+
+A number constraint on a column that [counts](overview#counting-relationships) or [aggregates](overview#aggregating-relationships) related records compares the column's value, such as the number of lines on each order:
+
+```php
+use Filament\QueryBuilder\Constraints\NumberConstraint;
+use Filament\Tables\Columns\TextColumn;
+
+TextColumn::make('lines_count')
+    ->counts('lines');
+
+NumberConstraint::make('lines_count')
+    ->integer();
+```
 
 ## Using date constraints
 
@@ -277,6 +338,8 @@ The text operators are `contains`, `startsWith`, `endsWith` and `equals`. Append
 
 The boolean operators are `isTrue` and `isTrue.inverse` (false). They take no settings.
 
+The number operators are `isMin`, `isMax` and `equals`, which take a `number`, and `isBetween`, which takes `from` and `to`. Send numbers as JSON numbers. On tables, rules on related records also take an `aggregate` of `sum`, `avg`, `max` or `min`.
+
 The date operators take these settings:
 
 | Operator | Settings |
@@ -310,6 +373,8 @@ Use `QueryBuilder::make('search')` to change the parameter to `filter[search]`. 
 For [your own records](overview#supplying-your-own-records), define constraints explicitly and apply `$filters['queryBuilder']` in `records()`. Filament passes the same groups with validated settings and adds the resolved `attribute` to each rule. It doesn't run the operators' database callbacks.
 
 Boolean rules also receive the `value` to match: `true` for `isTrue` and `false` for `isTrue.inverse`. Neither matches `null`.
+
+Number rules receive their validated numbers as decimal text, such as `"19.99"`, or as integers for [`integer()`](#allowing-only-integers) constraints. Related records and aggregates are only available on model tables.
 
 Date rules also receive the dates to compare, already resolved from rolling windows and time zones. `isMonth` rules receive the `month` number. Other date rules receive a `range` with an inclusive `from` and an exclusive `until`, either of which may be `null`. Dates are `YYYY-MM-DD`, or ISO 8601 times in the application's time zone with `time()`. An inverse rule matches values outside the range:
 

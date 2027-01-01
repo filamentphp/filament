@@ -16,13 +16,13 @@ filters.NewQueryBuilder().
 	)
 ```
 
-Each constraint must target a direct attribute the caller can view without a record on this table or API list. Filament excludes relationship paths such as `owner.name` and JSON paths such as `metadata->code`, and rejects rules on unavailable attributes.
+Each constraint must target a direct attribute the caller can view without a record on this table or API list. Filament excludes relationship paths such as `owner.name` and JSON paths such as `metadata->code`, except for [number constraints on related records](#comparing-related-records), and rejects rules on unavailable attributes.
 
 Users can add, edit, clone and delete rules and nested groups. **Apply filters** updates the results and shows a summary of the applied rules. Removing the indicator clears the whole query.
 
 ## Inferring constraints from attributes
 
-Omit `Constraints()` to offer text constraints for readable model attributes with a string type and no options, date constraints for `date.Date` and `time.Time` fields, and boolean constraints for `bool` fields. Pointers such as `*string`, `*time.Time` and `*bool` qualify too:
+Omit `Constraints()` to offer text constraints for readable model attributes with a string type and no options, number constraints for integer, float and `numeric.Decimal` fields, date constraints for `date.Date` and `time.Time` fields, and boolean constraints for `bool` fields. Pointers such as `*string`, `*time.Time` and `*bool` qualify too. Number constraints for integers use [`Integer(true)`](#allowing-only-integers), and a table's [count and aggregate columns](#comparing-counts-and-aggregates) also get number constraints:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/filters"
@@ -30,7 +30,7 @@ import "github.com/filamentphp/filament-laravel-go/filters"
 filters.NewQueryBuilder()
 ```
 
-Use `Constraints()` to replace inference. To use an [attribute](../resources/attributes)'s label and view rules, pass its case to `filters.NewTextConstraintFromAttribute()`, `filters.NewDateConstraintFromAttribute()` or `filters.NewBooleanConstraintFromAttribute()`.
+Filament doesn't infer a constraint for the model's key. Use `Constraints()` to replace inference. To use an [attribute](../resources/attributes)'s label and view rules, pass its case to `filters.NewTextConstraintFromAttribute()`, `filters.NewBooleanConstraintFromAttribute()`, `filters.NewNumberConstraintFromAttribute()` or `filters.NewDateConstraintFromAttribute()`.
 
 ## Using text constraints
 
@@ -62,6 +62,71 @@ filters.NewBooleanConstraint("is_archived")
 Neither operator matches blank values. Inferred boolean constraints also offer **Is blank** and **Is filled**, and `Nullable(true)` adds them to an explicit constraint. Blank means `NULL`, so `false` counts as filled.
 
 <DynamicSetting language="go" methods="Nullable()" expressions="none" />
+
+## Using number constraints
+
+Use `filters.NewNumberConstraint()` to filter numbers. Users can check whether the number is a minimum, a maximum, between two numbers or equal to a number, or choose the opposite of each operator, such as “is less than” or “is not between”:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/filters"
+
+filters.NewNumberConstraint("total")
+```
+
+“Is minimum”, “is maximum” and “is between” include the numbers the user enters. Filament validates the numbers on the server and compares them with stored values at their full precision. Rules never match blank numbers, in either direction.
+
+Inferred number constraints on attributes also offer **Is blank** and **Is filled**, and `Nullable(true)` adds them to an explicit constraint. Rules on related values, counts and aggregates don't offer them.
+
+<DynamicSetting language="go" methods="Nullable()" expressions="none" />
+
+### Allowing only integers
+
+Use `Integer(true)` to accept only whole numbers:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/filters"
+
+filters.NewNumberConstraint("stock").
+	Integer(true)
+```
+
+<DynamicSetting language="go" methods="Integer()" expressions="none" />
+
+### Comparing related records
+
+Target a related attribute that the table shows, such as a `lines.amount` column, to compare related records. Users can choose to compare the sum, average, minimum or maximum of the related values. Without an aggregate, a rule matches when any related record matches:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go/filters"
+	"github.com/filamentphp/filament-laravel-go/tables"
+)
+
+tables.NewTextColumn("lines.amount")
+
+filters.NewNumberConstraint("amount").
+	Attribute("lines.amount").
+	Label("Line amount")
+```
+
+Rules only compare related records the caller can read, through [relationships](overview#displaying-data-from-relationships) the resource or table allows, and need the caller to view the related attribute. Filament offers only the number operators and custom operators with `BaseQuery()` on these constraints. A `BaseQuery()` callback receives the model's query, not the related value, so it must add the relationship condition itself.
+
+### Comparing counts and aggregates
+
+A number constraint on a column that [counts](overview#counting-relationships) or [aggregates](overview#aggregating-relationships) related records compares the column's value, such as the number of lines on each order:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go/filters"
+	"github.com/filamentphp/filament-laravel-go/tables"
+)
+
+tables.NewTextColumn("lines_count").
+	Counts("lines")
+
+filters.NewNumberConstraint("lines_count").
+	Integer(true)
+```
 
 ## Using date constraints
 
@@ -311,6 +376,8 @@ The text operators are `contains`, `startsWith`, `endsWith` and `equals`. Append
 
 The boolean operators are `isTrue` and `isTrue.inverse` (false). They take no settings.
 
+The number operators are `isMin`, `isMax` and `equals`, which take a `number`, and `isBetween`, which takes `from` and `to`. Send numbers as JSON numbers. On tables, rules on related records also take an `aggregate` of `sum`, `avg`, `max` or `min`.
+
 The date operators take these settings:
 
 | Operator | Settings |
@@ -344,6 +411,8 @@ Use `Key("search")` on the query builder to change the parameter to `filter[sear
 For [your own records](overview#supplying-your-own-records), define constraints explicitly and apply `options.Filters["queryBuilder"]` in `Records()`. Filament passes the same groups with validated settings and adds the resolved `attribute` to each rule. It doesn't run the operators' database callbacks.
 
 Boolean rules also receive the `value` to match: `true` for `isTrue` and `false` for `isTrue.inverse`. Neither matches `nil`.
+
+Number rules receive their validated numbers as decimal text, such as `"19.99"`, or as `int64` values for [`Integer(true)`](#allowing-only-integers) constraints. Related records and aggregates are only available on model tables.
 
 Date rules also receive the dates to compare, already resolved from rolling windows and time zones. `isMonth` rules receive the `month` number. Other date rules receive a `range` with an inclusive `from` and an exclusive `until`, either of which may be `nil`. Dates are `YYYY-MM-DD`, or ISO 8601 times in UTC with `Time(true)`. An inverse rule matches values outside the range:
 

@@ -21,13 +21,13 @@ let filter: QueryBuilder = QueryBuilder::new()
 
 Each constraint must target an attribute the caller can view without a record on this table or API list. Filament omits unavailable constraints and rejects submitted rules that use them.
 
-Use direct attributes only. Relationship paths such as `owner.name` and JSON paths such as `metadata->code` aren't supported.
+Use direct attributes only. Relationship paths such as `owner.name` and JSON paths such as `metadata->code` aren't supported, except for [number constraints on related records](#comparing-related-records).
 
 Users can add, edit, clone and delete rules and nested groups. **Apply filters** updates the results and shows a summary of the applied rules. Removing the indicator clears the whole query.
 
 ## Inferring constraints from attributes
 
-Omit `constraints()` to offer text constraints for readable model attributes with a known string type and no options, date constraints for date and date-time attributes, and boolean constraints for `bool` attributes. Pass typed columns such as `Project::name` so Filament can recognize `String`, `Date`, `DateTime`, `Timestamp`, `ZonedDateTime` and `bool`, with or without `Option`. Inferred date constraints are nullable, and `Timestamp`, `ZonedDateTime` and civil `DateTime` attributes get `time(true)`:
+Omit `constraints()` to offer text constraints for readable model attributes with a known string type and no options, number constraints for integer, float and `Decimal` attributes, date constraints for date and date-time attributes, and boolean constraints for `bool` attributes. Pass typed columns such as `Project::name` so Filament can recognize `String`, integer types, `f32`, `f64`, `Decimal`, `Date`, `DateTime`, `Timestamp`, `ZonedDateTime` and `bool`, with or without `Option`. Inferred number and date constraints are nullable, integer attributes get [`integer(true)`](#allowing-only-integers), and `Timestamp`, `ZonedDateTime` and civil `DateTime` attributes get `time(true)`. A table's [count and aggregate columns](#comparing-counts-and-aggregates) also get number constraints:
 
 ```rust
 use filament::resources::filters::QueryBuilder;
@@ -40,7 +40,7 @@ Table::new()
     .filters([QueryBuilder::new()])
 ```
 
-Use `constraints()` to replace inference, including for columns declared by name alone. To use an [attribute](../resources/attributes)'s label and view rules, pass its enum variant to `TextConstraint::from_attribute()`, `DateConstraint::from_attribute()` or `BooleanConstraint::from_attribute()`.
+Filament doesn't infer a constraint for the model's key. Use `constraints()` to replace inference, including for columns declared by name alone. To use an [attribute](../resources/attributes)'s label and view rules, pass its enum variant to `TextConstraint::from_attribute()`, `BooleanConstraint::from_attribute()`, `NumberConstraint::from_attribute()` or `DateConstraint::from_attribute()`.
 
 ## Using text constraints
 
@@ -72,6 +72,79 @@ let is_archived: Constraint = BooleanConstraint::new("is_archived");
 Neither operator matches blank values. Inferred boolean constraints also offer **Is blank** and **Is filled**, and `nullable(true)` adds them to an explicit constraint. Blank means `null`, so `false` counts as filled.
 
 `nullable()` also accepts a callback receiving the caller.
+
+## Using number constraints
+
+Use `NumberConstraint` to filter numbers. Users can check whether the number is a minimum, a maximum, between two numbers or equal to a number, or choose the opposite of each operator, such as “is less than” or “is not between”:
+
+```rust
+use filament::query_builder::{Constraint, NumberConstraint};
+
+use crate::models::Project;
+
+let budget: Constraint = NumberConstraint::new(Project::budget);
+```
+
+“Is minimum”, “is maximum” and “is between” include the numbers the user enters. Filament validates the numbers on the server and compares them with stored values at their full precision. Rules never match blank numbers, in either direction.
+
+Inferred number constraints on attributes also offer **Is blank** and **Is filled**, and `nullable(true)` adds them to an explicit constraint. Rules on related values, counts and aggregates don't offer them.
+
+`nullable()` also accepts a callback receiving the caller.
+
+### Allowing only integers
+
+Use `integer(true)` to accept only whole numbers:
+
+```rust
+use filament::query_builder::{Constraint, NumberConstraint};
+
+let stock: Constraint = NumberConstraint::new("stock")
+    .integer(true);
+```
+
+`integer()` also accepts a callback receiving the caller. It only affects the number operators.
+
+### Comparing related records
+
+Target a related field that the table shows, such as a `tasks.hours` column, to compare related records. Users can choose to compare the sum, average, minimum or maximum of the related values. Without an aggregate, a rule matches when any related record matches:
+
+```rust
+use filament::query_builder::NumberConstraint;
+use filament::resources::filters::QueryBuilder;
+use filament::tables::{Table, TextColumn};
+
+let table: Table = Table::new()
+    .columns([TextColumn::new("tasks.hours")])
+    .filters([QueryBuilder::new()
+        .constraints([
+            NumberConstraint::new("hours")
+                .attribute("tasks.hours")
+                .label("Task hours"),
+        ])]);
+```
+
+Rules only compare related records the caller can read, through relationships the resource or table allows, and need the caller to view the related field. Filament offers only the number operators and custom operators with `base_query()` on these constraints. A `base_query()` callback receives the model's query, not the related value, so it must add the relationship condition itself.
+
+### Comparing counts and aggregates
+
+A number constraint on a column that [counts](overview#counting-relationships) or [aggregates](overview#aggregating-relationships) related records compares the column's value, such as the number of tasks in each project:
+
+```rust
+use filament::query_builder::NumberConstraint;
+use filament::resources::filters::QueryBuilder;
+use filament::tables::{Table, TextColumn};
+
+use crate::models::Project;
+
+let table: Table = Table::new()
+    .columns([TextColumn::new("tasks_count")
+        .counts(Project::tasks)])
+    .filters([QueryBuilder::new()
+        .constraints([
+            NumberConstraint::new("tasks_count")
+                .integer(true),
+        ])]);
+```
 
 ## Using date constraints
 
@@ -311,6 +384,8 @@ The text operators are `contains`, `startsWith`, `endsWith` and `equals`. Append
 
 The boolean operators are `isTrue` and `isTrue.inverse` (false). They take no settings.
 
+The number operators are `isMin`, `isMax` and `equals`, which take a `number`, and `isBetween`, which takes `from` and `to`. Send numbers as JSON numbers. On tables, rules on related records also take an `aggregate` of `sum`, `avg`, `max` or `min`.
+
 The date operators take these settings:
 
 | Operator | Settings |
@@ -346,6 +421,8 @@ With `paginate()`, pass the group as a `serde_json::Value` to `.filter("queryBui
 For [your own records](overview#supplying-your-own-records), define constraints explicitly and apply `options.filters["queryBuilder"]` in `records()`. Filament passes the same groups with validated settings and adds the resolved `attribute` to each rule. It doesn't run the operators' database callbacks.
 
 Boolean rules also receive the `value` to match: `true` for `isTrue` and `false` for `isTrue.inverse`. Neither matches `null`.
+
+Number rules receive their validated numbers as decimal text, such as `"19.99"`, or as integers for [`integer(true)`](#allowing-only-integers) constraints. Related records and aggregates are only available on model tables.
 
 Date rules also receive the dates to compare, already resolved from rolling windows and time zones. `isMonth` rules receive the `month` number. Other date rules receive a `range` with an inclusive `from` and an exclusive `until`, either of which may be `null`. Dates are `YYYY-MM-DD`, or ISO 8601 times in UTC with `time(true)`. An inverse rule matches values outside the range:
 

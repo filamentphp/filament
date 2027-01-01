@@ -23,7 +23,7 @@ use crate::Context;
 use crate::forms::BoxFuture;
 use crate::forms::CallbackFuture;
 use crate::resources::{Record, Rule};
-pub(crate) use format::Formatting;
+pub(crate) use format::{Formatting, localized_number};
 use range::{RangeFormat, RangeSettings};
 
 #[cfg(feature = "database")]

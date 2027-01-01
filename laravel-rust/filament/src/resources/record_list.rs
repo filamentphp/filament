@@ -48,6 +48,7 @@ use super::{
     ResourceRecord, SelectedField, matches_keys, project,
 };
 use crate::Context;
+use crate::query_builder::Related;
 use crate::tables::{Column, Direction, PaginationMode};
 #[cfg(feature = "database")]
 use crate::tables::{Picker, Reordering, Table};
@@ -1126,15 +1127,18 @@ impl<A> ResolvedList<A> {
 
 impl<A> ResolvedList<A> {
     /// Removes the filters built from an attribute that the caller may not view without a record.
+    /// A query builder's number constraints may also compare the `related` values and aggregates
+    /// that a model table reads.
     pub(crate) async fn retain_viewable_filters(
         &mut self,
         access: &A,
         allowed: impl Fn(AttributeName) -> laravel::Result<bool>,
+        related: impl Fn(&str) -> Option<Related>,
     ) -> laravel::Result<()> {
         for mut filter in std::mem::take(&mut self.filters) {
             let case = match &mut filter {
                 BaseFilter::QueryBuilder(builder) => {
-                    if !builder.resolve(access, &allowed).await? {
+                    if !builder.resolve(access, &allowed, &related).await? {
                         continue;
                     }
                     None
@@ -1160,10 +1164,12 @@ impl<A> ResolvedList<A> {
     /// Leaves out the attributes that the caller may not view without a record, with their sorts
     /// and filters.
     #[cfg(feature = "database")]
-    pub(super) async fn exclude_denied<M: Model>(
+    pub(super) async fn exclude_denied<M: Model + Serialize>(
         &mut self,
         access: &A,
         attributes: &mut Vec<SelectedField<M>>,
+        display: Option<&DisplayPlan<'_, M>>,
+        columns: &[Column<A>],
     ) -> laravel::Result<()> {
         let denied = SelectedField::denied(attributes, None).await?;
         if !denied.is_empty() {
@@ -1187,13 +1193,17 @@ impl<A> ResolvedList<A> {
         }
         for filter in &mut self.filters {
             if let BaseFilter::QueryBuilder(builder) = filter {
-                builder.infer(attributes);
+                builder.infer(attributes, display, columns);
             }
         }
-        self.retain_viewable_filters(access, |target| {
-            let name = target.resolve::<M>()?;
-            Ok(attributes.iter().any(|field| field.column.field == name))
-        })
+        self.retain_viewable_filters(
+            access,
+            |target| {
+                let name = target.resolve::<M>()?;
+                Ok(attributes.iter().any(|field| field.column.field == name))
+            },
+            |name| display.and_then(|plan| plan.related_value(name)),
+        )
         .await
     }
 }
@@ -1667,8 +1677,10 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
         attributes: &mut Vec<SelectedField<M>>,
         context: &Context,
         mode: PaginationMode,
+        display: Option<&DisplayPlan<'_, M>>,
     ) -> laravel::Result<()> {
-        list.exclude_denied(self.access, attributes).await?;
+        list.exclude_denied(self.access, attributes, display, self.sort_columns())
+            .await?;
         // Inferred table columns keep their own sorting settings.
         if matches!(self.source, ListSource::Resource(resource) if resource.attributes.is_some()) {
             for field in attributes {
@@ -1793,6 +1805,10 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
     }
 
     /// Applies the active named conditions to the page query.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "filters need the list's scope, fields and related values"
+    )]
     fn match_filters(
         &self,
         mut query: Builder<M>,
@@ -1800,6 +1816,7 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
         mode: PaginationMode,
         list: &ResolvedList<A>,
         attributes: &[SelectedField<M>],
+        display: Option<&DisplayPlan<'_, M>>,
         required: &mut Vec<&'static str>,
     ) -> laravel::Result<Builder<M>> {
         // Keep mandatory restrictions outside the callbacks, even when one returns a
@@ -1824,8 +1841,15 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
         for filter in &list.filters {
             if let BaseFilter::QueryBuilder(builder) = filter
                 && let Some(group) = list.values.get(builder.name())
-                && let Some(condition) =
-                    builder.condition(self.access, &base, mode, group, attributes, required)?
+                && let Some(condition) = builder.condition(
+                    self.access,
+                    &base,
+                    mode,
+                    group,
+                    attributes,
+                    display,
+                    required,
+                )?
             {
                 query = query.filter(condition);
             }
@@ -1882,6 +1906,13 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
         for name in list.search.column_searches.keys() {
             names.extend(list.search.individual[name.as_str()].names());
         }
+        for filter in &list.filters {
+            if let BaseFilter::QueryBuilder(builder) = filter
+                && let Some(group) = list.values.get(builder.name())
+            {
+                names.extend(builder.related_targets(group));
+            }
+        }
         let mut order = &[][..];
         if let Some(sort) = list.sort {
             names.insert(sort.name);
@@ -1901,6 +1932,10 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
             .collect()
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "each step of preparing a page reads the previous step's list and fields"
+    )]
     pub(crate) async fn prepare_page(
         &self,
         display: Option<&DisplayPlan<'_, M>>,
@@ -1928,7 +1963,7 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
                 layers.pagination_mode(self.access)
             }
         });
-        self.authorize_fields(&mut list, &mut attributes, context, mode)
+        self.authorize_fields(&mut list, &mut attributes, context, mode, display)
             .await?;
         let group_input = if self.reordering.is_some() {
             None
@@ -1978,7 +2013,15 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
             None => Vec::new(),
         };
         let (query, mut required) = self.query(context, models, &mut list, &attributes)?;
-        let query = self.match_filters(query, &scope, mode, &list, &attributes, &mut required)?;
+        let query = self.match_filters(
+            query,
+            &scope,
+            mode,
+            &list,
+            &attributes,
+            display,
+            &mut required,
+        )?;
         let query = list
             .search
             .apply(query, self.access, mode, &mut required, display)?;

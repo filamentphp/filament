@@ -21,17 +21,17 @@ use crate::Context;
 use crate::forms::BoxFuture;
 use crate::props::Prop;
 #[cfg(feature = "database")]
-use crate::query_builder::BooleanConstraint;
-use crate::query_builder::{Constraint, Operator, OperatorContext};
+use crate::query_builder::{BooleanConstraint, DateConstraint, NumberConstraint, TextConstraint};
+use crate::query_builder::{Constraint, Operator, OperatorContext, Related};
 #[cfg(feature = "database")]
-use crate::query_builder::{DateConstraint, TextConstraint};
-#[cfg(feature = "database")]
-use crate::resources::SelectedField;
+use crate::resources::attribute::Scalar;
 use crate::resources::record_list::filter_error;
 use crate::resources::{AttributeName, InvalidSelection, Rule, invalid_selection};
+#[cfg(feature = "database")]
+use crate::resources::{DisplayPlan, SelectedField};
 use crate::schemas::Component;
 #[cfg(feature = "database")]
-use crate::tables::PaginationMode;
+use crate::tables::{Column, PaginationMode};
 use rule_builder::RuleBuilder;
 
 /// A filter for nested groups of rules joined with AND or OR.
@@ -47,8 +47,8 @@ pub struct QueryBuilder<A = Context> {
 }
 
 impl<A> QueryBuilder<A> {
-    /// Infers constraints from the list's readable, typed string, date and boolean attributes
-    /// without options.
+    /// Infers constraints from the list's readable, typed string, number, date and boolean
+    /// attributes without options, and from the table's count and aggregate columns.
     #[must_use]
     pub fn new() -> Self {
         Self::named("queryBuilder")
@@ -190,8 +190,31 @@ impl<A> QueryBuilder<A> {
     }
 
     #[cfg(feature = "database")]
-    pub(in crate::resources) fn infer<M: Model>(&mut self, attributes: &[SelectedField<M>]) {
+    pub(in crate::resources) fn infer<M: Model + serde::Serialize>(
+        &mut self,
+        attributes: &[SelectedField<M>],
+        display: Option<&DisplayPlan<'_, M>>,
+        columns: &[Column<A>],
+    ) {
         self.constraints.get_or_insert_with(|| {
+            // A related value's type belongs to another model, but a count or other aggregate is
+            // always a number. They follow the table's columns.
+            let mut aggregates: Vec<_> = display
+                .into_iter()
+                .flat_map(DisplayPlan::number_aggregates)
+                .collect();
+            aggregates.sort_by_key(|(name, ..)| {
+                columns
+                    .iter()
+                    .position(|column| column.cell.name.name == *name)
+            });
+            let aggregates = aggregates.into_iter().map(|(name, counts, case)| {
+                let mut constraint = NumberConstraint::new(name).integer(counts);
+                if let Some(case) = case {
+                    constraint = constraint.with_case(case);
+                }
+                Arc::new(constraint)
+            });
             attributes
                 .iter()
                 .filter_map(|field| {
@@ -199,7 +222,10 @@ impl<A> QueryBuilder<A> {
                     let kind = case
                         .and_then(|case| case.value_type())
                         .or(field.value_type)?;
-                    if case.is_some_and(|case| case.option_list().is_some()) {
+                    // Rules on the model's key aren't useful filters.
+                    if field.column.field == M::META.key.name()
+                        || case.is_some_and(|case| case.option_list().is_some())
+                    {
                         return None;
                     }
                     let is = |types: [TypeId; 2]| types.contains(&kind);
@@ -216,7 +242,11 @@ impl<A> QueryBuilder<A> {
                     } else if is(type_ids::<bool>()) {
                         BooleanConstraint::new(name)
                     } else {
-                        return None;
+                        match Scalar::classify(kind)? {
+                            (Scalar::Integer, _) => NumberConstraint::new(name).integer(true),
+                            (Scalar::Float | Scalar::Decimal, _) => NumberConstraint::new(name),
+                            (Scalar::String | Scalar::Boolean, _) => return None,
+                        }
                     }
                     .nullable(true);
                     if let Some(case) = case {
@@ -224,6 +254,7 @@ impl<A> QueryBuilder<A> {
                     }
                     Some(Arc::new(constraint))
                 })
+                .chain(aggregates)
                 .collect()
         });
     }
@@ -232,11 +263,15 @@ impl<A> QueryBuilder<A> {
         &mut self,
         access: &A,
         allowed: impl Fn(AttributeName) -> laravel::Result<bool>,
+        related: impl Fn(&str) -> Option<Related>,
     ) -> laravel::Result<bool> {
         for constraint in self.constraints.iter().flatten() {
             // Freeze the target and visible operators before validating or rendering any rules.
             let target = constraint.target(access);
-            if target.name.contains('.') || target.name.contains("->") || !allowed(target)? {
+            let related = related(target.name).filter(|_| constraint.number);
+            if related.is_none()
+                && (target.name.contains('.') || target.name.contains("->") || !allowed(target)?)
+            {
                 continue;
             }
             if let Some(case) = constraint.attribute_case()
@@ -247,16 +282,21 @@ impl<A> QueryBuilder<A> {
             {
                 continue;
             }
+            // Only number comparisons read related values, through their authorized subqueries.
             let operators = constraint
                 .operators
                 .iter()
-                .filter(|operator| operator.is_visible(access, constraint))
-                .map(|operator| constraint.resolve_operator(access, operator))
+                .filter(|operator| {
+                    operator.is_visible(access, constraint)
+                        && (related.is_none() || operator.compares_related())
+                })
+                .map(|operator| constraint.resolve_operator(access, operator, related))
                 .collect::<laravel::Result<Vec<_>>>()?;
             if !operators.is_empty() {
                 self.available.push(Available {
                     constraint: constraint.clone(),
                     attribute: target.name,
+                    related,
                     operators,
                 });
             }
@@ -295,6 +335,14 @@ impl<A> QueryBuilder<A> {
                 )
             })
             .collect()
+    }
+
+    /// Whether a constraint compares a related value or aggregate.
+    #[cfg(feature = "database")]
+    fn is_related(&self, constraint: &str) -> bool {
+        self.available
+            .iter()
+            .any(|item| item.constraint.name() == constraint && item.related.is_some())
     }
 
     fn operator<'a>(&self, rule: &'a Value) -> Option<(&Operator<A>, OperatorContext<'a>)> {
@@ -411,23 +459,65 @@ impl<A> QueryBuilder<A> {
         })
     }
 
+    /// The related values and aggregates that the rules of a validated group compare.
     #[cfg(feature = "database")]
-    pub(in crate::resources) fn condition<M: Model>(
+    pub(in crate::resources) fn related_targets(&self, group: &Value) -> Vec<&'static str> {
+        let mut names = Vec::new();
+        for rule in group["rules"].as_array().expect("validated group") {
+            if rule.get("rules").is_some() {
+                names.extend(self.related_targets(rule));
+            } else if let Some((_, selected)) = self.operator(rule)
+                && self.is_related(selected.constraint)
+            {
+                names.push(selected.attribute);
+            }
+        }
+        names
+    }
+
+    #[cfg(feature = "database")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "each group needs the list's scope, fields and related values"
+    )]
+    pub(in crate::resources) fn condition<M: Model + serde::Serialize>(
         &self,
         access: &A,
         scope: &Builder<M>,
         mode: PaginationMode,
         group: &Value,
         attributes: &[SelectedField<M>],
+        display: Option<&DisplayPlan<'_, M>>,
         required: &mut Vec<&'static str>,
     ) -> laravel::Result<Option<Condition>> {
         let mut conditions = Vec::new();
         for rule in group["rules"].as_array().expect("validated group") {
             if rule.get("rules").is_some() {
-                conditions.extend(self.condition(access, scope, mode, rule, attributes, required)?);
+                conditions.extend(
+                    self.condition(access, scope, mode, rule, attributes, display, required)?,
+                );
                 continue;
             }
             let (operator, selected) = self.operator(rule).expect("validated rule");
+            if self.is_related(selected.constraint) {
+                // The plan verified the related values when it prepared their subqueries.
+                if self.filter.query.is_none() {
+                    let related = display
+                        .and_then(|plan| plan.related_query(selected.attribute))
+                        .ok_or_else(|| {
+                            laravel::Error::msg("unprepared related query builder value")
+                        })?;
+                    conditions.push(operator.related_condition(
+                        access,
+                        scope,
+                        mode,
+                        related.order.clone(),
+                        related.values.as_ref(),
+                        &selected,
+                    )?);
+                }
+                continue;
+            }
             // Even an override may only use attributes included by the model's serializer.
             required.push(selected.attribute);
             if self.filter.query.is_some() {
@@ -593,6 +683,7 @@ impl<A> Clone for QueryBuilder<A> {
 struct Available<A> {
     constraint: Arc<Constraint<A>>,
     attribute: &'static str,
+    related: Option<Related>,
     operators: Vec<Operator<A>>,
 }
 

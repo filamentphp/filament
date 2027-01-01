@@ -194,6 +194,80 @@ return [
                 'inverse' => ':attribute is blank',
             ],
         ],
+        'number' => [
+            'aggregates' => [
+                'average' => [
+                    'label' => 'Average',
+                    'summary' => 'Average :attribute',
+                ],
+                'max' => [
+                    'label' => 'Max',
+                    'summary' => 'Max :attribute',
+                ],
+                'min' => [
+                    'label' => 'Min',
+                    'summary' => 'Min :attribute',
+                ],
+                'sum' => [
+                    'label' => 'Sum',
+                    'summary' => 'Sum of :attribute',
+                ],
+            ],
+            'equals' => [
+                'label' => [
+                    'direct' => 'Equals',
+                    'inverse' => 'Does not equal',
+                ],
+                'summary' => [
+                    'direct' => ':attribute equals :number',
+                    'inverse' => ':attribute does not equal :number',
+                ],
+            ],
+            'form' => [
+                'aggregate' => [
+                    'label' => 'Aggregate',
+                ],
+                'from' => [
+                    'label' => 'From',
+                ],
+                'number' => [
+                    'label' => 'Number',
+                ],
+                'to' => [
+                    'label' => 'To',
+                ],
+            ],
+            'is_between' => [
+                'label' => [
+                    'direct' => 'Is between',
+                    'inverse' => 'Is not between',
+                ],
+                'summary' => [
+                    'direct' => ':attribute is between :from and :to',
+                    'inverse' => ':attribute is not between :from and :to',
+                ],
+            ],
+            'is_max' => [
+                'label' => [
+                    'direct' => 'Is maximum',
+                    'inverse' => 'Is greater than',
+                ],
+                'summary' => [
+                    'direct' => ':attribute is maximum :number',
+                    'inverse' => ':attribute is greater than :number',
+                ],
+            ],
+            'is_min' => [
+                'label' => [
+                    'direct' => 'Is minimum',
+                    'inverse' => 'Is less than',
+                ],
+                'summary' => [
+                    'direct' => ':attribute is minimum :number',
+                    'inverse' => ':attribute is less than :number',
+                ],
+            ],
+        ],
         'text' => [
             'contains' => [
                 'label' => [

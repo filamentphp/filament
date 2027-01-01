@@ -3,6 +3,7 @@ package filament_test
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -520,6 +521,47 @@ func tableBooleansConformancePage() *filament.Page {
 							encoded, _ := json.Marshal(value)
 							key += string(encoded)
 						}
+						records = append(records, filament.Record{Key: key, Attributes: map[string]any{}})
+					}
+				}
+
+				return records, nil
+			}),
+	))
+}
+
+func tableNumbersConformancePage() *filament.Page {
+	return filament.NewPage("table-numbers").Content(filament.NewSchema(
+		tables.NewTable().Key("orders").
+			Columns(tables.NewTextColumn("total"), tables.NewTextColumn("items")).
+			Filters([]filament.ListFilter{filters.NewQueryBuilder().Constraints(
+				filters.NewNumberConstraint("total").Nullable(true),
+				filters.NewNumberConstraint("items").Integer(true),
+			)}).
+			// Each record key describes one rule's validated numbers, including those in a nested group, as the records callback receives them.
+			Records(func(_ *filament.Context, options filament.ListOptions) ([]filament.Record, error) {
+				var records []filament.Record
+				group, _ := options.Filters["queryBuilder"].(map[string]any)
+				rules, _ := group["rules"].([]any)
+				for _, item := range rules {
+					rule := item.(map[string]any)
+					nested, ok := rule["rules"].([]any)
+					if !ok {
+						nested = []any{rule}
+					}
+					for _, item := range nested {
+						rule := item.(map[string]any)
+						settings, _ := rule["settings"].(map[string]any)
+						var values []string
+						// The settings of these operators are in alphabetical order.
+						for _, name := range slices.Sorted(maps.Keys(settings)) {
+							value, err := json.Marshal(settings[name])
+							if err != nil {
+								return nil, err
+							}
+							values = append(values, string(value))
+						}
+						key := fmt.Sprint(rule["operator"], "|", strings.Join(values, "|"))
 						records = append(records, filament.Record{Key: key, Attributes: map[string]any{}})
 					}
 				}

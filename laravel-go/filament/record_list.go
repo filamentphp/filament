@@ -784,7 +784,7 @@ func (r *RecordList) resolveFilters(ctx context.Context, selection *resolvedList
 	available := map[string]ListFilter{}
 	for _, filter := range filters {
 		if builder, ok := filter.(*QueryBuilder); ok {
-			resolved, err := builder.forFields(ctx, selection.fields, read.table != nil)
+			resolved, err := builder.forFields(ctx, selection.fields, read.related, read.table)
 			if err != nil {
 				return err
 			}

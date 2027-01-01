@@ -348,6 +348,7 @@ The build fails if an alias is already defined. Components in your app pass icon
 | `query-builder::add-rule-action` | `heroicon-m-plus` | Button to add a rule |
 | `query-builder::constraints.boolean` | `heroicon-m-check-circle` | Boolean constraint in the query builder |
 | `query-builder::constraints.date` | `heroicon-m-calendar` | Date constraint in the query builder |
+| `query-builder::constraints.number` | `heroicon-m-variable` | Number constraint in the query builder |
 | `query-builder::constraints.text` | `heroicon-m-language` | Text constraint in the query builder |
 | `query-builder::or-group.add-group-action` | `heroicon-m-rectangle-stack` | Button to add a group of rules |
 | `schema::components.callout.danger` | `heroicon-o-x-circle` | Danger callout |

@@ -2072,6 +2072,46 @@ const dateOperators: RuleBuilderProps['constraints'][number]['operators'] = [
     },
 ]
 
+const numberInput = (name: string, label: string) =>
+    textInput(name, label, { required: true, type: 'integer' })
+
+const numberOperator = (
+    name: string,
+    label: string,
+    inverseLabel: string,
+): RuleBuilderProps['constraints'][number]['operators'][number] => ({
+    name,
+    label,
+    inverseLabel,
+    schema: [numberInput('number', 'Number')],
+    defaults: { number: null },
+})
+
+const numberOperators: RuleBuilderProps['constraints'][number]['operators'] = [
+    numberOperator('isMin', 'Is minimum', 'Is less than'),
+    numberOperator('isMax', 'Is maximum', 'Is greater than'),
+    {
+        name: 'isBetween',
+        label: 'Is between',
+        inverseLabel: 'Is not between',
+        schema: [
+            component(
+                'grid',
+                {},
+                {
+                    schemaLayout: { columns: { lg: 2 } },
+                    schema: [
+                        numberInput('from', 'From'),
+                        numberInput('to', 'To'),
+                    ],
+                },
+            ),
+        ],
+        defaults: { from: null, to: null },
+    },
+    numberOperator('equals', 'Equals', 'Does not equal'),
+]
+
 /**
  * The date a rule compares with. The story only simulates custom rolling
  * windows in days or weeks; the hosts resolve every preset and unit.
@@ -2145,6 +2185,13 @@ const constraints: RuleBuilderProps['constraints'] = [
         ],
     },
     {
+        name: 'tasks',
+        label: 'Tasks',
+        icon: 'query-builder::constraints.number',
+        group: 'Project',
+        operators: numberOperators,
+    },
+    {
         name: 'updated',
         label: 'Updated',
         icon: 'query-builder::constraints.date',
@@ -2178,7 +2225,8 @@ const constraints: RuleBuilderProps['constraints'] = [
 type ProjectRule =
     | { boolean: 'and' | 'or'; rules: ProjectRule[] }
     | {
-          constraint: 'name' | 'status' | 'owner' | 'updated' | 'billable'
+          constraint:
+              'name' | 'status' | 'owner' | 'tasks' | 'updated' | 'billable'
           operator: string
           settings?: Record<string, FormValue>
       }
@@ -2208,6 +2256,28 @@ function projectQuery(rule: ProjectRule): {
         (operator) => operator.name === name,
     )!
     const label = inverse ? operator.inverseLabel : operator.label
+    if (rule.constraint === 'tasks') {
+        const settings = rule.settings ?? {}
+        const [number, from, to] = ['number', 'from', 'to'].map((key) =>
+            Number(settings[key]),
+        )
+        return {
+            // Matches the hosts' summaries, such as "Tasks is between 10 and 60".
+            label:
+                name === 'isBetween'
+                    ? `${constraint.label} ${label.toLowerCase()} ${from} and ${to}`
+                    : `${constraint.label} ${label.toLowerCase()} ${number}`,
+            matches({ tasks }) {
+                const matches = {
+                    isMin: tasks >= number,
+                    isMax: tasks <= number,
+                    isBetween: tasks >= from && tasks <= to,
+                    equals: tasks === number,
+                }[name]
+                return inverse ? !matches : !!matches
+            },
+        }
+    }
     if (rule.constraint === 'updated') {
         const settings = rule.settings ?? {}
         const point = datePoint(settings)
@@ -2426,6 +2496,11 @@ export const RuleBuilder: Story = {
                                                 operator: 'isTrue.inverse',
                                             },
                                         ],
+                                    },
+                                    {
+                                        constraint: 'tasks',
+                                        operator: 'isBetween',
+                                        settings: { from: 10, to: 60 },
                                     },
                                     {
                                         constraint: 'updated',

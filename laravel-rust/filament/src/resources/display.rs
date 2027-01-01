@@ -22,6 +22,7 @@ use crate::forms::{Association, BoxFuture, get_path, set_path};
 use crate::infolists::{DisplaySubject, OptionFilter, ReadDisplay, RelatedProjection};
 use crate::persistence::model::{ColumnBinding, RelationshipSubject};
 use crate::props::Prop;
+use crate::query_builder::Related;
 use crate::schemas::Inner;
 use crate::subject::Instance;
 use crate::tables::{Cell, ResolveAccess, Table, TablePivot};
@@ -46,15 +47,32 @@ pub(super) type Load<M> = dyn for<'a> Fn(&'a Context, &'a [M], Option<Builder>, 
 type ProjectItem<M> = dyn Fn(&M, &dyn Any) -> laravel::Result<Value> + Send + Sync;
 type RelatedField = dyn Fn(&Context, &str) -> laravel::Result<RelatedQuery> + Send + Sync;
 
+type AnyRelated =
+    dyn Fn(&dyn Fn(Expr) -> laravel::Result<Condition>) -> laravel::Result<Condition> + Send + Sync;
+type AggregateRelated = dyn Fn(fn(Expr) -> Expr) -> Expr + Send + Sync;
+
 pub(super) struct RelatedQuery {
     pub order: Expr,
     pub matches: Box<dyn Fn(&str) -> Condition + Send + Sync>,
+    /// The values of a path to several related records, which `order` only samples.
+    pub values: Option<RelatedValues>,
+}
+
+/// The related values of a path to several related records, read through the same authorized,
+/// tenant-scoped subquery as its search.
+pub(crate) struct RelatedValues {
+    /// Matches records with any related value meeting the condition.
+    pub any: Box<AnyRelated>,
+    /// Calculates an aggregate, such as `Expr::sum`, of the related values.
+    pub aggregate: Box<AggregateRelated>,
 }
 
 struct RelatedTarget<'a> {
     relationship: &'static str,
     column: Option<&'static str>,
     aggregate: Option<&'a Aggregate>,
+    /// The table column that reads the value, rather than a column's mapped search or sort.
+    table_column: Option<&'static str>,
     query: OnceLock<RelatedQuery>,
 }
 
@@ -460,16 +478,32 @@ impl<M: Model + Serialize> Relationships<M> {
                     let value = db::col(format!("{}.{}", R::Related::META.table, column.name));
                     let query = direct_query(context, relation)?;
                     let mut ordered = query.clone();
+                    let mut values = None;
                     if !definition.holds_one() {
                         ordered = ordered
                             .filter(value.clone().is_not_null())
                             .order_by(value.clone().asc());
+                        let (matching, field) = (query.clone(), value.clone());
+                        let (aggregated, calculated) = (query.clone(), value.clone());
+                        values = Some(RelatedValues {
+                            any: Box::new(move |condition| {
+                                let matching = matching.clone().filter(condition(field.clone())?);
+                                Ok(definition.exists(matching))
+                            }),
+                            aggregate: Box::new(move |calculate| {
+                                definition.aggregate_subquery(
+                                    aggregated.clone(),
+                                    calculate(calculated.clone()),
+                                )
+                            }),
+                        });
                     }
                     Ok(RelatedQuery {
                         order: definition.aggregate_subquery(ordered.limit(1), value.clone()),
                         matches: Box::new(move |word| {
                             definition.exists(query.clone().filter(value.clone().contains(word)))
                         }),
+                        values,
                     })
                 }),
                 validate: |field| field.resolve::<R::Related>().map(|_| ()),
@@ -521,6 +555,7 @@ impl<M> Relationship<M> {
                 Ok(RelatedQuery {
                     order: value.clone(),
                     matches: Box::new(move |word| value.clone().contains(word)),
+                    values: None,
                 })
             }),
             validate: |_| Ok(()),
@@ -638,6 +673,8 @@ relationships!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9, K 10, L 11);
 type AggregateExpression = dyn Fn(&Context) -> laravel::Result<Expr> + Send + Sync;
 
 pub(crate) struct Aggregate {
+    /// The calculation, such as `count` or `sum`.
+    operation: &'static str,
     relationship: &'static str,
     parent: TypeId,
     column: Option<&'static str>,
@@ -674,6 +711,7 @@ impl Aggregate {
     }
 
     pub(crate) fn new<M: Model, R: Relation<M>>(
+        operation: &'static str,
         relation: R,
         column: Option<AttributeName>,
         calculate: fn(Expr) -> Expr,
@@ -682,6 +720,7 @@ impl Aggregate {
         modify: impl Fn(&Context, Builder<R::Related>) -> Builder<R::Related> + Send + Sync + 'static,
     ) -> Self {
         Self {
+            operation,
             relationship: name(relation),
             parent: TypeId::of::<M>(),
             column: column.map(|field| field.name),
@@ -1026,6 +1065,7 @@ impl<'a, M: Model + Serialize> DisplayPlan<'a, M> {
                     relationship,
                     column: field,
                     aggregate,
+                    table_column: Some(name),
                     query: OnceLock::new(),
                 },
             );
@@ -1102,6 +1142,7 @@ impl<'a, M: Model + Serialize> DisplayPlan<'a, M> {
                     relationship,
                     column: Some(target),
                     aggregate: None,
+                    table_column: None,
                     query: OnceLock::new(),
                 });
             }
@@ -1134,6 +1175,7 @@ impl<'a, M: Model + Serialize> DisplayPlan<'a, M> {
                 RelatedQuery {
                     order: value.clone(),
                     matches: Box::new(move |word| value.clone().contains(word)),
+                    values: None,
                 }
             } else {
                 (relation.field_query)(self.context, target.column.expect("related field"))?
@@ -1145,6 +1187,33 @@ impl<'a, M: Model + Serialize> DisplayPlan<'a, M> {
 
     pub(super) fn related_query(&self, name: &str) -> Option<&RelatedQuery> {
         self.targets.get(name)?.query.get()
+    }
+
+    /// How a query builder rule reads a related value or aggregate column that the table reads.
+    pub(super) fn related_value(&self, name: &str) -> Option<Related> {
+        let target = self.targets.get(name)?;
+        target.table_column?;
+        // A target never has a view restriction, so rules may also aggregate a path's values.
+        let many =
+            target.aggregate.is_none() && !self.relationships.0[target.relationship].holds_one;
+        Some(if many {
+            Related::Values
+        } else {
+            Related::Value
+        })
+    }
+
+    /// The count, sum, average, minimum and maximum columns the table reads, with whether each
+    /// counts records and the attribute that declares it.
+    pub(super) fn number_aggregates(
+        &self,
+    ) -> impl Iterator<Item = (&'static str, bool, Option<Arc<crate::Attribute>>)> {
+        self.targets.values().filter_map(|target| {
+            let operation = target.aggregate?.operation;
+            let name = target.table_column?;
+            matches!(operation, "count" | "sum" | "avg" | "min" | "max")
+                .then(|| (name, operation == "count", self.cases.get(name).cloned()))
+        })
     }
 
     fn readable<A>(
@@ -1295,6 +1364,7 @@ impl<'a, M: Model + Serialize> DisplayPlan<'a, M> {
                         relationship,
                         column: Some(column),
                         aggregate: None,
+                        table_column: None,
                         query: OnceLock::new(),
                     },
                 );

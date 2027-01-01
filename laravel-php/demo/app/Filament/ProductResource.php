@@ -16,6 +16,7 @@ use Filament\FontWeight;
 use Filament\Forms\Components\TextInput;
 use Filament\QueryBuilder\Constraints\BooleanConstraint;
 use Filament\QueryBuilder\Constraints\DateConstraint;
+use Filament\QueryBuilder\Constraints\NumberConstraint;
 use Filament\QueryBuilder\Constraints\TextConstraint;
 use Filament\Resources\Attribute;
 use Filament\Resources\Filters\Filter;
@@ -59,6 +60,8 @@ class ProductResource extends Resource
             Filter::make('available')->label('In stock')->query(static fn (Builder $query): Builder => $query->where('stock', '>', 0)),
             QueryBuilder::make()->constraints([
                 TextConstraint::make('name'),
+                NumberConstraint::fromAttribute(ProductAttribute::Price),
+                NumberConstraint::fromAttribute(ProductAttribute::Stock)->integer(),
                 DateConstraint::make('published_at')->label('Publishing date')->nullable(),
                 BooleanConstraint::make('is_featured')->label('Featured')->nullable(),
             ]),

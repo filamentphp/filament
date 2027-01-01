@@ -565,13 +565,25 @@ func resolveTableSelection[T any](ctx *Context) (*Resource[T], *RecordSelection[
 		}
 		current.fields = list.fields
 		read := listRead{table: table, describe: true, activeFilters: map[string]listCondition{}, checkModel: checkFilterModels[T]}
-		if len(snapshot.SearchTargets) > 0 {
-			transaction := here.Clone()
-			transaction.Context = ctx
-			projection, err := source.host.tableFields(transaction, &read, source.host.tableOnly(name, current.definition))
+		transaction := here.Clone()
+		transaction.Context = ctx
+		definitions, err := table.defaults.resolvedFilters(ctx)
+		if err != nil {
+			return nil, err
+		}
+		// Search and query builder rules compare the related values the projection resolves.
+		var projection *tableProjection
+		if len(snapshot.SearchTargets) > 0 || slices.ContainsFunc(definitions, func(filter ListFilter) bool {
+			_, ok := filter.(*QueryBuilder)
+
+			return ok
+		}) {
+			projection, err = source.host.tableFields(transaction, &read, source.host.tableOnly(name, current.definition))
 			if err != nil {
 				return nil, err
 			}
+		}
+		if len(snapshot.SearchTargets) > 0 {
 			read.hiddenColumns, err = table.columnsLayout.hiddenColumns(table.layoutContext(transaction))
 			if err != nil {
 				return nil, err

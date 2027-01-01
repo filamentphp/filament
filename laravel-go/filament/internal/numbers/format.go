@@ -77,6 +77,12 @@ func formatNumber(value *big.Rat, minimum, maximum int, grouped bool) string {
 	return text.String()
 }
 
+// Grouped formats an exact decimal in English with commas between thousands
+// and up to places decimal places, as Laravel's `Number::format()` does.
+func Grouped(value *big.Rat, places int) string {
+	return formatNumber(value, 0, places, true)
+}
+
 func formatMoney(amount *big.Rat, currency string, decimalPlaces *int, locale string) any {
 	places, found := currencyDecimalPlaces[currency]
 	if !found {

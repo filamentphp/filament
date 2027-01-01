@@ -1730,7 +1730,7 @@ class Table extends Component
         $duplicates = $this->allowsDuplicates($context);
         $this->restrictTableQuery($query, $context, $resource, $list->getPaginationMode(), $duplicates);
         $bound = $this->getBoundAttributes();
-        $requested = $this->withQueryColumns($bound, $list->getSortQueries());
+        $requested = $this->withQueryColumns($bound, $list->getSortQueries(), $prepared->definitions);
         [$readable, $related, $aggregates, $declared] = $this->queryColumns($context, $query, $requested, $resource, $registeredTable, $registeredList);
         $attributes = array_intersect_key($bound, $readable);
 
@@ -1862,7 +1862,7 @@ class Table extends Component
     /**
      * @param  Builder<Model>  $query
      * @param  array<string, Attribute>  $requested
-     * @return array{array<string, Attribute>, array<string, Closure(bool=): Builder<Model>>, array<string, array{string, string, string, ?Closure} | null>, array<string, true>}
+     * @return array{array<string, Attribute>, array<string, Closure(bool=, ?string=): Builder<Model>>, array<string, array{string, string, string, ?Closure} | null>, array<string, true>}
      */
     private function queryColumns(Context $context, Builder $query, array $requested, ?Resource $resource, self $registeredTable, RecordList $registeredList): array
     {
@@ -1903,11 +1903,18 @@ class Table extends Component
                 continue;
             }
 
-            $related[$name] = function (bool $sort = false) use ($query, $target): Builder {
+            $related[$name] = function (bool $sort = false, ?string $operation = null) use ($query, $target, $resource): Builder {
                 // A time-dependent constraint must select the same rows for search, order and display.
                 static $aggregate;
 
                 if ($target[0] === null) {
+                    // A query builder rule can aggregate a related attribute when the caller may read its aggregates.
+                    if ($operation !== null) {
+                        $target[0] = $operation;
+
+                        return $this->canReadRelatedValue($query, $target, $resource) ? $this->relatedQuery($query, $target) : throw new InvalidSelection('filters');
+                    }
+
                     return $this->relatedQuery($query, $target, $sort);
                 }
 

@@ -216,6 +216,16 @@ class Operator
         return $this;
     }
 
+    /**
+     * Whether the operator can compare a related value, which only a base query callback receives as a query instead of a column.
+     *
+     * @internal
+     */
+    public function comparesRelated(): bool
+    {
+        return $this->modifyBaseQueryUsing !== null;
+    }
+
     /** @internal */
     public function requiresScopedQuery(): bool
     {

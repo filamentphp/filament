@@ -194,6 +194,80 @@ return [
                 'inverse' => ':attribute فارغ',
             ],
         ],
+        'number' => [
+            'aggregates' => [
+                'average' => [
+                    'label' => 'المتوسط',
+                    'summary' => 'متوسط :attribute',
+                ],
+                'max' => [
+                    'label' => 'الأعلى',
+                    'summary' => 'الأعلى :attribute',
+                ],
+                'min' => [
+                    'label' => 'الأدنى',
+                    'summary' => 'الأدنى :attribute',
+                ],
+                'sum' => [
+                    'label' => 'المجموع',
+                    'summary' => 'مجموع :attribute',
+                ],
+            ],
+            'equals' => [
+                'label' => [
+                    'direct' => 'يساوي',
+                    'inverse' => 'لا يساوي',
+                ],
+                'summary' => [
+                    'direct' => ':attribute يساوي :number',
+                    'inverse' => ':attribute لا يساوي :number',
+                ],
+            ],
+            'form' => [
+                'aggregate' => [
+                    'label' => 'الإجمالي',
+                ],
+                'from' => [
+                    'label' => 'من',
+                ],
+                'number' => [
+                    'label' => 'الرقم',
+                ],
+                'to' => [
+                    'label' => 'إلى',
+                ],
+            ],
+            'is_between' => [
+                'label' => [
+                    'direct' => 'بين',
+                    'inverse' => 'ليس بين',
+                ],
+                'summary' => [
+                    'direct' => ':attribute بين :from و:to',
+                    'inverse' => ':attribute ليس بين :from و:to',
+                ],
+            ],
+            'is_max' => [
+                'label' => [
+                    'direct' => 'الحد الأقصى',
+                    'inverse' => 'أكبر من',
+                ],
+                'summary' => [
+                    'direct' => ':attribute حده الأقصى :number',
+                    'inverse' => ':attribute أكبر من :number',
+                ],
+            ],
+            'is_min' => [
+                'label' => [
+                    'direct' => 'الحد الأدنى',
+                    'inverse' => 'أقل من',
+                ],
+                'summary' => [
+                    'direct' => ':attribute حده الأدنى :number',
+                    'inverse' => ':attribute أقل من :number',
+                ],
+            ],
+        ],
         'text' => [
             'contains' => [
                 'label' => [

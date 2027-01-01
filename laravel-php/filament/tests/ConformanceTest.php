@@ -77,6 +77,7 @@ use Filament\Panel;
 use Filament\Persistence\ModelPersistence;
 use Filament\QueryBuilder\Constraints\BooleanConstraint;
 use Filament\QueryBuilder\Constraints\DateConstraint;
+use Filament\QueryBuilder\Constraints\NumberConstraint;
 use Filament\Resources\Attribute;
 use Filament\Resources\DataSource;
 use Filament\Resources\Filters\QueryBuilder;
@@ -1076,6 +1077,19 @@ class ConformanceFixture
                     ->records(static fn (array $filters): array => collect($filters['queryBuilder']['rules'] ?? [])
                         ->flatMap(static fn (array $rule): array => $rule['rules'] ?? [$rule])
                         ->mapWithKeys(static fn (array $rule): array => ["{$rule['attribute']}|{$rule['operator']}|" . (array_key_exists('value', $rule) ? json_encode($rule['value']) : '') => []])
+                        ->all()),
+            ]),
+            Page::make('table-numbers')->content([
+                Table::make()->key('orders')
+                    ->columns([TextColumn::make('total'), TextColumn::make('items')])
+                    ->filters([QueryBuilder::make()->constraints([
+                        NumberConstraint::make('total')->nullable(),
+                        NumberConstraint::make('items')->integer(),
+                    ])])
+                    // Each record key describes one rule's validated numbers, including those in a nested group, as the records callback receives them.
+                    ->records(static fn (array $filters): array => collect($filters['queryBuilder']['rules'] ?? [])
+                        ->flatMap(static fn (array $rule): array => $rule['rules'] ?? [$rule])
+                        ->mapWithKeys(static fn (array $rule): array => [$rule['operator'] . '|' . implode('|', array_map(json_encode(...), $rule['settings'] ?? [])) => []])
                         ->all()),
             ]),
             Page::make('numbers')->title('Numbers')->content([static::recordingForm('numbers', [

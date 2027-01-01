@@ -1168,6 +1168,8 @@ type resourceField struct {
 	order      int
 	columnType reflect.Type
 	related    *relatedRead
+	// key marks the model's key, which gets no inferred query builder constraint.
+	key bool
 }
 
 func nilResourceDefinition(definition any) bool {
@@ -1346,6 +1348,7 @@ func (r *Resource[T]) modelFieldsForTable(ctx context.Context, attributes []*Att
 		return sourceFields(attributes), nil
 	}
 	fields := map[string]resourceField{}
+	key, _ := modelKey[T]()
 	var reads relatedReads
 	for _, attribute := range attributes {
 		column := attribute.name
@@ -1372,7 +1375,7 @@ func (r *Resource[T]) modelFieldsForTable(ctx context.Context, attributes []*Att
 			return nil, err
 		}
 		if columnType := visibleColumnType(reflect.TypeFor[T](), field); columnType != nil {
-			fields[column] = resourceField{field, attribute, len(fields), columnType, nil}
+			fields[column] = resourceField{Field: field, attribute: attribute, order: len(fields), columnType: columnType, key: slices.Equal(field.Index, key.Index)}
 		}
 	}
 

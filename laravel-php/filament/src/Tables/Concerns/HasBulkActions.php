@@ -8,6 +8,7 @@ use Filament\Actions\BulkAction;
 use Filament\Actions\ExportBulkAction;
 use Filament\Context;
 use Filament\Localization;
+use Filament\Resources\Filters\QueryBuilder;
 use Filament\Resources\InvalidSelection;
 use Filament\Resources\ListSelection;
 use Filament\Resources\Record;
@@ -278,6 +279,10 @@ trait HasBulkActions
                 $defaults->defaultSort(null);
                 $prepared = $defaults->prepareFilters($filters, $context);
                 $query = $getQuery($prepared->withTrashed);
+                $bound = $this->getBoundAttributes();
+                // Search and query builder rules compare the related values the table resolves.
+                $queriesRelated = $snapshot->searchTargets || array_any($prepared->definitions, static fn (mixed $filter): bool => $filter instanceof QueryBuilder);
+                [$readable, $related] = $queriesRelated ? $this->queryColumns($context, $query, $this->withQueryColumns($bound, [], $prepared->definitions), $resource, $registeredTable, $definition) : [[], []];
 
                 // The page already resolved its order. Its default sort column may be hidden from the selection.
                 $current = $defaults->select(
@@ -290,6 +295,7 @@ trait HasBulkActions
                     table: $this,
                     tableContext: $context,
                     model: $query->getModel(),
+                    related: $related,
                 );
 
                 if ($current->values !== $list->values || array_diff_assoc($snapshot->attributes, $current->filterAttributes())) {
@@ -297,9 +303,6 @@ trait HasBulkActions
                 }
 
                 if ($snapshot->searchTargets) {
-                    $bound = $this->getBoundAttributes();
-                    $requested = $this->withQueryColumns($bound, []);
-                    [$readable, $related] = $this->queryColumns($context, $query, $requested, $resource, $registeredTable, $definition);
                     $searchable = array_diff_key($readable, array_diff_key($bound, $current->attributes));
                     $current->search = $this->resolveSearch($context, $current, $searchable, $search);
                     $current->search->related = $related;

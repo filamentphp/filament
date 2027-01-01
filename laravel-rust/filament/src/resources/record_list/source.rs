@@ -650,7 +650,7 @@ impl Paginate<'_, Record<String>, Context> {
                 .comparison()
                 .is_none_or(|comparison| names.contains(comparison.attribute_name()))
         });
-        list.retain_viewable_filters(context, |field| Ok(names.contains(field.name)))
+        list.retain_viewable_filters(context, |field| Ok(names.contains(field.name)), |_| None)
             .await?;
         let filters = self
             .filters

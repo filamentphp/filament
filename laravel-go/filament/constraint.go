@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"go.laravel.com/date"
+	"go.laravel.com/numeric"
 )
 
 // Constraint offers a set of operators for one readable attribute.
@@ -20,7 +21,12 @@ type Constraint struct {
 	nullable        func(context.Context) (bool, error)
 	hasTime         func(context.Context) (bool, error)
 	timezone        func(context.Context) (string, error)
+	isInteger       func(context.Context) (bool, error)
 	operators       []*Operator
+	// number lets the constraint target a related value or aggregate, which
+	// only a request-local copy holds in related.
+	number  bool
+	related *relatedValue
 }
 
 // NewConstraint starts a constraint with no operators.
@@ -29,7 +35,7 @@ func NewConstraint(name string) *Constraint {
 		panic("filament: a constraint needs a name")
 	}
 
-	return (&Constraint{name: name}).Attribute(name).Label(defaultLabel(name)).Nullable(false).Time(false).Timezone("UTC")
+	return (&Constraint{name: name}).Attribute(name).Label(defaultLabel(name)).Nullable(false).Time(false).Timezone("UTC").Integer(false)
 }
 
 // NewTextConstraint offers contains, starts with, ends with and equals.
@@ -53,6 +59,16 @@ func NewBooleanConstraint(name string) *Constraint {
 	constraint := NewConstraint(name).Icon("query-builder::constraints.boolean")
 
 	return constraint.Operators(NewIsTrueOperator(),
+		NewIsFilledOperator().CastToString(true).Visible(func(ctx context.Context) (bool, error) { return constraint.nullable(ctx) }))
+}
+
+// NewNumberConstraint offers is minimum, is maximum, is between and equals. It
+// may also target a related value or aggregate column the table reads.
+func NewNumberConstraint(name string) *Constraint {
+	constraint := NewConstraint(name).Icon("query-builder::constraints.number")
+	constraint.number = true
+
+	return constraint.Operators(NewIsMinOperator(), NewIsMaxOperator(), NewIsBetweenOperator(), NewNumberEqualsOperator(),
 		NewIsFilledOperator().CastToString(true).Visible(func(ctx context.Context) (bool, error) { return constraint.nullable(ctx) }))
 }
 
@@ -128,6 +144,13 @@ func (c *Constraint) Timezone[V string | func(context.Context) (string, error)](
 	return c
 }
 
+// Integer makes the number operators accept only whole numbers. Other
+// operators ignore it.
+func (c *Constraint) Integer[V bool | func(context.Context) (bool, error)](condition V) *Constraint {
+	c.isInteger = resourceSetting[bool](condition)
+	return c
+}
+
 // Operators replaces all the operators, including any nullable comparisons.
 func (c *Constraint) Operators(operators ...*Operator) *Constraint {
 	c.operators = nil
@@ -165,29 +188,44 @@ func (c *Constraint) fromAttribute(attributeCase HasAttribute, attribute *Attrib
 	}
 }
 
+// canAggregate reports whether rules can aggregate several related values,
+// instead of matching any of them.
+func (c *Constraint) canAggregate() bool {
+	return c.related != nil && c.related.operation == "" && c.related.field.related.many
+}
+
 // inferredConstraint offers text comparisons for strings without options,
-// date comparisons for calendar dates and times, and true and false
-// comparisons for bools.
+// number comparisons for integers, floats and decimals, date comparisons for
+// calendar dates and times, and true and false comparisons for bools.
 func (f resourceField) inferredConstraint() *Constraint {
 	column := f.columnType
 	for column != nil && column.Kind() == reflect.Pointer {
 		column = column.Elem()
 	}
-	if column == nil || f.related != nil || f.attribute.options != nil {
+	if column == nil || f.key || f.related != nil || f.attribute.options != nil || column.Implements(reflect.TypeFor[interface{ Options() []SelectOption }]()) {
 		return nil
 	}
 	var constraint *Constraint
-	switch {
-	case column == reflect.TypeFor[date.Date]():
-		constraint = NewDateConstraint(f.attribute.name)
-	case column == reflect.TypeFor[time.Time]():
-		constraint = NewDateConstraint(f.attribute.name).Time(true)
-	case column.Kind() == reflect.String && !column.Implements(reflect.TypeFor[interface{ Options() []SelectOption }]()):
+	switch column.Kind() {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64, reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		constraint = NewNumberConstraint(f.attribute.name).Integer(true)
+	case reflect.Float32, reflect.Float64:
+		constraint = NewNumberConstraint(f.attribute.name)
+	case reflect.String:
 		constraint = NewTextConstraint(f.attribute.name)
-	case column.Kind() == reflect.Bool:
+	case reflect.Bool:
 		constraint = NewBooleanConstraint(f.attribute.name)
 	default:
-		return nil
+		switch column {
+		case reflect.TypeFor[numeric.Decimal]():
+			constraint = NewNumberConstraint(f.attribute.name)
+		case reflect.TypeFor[date.Date]():
+			constraint = NewDateConstraint(f.attribute.name)
+		case reflect.TypeFor[time.Time]():
+			constraint = NewDateConstraint(f.attribute.name).Time(true)
+		default:
+			return nil
+		}
 	}
 	constraint.Nullable(true)
 	if attributeCase := f.attribute.attributeCase; attributeCase != nil {
@@ -196,6 +234,23 @@ func (f resourceField) inferredConstraint() *Constraint {
 			return nil
 		}
 		constraint.fromAttribute(attributeCase, attribute)
+	}
+
+	return constraint
+}
+
+// inferredConstraint offers number comparisons for a count or other
+// aggregate, which is always a number. A related value's type belongs to
+// another model.
+func (v *relatedValue) inferredConstraint() *Constraint {
+	switch v.operation {
+	case "count", "sum", "avg", "min", "max":
+	default:
+		return nil
+	}
+	constraint := NewNumberConstraint(v.name).Integer(v.operation == "count")
+	if attributeCase := v.field.attribute.attributeCase; attributeCase != nil {
+		constraint.fromAttribute(attributeCase, attributeCase.Attribute())
 	}
 
 	return constraint

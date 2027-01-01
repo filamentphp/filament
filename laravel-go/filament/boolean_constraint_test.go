@@ -141,7 +141,9 @@ func TestBooleanConstraintsAreInferredAsNullableOnlyForBoolsTheCallerCanView(t *
 	).Filters([]filament.ListFilter{filters.NewQueryBuilder()}))
 	const constraints = "page.schema.0.props.filters.0.props.constraints"
 	staff := client.ActingAs(&accessCaller{ID: 1, Role: "staff"})
-	response := staff.WithHeader("X-Inertia", "true").Get(editPage).AssertOK().AssertPropCount(constraints, 2)
+	// The integer stock column gets a number constraint after the bools.
+	response := staff.WithHeader("X-Inertia", "true").Get(editPage).AssertOK().AssertPropCount(constraints, 3).
+		AssertProp(constraints+".2.name", "stock").AssertProp(constraints+".2.icon", "query-builder::constraints.number")
 	for index, want := range [][2]string{{"is_archived", "Is archived"}, {"is_internal", "Internal"}} {
 		prefix := fmt.Sprintf("%s.%d.", constraints, index)
 		response.AssertProp(prefix+"name", want[0]).AssertProp(prefix+"label", want[1]).
@@ -157,7 +159,7 @@ func TestBooleanConstraintsAreInferredAsNullableOnlyForBoolsTheCallerCanView(t *
 
 	guest := client.ActingAs(&accessCaller{ID: 2, Role: "guest"})
 	guest.WithHeader("X-Inertia", "true").Get(editPage).AssertOK().
-		AssertPropCount(constraints, 1).AssertProp(constraints+".0.name", "is_archived")
+		AssertPropCount(constraints, 2).AssertProp(constraints+".0.name", "is_archived").AssertProp(constraints+".1.name", "stock")
 	if status, _ := matching(guest, map[string]any{"constraint": "is_internal", "operator": "isTrue"}); status != 422 {
 		t.Errorf("guest is_internal isTrue: got %d, want 422", status)
 	}

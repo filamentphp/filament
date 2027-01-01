@@ -25,7 +25,7 @@ use filament::navigation::NavigationItem;
 use filament::pages::SubNavigationPosition;
 use filament::pages::tenancy::{EditTenantProfile, RegisterTenant};
 use filament::persistence::{ModelPersistence, Operation};
-use filament::query_builder::{Operator, TextConstraint};
+use filament::query_builder::{NumberConstraint, Operator, TextConstraint};
 use filament::realtime;
 use filament::resources::filters::{Filter, QueryBuilder, SelectFilter};
 use filament::resources::pages::{
@@ -4954,6 +4954,65 @@ async fn related_lists_counts_and_searches_use_the_verified_sponsor() -> laravel
             .search_table("11")
             .await
             .assert_count_table_records(u64::from(visible));
+    }
+    Ok(())
+}
+
+#[laravel::test]
+async fn number_rules_on_related_records_never_match_projects_outside_the_verified_sponsor()
+-> laravel::Result<()> {
+    let register = |panel: Panel<User, Organization>| {
+        let organizations = Resource::<_, User>::new(Organization::query)
+            .scope_to_tenant(false)
+            .relationships([Organization::projects])
+            .queryable_relationships([Organization::projects])
+            .table(|table| {
+                table
+                    .columns([TextColumn::new("projects.id")])
+                    .filters([
+                        QueryBuilder::new().constraints([NumberConstraint::new("project")
+                            .attribute("projects.id")
+                            .integer(true)]),
+                    ])
+            });
+        let projects = Page::new("projects").content([organizations.get_table()]);
+        panel.resources([organizations]).pages([projects])
+    };
+    let app = app([
+        register(panel().scope_model_to_tenant_ownership_relationship::<Project>("sponsor")),
+        register(
+            Panel::new("shared")
+                .can_access_panel::<User>(true)
+                .tenant::<Organization>(),
+        ),
+    ]);
+    app.scope(seed_projects).await?;
+    let user = member();
+    let client = acting_as(&app, &user);
+    let assert_count = async |path: &str, operator: &str, settings: Value, count: u64| {
+        let group = json!({"boolean": "and", "rules": [
+            {"constraint": "project", "operator": operator, "settings": settings}
+        ]});
+        page(&client, path)
+            .await
+            .filter_table("queryBuilder", group)
+            .await
+            .assert_count_table_records(count);
+    };
+    // North's organization owns project 11, but only South sponsors it.
+    for (path, equals, sums) in [
+        ("/app/north/projects", 0, 1),
+        ("/app/south/projects", 1, 1),
+        ("/shared/1/projects", 1, 2),
+    ] {
+        assert_count(path, "equals", json!({"number": 11}), equals).await;
+        assert_count(
+            path,
+            "isMin",
+            json!({"number": 1, "aggregate": "sum"}),
+            sums,
+        )
+        .await;
     }
     Ok(())
 }

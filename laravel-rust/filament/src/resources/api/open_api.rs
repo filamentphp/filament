@@ -257,7 +257,7 @@ pub(super) async fn read_operation<M: Model + Serialize, A: Send + Sync + 'stati
             let (mut list, mut fields) = query.selection(&layers, Some(&is_json_api_member))?;
             let mode = layers.pagination_mode(access);
             query
-                .authorize_fields(&mut list, &mut fields, context, mode)
+                .authorize_fields(&mut list, &mut fields, context, mode, None)
                 .await?;
             query
                 .resolve_grouping(&layers, &mut list, context, mode)

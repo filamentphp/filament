@@ -70,7 +70,7 @@ macro_rules! aggregates {
             /// Counts related records matching the additional filters.
             #[must_use]
             pub fn counts_where<M: Model, N: Model>(mut self, relation: impl Relation<M, Related=N>, modify: impl Fn(&Context, Builder<N>) -> Builder<N> + Send + Sync + 'static) -> Self {
-                self.cell.set_aggregate(Aggregate::new(relation, None, Expr::count, false, Aggregate::decode::<u64>, modify));
+                self.cell.set_aggregate(Aggregate::new("count", relation, None, Expr::count, false, Aggregate::decode::<u64>, modify));
                 self
             }
 
@@ -83,7 +83,7 @@ macro_rules! aggregates {
             /// Checks for related records matching the additional filters.
             #[must_use]
             pub fn exists_where<M: Model, N: Model>(mut self, relation: impl Relation<M, Related=N>, modify: impl Fn(&Context, Builder<N>) -> Builder<N> + Send + Sync + 'static) -> Self {
-                self.cell.set_aggregate(Aggregate::new(relation, None, |field| field.count().gt(0).into_expr(), false, Aggregate::decode::<bool>, modify));
+                self.cell.set_aggregate(Aggregate::new("exists", relation, None, |field| field.count().gt(0).into_expr(), false, Aggregate::decode::<bool>, modify));
                 self
             }
 
@@ -97,7 +97,7 @@ macro_rules! aggregates {
                 #[doc = concat!("Computes `", stringify!($method), "` over related records matching the additional filters.")]
                 #[must_use]
                 pub fn $filtered<M: Model, N: Model, T: $bound<N>>(mut self, relation: impl Relation<M, Related=N>, column: T, modify: impl Fn(&Context, Builder<N>) -> Builder<N> + Send + Sync + 'static) -> Self {
-                    self.cell.set_aggregate(Aggregate::new(relation, Some(column.into()), Expr::$method, $needs_type, $decode, modify));
+                    self.cell.set_aggregate(Aggregate::new(stringify!($method), relation, Some(column.into()), Expr::$method, $needs_type, $decode, modify));
                     self
                 }
             )+
