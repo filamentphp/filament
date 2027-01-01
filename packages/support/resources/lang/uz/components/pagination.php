@@ -24,8 +24,16 @@ return [
 
     'actions' => [
 
+        'first' => [
+            'label' => 'Birinchi',
+        ],
+
         'go_to_page' => [
             'label' => ":pagechi sahifaga o'tish",
+        ],
+
+        'last' => [
+            'label' => 'Oxirgi',
         ],
 
         'next' => [

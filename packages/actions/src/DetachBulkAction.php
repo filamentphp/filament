@@ -114,11 +114,13 @@ class DetachBulkAction extends BulkAction
                             // Without its key, a pivot row can only be deleted through the relationship,
                             // which keeps the relationship's pivot constraints.
                             $isDetached = ((! $table->allowsDuplicates()) && ($relationship->getPivotClass() === Pivot::class) && (! in_array($pivot->getKeyName(), $relationship->getPivotColumns(), true)))
-                                ? $relationship->detach($record)
-                                : $pivot->delete();
+                                ? $action->withDatabaseSavepoint(static fn (): mixed => $relationship->detach($record))
+                                : $action->withDatabaseSavepoint(static fn (): mixed => $pivot->delete());
 
                             $isDetached || $action->reportBulkProcessingFailure();
                         } catch (Throwable $exception) {
+                            throw_if($action->hasLostDatabaseTransaction(), $exception);
+
                             $action->reportBulkProcessingFailure();
 
                             if ($isFirstException) {

@@ -265,6 +265,20 @@ describe('validation', function (): void {
             ->assertHasNoFormErrors(['document']);
     });
 
+    it('only validates the minimum size when `minSize()` does not return `null`', function (): void {
+        $file = UploadedFile::fake()->create('document.pdf', 50);
+
+        livewire(TestComponentWithConditionalMinSizeFileUpload::class, ['hasMinSize' => false])
+            ->fillForm(['document' => $file])
+            ->call('save')
+            ->assertHasNoFormErrors(['document']);
+
+        livewire(TestComponentWithConditionalMinSizeFileUpload::class, ['hasMinSize' => true])
+            ->fillForm(['document' => $file])
+            ->call('save')
+            ->assertHasFormErrors(['document']);
+    });
+
     it('can use `maxSize()` with nested state path and fails validation when file exceeds limit', function (): void {
         livewire(TestComponentWithNestedMaxSizeFileUpload::class)
             ->fillForm([
@@ -1159,6 +1173,26 @@ class TestComponentWithMinSizeFileUpload extends Livewire
             ->components([
                 FileUpload::make('document')
                     ->minSize(100),
+            ])
+            ->statePath('data');
+    }
+
+    public function save(): void
+    {
+        $this->form->getState();
+    }
+}
+
+class TestComponentWithConditionalMinSizeFileUpload extends Livewire
+{
+    public bool $hasMinSize = false;
+
+    public function form(Schema $form): Schema
+    {
+        return $form
+            ->components([
+                FileUpload::make('document')
+                    ->minSize(fn (): ?int => $this->hasMinSize ? 100 : null),
             ])
             ->statePath('data');
     }

@@ -15,7 +15,7 @@ return [
             'fields' => [
 
                 'record_id' => [
-                    'label' => 'Yozib olish',
+                    'label' => 'Yozuv',
                 ],
 
             ],

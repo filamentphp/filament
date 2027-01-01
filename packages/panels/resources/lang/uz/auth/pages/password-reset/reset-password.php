@@ -16,7 +16,7 @@ return [
 
         'password' => [
             'label' => 'Parol',
-            'validation_attribute' => 'password',
+            'validation_attribute' => 'parol',
         ],
 
         'password_confirmation' => [

@@ -1,3 +1,42 @@
+const parseSortableId = (id) => {
+    if (typeof id !== 'string') {
+        return null
+    }
+
+    const separatorIndex = id.indexOf('::')
+
+    if (separatorIndex === -1) {
+        return null
+    }
+
+    return [id.slice(0, separatorIndex), id.slice(separatorIndex + 2)]
+}
+
+const reorderItems = (items, newOrder, matches) => {
+    const reordered = []
+    const reorderedItems = new Set()
+
+    newOrder.forEach((entry) => {
+        if (!entry) {
+            return
+        }
+
+        const [type, name] = entry
+        const item = items.find((candidate) => matches(candidate, type, name))
+
+        if (item && !reorderedItems.has(item)) {
+            reorderedItems.add(item)
+            reordered.push(item)
+        }
+    })
+
+    let reorderedIndex = 0
+
+    return items.map((item) =>
+        reorderedItems.has(item) ? reordered[reorderedIndex++] : item,
+    )
+}
+
 export default function filamentTableColumnManager({ columns, isLive }) {
     return {
         error: undefined,
@@ -164,7 +203,7 @@ export default function filamentTableColumnManager({ columns, isLive }) {
         },
 
         reorderColumns(sortedIds) {
-            const newOrder = sortedIds.map((id) => id.split('::'))
+            const newOrder = sortedIds.map(parseSortableId)
             this.reorderTopLevel(newOrder)
             this.hasReordered = true
 
@@ -183,20 +222,12 @@ export default function filamentTableColumnManager({ columns, isLive }) {
                 return
             }
 
-            const newOrder = sortedIds.map((id) => id.split('::'))
-            const reordered = []
-
-            newOrder.forEach(([type, name]) => {
-                const item = group.columns.find(
-                    (column) => column.name === name,
-                )
-
-                if (item) {
-                    reordered.push(item)
-                }
-            })
-
-            group.columns = reordered
+            const newOrder = sortedIds.map(parseSortableId)
+            group.columns = reorderItems(
+                group.columns,
+                newOrder,
+                (column, _type, name) => column.name === name,
+            )
             this.deferredColumns = [...this.deferredColumns]
             this.hasReordered = true
 
@@ -322,25 +353,18 @@ export default function filamentTableColumnManager({ columns, isLive }) {
         },
 
         reorderTopLevel(newOrder) {
-            const cloned = this.deferredColumns
-            const reordered = []
-
-            newOrder.forEach(([type, name]) => {
-                const item = cloned.find((column) => {
+            this.deferredColumns = reorderItems(
+                this.deferredColumns,
+                newOrder,
+                (column, type, name) => {
                     if (type === 'group') {
                         return column.type === 'group' && column.name === name
                     } else if (type === 'column') {
                         return column.type !== 'group' && column.name === name
                     }
                     return false
-                })
-
-                if (item) {
-                    reordered.push(item)
-                }
-            })
-
-            this.deferredColumns = reordered
+                },
+            )
         },
 
         async applyTableColumnManager() {

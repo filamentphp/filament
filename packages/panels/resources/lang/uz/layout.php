@@ -6,6 +6,10 @@ return [
 
     'direction' => 'ltr',
 
+    'skip_to_content' => [
+        'label' => "Asosiy mazmunga o'tish",
+    ],
+
     'actions' => [
 
         'billing' => [
@@ -18,6 +22,7 @@ return [
 
         'open_database_notifications' => [
             'label' => 'Bildirishnomalarni ochish',
+            'label_with_unread_count' => "{1} Bildirishnomalar, :count ta o'qilmagan bildirishnoma|[2,*] Bildirishnomalar, :count ta o'qilmagan bildirishnoma",
         ],
 
         'open_user_menu' => [
@@ -38,6 +43,8 @@ return [
 
         'theme_switcher' => [
 
+            'label' => 'Mavzu',
+
             'dark' => [
                 'label' => "To'q rejimni ishlatish",
             ],
@@ -50,6 +57,30 @@ return [
                 'label' => 'Tizim rejimidan foydalanish',
             ],
 
+        ],
+
+    ],
+    'navigation' => [
+        'label' => 'Yon panel navigatsiyasi',
+    ],
+
+    'topbar' => [
+        'label' => 'Yuqori panel',
+    ],
+
+    'avatar' => [
+        'alt' => ':name avatari',
+    ],
+
+    'logo' => [
+        'alt' => ':name logotipi',
+    ],
+
+    'tenant_menu' => [
+
+        'search_field' => [
+            'label' => 'Tashkilotlarni qidirish',
+            'placeholder' => 'Qidirish',
         ],
 
     ],

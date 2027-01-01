@@ -79,10 +79,12 @@ class DissociateBulkAction extends BulkAction
 
                         $inverseRelationship->dissociate();
 
-                        if (! $record->save()) {
+                        if (! $action->withDatabaseSavepoint(static fn (): mixed => $record->save())) {
                             $action->reportBulkProcessingFailure();
                         }
                     } catch (Throwable $exception) {
+                        throw_if($action->hasLostDatabaseTransaction(), $exception);
+
                         $action->reportBulkProcessingFailure();
 
                         if ($isFirstException) {

@@ -16,8 +16,13 @@ return [
 
             'label' => 'Guruhlar',
 
+            'group' => [
+                'label' => 'Guruh',
+            ],
+
             'block' => [
                 'label' => 'Ajralish (YOKI)',
+                'picker_group' => 'Mantiq',
                 'or' => 'yoki',
             ],
 
@@ -36,6 +41,8 @@ return [
     ],
 
     'no_rules' => "(Qoidalar yo'q)",
+
+    'max_rules_reached_tooltip' => "Qoidalar soni eng ko'pi bilan :count ta bo'lishi mumkin.",
 
     'item_separators' => [
         'and' => 'VA',
@@ -148,6 +155,50 @@ return [
 
             ],
 
+            'unit_labels' => [
+                'second' => 'Soniya',
+                'minute' => 'Daqiqa',
+                'hour' => 'Soat',
+                'day' => 'Kun',
+                'week' => 'Hafta',
+                'month' => 'Oy',
+                'quarter' => 'Chorak',
+                'year' => 'Yil',
+            ],
+
+            'presets' => [
+                'past_decade' => "So'nggi o'n yil",
+                'past_5_years' => "So'nggi 5 yil",
+                'past_2_years' => "So'nggi 2 yil",
+                'past_year' => "So'nggi bir yil",
+                'past_6_months' => "So'nggi 6 oy",
+                'past_quarter' => "So'nggi chorak",
+                'past_month' => "So'nggi bir oy",
+                'past_2_weeks' => "So'nggi 2 hafta",
+                'past_week' => "So'nggi bir hafta",
+                'past_hour' => "So'nggi bir soat",
+                'past_minute' => "So'nggi bir daqiqa",
+                'this_decade' => "Shu o'n yillik",
+                'this_year' => 'Shu yil',
+                'this_quarter' => 'Shu chorak',
+                'this_month' => 'Shu oy',
+                'today' => 'Bugun',
+                'this_hour' => 'Shu soat',
+                'this_minute' => 'Shu daqiqa',
+                'next_minute' => 'Keyingi daqiqa',
+                'next_hour' => 'Keyingi soat',
+                'next_week' => 'Keyingi hafta',
+                'next_2_weeks' => 'Keyingi 2 hafta',
+                'next_month' => 'Keyingi oy',
+                'next_quarter' => 'Keyingi chorak',
+                'next_6_months' => 'Keyingi 6 oy',
+                'next_year' => 'Keyingi yil',
+                'next_2_years' => 'Keyingi 2 yil',
+                'next_5_years' => 'Keyingi 5 yil',
+                'next_decade' => "Keyingi o'n yil",
+                'custom' => 'Boshqa',
+            ],
+
             'form' => [
 
                 'date' => [
@@ -160,6 +211,40 @@ return [
 
                 'year' => [
                     'label' => 'Yil',
+                ],
+
+                'mode' => [
+
+                    'label' => 'Sana turi',
+
+                    'options' => [
+                        'absolute' => 'Aniq sana',
+                        'relative' => 'Nisbiy davr',
+                    ],
+
+                ],
+
+                'preset' => [
+                    'label' => "Vaqt oralig'i",
+                ],
+
+                'relative_value' => [
+                    'label' => 'Nechta',
+                ],
+
+                'relative_unit' => [
+                    'label' => 'Vaqt birligi',
+                ],
+
+                'tense' => [
+
+                    'label' => 'Zamon',
+
+                    'options' => [
+                        'past' => "O'tgan",
+                        'future' => 'Kelasi',
+                    ],
+
                 ],
 
             ],
@@ -176,7 +261,7 @@ return [
                 ],
 
                 'summary' => [
-                    'direct' => ':attribute teng :number ga ',
+                    'direct' => ':attribute teng :number ga',
                     'inverse' => ':attribute teng emas :number ga',
                 ],
 

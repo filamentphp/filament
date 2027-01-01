@@ -20,7 +20,7 @@ return [
 
                     'apply' => [
 
-                        'label' => 'Murojaat qilish',
+                        'label' => "Qo'llash",
 
                     ],
 

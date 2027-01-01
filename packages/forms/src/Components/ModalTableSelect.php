@@ -641,7 +641,12 @@ class ModalTableSelect extends Field implements Contracts\HasNestedRecursiveVali
         $state = $this->getState();
 
         if (($relationship instanceof HasOne) || ($relationship instanceof HasMany)) {
-            $query = $relationship->getQuery();
+            $relatedKeys = empty($state) ? [] : Arr::wrap($state);
+            $qualifiedRelatedKeyName = $relationship->getRelated()->getQualifiedKeyName();
+
+            // Only records that were deselected or newly selected are updated. The foreign key
+            // of the others may not be nullable, and their timestamps should not change.
+            $query = $relationship->getQuery()->whereNotIn($qualifiedRelatedKeyName, $relatedKeys);
 
             $this->modifyRelationshipQuery($query);
 
@@ -649,15 +654,20 @@ class ModalTableSelect extends Field implements Contracts\HasNestedRecursiveVali
                 $relationship->getForeignKeyName() => null,
             ]);
 
-            if (! empty($state)) {
+            if ($relatedKeys) {
                 $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints(fn () => $this->getRelationship());
+                $foreignKeyValue = $record->getAttribute($relationship->getLocalKeyName());
 
-                $query = $relationship->getQuery()->whereIn($relationship->getRelated()->getQualifiedKeyName(), Arr::wrap($state));
+                $query = $relationship->getQuery()
+                    ->whereIn($qualifiedRelatedKeyName, $relatedKeys)
+                    ->where(static fn (Builder $query) => $query
+                        ->whereNull($relationship->getQualifiedForeignKeyName())
+                        ->orWhere($relationship->getQualifiedForeignKeyName(), '!=', $foreignKeyValue));
 
                 $this->modifyRelationshipQuery($query);
 
                 $query->update([
-                    $relationship->getForeignKeyName() => $record->getAttribute($relationship->getLocalKeyName()),
+                    $relationship->getForeignKeyName() => $foreignKeyValue,
                 ]);
             }
 

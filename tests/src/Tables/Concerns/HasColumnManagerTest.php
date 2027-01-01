@@ -230,6 +230,27 @@ describe('column manager reordering', function (): void {
             ->assertNoSmoke();
     });
 
+    it('keeps a column that is hidden while reordering in its position when it becomes visible', function (): void {
+        Artisan::call('filament:assets');
+        $this->actingAs(User::factory()->create());
+        Post::factory()->create();
+
+        $trigger = '#reorderable-columns button[aria-label="Column manager"]';
+        $groupOrder = "Array.from(document.querySelectorAll('#reorderable-columns .fi-ta-col-manager-group-items [data-testid$=\"-move-up\"]')).map(control => 'column::' + control.dataset.testid.slice('column-manager-'.length, -'-move-up'.length))";
+
+        $page = visit('/column-manager-reordering-browser-test');
+        $page->click($trigger)
+            ->assertVisible('[data-testid="column-manager-is_published-move-up"]')
+            ->keys('[data-testid="column-manager-is_published-move-up"]', 'Enter')
+            ->assertScript($groupOrder, ['column::is_published', 'column::rating'])
+            ->click('#reorderable-columns button:has-text("Apply columns")')
+            ->assertAttribute($trigger, 'aria-expanded', 'false')
+            ->navigate('/column-manager-reordering-browser-test?isInternalHidden=0')
+            ->click($trigger)
+            ->assertScript($groupOrder, ['column::is_published', 'column::internal', 'column::rating'])
+            ->assertNoSmoke();
+    });
+
     it('keeps move controls available without adding them or drag handles to the Tab order', function (): void {
         Artisan::call('filament:assets');
         $this->actingAs(User::factory()->create());

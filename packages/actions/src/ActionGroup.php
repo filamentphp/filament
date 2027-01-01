@@ -319,8 +319,12 @@ class ActionGroup extends ViewComponent implements Arrayable, HasEmbeddedView
         $actions = $this->getActions();
         $visibleActions = array_filter($actions, fn (Action | ActionGroup $action): bool => $action->isVisible());
 
+        $badge = $this->getBadge();
+
         return [
             'actions' => collect(array_is_list($actions) ? array_values($visibleActions) : $visibleActions)->toArray(),
+            'badge' => $badge,
+            'badgeColor' => filled($badge) ? $this->getBadgeColor($badge) : null,
             'color' => $this->getColor(),
             'dropdownMaxHeight' => $this->getDropdownMaxHeight(),
             'dropdownOffset' => $this->getDropdownOffset(),
@@ -333,8 +337,10 @@ class ActionGroup extends ViewComponent implements Arrayable, HasEmbeddedView
             'icon' => $icon,
             'iconPosition' => $this->getIconPosition(),
             'iconSize' => $this->getIconSize(),
+            'isLabelHidden' => $this->isLabelHidden(),
             'isOutlined' => $this->isOutlined(),
             'label' => $this->getLabel(),
+            'labeledFromBreakpoint' => $this->getLabeledFromBreakpoint(),
             'size' => $this->getSize(),
             'tooltip' => $this->getTooltip(),
             'triggerView' => $this->getTriggerView(),
@@ -373,6 +379,8 @@ class ActionGroup extends ViewComponent implements Arrayable, HasEmbeddedView
             $static->size($size);
         }
 
+        $static->badge($data['badge'] ?? null);
+        $static->badgeColor($data['badgeColor'] ?? null);
         $static->color($data['color'] ?? null);
         $static->dropdown($data['hasDropdown'] ?? true);
         $static->dropdownFlip($data['hasDropdownFlip'] ?? false);
@@ -382,10 +390,12 @@ class ActionGroup extends ViewComponent implements Arrayable, HasEmbeddedView
         $static->dropdownPlacement($data['dropdownPlacement'] ?? null);
         $static->dropdownWidth($data['dropdownWidth'] ?? null);
         $static->extraAttributes($data['extraAttributes'] ?? []);
+        $static->hiddenLabel($data['isLabelHidden'] ?? false);
         $static->icon($data['icon'] ?? null);
         $static->iconPosition($data['iconPosition'] ?? null);
         $static->iconSize($data['iconSize'] ?? null);
         $static->label($data['label'] ?? null);
+        $static->labeledFrom($data['labeledFromBreakpoint'] ?? null);
         $static->outlined($data['isOutlined'] ?? false);
         $static->tooltip($data['tooltip'] ?? null);
 

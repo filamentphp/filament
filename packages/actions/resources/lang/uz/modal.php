@@ -9,7 +9,7 @@ return [
     'actions' => [
 
         'cancel' => [
-            'label' => 'Qaytarish',
+            'label' => 'Bekor qilish',
         ],
 
         'confirm' => [

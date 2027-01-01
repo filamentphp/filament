@@ -34,6 +34,10 @@ return [
 
     'notifications' => [
 
+        'sent' => [
+            'body' => "Agar hisobingiz mavjud bo'lmasa, sizga xat kelmaydi.",
+        ],
+
         'throttled' => [
             'title' => "Urinishlar soni juda ko'p",
             'body' => "Iltimos, :seconds soniyadan keyin qayta urinib ko'ring.",

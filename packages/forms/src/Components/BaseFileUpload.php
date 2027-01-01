@@ -519,10 +519,10 @@ class BaseFileUpload extends Field implements Contracts\HasNestedRecursiveValida
     {
         $this->minSize = $size;
 
-        $this->rule(static function (BaseFileUpload $component): string {
+        $this->rule(static function (BaseFileUpload $component): string | array {
             $size = $component->getMinSize();
 
-            return "min:{$size}";
+            return $size === null ? [] : "min:{$size}";
         });
 
         return $this;

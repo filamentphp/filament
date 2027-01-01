@@ -25,7 +25,7 @@ return [
         'notifications' => [
 
             'detached' => [
-                'title' => 'Ajratish',
+                'title' => 'Ajratildi',
             ],
 
         ],
@@ -38,7 +38,7 @@ return [
 
         'modal' => [
 
-            'heading' => ':labelni ajratish ',
+            'heading' => ':labelni ajratish',
 
             'actions' => [
 
@@ -53,7 +53,7 @@ return [
         'notifications' => [
 
             'detached' => [
-                'title' => 'Ajratish',
+                'title' => 'Ajratildi',
             ],
 
         ],

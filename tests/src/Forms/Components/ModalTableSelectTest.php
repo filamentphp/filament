@@ -19,6 +19,7 @@ use Filament\Tests\Fixtures\Livewire\Livewire;
 use Filament\Tests\Fixtures\Models\Company;
 use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\PostWithStringKey;
+use Filament\Tests\Fixtures\Models\Profile;
 use Filament\Tests\Fixtures\Models\Team;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\Fixtures\Models\UserWithEnumTeam;
@@ -1071,6 +1072,51 @@ describe('loading relationships', function (): void {
 describe('saving relationships', function (): void {
     afterEach(function (): void {
         ModalTableSelectWithHasManyRelationshipAndModifyQuery::$onModify = null;
+    });
+
+    it('only updates the selected and deselected records when saving a `HasMany` relationship', function (): void {
+        $user = User::factory()->create();
+        [$keptPost, $deselectedPost] = Post::factory()->count(2)->create(['author_id' => $user->id, 'updated_at' => '2025-01-01 00:00:00']);
+        $otherAuthorPost = Post::factory()->create(['updated_at' => '2025-01-01 00:00:00']);
+
+        Schema::make(Livewire::make())
+            ->model($user)
+            ->statePath('data')
+            ->components([
+                $select = ModalTableSelect::make('posts')
+                    ->relationship('posts', 'title')
+                    ->tableConfiguration(PostsTable::class)
+                    ->multiple(),
+            ])
+            ->fill([]);
+
+        $select->state([(string) $keptPost->id, (string) $otherAuthorPost->id]);
+        $select->saveStateToRelationship();
+
+        expect($keptPost->fresh())
+            ->author_id->toBe($user->id)
+            ->updated_at->toDateString()->toBe('2025-01-01')
+            ->and($deselectedPost->fresh()->author_id)->toBeNull()
+            ->and($otherAuthorPost->fresh())
+            ->author_id->toBe($user->id)
+            ->updated_at->toDateString()->not->toBe('2025-01-01');
+    });
+
+    it('can save an unchanged `HasOne` relationship when its foreign key is required', function (): void {
+        $profile = Profile::factory()->create();
+
+        Schema::make(Livewire::make())
+            ->model($profile->user)
+            ->statePath('data')
+            ->components([
+                $select = ModalTableSelect::make('profile')
+                    ->relationship('profile', 'bio'),
+            ])
+            ->fill([]);
+
+        $select->saveStateToRelationship();
+
+        expect($profile->fresh()->user)->toBeSameModel($profile->user);
     });
 
     it('loads and saves a `HasMany` relationship by the key of the related model', function (bool $isEagerLoaded): void {

@@ -16,6 +16,7 @@ use Filament\Support\Icons\Heroicon;
 use Filament\Support\View\ComponentAttributeBag as FilamentComponentAttributeBag;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Js;
@@ -250,13 +251,23 @@ class IconEntry extends Entry implements HasEmbeddedView
         if (blank($this->isBoolean)) {
             $record = $this->getRecord();
 
-            $this->isBoolean = ($record instanceof Model) && $record->hasCast($this->getName(), ['bool', 'boolean']);
+            $this->isBoolean = ($record instanceof Model) && $this->hasBooleanCast($record);
         }
 
         return (bool) $this->evaluate(
             $this->isBoolean,
             $this->getStateEvaluationParameters($state, $relatedRecord, hasState: func_num_args() > 0),
         );
+    }
+
+    protected function hasBooleanCast(Model $record): bool
+    {
+        $relationship = $this->getStateRelationship($record);
+
+        // The state of a relationship entry, such as `author.is_admin`, is cast by the related model.
+        return ($relationship instanceof Relation)
+            ? $relationship->getRelated()->hasCast($this->getStateRelationshipAttribute(record: $record), ['bool', 'boolean'])
+            : $record->hasCast($this->getName(), ['bool', 'boolean']);
     }
 
     public function toEmbeddedHtml(): string

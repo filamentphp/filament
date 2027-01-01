@@ -123,7 +123,8 @@ it('counts event vetoes and authorization failures separately when dissociating'
         $attemptedRecords[] = $post->getKey();
 
         if ($throwsException && $post->is($vetoedPost)) {
-            throw new RuntimeException('Dissociation prevented');
+            // PostgreSQL aborts the transaction when a query fails.
+            DB::table('posts')->insert(['id' => $post->getKey()]);
         }
 
         return ! $post->is($vetoedPost);

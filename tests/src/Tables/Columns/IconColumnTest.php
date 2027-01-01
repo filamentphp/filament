@@ -7,6 +7,7 @@ use Filament\Actions\Contracts\HasActions;
 use Filament\Schemas\Concerns\InteractsWithSchemas;
 use Filament\Schemas\Contracts\HasSchemas;
 use Filament\Support\Enums\IconSize;
+use Filament\Support\Icons\Heroicon;
 use Filament\Tables;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Table;
@@ -34,6 +35,21 @@ describe('boolean configuration', function (): void {
                 return $column->isBoolean();
             }, $post);
     });
+
+    it('can automatically detect a boolean cast attribute of a relationship', function (bool $isPublished, Heroicon $icon, string $color): void {
+        $user = User::factory()->create();
+        Post::factory()->for($user, 'author')->create(['is_published' => $isPublished]);
+
+        livewire(TestTableWithImplicitBooleanRelationshipIconColumn::class)
+            ->assertTableColumnExists('latestPost.is_published', function (IconColumn $column) use ($color, $icon): bool {
+                return $column->isBoolean()
+                    && ($column->getIcon($column->getState()) === $icon)
+                    && ($column->getColor($column->getState()) === $color);
+            }, $user);
+    })->with([
+        'true' => [true, Heroicon::OutlinedCheckCircle, 'success'],
+        'false' => [false, Heroicon::OutlinedXCircle, 'danger'],
+    ]);
 
     it('can set `boolean()` and get with `isBoolean()`', function (): void {
         expect(IconColumn::make('active')->boolean()->isBoolean())->toBeTrue();
@@ -367,6 +383,25 @@ class TestTableWithImplicitBooleanIconColumn extends Component implements HasAct
     {
         return $table->query(Post::query())->columns([
             IconColumn::make('is_published'),
+        ]);
+    }
+
+    public function render(): View
+    {
+        return view('livewire.table');
+    }
+}
+
+class TestTableWithImplicitBooleanRelationshipIconColumn extends Component implements HasActions, HasSchemas, Tables\Contracts\HasTable
+{
+    use InteractsWithActions;
+    use InteractsWithSchemas;
+    use Tables\Concerns\InteractsWithTable;
+
+    public function table(Table $table): Table
+    {
+        return $table->query(User::query())->columns([
+            IconColumn::make('latestPost.is_published'),
         ]);
     }
 

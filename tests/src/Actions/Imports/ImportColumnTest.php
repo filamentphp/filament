@@ -6,6 +6,7 @@ use Filament\Actions\Imports\Importer;
 use Filament\Actions\Imports\Models\Import;
 use Filament\Tests\Fixtures\Enums\IntegerBackedEnum;
 use Filament\Tests\Fixtures\Enums\StringBackedEnum;
+use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\Team;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\TestCase;
@@ -710,6 +711,27 @@ class ImportColumnTeamKeyCast implements CastsAttributes
     }
 }
 
+class ImportColumnPostRatingImporter extends Importer
+{
+    protected static ?string $model = Post::class;
+
+    /**
+     * @return array<ImportColumn>
+     */
+    public static function getColumns(): array
+    {
+        return [
+            ImportColumn::make('id'),
+            ImportColumn::make('rating')->numeric()->rules(['required', 'numeric']),
+        ];
+    }
+
+    public static function getCompletedNotificationBody(Import $import): string
+    {
+        return 'Import completed';
+    }
+}
+
 class ImportColumnTeamImporter extends Importer
 {
     protected static ?string $model = User::class;
@@ -767,7 +789,6 @@ it('rounds `integer()` values without losing decimal digits', function (string |
     [PHP_INT_MIN . '.4', PHP_INT_MIN],
     [PHP_INT_MAX, PHP_INT_MAX],
     [-1.5, -2],
-    ['N/A', 0],
     ['12.3.4', 12],
 ]);
 
@@ -792,6 +813,30 @@ it('keeps the sign of negative numbers in accounting and locale formats', functi
     ['1,234.50 (-)', 1234.5],
     ['3-pack', 3.0],
 ]);
+
+it('fails the row when a numeric value does not contain a number', function (string $state): void {
+    $column = ImportColumn::make('stock')->label('Stock');
+
+    expect(fn () => $column->numeric()->castState($state))->toThrow(RowImportFailedException::class, __('validation.numeric', ['attribute' => 'stock']))
+        ->and(fn () => $column->integer()->castState($state))->toThrow(RowImportFailedException::class, __('validation.integer', ['attribute' => 'stock']));
+})->with(['N/A', 'unknown', '#N/A', '#REF!', '#DIV/0!', '€', '?', 'N-A', 'not-available', 'out-of-stock', '--', '$ - -', 'N - A', 'TBD - TBD']);
+
+it('keeps importing a dash in a numeric column as zero', function (string $state): void {
+    $column = ImportColumn::make('stock');
+
+    expect($column->numeric()->castState($state))->toEqual(0)
+        ->and($column->integer()->castState($state))->toBe(0);
+})->with(['-', '$ -', '$-', '- kr', 'USD -', 'R$ -', 'kr. -', "\u{00A0}-", "\u{2013}", "\u{2212}"]);
+
+it('does not overwrite an existing number with zero when the cell contains text', function (string $state): void {
+    $post = Post::factory()->create(['rating' => 5]);
+
+    ImportColumnPostRatingImporter::test()
+        ->import(['id' => $post->getKey(), 'rating' => $state])
+        ->assertHasRowFailure();
+
+    expect($post->fresh()->rating)->toBe(5);
+})->with(['N/A', 'not-available']);
 
 it('rejects scientific notation in `integer()` columns', function (string $state): void {
     expect(fn () => ImportColumn::make('number')->integer()->castState($state))->toThrow(RowImportFailedException::class);

@@ -12,6 +12,6 @@ return [
 
     ],
 
-    'welcome' => 'Hush kelibsiz',
+    'welcome' => 'Xush kelibsiz',
 
 ];
