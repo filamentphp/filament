@@ -164,7 +164,7 @@ class EditRecord extends RecordPage
         }
 
         if ($this->getForm()->getComponents() !== []) {
-            throw new LogicException('An edit page can\'t combine `content()` with `form()`.');
+            throw new LogicException("An edit page can't combine `content()` with `form()`.");
         }
 
         return $schema;

@@ -191,7 +191,7 @@ it('shows only group summaries in pages of groups', function (): void {
             ->groups([Group::make('status')->groupQueryUsing(static fn (Builder $query) => $query->groupByRaw('substr(status, 1, ?)', [1]))])
             ->defaultGroup('status')
             ->summarize('amount', Sum::make()))))
-        ->toThrow(LogicException::class, 'A `groupQueryUsing()` summary key can\'t use query bindings.');
+        ->toThrow(LogicException::class, "A `groupQueryUsing()` summary key can't use query bindings.");
 });
 
 it('opens a linked record from a groups-only table', function (): void {

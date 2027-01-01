@@ -161,7 +161,7 @@ it('refuses to read the page table from a component that contains it', function 
     ])])->register();
 
     $this->withoutExceptionHandling()->get('/reports/overview', ['X-Inertia' => 'true']);
-})->throws(LogicException::class, 'The page table can\'t be read by the table or a component that contains it.');
+})->throws(LogicException::class, "The page table can't be read by the table or a component that contains it.");
 
 it('refuses to read the page table from a component without a key', function (): void {
     Panel::make('reports')->resources([$this->orders])->pages([Page::make('overview')->content([

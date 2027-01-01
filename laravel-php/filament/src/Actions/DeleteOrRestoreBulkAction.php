@@ -316,7 +316,7 @@ abstract class DeleteOrRestoreBulkAction extends BulkAction
     {
         return match (true) {
             ! $this->shouldFetchSelectedRecords => Inspection::unknown("`fetchSelectedRecords(false)` writes the selection with one query, without per-record checks or model events: {$this->fetchSelectedRecordsReason}"),
-            $this->hasOwnWrite() => Inspection::unknown('The bulk action runs its own write with `using()`, `before()`, `after()` or `authorizeIndividualRecords()`, without the registered action\'s hooks or approval.'),
+            $this->hasOwnWrite() => Inspection::unknown("The bulk action runs its own write with `using()`, `before()`, `after()` or `authorizeIndividualRecords()`, without the registered action's hooks or approval."),
             default => null,
         };
     }

@@ -414,7 +414,7 @@ it('rejects a live target containing an editable form at registration', function
     ])])->register();
 })->throws(LogicException::class, 'Real-time updates require a keyed, read-only page component.');
 
-it('refreshes each viewer\'s navigation badges after a committed change to a live list', function (): void {
+it("refreshes each viewer's navigation badges after a committed change to a live list", function (): void {
     $access = (object) ['allowed' => true];
     $projects = Resource::make(LiveProject::class)->authorizeResourceUsing(static fn (): bool => $access->allowed);
     Panel::make('admin')->resources([$projects])->realtimeNavigationBadges([$projects->getSlug()])->pages([

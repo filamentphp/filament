@@ -366,7 +366,7 @@ it('neither requires a value nor evaluates pivot data above 100 options, and exp
         ->assertJsonPath('props.page.schema.0.schema.1.props.helperText', $case['arabicHelperText']);
 });
 
-it('explains the link limit like a select when its own options replace the relationship\'s', function (): void {
+it("explains the link limit like a select when its own options replace the relationship's", function (): void {
     DB::table('members')->insert(['id' => 1, 'name' => 'Original']);
     addRoles(100);
     Member::sole()->roles()->attach([1, 2, 3, ...range(6, 105)], ['source' => 'import']);
