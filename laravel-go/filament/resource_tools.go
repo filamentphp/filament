@@ -601,7 +601,7 @@ func (t *resourceTool) underParents(r *web.Request, arguments map[string]any) (*
 	if len(links) == 0 {
 		return r, nil
 	}
-	request := r.Request.Clone(r.Context())
+	request := r.Clone(r.Context())
 	uri := "/" + routePath(t.api.resource)
 	if t.operation == "read" || t.operation == "update" {
 		uri += "/{key}"
