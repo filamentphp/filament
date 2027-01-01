@@ -361,15 +361,15 @@ async fn a_session_continues_editing_its_project_and_orders_owned_tasks(app: App
         .assert_ok()
         .assert_inertia()
         .equals(
-            "page.schema.2.schema.0.props.records.0.cells.0.props.state",
+            "page.schema.3.schema.0.props.records.0.cells.0.props.state",
             "Launch",
         )
         .equals(
-            "page.schema.3.schema.0.props.records.0.cells.1.props.state",
+            "page.schema.4.schema.0.props.records.0.cells.1.props.state",
             "Prepare",
         )
         .equals(
-            "page.schema.3.schema.0.props.records.1.cells.1.props.state",
+            "page.schema.4.schema.0.props.records.1.cells.1.props.state",
             "Approve",
         );
     for session in [
