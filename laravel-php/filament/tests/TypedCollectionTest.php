@@ -154,7 +154,7 @@ it('clones typed collections with new nested keys and without record selectors',
 it('rejects non-object item data during fill', function (mixed $data): void {
     $form = Form::make('form')->schema([TypedCollectionField::make('body')->default([['type' => 'heading', 'data' => $data]])]);
 
-    expect(static fn () => Schema::render([$form], new Context(Request::create('/'))))->toThrow(LogicException::class, 'must be an object');
+    expect(static fn (): array => Schema::render([$form], new Context(Request::create('/'))))->toThrow(LogicException::class, 'must be an object');
 })->with([null, 'text', [['list']]]);
 
 it('rejects malformed typed collections before calling a method', function (): void {

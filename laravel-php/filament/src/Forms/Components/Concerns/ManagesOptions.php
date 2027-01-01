@@ -14,6 +14,7 @@ use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Slot;
 use Filament\Subject\SubjectScope;
+use Illuminate\Auth\Access\Response;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -341,7 +342,7 @@ trait ManagesOptions
     private function optionPersistence(Model $record): ModelPersistence
     {
         return ModelPersistence::make()->withModel($record::class)
-            ->authorizeUsing(static fn () => $record->exists ? ModelAuthorization::inspect('update', $record, null) : ModelAuthorization::inspect('create', $record::class, null));
+            ->authorizeUsing(static fn (): Response => $record->exists ? ModelAuthorization::inspect('update', $record, null) : ModelAuthorization::inspect('create', $record::class, null));
     }
 
     private function saveRelationshipOption(Context $context, ?string $value = null): string | int

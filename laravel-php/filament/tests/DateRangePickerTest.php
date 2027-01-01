@@ -80,7 +80,7 @@ it('checks fixed presets at registration without evaluating callbacks', function
     Panel::make('admin')->pages([Page::make('events')->content([
         Form::make('form')->schema([
             DateRangePicker::make('period')->presets([
-                'Dynamic' => static fn () => throw new RuntimeException('Too early'),
+                'Dynamic' => static fn (): never => throw new RuntimeException('Too early'),
                 'Sale' => ['2026-04-10', '2026-04-01'],
             ]),
         ]),

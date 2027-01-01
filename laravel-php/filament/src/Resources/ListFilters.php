@@ -54,7 +54,7 @@ class ListFilters
                 $form = $filter->getForm();
                 $rendered = $form->render($this->tableContext->forSurface(), 'filters.' . $name);
                 $this->schemas[$name] = $rendered['schema'];
-                $defaults = array_filter((array) $rendered['props']['state'], static fn ($value) => filled($value) && $value !== false);
+                $defaults = array_filter((array) $rendered['props']['state'], static fn ($value): bool => filled($value) && $value !== false);
 
                 if ($this->usesDefault($name) && $defaults !== []) {
                     $this->input[$name] = $defaults;

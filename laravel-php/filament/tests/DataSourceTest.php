@@ -114,7 +114,7 @@ function registerFixture(): void
             'assignable' => RecordList::make()->modifyQueryUsing(static fn (Builder $query) => $query->where('active', true)->where('status', 'open')),
             'closed' => RecordList::make()->modifyQueryUsing(static fn (Builder $query) => $query->where('status', 'closed')),
         ])
-        ->dataSource(static fn (DataSource $source) => $source
+        ->dataSource(static fn (DataSource $source): DataSource => $source
             ->lists(['active', 'assignable', 'simple', 'cursor'])
             ->only(['name', 'status', 'budget', 'organization.name']));
 
@@ -138,7 +138,7 @@ function registerFixture(): void
                     ->sort('budget', query: static fn (Builder $query) => $query->orderBy('budget'))
                     ->paginated([2, 5]))
                 ->lists(['statuses' => RecordList::make()->only(['status'])])
-                ->dataSource(static fn (DataSource $source) => $source->lists(['statuses'])->only(['name', 'status', 'budget', 'organization.name'])),
+                ->dataSource(static fn (DataSource $source): DataSource => $source->lists(['statuses'])->only(['name', 'status', 'budget', 'organization.name'])),
             Resource::make(Project::class)->slug('catalog'),
         ])
         ->register();
@@ -325,7 +325,7 @@ it('keeps `getAttributes()` restrictions when a panel supplies an enum', functio
     };
     $projects->attributes(ProjectAttribute::class)
         ->relationships(['organization'])
-        ->dataSource(static fn (DataSource $source) => $source->only(['name', 'organization.name']));
+        ->dataSource(static fn (DataSource $source): DataSource => $source->only(['name', 'organization.name']));
     Panel::make('admin')->resources([$projects])->register();
     $this->actingAs(new GenericUser(['id' => 1]));
 
@@ -335,7 +335,7 @@ it('keeps `getAttributes()` restrictions when a panel supplies an enum', functio
 it('requires a relationship the resource allows before a source can name its values', function (): void {
     Panel::make('admin')
         ->pages([])
-        ->resources([Resource::make(Project::class)->dataSource(static fn (DataSource $source) => $source->only(['organization.name']))])
+        ->resources([Resource::make(Project::class)->dataSource(static fn (DataSource $source): DataSource => $source->only(['organization.name']))])
         ->register();
     $this->actingAs(new GenericUser(['id' => 1]));
     $this->withoutExceptionHandling();
@@ -430,7 +430,7 @@ it('passes only authorized list grouping to `records()` and keeps group keys out
 it('cannot widen the search attributes of a standalone source through `defaultList()`', function (): void {
     DataSource::make('places')->attributes(CountryAttribute::class)
         ->list(RecordList::make()->only(['name'])->searchable(['region'])->individuallySearchable(['region']))
-        ->defaultList(static fn (RecordList $list) => $list->only(['name', 'region']))
+        ->defaultList(static fn (RecordList $list): RecordList => $list->only(['name', 'region']))
         ->records(static fn (): never => throw new LogicException('Denied read'))->register();
     $this->actingAs(new GenericUser(['id' => 1]));
 

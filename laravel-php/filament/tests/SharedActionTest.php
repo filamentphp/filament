@@ -207,7 +207,7 @@ it('runs the same project action over HTTP and rejects stale modal submissions',
         ->actions([
             (clone $rename)->key('private')->api()->api(false),
             (clone $rename)->key('optional')->api(),
-            $rename->requiresReadIdentifier()->api(static fn (ActionApi $api) => $api
+            $rename->requiresReadIdentifier()->api(static fn (ActionApi $api): ActionApi => $api
                 ->input(['display_name' => 'name'])
                 ->resultUsing(static fn (Project $result): array => ['name' => $result->name])
                 ->resultSchema(JsonSchema::object(['name' => JsonSchema::string()->required()]))),
@@ -324,7 +324,7 @@ it('checks an HTTP receipt against current access without repeating a stale writ
                     return $user->editor;
                 })
                 ->resultDataUsing(static fn (Project $result): array => ['name' => $result->name, 'id' => $result->getKey()])
-                ->api(static fn (ActionApi $api) => $api->input(['display_name' => 'name'])),
+                ->api(static fn (ActionApi $api): ActionApi => $api->input(['display_name' => 'name'])),
         ]);
     Panel::make('studio')->resources([$this->projects])->register();
     $url = '/api/studio/projects/42';
@@ -406,7 +406,7 @@ it('keeps HTTP input and outcomes independent of UI hooks and never repeats an u
     $fail = static fn (): never => throw new LogicException('Unexpected UI hook.');
     $action = Action::make('rename')->action(RenameProject::class)->before($fail)->after($fail)
         ->successRedirectUrl('/private')
-        ->api(static fn (ActionApi $api) => $api
+        ->api(static fn (ActionApi $api): ActionApi => $api
             ->inputUsing(static function (array $data, Project $project): array {
                 expect($project->getKey())->toBe(42);
                 abort_if($data['title'] === 'Denied', 403);
@@ -450,7 +450,7 @@ it('reports a confirmed failure without exposing the native result', function ()
     $this->actingAs($this->editor);
     $this->projects->api()->actions([
         Action::make('archive')->action(ArchiveProject::class)
-            ->api(static fn (ActionApi $api) => $api->resultUsing(static function (bool $result, Action $action): void {
+            ->api(static fn (ActionApi $api): ActionApi => $api->resultUsing(static function (bool $result, Action $action): void {
                 if (! $result) {
                     $action->failure('The original project cannot be archived.');
                 }
@@ -520,7 +520,7 @@ it('resolves `getActions()` on resource classes and keeps the registration acros
 it('rejects duplicate names across class and instance action definitions', function (): void {
     $projects = ProjectResource::make()->actions([Action::make('rename')]);
 
-    expect(fn () => $projects->getAction('rename'))->toThrow(LogicException::class, 'duplicate action name');
+    expect(fn (): Action => $projects->getAction('rename'))->toThrow(LogicException::class, 'duplicate action name');
 });
 
 it('does not expose a handler that only receives the `CurrentUser` as a record action', function (): void {
@@ -734,9 +734,9 @@ it('keeps panel registration independent of resource actions and page methods', 
         ->and(fn () => $registered->run(42))->toThrow(LogicException::class)
         ->and(fn () => $this->projects->getAction('rename')->run())->toThrow(LogicException::class)
         ->and(fn () => $registered->action(static fn () => true)->run())->toThrow(LogicException::class)
-        ->and(fn () => $panel->actions([$sync, $sync]))->toThrow(LogicException::class)
+        ->and(fn (): Panel => $panel->actions([$sync, $sync]))->toThrow(LogicException::class)
         ->and($panel->getAction('sync')->run())->toBe(7)
-        ->and(fn () => $panel->actions([])->getAction('sync'))->toThrow(LogicException::class);
+        ->and(fn (): Action => $panel->actions([])->getAction('sync'))->toThrow(LogicException::class);
 });
 
 it('describes the fixed settings of each kind of field and checks the description against real requests', function (): void {
@@ -770,7 +770,7 @@ it('describes the fixed settings of each kind of field and checks the descriptio
                 TextInput::make('budget')->numeric()->maxValue(static fn (Project $record): int => $record->getKey()),
                 Select::make('layout')->options(['grid' => 'Grid', 'list' => 'List'])->multiple(static fn (): bool => false),
             ])
-            ->api(static fn (ActionApi $api) => $api->resultUsing(static fn (array $result): array => $result))
+            ->api(static fn (ActionApi $api): ActionApi => $api->resultUsing(static fn (array $result): array => $result))
             ->action(EchoInput::class),
     ]);
     Panel::make('studio')->resources([$this->projects])->openApi()->register();
@@ -805,7 +805,7 @@ it('describes independent API input and results that differ from the form', func
     $this->actingAs($this->editor);
     $refund = Action::make('refund')
         ->schema([TextInput::make('amount')->required()->prefix('$'), Repeater::make('items')->schema([TextInput::make('sku')])])
-        ->api(static fn (ActionApi $api) => $api
+        ->api(static fn (ActionApi $api): ActionApi => $api
             ->inputUsing(static fn (array $data): array => ['amount' => number_format(validator($data, [
                 'amount_cents' => ['required', 'integer', 'min:1'],
                 'items' => ['array'],
@@ -828,12 +828,12 @@ it('describes independent API input and results that differ from the form', func
         ->actions([
             $refund,
             Action::make('notify')->schema(static fn (): array => [TextInput::make('message')])
-                ->api(static fn (ActionApi $api) => $api->inputUsing(static fn (array $data): array => $data))
+                ->api(static fn (ActionApi $api): ActionApi => $api->inputUsing(static fn (array $data): array => $data))
                 ->action(EchoInput::class),
             Action::make('touch')->api()->action(EchoInput::class),
             Action::make('sync')
                 ->authorizeResultUsing(static fn (): bool => true)
-                ->api(static fn (ActionApi $api) => $api
+                ->api(static fn (ActionApi $api): ActionApi => $api
                     ->resultUsing(static fn (): array => ['queued' => true])
                     ->resultSchema(JsonSchema::object(['queued' => JsonSchema::boolean()])))
                 ->action(AcceptWork::class),
@@ -908,9 +908,9 @@ it('describes independent API input and results that differ from the form', func
         ->and($validator->validate($this->get('/api/studio/projects/actions/sync/results/' . $accepted->json('meta.requestId'))->assertOk()->assertJsonPath('meta.outcome', 'accepted')->getData(), $syncResults->responses->{'200'}->content->{JsonApi::MEDIA_TYPE}->schema)->isValid())->toBeTrue();
 
     foreach ([
-        Action::make('report')->api(static fn (ActionApi $api) => $api->resultSchema(JsonSchema::object())),
+        Action::make('report')->api(static fn (ActionApi $api): ActionApi => $api->resultSchema(JsonSchema::object())),
         Action::make('report')->retryable()->authorizeResultUsing(static fn (): bool => true)
-            ->api(static fn (ActionApi $api) => $api->resultUsing(static fn (): array => [])->resultSchema(JsonSchema::object())),
+            ->api(static fn (ActionApi $api): ActionApi => $api->resultUsing(static fn (): array => [])->resultSchema(JsonSchema::object())),
     ] as $index => $report) {
         expect(static fn () => Panel::make("reports{$index}")->resources([Resource::make(Project::class)->slug('reports')->api()->actions([$report->action(EchoInput::class)])])->register())
             ->toThrow(LogicException::class, '`resultSchema()`');

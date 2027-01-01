@@ -14,6 +14,7 @@ use Filament\Page;
 use Filament\Panel;
 use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Components\Section;
+use Filament\Testing\TestPage;
 use Illuminate\Auth\GenericUser;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -65,8 +66,8 @@ it('tests a dialog through the page as the current user, including validation an
         ->assertActionVisible('archive')->mountAction($archive)->assertActionMounted($archive)
         ->assertSchemaStateSet(['reason' => 'header'])->fillForm(['reason' => ''])->callMountedAction()
         ->assertHasActionErrors(['reason' => 'The reason field is required.'])->assertHasFormErrors(['reason'])->assertNotNotified();
-    expect(fn () => $page->assertActionHalted('archive'))->toThrow(AssertionFailedError::class);
-    expect(fn () => $page->assertActionOutcome('success'))->toThrow(AssertionFailedError::class);
+    expect(fn (): TestPage => $page->assertActionHalted('archive'))->toThrow(AssertionFailedError::class);
+    expect(fn (): TestPage => $page->assertActionOutcome('success'))->toThrow(AssertionFailedError::class);
     $page->fillForm(['reason' => $case['reason']])->callMountedAction()->assertHasNoActionErrors()->assertActionOutcome($case['outcome']);
 
     if (isset($case['notification'])) {
@@ -84,7 +85,7 @@ it('tests a dialog through the page as the current user, including validation an
     }
 
     if (in_array($case['outcome'], ['partialSuccess', 'unknown'], true)) {
-        expect(fn () => $page->callMountedAction())->toThrow(AssertionFailedError::class, 'Reload the page');
+        expect(fn (): TestPage => $page->callMountedAction())->toThrow(AssertionFailedError::class, 'Reload the page');
     }
 
     $pending = page($this, '/admin/projects')->mountAction($archive)->fillForm(['reason' => 'Complete']);
@@ -218,6 +219,6 @@ it('checks repeater errors by position in the form that owns the errors', functi
 
     $page = page($this, '/admin/projects')->removeRepeaterItem('members', 0)->callAction('publish');
     $page->assertHasActionErrors(['members.0.name']);
-    expect(fn () => $page->assertHasNoActionErrors(['members.0.name']))->toThrow(AssertionFailedError::class);
+    expect(fn (): TestPage => $page->assertHasNoActionErrors(['members.0.name']))->toThrow(AssertionFailedError::class);
     $page->callAction('invite')->assertHasActionErrors(['members.0.name' => 'Invalid recipient.']);
 });

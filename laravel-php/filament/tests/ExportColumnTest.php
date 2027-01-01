@@ -42,7 +42,7 @@ it('resolves export labels, visibility and selection without a record', function
     $context = new Context(Request::create('/'));
     $column = ExportColumn::make('customer.billingAddress.city');
 
-    expect(static fn () => ExportColumn::make(' '))->toThrow(InvalidArgumentException::class)
+    expect(static fn (): ExportColumn => ExportColumn::make(' '))->toThrow(InvalidArgumentException::class)
         ->and($column->getLabel($context))->toBe('Billing address')
         ->and($column->isVisible($context))->toBeTrue()
         ->and($column->isEnabledByDefault($context))->toBeTrue();

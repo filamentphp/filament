@@ -579,7 +579,7 @@ it('seeks both ways through matching records without counting or skipping ties',
         ->modifyQueryUsing(static fn (Builder $query) => $query->where('organization_id', 7))
         ->table(Table::make()->columns([TextColumn::make('name')->sortable()])->paginated([2, 5])->paginationMode(PaginationMode::Simple))
         ->lists([
-            'recent' => RecordList::make()->paginationMode(static fn (GenericUser $user) => $user->id === 1 ? PaginationMode::Cursor : null),
+            'recent' => RecordList::make()->paginationMode(static fn (GenericUser $user): ?PaginationMode => $user->id === 1 ? PaginationMode::Cursor : null),
             'counted' => RecordList::make()->paginationMode(PaginationMode::Default),
             'inherited' => RecordList::make()->paginationMode(PaginationMode::Default)->paginationMode(null),
         ]);
@@ -741,11 +741,11 @@ it('narrows API reads by target before loading options and falls back only for a
     expect($projects->paginateForApi($api)[0]->first()->attributes)->toBe(['name' => 'Oak'])
         ->and($projects->paginateForApi(Api::make()->only([]))[0]->pluck('key')->all())->toBe([1, 2, 3, 4, 5, 6, 8])
         ->and($projects->paginate()->first()->key)->toBe(8)
-        ->and(static fn () => $projects->paginateForApi($api, sort: 'budget'))->toThrow(InvalidSelection::class)
-        ->and(static fn () => $projects->paginateForApi($api, filters: ['cost' => 60]))->toThrow(InvalidSelection::class);
+        ->and(static fn (): array => $projects->paginateForApi($api, sort: 'budget'))->toThrow(InvalidSelection::class)
+        ->and(static fn (): array => $projects->paginateForApi($api, filters: ['cost' => 60]))->toThrow(InvalidSelection::class);
 
     $projects->list(RecordList::make()->only(['name'])->defaultSort('budget'));
-    expect(static fn () => $projects->paginateForApi($api))->toThrow(InvalidArgumentException::class, 'Invalid default sort.');
+    expect(static fn (): array => $projects->paginateForApi($api))->toThrow(InvalidArgumentException::class, 'Invalid default sort.');
 });
 
 it('keeps named sorts subject to attribute access and list restrictions', function (): void {
@@ -763,7 +763,7 @@ it('keeps named sorts subject to attribute access and list restrictions', functi
 
     $list->sorts(null);
     $budget->readable(false);
-    expect(static fn () => $projects->paginateForApi(Api::make(), sort: 'budget'))->toThrow(InvalidSelection::class)
+    expect(static fn (): array => $projects->paginateForApi(Api::make(), sort: 'budget'))->toThrow(InvalidSelection::class)
         ->and($projects->paginate()->first()->key)->toBe(1);
 
     $projects->attributes([Attribute::make('name'), $budget])->table(Table::make()->columns([TextColumn::make('name')]));
@@ -864,7 +864,7 @@ it('looks up a registered resource by its class', function (): void {
     $panel = Panel::make('staff')->resources([$active, Resource::make(ProjectBrief::class)]);
 
     expect($panel->getResource(ActiveProjectResource::class))->toBe($active)
-        ->and(static fn () => $panel->getResource(ProjectResource::class))
+        ->and(static fn (): Resource => $panel->getResource(ProjectResource::class))
         ->toThrow(LogicException::class, 'needs exactly one resource of class');
 });
 
@@ -902,7 +902,7 @@ it('filters, sorts and pages a standalone `query()` without mutating the builder
                 ->query(static fn (Builder $query, array $data) => $query
                     ->when(filled($data['from']), static fn (Builder $query) => $query->where('budget', '>=', $data['from']))
                     ->when(filled($data['until']), static fn (Builder $query) => $query->where('budget', '<=', $data['until'])))
-                ->indicateUsing(static fn (array $data) => [
+                ->indicateUsing(static fn (array $data): array => [
                     'from' => filled($data['from']) ? 'From ' . $data['from'] : null,
                     'until' => filled($data['until']) ? Indicator::make('Until ' . $data['until'])->removable(false) : null,
                 ]),
@@ -994,8 +994,8 @@ it('infers text constraints and distinguishes blank values from zero and literal
         ->and($matching('isFilled'))->toBe([3, 4, 5, 6, 8])
         ->and($matching('equals', ['text' => '0']))->toBe([3])
         ->and($matching('contains', ['text' => ' %!_ ']))->toBe([4])
-        ->and(static fn () => $matching('contains', ['text' => str_repeat('%', 25_000)]))->toThrow(InvalidSelection::class)
-        ->and(static fn () => $matching('contains', ['text' => '  ']))->toThrow(InvalidSelection::class);
+        ->and(static fn (): array => $matching('contains', ['text' => str_repeat('%', 25_000)]))->toThrow(InvalidSelection::class)
+        ->and(static fn (): array => $matching('contains', ['text' => '  ']))->toThrow(InvalidSelection::class);
 });
 
 it('validates text patterns even with a custom operator form', function (): void {
@@ -1453,7 +1453,7 @@ it('keeps a gate’s configured denial and handles thrown authorization decision
         ->and(static fn () => $projects->paginate())->toThrow(AuthorizationException::class, 'Blocked');
 
     $this->actingAs(new GenericUser(['id' => 3]));
-    expect(static fn () => $projects->find(1))->toThrow(LogicException::class, 'Check failed');
+    expect(static fn (): ?Record => $projects->find(1))->toThrow(LogicException::class, 'Check failed');
 });
 
 it('uses the model key for lookup and ordering and checks policy responses independently', function (): void {
@@ -1539,7 +1539,7 @@ it('distinguishes the caller from a record of the same type', function (): void 
         ->and($members->find(2))->toBeNull();
 
     $members->authorizeRecordUsing(static fn (ProjectMember $actor, ProjectMember $record): bool => $actor->is($record));
-    expect(static fn () => $members->find(2))->toThrow(LogicException::class);
+    expect(static fn (): ?Record => $members->find(2))->toThrow(LogicException::class);
 
     $this->actingAs(new GenericUser(['id' => 2]));
     $members->authorizeRecordUsing(static fn (GenericUser $admin, ProjectMember $member): bool => $admin->id === $member->getKey());
@@ -1601,7 +1601,7 @@ it('keeps alternatives in the resource scope grouped beneath keys and list const
 it('rejects a resource limit that lookup or pagination would replace', function (): void {
     $projects = Resource::make(Project::class)->modifyQueryUsing(static fn (Builder $query) => $query->limit(0));
 
-    expect(static fn () => $projects->find(1))->toThrow(LogicException::class)
+    expect(static fn (): ?Record => $projects->find(1))->toThrow(LogicException::class)
         ->and(static fn () => $projects->paginate())->toThrow(LogicException::class);
 });
 
@@ -1615,8 +1615,8 @@ it('keeps named lists independent of default list availability and panel registr
     expect($panel->getResource('projects')->paginate(list: 'summary')->first()->attributes)->toBe(['name' => 'Oak'])
         ->and($projects->find(1, only: [])->attributes)->toBe([])
         ->and(static fn () => $projects->paginate())->toThrow(InvalidArgumentException::class)
-        ->and(static fn () => $projects->lists(['' => RecordList::make()]))->toThrow(LogicException::class)
-        ->and(static fn () => $panel->resources([$projects]))->toThrow(LogicException::class);
+        ->and(static fn (): Resource => $projects->lists(['' => RecordList::make()]))->toThrow(LogicException::class)
+        ->and(static fn (): Panel => $panel->resources([$projects]))->toThrow(LogicException::class);
 });
 
 it('compares numeric status codes as text for either representation of a select option', function (): void {
@@ -1652,8 +1652,8 @@ it('requires positive integer page sizes and uses the first available size when 
     $list = RecordList::make()->paginated([1 => 25, 2 => 50]);
     expect($list->getDefaultPaginationPageOption())->toBe(25)
         ->and(Resource::make(Project::class)->list($list)->paginate()->perPage())->toBe(25)
-        ->and(static fn () => $list->paginated(['all']))->toThrow(LogicException::class)
-        ->and(static fn () => $list->paginated([0]))->toThrow(LogicException::class);
+        ->and(static fn (): RecordList => $list->paginated(['all']))->toThrow(LogicException::class)
+        ->and(static fn (): RecordList => $list->paginated([0]))->toThrow(LogicException::class);
 });
 
 it('resolves inherited pagination, sort and option settings once for the current caller', function (): void {
@@ -2076,7 +2076,7 @@ it('checks both the group and attribute and rejects duplicate declarations', fun
     expect(static fn () => $projects->paginate(sort: 'name'))->toThrow(InvalidArgumentException::class);
 
     $projects->attributes([$group->readable(false), Attribute::make('budget')]);
-    expect(static fn () => $projects->find(1))->toThrow(LogicException::class);
+    expect(static fn (): ?Record => $projects->find(1))->toThrow(LogicException::class);
 });
 
 it('keeps `requires()` inputs private to the calculation and respects attribute access', function (bool $allowed): void {

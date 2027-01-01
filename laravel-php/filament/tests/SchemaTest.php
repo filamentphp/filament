@@ -213,7 +213,7 @@ it('scopes a custom display schema to each subject without exposing source keys 
     $directory->schema([TextInput::make('name')]);
     expect(static fn () => Schema::validate([$directory]))->toThrow(LogicException::class, 'cannot contain');
     $directory->schema(static fn (): array => [TextInput::make('name')]);
-    expect(static fn () => Schema::render([$directory], $context))->toThrow(LogicException::class, 'cannot contain');
+    expect(static fn (): array => Schema::render([$directory], $context))->toThrow(LogicException::class, 'cannot contain');
 });
 
 it('refreshes custom display rows from the visible collection after a structural change', function (string $path): void {
@@ -688,17 +688,17 @@ it('rejects child layout settings on components without children', function (): 
 });
 
 it('rejects invalid column counts and spans at configuration time', function (array | int $value): void {
-    expect(fn () => Schema::make()->columns($value))->toThrow(LogicException::class);
-    expect(fn () => Section::make()->columns($value))->toThrow(LogicException::class);
-    expect(fn () => Section::make()->columnSpan($value))->toThrow(LogicException::class);
-    expect(fn () => Grid::make()->columnStart($value))->toThrow(LogicException::class);
+    expect(fn (): Schema => Schema::make()->columns($value))->toThrow(LogicException::class);
+    expect(fn (): Section => Section::make()->columns($value))->toThrow(LogicException::class);
+    expect(fn (): Section => Section::make()->columnSpan($value))->toThrow(LogicException::class);
+    expect(fn (): Grid => Grid::make()->columnStart($value))->toThrow(LogicException::class);
 })->with([
     0, -1, [[]], [[2]], [['xs' => 2]], [['md' => 2, 'xl' => 0]], [['lg' => -1]],
     [['sm' => '2']], [['sm' => true]], [['sm' => 1.5]], [['sm' => 'auto']], [['@8xl' => 2]], [['!@xs' => 2]],
 ]);
 
 it('allows `full` only on spans', function (): void {
-    expect(fn () => Schema::make()->columns(['md' => 'full']))->toThrow(LogicException::class);
+    expect(fn (): Schema => Schema::make()->columns(['md' => 'full']))->toThrow(LogicException::class);
 });
 
 it('replaces only the implicit `Grid` defaults and unsets individual breakpoints with `null`', function (): void {
@@ -886,10 +886,10 @@ it('validates every grid expression result at configuration and server values wh
     $grid = Grid::make()->columnStart(static fn (): int => 0);
 
     Schema::validate([$grid]);
-    expect(static fn () => Grid::make($condition))->toThrow(LogicException::class)
-        ->and(static fn () => Grid::make(Expression::when($condition, then: ['@md' => 0], otherwise: 2)))->toThrow(LogicException::class)
-        ->and(static fn () => Group::make()->columnOrder(['sm' => 'first']))->toThrow(LogicException::class)
-        ->and(static fn () => Schema::render([$grid], $context))->toThrow(LogicException::class)
+    expect(static fn (): Grid => Grid::make($condition))->toThrow(LogicException::class)
+        ->and(static fn (): Grid => Grid::make(Expression::when($condition, then: ['@md' => 0], otherwise: 2)))->toThrow(LogicException::class)
+        ->and(static fn (): Group => Group::make()->columnOrder(['sm' => 'first']))->toThrow(LogicException::class)
+        ->and(static fn (): array => Schema::render([$grid], $context))->toThrow(LogicException::class)
         ->and(static fn () => Repeater::make('rows')->grid(['@lg' => null]))->toThrow(LogicException::class);
 });
 
@@ -968,7 +968,7 @@ it('replaces dynamic `Flex` settings and restores their defaults with `null`', f
 it('rejects unsupported `Flex` expression results even in dormant branches', function (string $method, string $invalid, string $valid): void {
     $component = Flex::make()->{$method}(Expression::when(Expression::state('mode')->is('never'), then: $invalid, otherwise: $valid));
 
-    expect(fn () => Schema::render([$component], new Context(Request::create('/'))))
+    expect(fn (): array => Schema::render([$component], new Context(Request::create('/'))))
         ->toThrow(LogicException::class, 'Unsupported flex');
 })->with([
     ['from', 'xs', 'md'],
@@ -1005,11 +1005,11 @@ it('removes section content with `null` without evaluating its callback', functi
 })->with(['afterHeader', 'footer', 'beforeLabel', 'afterLabel', 'aboveContent', 'belowContent']);
 
 it('rejects invalid slot names', function (string $name): void {
-    expect(fn () => Section::make('Billing')->slot($name, []))->toThrow(LogicException::class);
+    expect(fn (): Section => Section::make('Billing')->slot($name, []))->toThrow(LogicException::class);
 })->with(['', '1header', 'header.note', '../header', 'héader']);
 
 it('keeps form root schemas fixed', function (): void {
-    expect(fn () => Form::make('settings')->schema(static fn (): Schema => Schema::make()))->toThrow(LogicException::class);
+    expect(fn (): Form => Form::make('settings')->schema(static fn (): Schema => Schema::make()))->toThrow(LogicException::class);
 });
 
 it('rejects children and schema callbacks on text without evaluating them', function (): void {
@@ -1020,16 +1020,16 @@ it('rejects children and schema callbacks on text without evaluating them', func
     }
 
     foreach ([[Text::make('Child')], Schema::make()->components([Text::make('Child')]), static fn (): never => throw new RuntimeException('Leaf schema evaluated')] as $schema) {
-        expect(fn () => Text::make('Content')->schema($schema))->toThrow(LogicException::class);
+        expect(fn (): Text => Text::make('Content')->schema($schema))->toThrow(LogicException::class);
     }
 });
 
 it('only accepts components in the slots of an empty state or a callout', function (Component $component, array $slots): void {
     $fields = [TextInput::make('note')->required()];
 
-    expect(fn () => $component->schema($fields))->toThrow(LogicException::class)
-        ->and(fn () => $component->schema(static fn (): never => throw new RuntimeException('Leaf schema evaluated')))->toThrow(LogicException::class)
-        ->and(fn () => $component->slot('header', $fields))->toThrow(LogicException::class);
+    expect(fn (): Component => $component->schema($fields))->toThrow(LogicException::class)
+        ->and(fn (): Component => $component->schema(static fn (): never => throw new RuntimeException('Leaf schema evaluated')))->toThrow(LogicException::class)
+        ->and(fn (): Component => $component->slot('header', $fields))->toThrow(LogicException::class);
 
     foreach ($slots as $slot) {
         expect((clone $component)->slot($slot, $fields)->getSlots()[0]->getSchema()->getComponents())->toBe($fields);
@@ -1147,9 +1147,9 @@ it('renders an action schema without an operation as modal content rather than i
         ->assertJsonPath('props.page.schema.0.surfaces.modal.content.schema.1.schema.0.props.label', 'Close')
         ->assertJsonMissingPath('props.page.schema.1.props.requiresConfirmation')
         ->assertJsonMissingPath('props.page.schema.2.props.requiresConfirmation');
-    expect(fn () => Action::make('continue')->slot('footer', []))->toThrow(LogicException::class)
-        ->and(fn () => Action::make('continue')->columns(2))->toThrow(LogicException::class)
-        ->and(fn () => Action::make('continue')->dense())->toThrow(LogicException::class);
+    expect(fn (): Action => Action::make('continue')->slot('footer', []))->toThrow(LogicException::class)
+        ->and(fn (): Action => Action::make('continue')->columns(2))->toThrow(LogicException::class)
+        ->and(fn (): Action => Action::make('continue')->dense())->toThrow(LogicException::class);
 });
 
 it('replaces confirmation and parent cancellation settings independently', function (): void {
@@ -1237,7 +1237,7 @@ it('customizes the default confirmation and accepts a replacement from `modal()`
         ->assertJsonPath('props.page.schema.2.surfaces.modal.props.description', 'Are you sure you would like to do this?')
         ->assertJsonMissingPath('props.page.schema.2.surfaces.modal.props.width');
 
-    expect(fn () => $confirm->modal(static fn (): bool => false))
+    expect(fn (): Action => $confirm->modal(static fn (): bool => false))
         ->toThrow(LogicException::class, 'A modal callback must return a modal or nothing.');
 });
 
@@ -1470,7 +1470,7 @@ it('rejects an action submission when the owner rolls back a change beyond its i
 })->with(['form limit' => false, 'shared repeater limit' => true]);
 
 it('rejects internal isolated methods as action handlers', function (): void {
-    expect(fn () => Action::make('run')->action(Method::isolated(static fn (): null => null)))
+    expect(fn (): Action => Action::make('run')->action(Method::isolated(static fn (): null => null)))
         ->toThrow(LogicException::class, 'Action handlers must be reading or writing methods.');
 });
 

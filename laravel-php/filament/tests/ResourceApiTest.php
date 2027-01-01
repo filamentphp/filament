@@ -279,7 +279,7 @@ it('restricts `groupBy` and its OpenAPI choices to the caller, list and API rout
         ])
         ->list(RecordList::make()->groups(['status', 'budget', 'name']))
         ->api(Api::make()->only(['name', 'status', 'active'])->defaultList(
-            static fn (RecordList $list) => $list->groups(['status', 'budget', 'active']),
+            static fn (RecordList $list): RecordList => $list->groups(['status', 'budget', 'active']),
         ));
     Panel::make('staff')->openApi()->resources([$projects])->register();
     $this->actingAs(new GenericUser(['id' => 1, 'manager' => true]));
@@ -309,7 +309,7 @@ it('describes and accepts dotted API groups without exposing relationship attrib
         ->attributes([Attribute::make('name'), Attribute::make('organization.name')])
         ->list(RecordList::make()->defaultGroup(Group::make('organization.name')
             ->getDescriptionFromRecordUsing(static fn (string $title): string => "Team: {$title}")))
-        ->api(Api::make()->defaultList(static fn (RecordList $list) => $list->paginated([5])));
+        ->api(Api::make()->defaultList(static fn (RecordList $list): RecordList => $list->paginated([5])));
     Panel::make('staff')->openApi()->resources([$projects])->register();
     $this->actingAs(new GenericUser(['id' => 1]));
 
@@ -325,7 +325,7 @@ it('describes and accepts dotted API groups without exposing relationship attrib
 function registerProjectApis(): void
 {
     config(['auth.guards.api' => ['driver' => 'projects']]);
-    Auth::viaRequest('projects', static fn (Request $request) => $request->bearerToken() === 'guest' ? null : new GenericUser([
+    Auth::viaRequest('projects', static fn (Request $request): ?GenericUser => $request->bearerToken() === 'guest' ? null : new GenericUser([
         'id' => 1, 'role' => $request->bearerToken(), 'tenant' => 7,
     ]));
 
@@ -356,7 +356,7 @@ function registerProjectApis(): void
                 ->paginated([2, 5]),
         ]);
 
-    $panel = static fn (string $id) => Panel::make($id)
+    $panel = static fn (string $id): Panel => Panel::make($id)
         ->openApi()
         ->apiMiddleware(['auth:api'])
         ->middleware([VerifyMembership::class])
@@ -364,7 +364,7 @@ function registerProjectApis(): void
         ->pages([]);
     $office = $panel('office')->resources([$resource->api()]);
     $staff = $panel('staff')->path('internal')->resources([
-        $resource->api(static fn (Api $api) => $api->only(['name', 'status'])->lists(['active'])
+        $resource->api(static fn (Api $api): Api => $api->only(['name', 'status'])->lists(['active'])
             ->attributeSchema('status', JsonSchema::string()->enum(['open', 'closed']))),
         Resource::make(ApiProject::class)->slug('table-only')->table(Table::make()->columns([TextColumn::make('name')]))->api(),
         Resource::make(ApiProject::class)
@@ -391,12 +391,12 @@ function registerProjectApis(): void
             ])
             ->api(Api::make()
                 ->recordOnly(['name', 'budget'])
-                ->defaultList(static fn (RecordList $list) => $list->only(['name', 'status'])->paginated([1, 3])
-                    ->paginationMode(static fn (GenericUser $user) => $user->role === 'manager' ? PaginationMode::Default : PaginationMode::Simple)
+                ->defaultList(static fn (RecordList $list): RecordList => $list->only(['name', 'status'])->paginated([1, 3])
+                    ->paginationMode(static fn (GenericUser $user): PaginationMode => $user->role === 'manager' ? PaginationMode::Default : PaginationMode::Simple)
                     ->filters([SelectFilter::make('status')->options(['open' => 'Open'])]))
                 ->lists(['active'])
-                ->modifyListUsing('active', static fn (RecordList $list) => $list->only(['name'])->paginated([2, 3])
-                    ->paginationMode(static fn (GenericUser $user) => $user->role === 'manager' ? PaginationMode::Default : PaginationMode::Cursor))
+                ->modifyListUsing('active', static fn (RecordList $list): RecordList => $list->only(['name'])->paginated([2, 3])
+                    ->paginationMode(static fn (GenericUser $user): PaginationMode => $user->role === 'manager' ? PaginationMode::Default : PaginationMode::Cursor))
                 ->modifyListUsing('summary', static fn (): never => throw new LogicException)),
     ]);
     $resource->api(false);
@@ -417,7 +417,7 @@ it('keeps route changes on the panel that registered them and resets each select
             $calls++;
             $list->only(['name'])->paginated([1])->modifyQueryUsing(static fn (Builder $query) => $query->where('organization_id', $user->tenant));
         })
-        ->modifyListUsing('active', static fn (RecordList $list) => $list->only([]));
+        ->modifyListUsing('active', static fn (RecordList $list): RecordList => $list->only([]));
     Panel::make('staff')->resources([$projects->api($api)])
         ->pages([Page::make('overview')->content([$projects->getTable()])])->register();
     Panel::make('office')->resources([$projects->api($api->recordOnly(null)->defaultList()->modifyListUsing('active', null))])->register();
@@ -468,7 +468,7 @@ it('keeps explicit named list limits when customizing a headless API and resolve
         $query->where('active', true);
     };
     $api = Api::make()->lists(['active'])->recordOnly(['budget', 'name'])->only(['name', 'status'])
-        ->modifyListUsing('active', static fn (RecordList $list) => $list
+        ->modifyListUsing('active', static fn (RecordList $list): RecordList => $list
             ->only(['name', 'status', 'budget'])->sorts(['name', 'status'])->paginated([2, 3])
             ->modifyQueryUsing($active)
             ->filters(static fn (array $filters): array => [
@@ -510,7 +510,7 @@ it('omits a query builder when the API and source filter kinds differ', function
         ->attributes([Attribute::make('name')])
         ->list(RecordList::make()->filters([
             QueryBuilder::make('rules')->constraints([TextConstraint::make('name')]), Filter::make('active'),
-        ]))->api(Api::make()->defaultList(static fn (RecordList $list) => $list->filters([
+        ]))->api(Api::make()->defaultList(static fn (RecordList $list): RecordList => $list->filters([
             Filter::make('rules'), QueryBuilder::make('active'),
         ])));
     Panel::make('staff')->openApi()->resources([$projects])->register();
@@ -543,7 +543,7 @@ it('retains custom comparisons on both the source and the API filters', function
     $projects = Resource::make(ApiProject::class)->slug('projects')
         ->attributes([Attribute::make('name'), Attribute::make('status')])
         ->list(RecordList::make()->filters($customizeApi ? $standard : $custom))
-        ->api(Api::make()->defaultList(static fn (RecordList $list) => $list->filters($customizeApi ? $custom : $standard)));
+        ->api(Api::make()->defaultList(static fn (RecordList $list): RecordList => $list->filters($customizeApi ? $custom : $standard)));
     Panel::make('staff')->openApi()->resources([$projects])->register();
     $this->actingAs(new GenericUser(['id' => 1]));
     $this->get('/api/staff/projects?filter[name]=Ash')->assertOk()->assertJsonPath('data.0.attributes.name', $customizeApi ? 'Ash' : 'Oak');
@@ -576,7 +576,7 @@ it('compares distinct filter codes exactly and documents only shared choices fro
     $projects = Resource::make(ApiProject::class)->slug('projects')
         ->attributes([Attribute::make('name'), Attribute::make('status')])
         ->list(RecordList::make()->filters([$source, $status]))
-        ->api(Api::make()->defaultList(static fn (RecordList $list) => $list->filters([
+        ->api(Api::make()->defaultList(static fn (RecordList $list): RecordList => $list->filters([
             $override, SelectFilter::make('status')->options(['open' => 'Open', 'draft' => 'Draft']),
         ])));
     Panel::make('staff')->openApi()->resources([$projects])->register();
@@ -594,7 +594,7 @@ it('validates free-form numeric comparisons and skips schema queries for a finit
         ->attributes([Attribute::make('budget'), Attribute::make('rating')])
         ->table(Table::make()->columns([TextColumn::make('budget'), TextColumn::make('rating')]))
         ->list(RecordList::make()->filters([TextFilter::make('cost')->attribute('budget'), TextFilter::make('rating')]))
-        ->api(Api::make()->defaultList(static fn (RecordList $list) => $list->filters([
+        ->api(Api::make()->defaultList(static fn (RecordList $list): RecordList => $list->filters([
             SelectFilter::make('cost')->attribute('budget')->options([50 => 'Fifty']),
         ])));
     Panel::make('staff')->resources([$projects])->pages([Page::make('overview')->content([$projects->getTable()])])->register();
@@ -638,7 +638,7 @@ it('resolves dynamic resource filters only once per API operation', function ():
     });
     $projects->slug('projects')->attributes([Attribute::make('status')])
         ->list(RecordList::make()->filters([$status]))
-        ->api(Api::make()->defaultList(static fn (RecordList $list) => $list->filters(static fn (array $filters): array => $filters)));
+        ->api(Api::make()->defaultList(static fn (RecordList $list): RecordList => $list->filters(static fn (array $filters): array => $filters)));
     Panel::make('staff')->openApi()->resources([$projects])->register();
     $this->actingAs(new GenericUser(['id' => 1]));
     $this->get('/api/staff/projects?filter[status]=closed')->assertOk()->assertJsonPath('meta.total', 1);
@@ -665,10 +665,10 @@ it('ignores table page defaults when customizing the API', function (): void {
         ->attributes(ApiProjectAttribute::class)
         ->table(Table::make()->columns([TextColumn::make('name')])->paginated([5, 10])->defaultPaginationPageOption(5))
         ->list(RecordList::make()->paginated(static fn () => null));
-    $api = Api::make()->defaultList(static fn (RecordList $list) => $list->paginated([25, 50]));
+    $api = Api::make()->defaultList(static fn (RecordList $list): RecordList => $list->paginated([25, 50]));
     expect($projects->paginateForApi($api)[0]->perPage())->toBe(25);
 
-    $api->defaultList(static fn (RecordList $list) => $list->paginated([25, 50])->defaultPaginationPageOption(50));
+    $api->defaultList(static fn (RecordList $list): RecordList => $list->paginated([25, 50])->defaultPaginationPageOption(50));
     expect($projects->paginateForApi($api)[0]->perPage())->toBe(50)
         ->and($projects->paginate()->perPage())->toBe(5);
 });
@@ -975,7 +975,7 @@ it('resolves inferred attributes, list overrides and the document modifier for e
     $resource = Resource::make($model::class)->slug('projects')
         ->attributes([Attribute::make('name'), Attribute::make('status'), Attribute::make('active'), Attribute::make('budget')])
         ->list(RecordList::make()->filters([
-            SelectFilter::make('enabled')->attribute('active')->options(static fn (GenericUser $user) => $user->id === 1 ? [0 => 'No', 1 => 'Yes'] : []),
+            SelectFilter::make('enabled')->attribute('active')->options(static fn (GenericUser $user): array => $user->id === 1 ? [0 => 'No', 1 => 'Yes'] : []),
         ]))
         ->lists(['names' => RecordList::make()->only(['name'])])
         ->api(Api::make()->record(false)->lists(['names'])
@@ -1155,7 +1155,7 @@ it('adjusts or replaces the class API and keeps explicit opt-outs', function ():
         ApiProjectResource::make()
             ->list(null)
             ->lists(['active' => RecordList::make()])
-            ->api(static fn (Api $api) => $api->defaultList()->lists(['active'])),
+            ->api(static fn (Api $api): Api => $api->defaultList()->lists(['active'])),
     ])->register();
 
     $this->get('/api/first/api-projects/1')->assertUnauthorized()->assertHeader('Content-Type', 'application/vnd.api+json');

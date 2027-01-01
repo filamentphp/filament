@@ -12,6 +12,7 @@ use Filament\Resources\Filters\SelectFilter;
 use Filament\Resources\Filters\TextFilter;
 use Filament\Resources\Filters\TrashedFilter;
 use Filament\Resources\InvalidSelection;
+use Filament\Resources\ListSelection;
 use Filament\Resources\RecordList;
 use Filament\Resources\Resource;
 use Filament\Tables\Columns\Summarizers\Count;
@@ -54,7 +55,7 @@ it('inherits source capabilities and narrows them without changing the source', 
         ->paginated([2, 5, 10])->paginationMode(PaginationMode::Simple);
     $resource = RecordList::make()->sorts(['priority', 'amount'])->groups(['state'])->paginated([2, 5])->forSource($source);
     $named = RecordList::make()->defaultGroup('state', 'desc')->searchable(['number'])->forSource($resource);
-    $api = $named->narrowedBy(static fn (RecordList $list) => $list
+    $api = $named->narrowedBy(static fn (RecordList $list): RecordList => $list
         ->filters(static fn (array $filters): array => [$filters[0]->options(['paid' => 'Paid'])])
         ->sorts(['priority'])->defaultSort('priority', 'desc')
         ->individuallySearchable(['status'])->paginated([5]));
@@ -83,9 +84,9 @@ it('preserves a fixed grouping and requires resetting an excluded default', func
         ->and($selection->groupingDirection)->toBe('desc')->and($selection->sort)->toBe('number');
 
     $list->groups([]);
-    expect(static fn () => $list->select(attributes(), [], null, 'asc', 1, null))->toThrow(configurationError(...));
+    expect(static fn (): ListSelection => $list->select(attributes(), [], null, 'asc', 1, null))->toThrow(configurationError(...));
     $list->defaultGroup(null)->sorts([]);
-    expect(static fn () => $list->select(attributes(), [], 'number', 'asc', 1, null))->toThrow(configurationError(...));
+    expect(static fn (): ListSelection => $list->select(attributes(), [], 'number', 'asc', 1, null))->toThrow(configurationError(...));
     $selection = $list->defaultSort(null)->select(attributes(), [], null, 'asc', 1, null);
     expect($selection->groups)->toBe([])->and($selection->sort)->toBeNull();
 });
@@ -117,7 +118,7 @@ it('resolves inherited callbacks once per selection for the current caller', fun
 
             return [1, $user->size];
         });
-    $list = RecordList::make()->forSource($source)->narrowedBy(static fn (RecordList $list) => $list
+    $list = RecordList::make()->forSource($source)->narrowedBy(static fn (RecordList $list): RecordList => $list
         ->filters(static fn (array $filters): array => $filters)
         ->groups(static fn (array $groups): array => $groups)
         ->paginationMode(static fn (): null => null)
@@ -143,21 +144,21 @@ it('rejects an unsupported list setting rather than silently removing it', funct
 
     expect(static fn () => invoices($source)->list($configure(RecordList::make()))->paginate())->toThrow(configurationError(...));
 })->with([
-    'filter name' => [static fn (RecordList $list) => $list->filters([Filter::make('late')])],
-    'filter target' => [static fn (RecordList $list) => $list->filters([SelectFilter::make('status')->attribute('number')])],
-    'filter kind' => [static fn (RecordList $list) => $list->filters([TextFilter::make('status')])],
-    'filter options' => [static fn (RecordList $list) => $list->filters([SelectFilter::make('status')->options(['open' => 'Open'])])],
-    'excluded search target' => [static fn (RecordList $list) => $list->only(['status'])->searchable(['number'])],
-    'sort' => [static fn (RecordList $list) => $list->sorts(['number', 'amount'])],
-    'named sort' => [static fn (RecordList $list) => $list->sort('late')],
-    'default sort' => [static fn (RecordList $list) => $list->defaultSort('amount')],
-    'attribute search' => [static fn (RecordList $list) => $list->searchable(['status'])],
-    'individual search' => [static fn (RecordList $list) => $list->individuallySearchable(['status'])],
-    'group' => [static fn (RecordList $list) => $list->groups(['number'])],
-    'group column' => [static fn (RecordList $list) => $list->groups([Group::make('status')->column('number')])],
-    'default group' => [static fn (RecordList $list) => $list->defaultGroup('number')],
-    'mode' => [static fn (RecordList $list) => $list->paginationMode(PaginationMode::Simple)],
-    'size' => [static fn (RecordList $list) => $list->paginated([2, 10])],
+    'filter name' => [static fn (RecordList $list): RecordList => $list->filters([Filter::make('late')])],
+    'filter target' => [static fn (RecordList $list): RecordList => $list->filters([SelectFilter::make('status')->attribute('number')])],
+    'filter kind' => [static fn (RecordList $list): RecordList => $list->filters([TextFilter::make('status')])],
+    'filter options' => [static fn (RecordList $list): RecordList => $list->filters([SelectFilter::make('status')->options(['open' => 'Open'])])],
+    'excluded search target' => [static fn (RecordList $list): RecordList => $list->only(['status'])->searchable(['number'])],
+    'sort' => [static fn (RecordList $list): RecordList => $list->sorts(['number', 'amount'])],
+    'named sort' => [static fn (RecordList $list): RecordList => $list->sort('late')],
+    'default sort' => [static fn (RecordList $list): RecordList => $list->defaultSort('amount')],
+    'attribute search' => [static fn (RecordList $list): RecordList => $list->searchable(['status'])],
+    'individual search' => [static fn (RecordList $list): RecordList => $list->individuallySearchable(['status'])],
+    'group' => [static fn (RecordList $list): RecordList => $list->groups(['number'])],
+    'group column' => [static fn (RecordList $list): RecordList => $list->groups([Group::make('status')->column('number')])],
+    'default group' => [static fn (RecordList $list): RecordList => $list->defaultGroup('number')],
+    'mode' => [static fn (RecordList $list): RecordList => $list->paginationMode(PaginationMode::Simple)],
+    'size' => [static fn (RecordList $list): RecordList => $list->paginated([2, 10])],
     'size getter' => [static fn () => new class extends RecordList
     {
         public function getPaginationPageOptions(): array
@@ -165,8 +166,8 @@ it('rejects an unsupported list setting rather than silently removing it', funct
             return [2, 10];
         }
     }],
-    'default size' => [static fn (RecordList $list) => $list->defaultPaginationPageOption(10)],
-    'summary' => [static fn (RecordList $list) => $list->summarize('amount', Sum::make())],
+    'default size' => [static fn (RecordList $list): RecordList => $list->defaultPaginationPageOption(10)],
+    'summary' => [static fn (RecordList $list): RecordList => $list->summarize('amount', Sum::make())],
 ]);
 
 it('rejects incompatible source declarations without running Eloquent callbacks', function (Closure $configure): void {
@@ -175,17 +176,17 @@ it('rejects incompatible source declarations without running Eloquent callbacks'
 
     expect(static fn () => invoices($source)->paginate())->toThrow(configurationError(...));
 })->with([
-    'query' => [static fn (RecordList $list, Closure $query) => $list->modifyQueryUsing($query)],
-    'sort' => [static fn (RecordList $list, Closure $query) => $list->sort('priority', $query)],
-    'unsupported attribute sort' => [static fn (RecordList $list) => $list->sorts(['status'])],
-    'search' => [static fn (RecordList $list, Closure $query) => $list->searchUsing($query)],
-    'filter' => [static fn (RecordList $list, Closure $query) => $list->filters([Filter::make('late')->query($query)])],
-    'unknown attribute' => [static fn (RecordList $list) => $list->filters([TextFilter::make('missing')])],
-    'trashed' => [static fn (RecordList $list) => $list->filters([TrashedFilter::make()])],
-    'group order' => [static fn (RecordList $list, Closure $query) => $list->groups([Group::make('number')->orderQueryUsing($query)])],
-    'cursor grouping' => [static fn (RecordList $list) => $list->groups(['number'])->paginationMode(PaginationMode::Cursor)],
-    'cursor named sort' => [static fn (RecordList $list) => $list->sort('priority')->paginationMode(PaginationMode::Cursor)],
-    'custom summary' => [static fn (RecordList $list, Closure $query) => $list->summarize('amount', Summarizer::make()->using($query))],
+    'query' => [static fn (RecordList $list, Closure $query): RecordList => $list->modifyQueryUsing($query)],
+    'sort' => [static fn (RecordList $list, Closure $query): RecordList => $list->sort('priority', $query)],
+    'unsupported attribute sort' => [static fn (RecordList $list): RecordList => $list->sorts(['status'])],
+    'search' => [static fn (RecordList $list, Closure $query): RecordList => $list->searchUsing($query)],
+    'filter' => [static fn (RecordList $list, Closure $query): RecordList => $list->filters([Filter::make('late')->query($query)])],
+    'unknown attribute' => [static fn (RecordList $list): RecordList => $list->filters([TextFilter::make('missing')])],
+    'trashed' => [static fn (RecordList $list): RecordList => $list->filters([TrashedFilter::make()])],
+    'group order' => [static fn (RecordList $list, Closure $query): RecordList => $list->groups([Group::make('number')->orderQueryUsing($query)])],
+    'cursor grouping' => [static fn (RecordList $list): RecordList => $list->groups(['number'])->paginationMode(PaginationMode::Cursor)],
+    'cursor named sort' => [static fn (RecordList $list): RecordList => $list->sort('priority')->paginationMode(PaginationMode::Cursor)],
+    'custom summary' => [static fn (RecordList $list, Closure $query): RecordList => $list->summarize('amount', Summarizer::make()->using($query))],
 ]);
 
 it('rejects summaries on standalone sources and summary requests on source resources', function (): void {
@@ -193,9 +194,9 @@ it('rejects summaries on standalone sources and summary requests on source resou
         ->records(static fn (): never => throw new RuntimeException('A summarized source was read.'));
     $resource = invoices(RecordList::make());
 
-    expect(static fn () => $standalone->read(new DataRequest))->toThrow(LogicException::class, 'A data source does not support summaries.')
+    expect(static fn (): array => $standalone->read(new DataRequest))->toThrow(LogicException::class, 'A data source does not support summaries.')
         ->and(static fn () => $resource->summarize('amount_count'))->toThrow(LogicException::class, 'A data source does not support summaries.')
-        ->and(static fn () => $resource->paginateForApi(Api::make(), summaries: ['page' => ['amount_count']]))->toThrow(InvalidSelection::class);
+        ->and(static fn (): array => $resource->paginateForApi(Api::make(), summaries: ['page' => ['amount_count']]))->toThrow(InvalidSelection::class);
 });
 
 it('keeps configuration errors distinct from invalid browser and API inputs after narrowing', function (): void {
@@ -204,15 +205,15 @@ it('keeps configuration errors distinct from invalid browser and API inputs afte
         ->lists(['restricted' => RecordList::make()->sorts([])]);
 
     foreach ([
-        static fn (RecordList $list) => $list->only(['amount']),
-        static fn (RecordList $list) => $list->sorts(['number', 'priority']),
-        static fn (RecordList $list) => $list->searchable(['number']),
-        static fn (RecordList $list) => $list->individuallySearchable(['number']),
-        static fn (RecordList $list) => $list->filters([Filter::make('late')]),
-        static fn (RecordList $list) => $list->groups(['status']),
-        static fn (RecordList $list) => $list->paginated([5, 10]),
+        static fn (RecordList $list): RecordList => $list->only(['amount']),
+        static fn (RecordList $list): RecordList => $list->sorts(['number', 'priority']),
+        static fn (RecordList $list): RecordList => $list->searchable(['number']),
+        static fn (RecordList $list): RecordList => $list->individuallySearchable(['number']),
+        static fn (RecordList $list): RecordList => $list->filters([Filter::make('late')]),
+        static fn (RecordList $list): RecordList => $list->groups(['status']),
+        static fn (RecordList $list): RecordList => $list->paginated([5, 10]),
     ] as $modify) {
-        expect(static fn () => $resource->paginateForApi(Api::make()->defaultList($modify)))->toThrow(configurationError(...));
+        expect(static fn (): array => $resource->paginateForApi(Api::make()->defaultList($modify)))->toThrow(configurationError(...));
     }
 
     foreach ([['sort' => 'number'], ['search' => 'A'], ['columnSearches' => ['number' => 'A']], ['filters' => ['late' => true]], ['grouping' => 'status'], ['perPage' => 10]] as $input) {

@@ -110,7 +110,7 @@ beforeEach(function (): void {
     $this->canLink = static fn (Team $subject, $ownerRecord, Member $record): bool => $subject === $ownerRecord && $subject->id === 1 && $record->allowed;
     $this->attach = AttachAction::make()->relationship('members', 'name')->authorizeOptionUsing($this->canLink)
         ->recordSelectOptionsQuery(static fn (Builder $query): Builder => $query->where('active', true))
-        ->multiple()->preloadRecordSelect()->recordSelect(fn (Select $select) => $select->optionsLimit($this->case['limit']));
+        ->multiple()->preloadRecordSelect()->recordSelect(fn (Select $select): Select => $select->optionsLimit($this->case['limit']));
 });
 
 it('validates the role for every attachment and keeps it scoped to the team', function (): void {
@@ -204,7 +204,7 @@ it('preloads only permitted options and rechecks them when submitting the modal'
         ->recordSelectOptionsQuery(static fn (Builder $query) => $query->from('members as candidates')->where('active', true)->distinct()->limit(3))]);
     $attach = $this->teams->getAction('attach')->preloadRecordSelect()->multiple(static fn (Get $get): bool => (bool) $get('batch'));
     $attach->schema([Toggle::make('batch'), $attach->getRecordSelect()])
-        ->modal(static fn (Modal $modal) => $modal->heading('Add members'))
+        ->modal(static fn (Modal $modal): Modal => $modal->heading('Add members'))
         ->color('success');
     $this->teams->pages(['view' => Page::route('/{record}')->headerActions([$attach])]);
     Panel::make('admin')->resources([$this->teams])->register();

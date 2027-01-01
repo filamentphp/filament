@@ -13,6 +13,7 @@ use Filament\Tables\Columns\CheckboxColumn;
 use Filament\Tables\Columns\Layout;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
+use Filament\Testing\TestPage;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -85,7 +86,7 @@ it('rechecks resource and attribute access on a fresh record before saving one a
         ->assertJsonPath('result.records.0.cells.1.hidden', true)
         ->assertJsonMissingPath('result.records.0.cells.1.props.state');
     $page = page($this, '/admin/overview')->assertTableColumnVisible('approved');
-    expect(static fn () => $page->assertTableColumnStateSet('approved', null, 7))->toThrow(AssertionFailedError::class);
+    expect(static fn (): TestPage => $page->assertTableColumnStateSet('approved', null, 7))->toThrow(AssertionFailedError::class);
     $this->postJson('/admin/overview', $this->requestBody)->assertNotFound();
 
     Report::query()->update(['name' => 'Draft']);
@@ -199,8 +200,8 @@ it('keeps Laravel closure rules and does not write to a query alias', function (
 it('does not run the after hook when a custom save rejects the value', function (): void {
     $table = Table::make()->key('reports')->query(Report::query())->columns([
         CheckboxColumn::make('approved')
-            ->updateStateUsing(static fn () => throw ValidationException::withMessages(['approved' => 'Missing receipt.']))
-            ->afterStateUpdated(static fn () => throw new LogicException('Rejected updates must not run this hook.')),
+            ->updateStateUsing(static fn (): never => throw ValidationException::withMessages(['approved' => 'Missing receipt.']))
+            ->afterStateUpdated(static fn (): never => throw new LogicException('Rejected updates must not run this hook.')),
     ]);
     Panel::make('admin')->pages([Page::make('overview')->content([$table])])->register();
     $this->postJson('/admin/overview', $this->requestBody)->assertUnprocessable()->assertJsonValidationErrors(['approved' => 'Missing receipt.']);
@@ -210,7 +211,7 @@ it('withholds a computed attribute denied without a record and rejects edits', f
     $table = Table::make()->key('reports')->records(static fn (): array => [7 => ['name' => 'Travel']])->columns([
         TextColumn::make('name'),
         CheckboxColumn::fromAttribute(ReportAttribute::Restricted)->state(true)->sortable(['approved'])
-            ->updateStateUsing(static fn () => throw new LogicException('The attribute is hidden.')),
+            ->updateStateUsing(static fn (): never => throw new LogicException('The attribute is hidden.')),
     ]);
     Panel::make('admin')->pages([Page::make('overview')->content([$table])])->register();
     $this->postJson('/admin/overview', ['component' => 'reports', 'method' => 'getRecords'])->assertOk()->assertJsonCount(1, 'result.columns');
@@ -229,7 +230,7 @@ it('does not retry a saved value when the row cannot be refreshed', function ():
 
 it('does not report a rejected after hook as retryable validation', function (): void {
     $table = Table::make()->key('reports')->query(Report::query())->columns([
-        CheckboxColumn::make('approved')->afterStateUpdated(static fn () => throw ValidationException::withMessages(['approved' => 'Notification failed.'])),
+        CheckboxColumn::make('approved')->afterStateUpdated(static fn (): never => throw ValidationException::withMessages(['approved' => 'Notification failed.'])),
     ]);
     Panel::make('admin')->pages([Page::make('overview')->content([$table])])->register();
     $this->postJson('/admin/overview', $this->requestBody)->assertServerError();
@@ -241,7 +242,7 @@ it('requires a custom save on a different connection', function (): void {
     DB::connection('archive')->statement('create table reports (id integer primary key, approved boolean, locked boolean)');
     DB::connection('archive')->table('reports')->insert(['id' => 7, 'approved' => false, 'locked' => false]);
     $table = Table::make()->key('reports')->query(Report::on('archive'))->columns([
-        CheckboxColumn::make('approved')->beforeStateUpdated(static fn () => throw new LogicException('The connection is read-only.')),
+        CheckboxColumn::make('approved')->beforeStateUpdated(static fn (): never => throw new LogicException('The connection is read-only.')),
         CheckboxColumn::make('locked')->updateStateUsing(static fn (Report $record, bool $state): bool => $record->forceFill(['locked' => $state])->save()),
     ]);
     Panel::make('admin')->pages([Page::make('overview')->content([$table])])->register();

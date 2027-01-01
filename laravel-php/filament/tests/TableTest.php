@@ -365,7 +365,7 @@ it('passes only validated provider cursors to custom `records()`', function (): 
             expect($paginationMode)->toBe(PaginationMode::Cursor);
             $cursor = is_string($page) ? Cursor::fromEncoded($page) : null;
             $records = [['id' => 3, 'name' => 'Elm'], ['id' => 5, 'name' => 'Oak']];
-            $paginator = new CursorPaginator(array_filter($records, static fn (array $row) => $row['id'] > ($cursor?->parameter('id') ?? 0)), $recordsPerPage, $cursor, ['parameters' => ['id']]);
+            $paginator = new CursorPaginator(array_filter($records, static fn (array $row): bool => $row['id'] > ($cursor?->parameter('id') ?? 0)), $recordsPerPage, $cursor, ['parameters' => ['id']]);
 
             return $paginator->setCollection($paginator->getCollection()->keyBy('id'));
         });
@@ -436,8 +436,8 @@ it('rejects a cell action named like a record action of the same row', function 
 it('rejects click settings on editable columns, which keep their own click', function (Closure $configure): void {
     $configure(CheckboxColumn::make('approved'));
 })->throws(LogicException::class)->with([
-    'url' => [static fn (CheckboxColumn $column) => $column->url('/reports')],
-    'openUrlInNewTab' => [static fn (CheckboxColumn $column) => $column->openUrlInNewTab()],
-    'action' => [static fn (CheckboxColumn $column) => $column->action(Action::make('review'))],
-    'disabledClick' => [static fn (CheckboxColumn $column) => $column->disabledClick()],
+    'url' => [static fn (CheckboxColumn $column): CheckboxColumn => $column->url('/reports')],
+    'openUrlInNewTab' => [static fn (CheckboxColumn $column): CheckboxColumn => $column->openUrlInNewTab()],
+    'action' => [static fn (CheckboxColumn $column): CheckboxColumn => $column->action(Action::make('review'))],
+    'disabledClick' => [static fn (CheckboxColumn $column): CheckboxColumn => $column->disabledClick()],
 ]);

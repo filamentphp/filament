@@ -86,7 +86,7 @@ class PluginMember extends User implements HasTenants
     }
 }
 
-beforeEach(fn () => ReportsPlugin::$boots = 0);
+beforeEach(fn (): int => ReportsPlugin::$boots = 0);
 
 it("keeps the panel's own pages, whether they are registered before or after a plugin", function (): void {
     Panel::make('admin')
@@ -132,7 +132,7 @@ it('boots a plugin only on requests to its panels', function (): void {
 });
 
 it('rejects a second plugin with the same ID on one panel', function (): void {
-    expect(static fn () => Panel::make('admin')->plugins([ReportsPlugin::make(), ReportsPlugin::make()]))
+    expect(static fn (): Panel => Panel::make('admin')->plugins([ReportsPlugin::make(), ReportsPlugin::make()]))
         ->toThrow(LogicException::class, 'Panel [admin] already has the plugin [reports].');
 });
 

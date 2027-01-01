@@ -359,7 +359,7 @@ it('runs the registered actions only for current members of the selected parent'
 it('checks the parent and each child permission independently and keeps custom saves in scope', function (): void {
     $this->members->parentResource($this->teams->asParent()->relationship('reports'))->actions([
         CreateAction::make()
-            ->mutateDataUsing(static fn (array $data) => ['name' => strtoupper($data['name']), 'team_id' => 12])
+            ->mutateDataUsing(static fn (array $data): array => ['name' => strtoupper($data['name']), 'team_id' => 12])
             ->using(static fn (array $data) => Member::forceCreate($data)),
         EditAction::make()
             ->using(static fn (Member $record) => $record->forceFill(['team_id' => 12])->save()),
@@ -586,7 +586,7 @@ it('exposes only nested resource writes for a scoped action', function (string $
             ->mutateDataUsing(static fn (array $data): array => ['name' => strtoupper($data['name'])]),
         EditAction::make(),
         DeleteAction::make(),
-    ])->api(static fn (Api $api) => $api->create()->update()->delete());
+    ])->api(static fn (Api $api): Api => $api->create()->update()->delete());
     Panel::make('staff')->resources([$this->members, $this->teams])->register();
     $write = fn (string $method, string $path, array $data) => $this->call($method, '/api/staff/' . $path, server: ['CONTENT_TYPE' => JsonApi::MEDIA_TYPE], content: json_encode(['data' => ['type' => 'members', ...$data]]));
     $create = ['attributes' => $this->case['create']];
@@ -622,7 +622,7 @@ it('only returns a related action receipt under its original parent', function (
     (require __DIR__ . '/../database/migrations/2026_12_21_000000_create_filament_action_receipts_table.php')->up();
     $this->members->parentResource($this->teams->asParent()->relationship('reports'))->attributes([Attribute::make('name')])->actions([
         CreateAction::make()->retryable()->authorizeResultUsing(static fn (): bool => true),
-    ])->api(static fn (Api $api) => $api->create());
+    ])->api(static fn (Api $api): Api => $api->create());
     Panel::make('staff')->resources([$this->teams, $this->members])->register();
     $this->call('POST', '/api/staff/teams/7/members', server: ['CONTENT_TYPE' => JsonApi::MEDIA_TYPE], content: json_encode([
         'data' => ['type' => 'members', 'attributes' => $this->case['create']], 'meta' => ['requestId' => 'new-member'],
@@ -725,7 +725,7 @@ it('rejects an invalid role without saving the member or its link', function ():
 
     $failing = EditAction::make()->relationship(Team::findOrFail(7)->members())->record($member)
         ->allowPivotAttributes([MembershipAttribute::Role])
-        ->after(static fn () => throw new ActionFailed('Rejected'));
+        ->after(static fn (): never => throw new ActionFailed('Rejected'));
     expect(static fn () => $failing->run(data: ['name' => 'Bea', 'pivot.role' => 'contributor']))->toThrow(ActionFailed::class);
 
     expect(Member::pluck('name')->all())->toBe(['Ada'])
@@ -779,7 +779,7 @@ it('writes roles through `data.meta.pivot` on the nested API', function (): void
             ->allowPivotAttributes([MembershipAttribute::Role]),
         EditAction::make()
             ->allowPivotAttributes([MembershipAttribute::Role]),
-    ])->api(static fn (Api $api) => $api->create()->update());
+    ])->api(static fn (Api $api): Api => $api->create()->update());
     Panel::make('staff')->resources([$this->members, $this->teams])->register();
     $write = fn (string $method, string $path, array $data) => $this->call($method, '/api/staff/teams/' . $path, server: ['CONTENT_TYPE' => JsonApi::MEDIA_TYPE], content: json_encode(['data' => ['type' => 'members', ...$data]]));
     $pivot = $this->case['pivot'];
@@ -870,7 +870,7 @@ it('returns the saved link’s role from nested API writes', function (): void {
             ->allowPivotAttributes([MembershipAttribute::Role]),
         EditAction::make()
             ->allowPivotAttributes([MembershipAttribute::Role]),
-    ])->api(static fn (Api $api) => $api->create()->update());
+    ])->api(static fn (Api $api): Api => $api->create()->update());
     Panel::make('staff')->resources([$this->members, $this->teams])->register();
     $write = fn (string $method, string $path, array $data) => $this->call($method, '/api/staff/teams/' . $path, server: ['CONTENT_TYPE' => JsonApi::MEDIA_TYPE], content: json_encode(['data' => ['type' => 'members', ...$data]]));
 
@@ -933,7 +933,7 @@ it('creates and edits a member’s role on one team through nested agent tools a
             ->allowPivotAttributes([MembershipAttribute::Role]),
         EditAction::make()
             ->allowPivotAttributes([MembershipAttribute::Role]),
-    ])->api(static fn (Api $api) => $api->create()->update());
+    ])->api(static fn (Api $api): Api => $api->create()->update());
     Panel::make('staff')->resources([$this->members, $this->teams])->register();
     $tools = static fn () => collect(ResourceTools::make(['members' => ['create', 'update']])->getTools('staff'))->keyBy(static fn (Tool $tool): string => $tool->name());
     $call = fn (string $tool, array $arguments): array => json_decode((string) $tools()[$tool]->handle(new ToolRequest($arguments)), true, flags: JSON_THROW_ON_ERROR);

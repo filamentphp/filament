@@ -259,13 +259,13 @@ it('applies only the last width setting to a centered schema', function (): void
 it('only registers account pages through the panel authentication features', function (): void {
     $panel = Panel::make('staff');
 
-    expect(static fn () => $panel->pages([Login::class]))->toThrow(LogicException::class, 'pages()');
+    expect(static fn (): Panel => $panel->pages([Login::class]))->toThrow(LogicException::class, 'pages()');
 
     $login = Login::make();
     app()->instance(SimplePage::class, $login);
 
-    expect(static fn () => $panel->pages([$login]))->toThrow(LogicException::class, 'pages()');
-    expect(static fn () => $panel->pages([SimplePage::class]))->toThrow(LogicException::class, 'pages()');
+    expect(static fn (): Panel => $panel->pages([$login]))->toThrow(LogicException::class, 'pages()');
+    expect(static fn (): Panel => $panel->pages([SimplePage::class]))->toThrow(LogicException::class, 'pages()');
 
     app()->bind(Page::class, static fn (): Login => $login);
 
@@ -641,7 +641,7 @@ it('orders navigation groups and takes their labels and icons from `navigationGr
         ->assertJsonPath('props.panel.navigation.0.label', 'Site settings')
         ->assertJsonPath('props.panel.navigation.1.label', 'Drafts');
 
-    expect(fn () => Panel::make('broken')->navigationGroups('MissingNavigationGroup'))
+    expect(fn (): Panel => Panel::make('broken')->navigationGroups('MissingNavigationGroup'))
         ->toThrow(LogicException::class, 'Enum class [MissingNavigationGroup] does not exist for navigation groups.');
 });
 

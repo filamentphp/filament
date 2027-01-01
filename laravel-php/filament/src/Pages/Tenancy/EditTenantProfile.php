@@ -75,7 +75,7 @@ class EditTenantProfile extends TenantFormPage
     {
         $persistence = ModelPersistence::make()
             ->authorizeUsing(fn (Operation $operation, Model $subject): bool => in_array($operation, [Operation::Read, Operation::Update], true) && $subject->is($this->getTenant()))
-            ->afterSave(static fn () => Notification::make()->title(Localization::get('filament-panels::pages/tenancy/edit-tenant-profile.notifications.saved.title'))->success()->send());
+            ->afterSave(static fn (): Notification => Notification::make()->title(Localization::get('filament-panels::pages/tenancy/edit-tenant-profile.notifications.saved.title'))->success()->send());
 
         return parent::getFormContentComponent()
             ->subject($this->getTenant(...))

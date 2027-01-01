@@ -491,7 +491,7 @@ it('keeps merge values out of both storage formats and trusts only application H
             return '<Ada & Co>';
         },
         'badge' => new HtmlString('<strong style="color: teal">A &amp; B</strong><br>Team'),
-        'unused' => static fn () => throw new LogicException,
+        'unused' => static fn (): never => throw new LogicException,
     ])->mergeTagLabels(['name' => 'Customer']);
 
     if ($withPlugin) {

@@ -478,7 +478,7 @@ class RecordList
 
         $defaults = $this->defaults?->getFilters();
 
-        return array_any($this->inheritedFilters, fn ($filter, $index) => (array) $filter !== (array) ($defaults[$index] ?? null));
+        return array_any($this->inheritedFilters, fn ($filter, $index): bool => (array) $filter !== (array) ($defaults[$index] ?? null));
     }
 
     /** @internal */

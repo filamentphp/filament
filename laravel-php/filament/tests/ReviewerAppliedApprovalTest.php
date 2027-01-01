@@ -344,7 +344,7 @@ it('requires a change to request approval', function (): void {
 it('compares submitted values to the saved type when requesting an edit directly', function (): void {
     $this->actingAs($this->support);
     DB::statement('alter table products add column details text');
-    $action = static fn (bool $numeric) => Resource::make(Product::class)
+    $action = static fn (bool $numeric): Action => Resource::make(Product::class)
         ->attributes([Attribute::make('price'), Attribute::make('details')])
         ->actions([
             Action::make('correct')->schema([TextInput::make('price'), TextInput::make('details')->numeric($numeric)])

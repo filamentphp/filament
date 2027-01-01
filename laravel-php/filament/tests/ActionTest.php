@@ -104,18 +104,18 @@ it('resolves string-backed icons on actions, groups and dialogs', function (): v
         ->assertJsonMissingPath('props.page.schema.0.schema.1.props.icon')
         ->assertJsonPath('props.page.schema.0.schema.1.surfaces.modal.props.icon', 'heroicon-envelope');
 
-    expect(fn () => Action::make('invite')->icon(NumericIcon::Invite)->getProps(app(Context::class)))
+    expect(fn (): array => Action::make('invite')->icon(NumericIcon::Invite)->getProps(app(Context::class)))
         ->toThrow(LogicException::class, 'string-backed enum');
 });
 
 it('rejects trigger sizes and breakpoints the UI cannot draw, including expression results', function (): void {
     $context = app(Context::class);
 
-    expect(fn () => Action::make('filter')->icon('heroicon-funnel')->trigger(Button::make()->iconSize(IconSize::ExtraLarge))->getProps($context))
+    expect(fn (): array => Action::make('filter')->icon('heroicon-funnel')->trigger(Button::make()->iconSize(IconSize::ExtraLarge))->getProps($context))
         ->toThrow(LogicException::class, 'Unsupported trigger icon size')
-        ->and(fn () => Action::make('filter')->trigger(Button::make()->labeledFrom(Expression::when(Expression::state('compact')->is(true), then: 'tablet', otherwise: 'md')))->getProps($context))
+        ->and(fn (): array => Action::make('filter')->trigger(Button::make()->labeledFrom(Expression::when(Expression::state('compact')->is(true), then: 'tablet', otherwise: 'md')))->getProps($context))
         ->toThrow(LogicException::class, "Unsupported breakpoint ['tablet']")
-        ->and(fn () => Action::make('filter')->trigger(Link::make()->size('huge'))->getProps($context))
+        ->and(fn (): array => Action::make('filter')->trigger(Link::make()->size('huge'))->getProps($context))
         ->toThrow(LogicException::class, 'Unsupported size');
 });
 
@@ -123,9 +123,9 @@ it('rejects dropdown placements and heights the browser cannot apply safely', fu
     $context = app(Context::class);
     $group = static fn (): ActionGroup => ActionGroup::make('tools')->actions([Action::make('help')->url('/help')]);
 
-    expect(fn () => $group()->dropdown(Dropdown::make()->placement('middle'))->getProps($context))
+    expect(fn (): array => $group()->dropdown(Dropdown::make()->placement('middle'))->getProps($context))
         ->toThrow(LogicException::class, 'Unsupported dropdown placement')
-        ->and(fn () => $group()->dropdown(static fn (Dropdown $dropdown): Dropdown => $dropdown->maxHeight('1px; background: red'))->getProps($context))
+        ->and(fn (): array => $group()->dropdown(static fn (Dropdown $dropdown): Dropdown => $dropdown->maxHeight('1px; background: red'))->getProps($context))
         ->toThrow(LogicException::class, 'Unsupported dropdown max height')
         ->and($group()->dropdown(static fn (Dropdown $dropdown): Dropdown => $dropdown->autoPlacement())->dropdown(static fn (Dropdown $dropdown): Dropdown => $dropdown->maxHeight('50vh'))->getProps($context))
         ->toMatchArray(['trigger' => 'iconButton', 'dropdownPlacement' => 'auto', 'dropdownMaxHeight' => '50vh']);
@@ -150,7 +150,7 @@ it('resolves an explicit trigger over a slot default regardless of order, using 
         ->toMatchArray(['trigger' => 'dropdownItem', 'tooltip' => 'Edit it'])
         ->and(ActionGroup::make('row')->buttonGroup()->actions([$action()->link()])->getSchema($context)->getComponents()[0]->getProps($context))
         ->toMatchArray(['trigger' => 'link'])
-        ->and(fn () => $action()->trigger(DropdownItem::make())->getProps($context))
+        ->and(fn (): array => $action()->trigger(DropdownItem::make())->getProps($context))
         ->toThrow(LogicException::class, 'A dropdown item trigger must be in an action group');
 
     $firstChild = static fn (ActionGroup $group): array => $group->getSchema($context)->getComponents()[0]->getProps($context);
@@ -161,7 +161,7 @@ it('resolves an explicit trigger over a slot default regardless of order, using 
             ->getSchema($context)->getComponents()[0]))->toMatchArray(['trigger' => 'dropdownItem'])
         ->and(ActionGroup::make('more')->dropdown(false)->dropdown(static fn ($dropdown) => $dropdown->width('xs'))->getProps($context))
         ->toMatchArray(['dropdownWidth' => 'xs'])->not->toHaveKey('dropdown')
-        ->and(fn () => $action()->badge('3'))
+        ->and(fn (): Action => $action()->badge('3'))
         ->toThrow(LogicException::class, 'takes no arguments');
 });
 
@@ -192,11 +192,11 @@ it('omits only the dialog trigger without hiding its content from preparation', 
 it('rejects non-action children in static and resolved groups', function (): void {
     $group = ActionGroup::make('tools');
     expect(fn () => Schema::validate([$group->actions([Text::make('Content')])]))->toThrow(LogicException::class, 'only contain actions')
-        ->and(fn () => Schema::render([$group->actions(static fn (): array => [Text::make('Content')])], new Context(request())))->toThrow(LogicException::class, 'only contain actions');
+        ->and(fn (): array => Schema::render([$group->actions(static fn (): array => [Text::make('Content')])], new Context(request())))->toThrow(LogicException::class, 'only contain actions');
 });
 
 it('rejects `schema()` on an action group in favor of `actions()`', function (): void {
-    expect(fn () => ActionGroup::make('tools')->schema([Action::make('invite')]))
+    expect(fn (): ActionGroup => ActionGroup::make('tools')->schema([Action::make('invite')]))
         ->toThrow(LogicException::class, 'with `actions()`, not `schema()`');
 });
 

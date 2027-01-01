@@ -71,7 +71,7 @@ it('converts zoned limits to the field timezone and submits model timestamps at 
             $saved = $data;
         })->schema([
             DateTimePicker::make('start')->timezone('America/New_York')
-                ->minDate(static fn () => Carbon::parse('2026-03-05 09:30:23', 'Asia/Tokyo'))
+                ->minDate(static fn (): Carbon => Carbon::parse('2026-03-05 09:30:23', 'Asia/Tokyo'))
                 ->maxDate('2026-03-05T18:00:00+03:00')->default('2026-03-05T15:00:00.123456Z'),
             TimePicker::make('alarm')->format('H:i:s.v')->step(0.001)->default('09:30:21.123'),
         ]),
@@ -95,7 +95,7 @@ it('only resolves suggestions when the browser can enable the picker', function 
         Form::make('form')->schema([
             TimePicker::make('alarm')->readOnly(Expression::all())->datalist(['08:00', '09:00']),
             Section::make('Locked')->disabled()->schema([
-                TimePicker::make('start')->datalist(static fn () => throw new RuntimeException('Not editable')),
+                TimePicker::make('start')->datalist(static fn (): never => throw new RuntimeException('Not editable')),
             ]),
             Section::make('Conditional')->disabled(Expression::state('alarm')->is(null))->schema([
                 TimePicker::make('end')->datalist(['17:00']),

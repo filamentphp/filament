@@ -756,7 +756,7 @@ class Tree
 
     public function hasDisplayItems(): bool
     {
-        return array_any($this->entries, fn ($entry) => $entry->component instanceof HasDisplayItems);
+        return array_any($this->entries, fn ($entry): bool => $entry->component instanceof HasDisplayItems);
     }
 
     public function expressionValue(Context $context, FormState $state, string $path): mixed

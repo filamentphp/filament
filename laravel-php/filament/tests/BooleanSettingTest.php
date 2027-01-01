@@ -256,11 +256,11 @@ it('rejects an expression that returns a non-boolean in a dormant branch', funct
 it('rejects unsupported action settings before evaluating their conditions', function (): void {
     $condition = Expression::state('probe')->is('yes');
 
-    expect(static fn () => EditAction::make()->requiresConfirmation($condition))
+    expect(static fn (): EditAction => EditAction::make()->requiresConfirmation($condition))
         ->toThrow(LogicException::class, 'Edit actions always open their form')
-        ->and(static fn () => ViewAction::make()->requiresConfirmation($condition)->getSurfaces())
+        ->and(static fn (): array => ViewAction::make()->requiresConfirmation($condition)->getSurfaces())
         ->toThrow(LogicException::class, 'A view action only displays a record')
-        ->and(static fn () => BulkAction::make('archive')->url('/', $condition))
+        ->and(static fn (): BulkAction => BulkAction::make('archive')->url('/', $condition))
         ->toThrow(LogicException::class, 'instead of replacing the bulk action');
 });
 

@@ -60,9 +60,9 @@ it('rejects invalid spreadsheet formats and CSV delimiters before consuming rows
         yield [];
     };
 
-    expect(static fn () => Spreadsheet::write('pdf', $rows()))->toThrow(InvalidArgumentException::class)
-        ->and(static fn () => Spreadsheet::write('csv', $rows(), '||'))->toThrow(InvalidArgumentException::class)
-        ->and(static fn () => Spreadsheet::write('csv', $rows(), '"'))->toThrow(InvalidArgumentException::class);
+    expect(static fn (): string => Spreadsheet::write('pdf', $rows()))->toThrow(InvalidArgumentException::class)
+        ->and(static fn (): string => Spreadsheet::write('csv', $rows(), '||'))->toThrow(InvalidArgumentException::class)
+        ->and(static fn (): string => Spreadsheet::write('csv', $rows(), '"'))->toThrow(InvalidArgumentException::class);
 });
 
 it('propagates an interrupted row stream rather than publishing partial files', function (ExportFormat $format): void {
@@ -73,5 +73,5 @@ it('propagates an interrupted row stream rather than publishing partial files', 
         throw new RuntimeException('Interrupted');
     };
 
-    expect(static fn () => Spreadsheet::write($format->value, $rows()))->toThrow(RuntimeException::class, 'Interrupted');
+    expect(static fn (): string => Spreadsheet::write($format->value, $rows()))->toThrow(RuntimeException::class, 'Interrupted');
 })->with(ExportFormat::cases());

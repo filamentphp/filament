@@ -164,7 +164,7 @@ it('reserves `{{` only while the merge tag picker is enabled', function (): void
     $editor->mergeTags([])->validate();
 
     expect(fn () => $editor->mergeTags(null)->validate())->toThrow(LogicException::class, '{{')
-        ->and(fn () => $editor->mergeTags(static fn (): array => ['name'])->getProps(app(Context::class)))
+        ->and(fn (): array => $editor->mergeTags(static fn (): array => ['name'])->getProps(app(Context::class)))
         ->toThrow(LogicException::class, '{{');
 });
 

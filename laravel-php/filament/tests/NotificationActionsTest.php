@@ -62,7 +62,7 @@ it('stores the same buttons with database notifications', function (): void {
 });
 
 it('refuses buttons that would carry code or open a modal', function (Action $action, string $message): void {
-    expect(fn () => Notification::make()->title('Saved')->actions([$action])->toArray())
+    expect(fn (): array => Notification::make()->title('Saved')->actions([$action])->toArray())
         ->toThrow(LogicException::class, $message);
 })->with([
     'an inline handler' => [fn (): Action => Action::make('undo')->action(static fn (): null => null), "can't run its own handler or open a modal"],
@@ -72,9 +72,9 @@ it('refuses buttons that would carry code or open a modal', function (Action $ac
 ]);
 
 it('refuses duplicate names and contradictory read states', function (): void {
-    expect(fn () => Notification::make()->title('Saved')->actions([Action::make('view'), Action::make('view')])->toArray())
+    expect(fn (): array => Notification::make()->title('Saved')->actions([Action::make('view'), Action::make('view')])->toArray())
         ->toThrow(LogicException::class, 'more than one button named [view]')
-        ->and(fn () => Notification::make()->title('Saved')->actions([Action::make('view')->markAsRead()->markAsUnread(static fn (): bool => true)])->toArray())
+        ->and(fn (): array => Notification::make()->title('Saved')->actions([Action::make('view')->markAsRead()->markAsUnread(static fn (): bool => true)])->toArray())
         ->toThrow(LogicException::class, 'both read and unread');
 });
 

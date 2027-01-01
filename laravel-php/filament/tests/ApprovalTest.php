@@ -214,7 +214,7 @@ it('requests review only after validating and normalizing the submitted modal in
     $seen = [];
     $this->orders->api()->attributes([Attribute::make('refunded')])->actions([
         Action::make('refund')->action(Refund::class)->schema([TextInput::make('amount')->integer()->stripCharacters(',')->required()])
-            ->api(static fn (ActionApi $api) => $api->input(['refund_amount' => 'amount']))
+            ->api(static fn (ActionApi $api): ActionApi => $api->input(['refund_amount' => 'amount']))
             ->retryable()->authorizeResultUsing(static fn (): bool => true)
             ->requiresApproval($this->review->authorizeDirectRunUsing(static fn (): bool => true)
                 ->requiredWhen(static function (array $data) use (&$seen): bool {
@@ -260,7 +260,7 @@ it('checks mapped API input under lock and on replay without consulting it for r
         ->requiredWhen(static fn (array $data): bool => $data['amount'] >= 10000);
     $orders = Resource::make(Order::class)->api()->attributes([Attribute::make('refunded')])->actions([
         Action::make('refund')->requiresApproval($review)->retryable()->authorizeResultUsing(static fn (): bool => true)
-            ->api(static fn (ActionApi $api) => $api->inputUsing(static function (array $data): array {
+            ->api(static fn (ActionApi $api): ActionApi => $api->inputUsing(static function (array $data): array {
                 $input = validator($data, ['units' => 'required|integer'])->validate();
 
                 return ['amount' => $input['units'] * config('testing.rate', 100) + (DB::transactionLevel() ? config('testing.extra', 0) : 0)];
@@ -291,7 +291,7 @@ it('matches a modal request to mapped HTTP input and checks approval on replay',
         ->authorizeRecordUsing(static fn (): bool => ! config('testing.hideOrder'))->actions([
             Action::make('refund')->requiresApproval($this->review)
                 ->schema([TextInput::make('amount')->required()])
-                ->api(static fn (ActionApi $api) => $api->input(['refund_amount' => 'amount']))
+                ->api(static fn (ActionApi $api): ActionApi => $api->input(['refund_amount' => 'amount']))
                 ->retryable()->authorizeResultUsing(static fn (): bool => true)->action(Refund::class),
         ]);
     $refund = $orders->getAction('refund')->subject(Order::findOrFail(42));
@@ -331,7 +331,7 @@ it('shows the API outcome alongside the decision', function (bool $retryable): v
     $orders = Resource::make(Order::class)->api()->attributes([Attribute::make('refunded')])->actions([
         Action::make('refund')->requiresApproval($this->review)
             ->schema([TextInput::make('amount')->required()])
-            ->api(static fn (ActionApi $api) => $api->resultUsing(static function (Action $action): void {
+            ->api(static fn (ActionApi $api): ActionApi => $api->resultUsing(static function (Action $action): void {
                 $action->partialSuccess('Refunded without a receipt email.');
             }))
             ->retryable($retryable)->authorizeResultUsing(static fn (): bool => true)->action(Refund::class),
@@ -376,7 +376,7 @@ it('rejects a closure handler when binding an action that requires approval', fu
 })->throws(LogicException::class, 'Action [refund] needs a handler class to require approval.');
 
 it('keeps standalone decisions separate from execution and preserves earlier rounds', function (): void {
-    expect(fn () => Action::make('budget')->requiresApproval(Approval::make('budget')))->toThrow(LogicException::class);
+    expect(fn (): Action => Action::make('budget')->requiresApproval(Approval::make('budget')))->toThrow(LogicException::class);
     $first = $this->standalone->request(42, $this->case['input']);
     expect($first->getRequesterId())->toBe('7')->and($first->getReviewerId())->toBeNull();
     $this->requester->manager = true;
@@ -413,8 +413,8 @@ it('reports the decision and runs against the record version the requester saw',
     $refund->findApproval($request->id)->approve('Within policy.');
     $retry->findApproval($retryRequest->id)->approve();
     $this->actingAs($this->stranger);
-    expect(fn () => $request->getStatus())->toThrow(AuthorizationException::class)
-        ->and(fn () => $request->getReviewerId())->toThrow(AuthorizationException::class);
+    expect(fn (): string => $request->getStatus())->toThrow(AuthorizationException::class)
+        ->and(fn (): ?string => $request->getReviewerId())->toThrow(AuthorizationException::class);
     $this->actingAs($this->requester);
     expect($request->getStatus())->toBe('approved')
         ->and($request->getExplanation())->toBe('Within policy.')
@@ -505,7 +505,7 @@ it('shows reviewers readable fields and only the listed action inputs', function
     $request = $orders->getAction('refund')->requestApproval(42, [...$this->case['input'], 'card' => '4242']);
     expect($request->getInput())->toBe(['reason' => $this->case['input']['reason']]);
     $this->actingAs($this->stranger);
-    expect(fn () => $request->getInput())->toThrow(AuthorizationException::class);
+    expect(fn (): array => $request->getInput())->toThrow(AuthorizationException::class);
     $this->actingAs($this->reviewer);
     expect($request->getInput())->toBe($this->case['input']);
     $this->reviewer->hidesAmounts = true;
@@ -527,7 +527,7 @@ it('does not transfer approved runs to another model with the same slug and keys
 
     $this->actingAs($this->requester);
     expect(fn () => $refund->run(42, $input, approval: $single))->toThrow(HttpException::class)
-        ->and(fn () => $refund->runBulk($archive->selectRecords([42, 43]), $input, approval: $bulk))->toThrow(HttpException::class)
+        ->and(fn (): array => $refund->runBulk($archive->selectRecords([42, 43]), $input, approval: $bulk))->toThrow(HttpException::class)
         ->and(DB::table('archived_orders')->sum('refunded'))->toBe(0);
 });
 
@@ -982,7 +982,7 @@ it('records accepted background work as the outcome without settling it', functi
         ->and(DB::table('filament_approval_rounds')->find($approval->id)->outcome)->toBe('accepted')
         ->and(fn () => $sync->run($this->case['target'], approval: $approval))->toThrow(HttpException::class);
     $this->requester->support = false;
-    expect(fn () => $sync->result($receipt->id))->toThrow(AuthorizationException::class);
+    expect(fn (): ActionReceipt => $sync->result($receipt->id))->toThrow(AuthorizationException::class);
 });
 
 it('pages the record timeline past requests the viewer cannot see', function (): void {

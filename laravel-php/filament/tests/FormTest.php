@@ -230,7 +230,7 @@ it('rejects children and schema callbacks on text inputs without evaluating them
     }
 
     foreach ([[Text::make('Child')], Schema::make()->components([Text::make('Child')]), static fn (): never => throw new RuntimeException('Leaf schema evaluated')] as $schema) {
-        expect(fn () => TextInput::make('title')->schema($schema))->toThrow(LogicException::class);
+        expect(fn (): TextInput => TextInput::make('title')->schema($schema))->toThrow(LogicException::class);
     }
 });
 
@@ -304,9 +304,9 @@ it('rejects bare operands in typed setters while accepting comparisons and typed
             expect(fn () => TextInput::make('contact')->{$setting}($operand))->toThrow(TypeError::class);
         }
 
-        expect(fn () => Form::make('profile')->submitActionLabel($operand))->toThrow(TypeError::class)
-            ->and(fn () => Section::make($operand))->toThrow(TypeError::class)
-            ->and(fn () => Text::make($operand))->toThrow(TypeError::class);
+        expect(fn (): Form => Form::make('profile')->submitActionLabel($operand))->toThrow(TypeError::class)
+            ->and(fn (): Section => Section::make($operand))->toThrow(TypeError::class)
+            ->and(fn (): Text => Text::make($operand))->toThrow(TypeError::class);
     }
 
     Panel::make('admin')->pages([Page::make('settings')->content([
@@ -331,7 +331,7 @@ it("treats Classic's `step('any')` as no step and rejects other text", function 
     $context = new Context(Request::create('/'));
 
     expect(TextInput::make('price')->numeric()->step(0.01)->step('any')->getStep($context))->toBeNull()
-        ->and(fn () => TextInput::make('price')->numeric()->step('0.01'))->toThrow(LogicException::class);
+        ->and(fn (): TextInput => TextInput::make('price')->numeric()->step('0.01'))->toThrow(LogicException::class);
 });
 
 it('rejects an invalid fixed `telRegex()` at startup', function (): void {
@@ -343,7 +343,7 @@ it('reports an invalid `telRegex()` callback when resolving the phone rules', fu
     $field = TextInput::make('phone')->tel()->telRegex(static fn (): string => '/^(/');
     $field->validate();
 
-    expect(fn () => $field->getRules(new Context(Request::create('/'))))->toThrow(LogicException::class, 'telRegex()');
+    expect(fn (): array => $field->getRules(new Context(Request::create('/'))))->toThrow(LogicException::class, 'telRegex()');
 });
 
 it('renders and validates text fields using overridden length getters', function (): void {

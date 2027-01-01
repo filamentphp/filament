@@ -27,6 +27,7 @@ use Filament\Schemas\Components\Modal;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Enums\PaginationMode;
 use Filament\Tables\Table;
+use Filament\Testing\TestPage;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Auth\GenericUser;
@@ -177,13 +178,13 @@ it('does not offer selection when the only bulk action is hidden', function (): 
     Panel::make('admin')->resources([$this->projects])->pages([Page::make('overview')->content([$this->projects->getTable()])])->register();
 
     $page = page($this, '/admin/overview')->assertActionHidden(TestAction::make('archive')->table()->bulk());
-    expect(fn () => $page->selectTableRecords([1]))->toThrow(AssertionFailedError::class);
+    expect(fn (): TestPage => $page->selectTableRecords([1]))->toThrow(AssertionFailedError::class);
 });
 
 it('keeps a bulk action dialog open only while its selection still exists', function (bool $keep): void {
     $this->projects->table(Table::make()->columns([TextColumn::make('status')])
         ->toolbarActions([BulkAction::make('archive')->schema([TextInput::make('status')->required()])
-            ->modal(static fn (Modal $modal) => $modal->closeAfterSubmit(false))->deselectRecordsAfterCompletion(! $keep)]));
+            ->modal(static fn (Modal $modal): Modal => $modal->closeAfterSubmit(false))->deselectRecordsAfterCompletion(! $keep)]));
     Panel::make('admin')->resources([$this->projects])->pages([Page::make('overview')->content([
         Form::make('edit')->schema([TextInput::make('note'), $this->projects->getTable()]),
     ])])->register();

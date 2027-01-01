@@ -162,7 +162,7 @@ it('rejects lazy entry values in dynamic display rows of a direct form', functio
         RepeatableEntry::make('projects')->state([['id' => 3]])->schema(static fn (): array => [TextEntry::make('score')->lazyLoadedState()]),
     ]);
 
-    expect(static fn () => Schema::render([$form], new Context(Request::create('/'))))
+    expect(static fn (): array => Schema::render([$form], new Context(Request::create('/'))))
         ->toThrow(LogicException::class, 'ordinary form');
 });
 
@@ -240,7 +240,7 @@ it('defers display work and rechecks the parent before loading', function (): vo
     Panel::make('admin')->pages([Page::make('reports')->content([
         Section::make('Reports')->key('reports')->visible(static fn (): bool => $report->visible)
             ->schema(Schema::make()->lazyLoaded(static fn (): bool => true)
-                ->loadingPlaceholder(static fn () => new HtmlString('<div>Report</div>'))
+                ->loadingPlaceholder(static fn (): HtmlString => new HtmlString('<div>Report</div>'))
                 ->components([Text::make(static fn (): string => (string) ++$report->reads)])),
         Text::make(static fn (): never => throw new LogicException('Unrelated read'))->key('other')->lazyLoaded()
             ->lazyLoadingPlaceholder(static fn (): HtmlString => new HtmlString('<span>Other</span>')),

@@ -275,8 +275,8 @@ it('binds references to repeater component keys for validation, handoff and stor
     ])->submitUsing(static function (Context $context, array $data) use (&$saved): void {
         $reference = $data['rows'][0]['file'];
         $other = $context->upload('files.rows.second.photo');
-        expect(static fn () => $other->temporaryFile($reference))->toThrow(HttpResponseException::class);
-        expect(static fn () => $other->store($reference))->toThrow(HttpResponseException::class);
+        expect(static fn (): array => $other->temporaryFile($reference))->toThrow(HttpResponseException::class);
+        expect(static fn (): string => $other->store($reference))->toThrow(HttpResponseException::class);
         $saved = $context->upload('files.rows.first.photo')->store($reference);
     });
     Panel::make('admin')->pages([Page::make('edit')->content([$form])])->register();
