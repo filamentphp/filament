@@ -19,9 +19,11 @@ use Filament\Forms\Components\ModalTableSelect;
 use Filament\Forms\Components\RichEditor;
 use Filament\Forms\Components\RichEditor\RichContent;
 use Filament\Forms\Components\RichEditor\RichContentCustomBlock;
+use Filament\Forms\Components\TextInput;
 use Filament\Schema;
 use Filament\Schemas\Components\Chart;
 use Filament\Schemas\Components\Component;
+use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Surface;
@@ -267,11 +269,11 @@ it('rejects unsupported action settings before evaluating their conditions', fun
 
 it('finds the boolean settings it guards', function (): void {
     expect(booleanSettings())
-        ->toHaveKey('Filament\Schemas\Components\Section::aside($condition)')
-        ->toHaveKey('Filament\Schemas\Components\Modal::stickyHeader($condition)')
-        ->toHaveKey('Filament\Forms\Components\TextInput::required($condition)')
-        ->toHaveKey('Filament\Schemas\Components\Section::collapsible($condition)')
-        ->not->toHaveKey('Filament\Forms\Components\TextInput::autocomplete($autocomplete)');
+        ->toHaveKey(Section::class . '::aside($condition)')
+        ->toHaveKey(Modal::class . '::stickyHeader($condition)')
+        ->toHaveKey(TextInput::class . '::required($condition)')
+        ->toHaveKey(Section::class . '::collapsible($condition)')
+        ->not->toHaveKey(TextInput::class . '::autocomplete($autocomplete)');
 });
 
 class BooleanSettingBlock extends RichContentCustomBlock
