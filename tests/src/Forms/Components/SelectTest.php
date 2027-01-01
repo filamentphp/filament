@@ -1576,10 +1576,11 @@ describe('relationship options and search', function (): void {
             ])
             ->fill([]);
 
-        expect($select->getState())->toBe($isMultiple ? array_keys($options) : array_key_first($options))
-            ->and($select->getOptions())->toBe($options)
-            ->and($select->getSearchResults(''))->toBe($options)
-            ->and($isMultiple ? $select->getOptionLabels() : $select->getOptionLabel())->toBe($isMultiple ? $options : reset($options));
+        // The relationship queries do not guarantee an order when resolving state, custom labels, or selected labels.
+        expect($isMultiple ? collect($select->getState())->sort()->values()->all() : $select->getState())->toBe($isMultiple ? array_keys($options) : array_key_first($options))
+            ->and(collect($select->getOptions())->sortKeys()->all())->toBe($options)
+            ->and(collect($select->getSearchResults(''))->sortKeys()->all())->toBe($options)
+            ->and($isMultiple ? collect($select->getOptionLabels())->sortKeys()->all() : $select->getOptionLabel())->toBe($isMultiple ? $options : reset($options));
     })->with([
         '`BelongsToThrough`' => 'company',
         '`HasManyThrough`' => 'posts',
