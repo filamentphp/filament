@@ -27,7 +27,7 @@ final class ShowLocaleStatus
 
         $data = collect($results)
             ->groupBy('locale')
-            ->map(function (Collection $fileResults, string $localeCode) {
+            ->map(function (Collection $fileResults, string $localeCode): array {
                 $totalTranslations = $fileResults->sum('totalTranslations');
                 $missingTranslations = $fileResults->flatMap(fn (FileResult $result) => $result->missingTranslations)->unique()->values()->all();
                 $removedTranslations = $fileResults->flatMap(fn (FileResult $result) => $result->removedTranslations)->unique()->values()->all();
