@@ -5,7 +5,7 @@ use Illuminate\Support\Facades\Route;
 use Illuminate\Support\HtmlString;
 use Inertia\Inertia;
 
-it('sends each panel\'s brand name, logos and favicon', function (): void {
+it("sends each panel's brand name, logos and favicon", function (): void {
     foreach (json_decode(file_get_contents(__DIR__ . '/../../../conformance/branding.json'), true, flags: JSON_THROW_ON_ERROR) as $index => $case) {
         $configuration = $case['panel'];
         Panel::make("brand{$index}")
@@ -61,7 +61,7 @@ it('falls back to the application name for a blank brand name', function (): voi
     $this->get('/staff/dashboard', ['X-Inertia' => 'true'])->assertJsonPath('props.panel.brandName', 'Acme');
 });
 
-it('rejects a logo that isn\'t a URL', function (): void {
+it("rejects a logo that isn't a URL", function (): void {
     Panel::make('staff')->brandLogo(static fn (): HtmlString => new HtmlString('<svg></svg>'))->register();
 
     $this->withoutExceptionHandling();

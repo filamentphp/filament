@@ -11,8 +11,14 @@
     },
     {
         "name": "sends a dark mode logo without a light one",
-        "panel": { "brandName": "Acme", "darkModeBrandLogo": "/images/acme-dark.svg" },
-        "branding": { "brandName": "Acme", "darkModeBrandLogo": "/images/acme-dark.svg" }
+        "panel": {
+            "brandName": "Acme",
+            "darkModeBrandLogo": "/images/acme-dark.svg"
+        },
+        "branding": {
+            "brandName": "Acme",
+            "darkModeBrandLogo": "/images/acme-dark.svg"
+        }
     },
     {
         "name": "sends the logo for each appearance and the favicon",
@@ -31,7 +37,12 @@
     },
     {
         "name": "treats blank settings as unset",
-        "panel": { "brandName": "Acme", "brandLogo": "", "darkModeBrandLogo": "", "favicon": "" },
+        "panel": {
+            "brandName": "Acme",
+            "brandLogo": "",
+            "darkModeBrandLogo": "",
+            "favicon": ""
+        },
         "branding": { "brandName": "Acme" }
     }
 ]

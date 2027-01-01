@@ -13,23 +13,93 @@
                     "result": {
                         "$etc": true,
                         "columns": [
-                            { "name": "number", "label": "Number", "sortable": false, "width": "120px", "wrapHeader": true },
-                            { "name": "status", "label": "Status", "sortable": false, "verticalAlignment": "start", "width": "1%" },
-                            { "name": "subtotal", "label": "Subtotal", "sortable": false, "alignment": "end", "group": 0 },
-                            { "name": "total", "label": "Total", "sortable": false, "alignment": "end", "grow": true, "group": 0 },
-                            { "name": "risk", "label": "Risk", "sortable": false, "alignment": "center", "headerTooltip": "Score from 0 to 100" }
+                            {
+                                "name": "number",
+                                "label": "Number",
+                                "sortable": false,
+                                "width": "120px",
+                                "wrapHeader": true
+                            },
+                            {
+                                "name": "status",
+                                "label": "Status",
+                                "sortable": false,
+                                "verticalAlignment": "start",
+                                "width": "1%"
+                            },
+                            {
+                                "name": "subtotal",
+                                "label": "Subtotal",
+                                "sortable": false,
+                                "alignment": "end",
+                                "group": 0
+                            },
+                            {
+                                "name": "total",
+                                "label": "Total",
+                                "sortable": false,
+                                "alignment": "end",
+                                "grow": true,
+                                "group": 0
+                            },
+                            {
+                                "name": "risk",
+                                "label": "Risk",
+                                "sortable": false,
+                                "alignment": "center",
+                                "headerTooltip": "Score from 0 to 100"
+                            }
                         ],
-                        "columnGroups": [{ "label": "Amounts", "alignment": "center", "wrapHeader": true }],
+                        "columnGroups": [
+                            {
+                                "label": "Amounts",
+                                "alignment": "center",
+                                "wrapHeader": true
+                            }
+                        ],
                         "columnManager": {
                             "$etc": true,
                             "reorderable": true,
                             "columns": [
-                                { "name": "number", "label": "Number", "toggleable": false, "visible": true },
-                                { "name": "status", "label": "Status", "toggleable": false, "visible": true },
-                                { "name": "subtotal", "label": "Subtotal", "toggleable": false, "visible": true, "group": 0 },
-                                { "name": "tax", "label": "Tax", "toggleable": true, "visible": false, "group": 0 },
-                                { "name": "total", "label": "Total", "toggleable": false, "visible": true, "group": 0 },
-                                { "name": "risk", "label": "Risk", "toggleable": false, "visible": true }
+                                {
+                                    "name": "number",
+                                    "label": "Number",
+                                    "toggleable": false,
+                                    "visible": true
+                                },
+                                {
+                                    "name": "status",
+                                    "label": "Status",
+                                    "toggleable": false,
+                                    "visible": true
+                                },
+                                {
+                                    "name": "subtotal",
+                                    "label": "Subtotal",
+                                    "toggleable": false,
+                                    "visible": true,
+                                    "group": 0
+                                },
+                                {
+                                    "name": "tax",
+                                    "label": "Tax",
+                                    "toggleable": true,
+                                    "visible": false,
+                                    "group": 0
+                                },
+                                {
+                                    "name": "total",
+                                    "label": "Total",
+                                    "toggleable": false,
+                                    "visible": true,
+                                    "group": 0
+                                },
+                                {
+                                    "name": "risk",
+                                    "label": "Risk",
+                                    "toggleable": false,
+                                    "visible": true
+                                }
                             ]
                         }
                     }
@@ -64,25 +134,92 @@
                     "result": {
                         "$etc": true,
                         "columns": [
-                            { "name": "risk", "label": "Risk", "sortable": false, "alignment": "center", "headerTooltip": "Score from 0 to 100" },
-                            { "name": "total", "label": "Total", "sortable": false, "alignment": "end", "grow": true, "group": 0 },
-                            { "name": "tax", "label": "Tax", "sortable": false, "alignment": "end", "group": 0 },
-                            { "name": "subtotal", "label": "Subtotal", "sortable": false, "alignment": "end", "group": 0 },
-                            { "name": "number", "label": "Number", "sortable": false, "width": "120px", "wrapHeader": true },
-                            { "name": "status", "label": "Status", "sortable": false, "verticalAlignment": "start", "width": "1%" }
+                            {
+                                "name": "risk",
+                                "label": "Risk",
+                                "sortable": false,
+                                "alignment": "center",
+                                "headerTooltip": "Score from 0 to 100"
+                            },
+                            {
+                                "name": "total",
+                                "label": "Total",
+                                "sortable": false,
+                                "alignment": "end",
+                                "grow": true,
+                                "group": 0
+                            },
+                            {
+                                "name": "tax",
+                                "label": "Tax",
+                                "sortable": false,
+                                "alignment": "end",
+                                "group": 0
+                            },
+                            {
+                                "name": "subtotal",
+                                "label": "Subtotal",
+                                "sortable": false,
+                                "alignment": "end",
+                                "group": 0
+                            },
+                            {
+                                "name": "number",
+                                "label": "Number",
+                                "sortable": false,
+                                "width": "120px",
+                                "wrapHeader": true
+                            },
+                            {
+                                "name": "status",
+                                "label": "Status",
+                                "sortable": false,
+                                "verticalAlignment": "start",
+                                "width": "1%"
+                            }
                         ],
-                        "columnGroups": [{ "label": "Amounts", "alignment": "center", "wrapHeader": true }],
+                        "columnGroups": [
+                            {
+                                "label": "Amounts",
+                                "alignment": "center",
+                                "wrapHeader": true
+                            }
+                        ],
                         "records": [
                             {
                                 "$etc": true,
                                 "key": "inv-1",
                                 "cells": [
-                                    { "$etc": true, "props": { "$etc": true, "state": 7 } },
-                                    { "$etc": true, "props": { "$etc": true, "state": 120 } },
-                                    { "$etc": true, "props": { "$etc": true, "state": 20 } },
-                                    { "$etc": true, "props": { "$etc": true, "state": 100 } },
-                                    { "$etc": true, "props": { "$etc": true, "state": "INV-1" } },
-                                    { "$etc": true, "props": { "$etc": true, "state": "paid" } }
+                                    {
+                                        "$etc": true,
+                                        "props": { "$etc": true, "state": 7 }
+                                    },
+                                    {
+                                        "$etc": true,
+                                        "props": { "$etc": true, "state": 120 }
+                                    },
+                                    {
+                                        "$etc": true,
+                                        "props": { "$etc": true, "state": 20 }
+                                    },
+                                    {
+                                        "$etc": true,
+                                        "props": { "$etc": true, "state": 100 }
+                                    },
+                                    {
+                                        "$etc": true,
+                                        "props": {
+                                            "$etc": true,
+                                            "state": "INV-1"
+                                        }
+                                    },
+                                    {
+                                        "$etc": true,
+                                        "props": {
+                                            "$etc": true,
+                                            "state": "paid"
+                                        }
+                                    }
                                 ]
                             }
                         ]

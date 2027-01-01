@@ -94,7 +94,7 @@ it('limits the images it resolves and counts the rest with a tooltip that sees e
         ->and(imageEntryProps($entry->limitedRemainingText(false), ['colleagues' => ['https://example.com/ada', 'https://example.com/ben', 'https://example.com/cy']]))->not->toHaveKey('limitedRemainingCount');
 });
 
-it('only signs private files in form state that the server filled at the entry\'s own path', function (): void {
+it("only signs private files in form state that the server filled at the entry's own path", function (): void {
     $this->private->put('offices/paris.jpg', 'jpg');
     Panel::make('admin')->pages([Page::make('offices')->content([
         Form::make('office')

@@ -26,7 +26,10 @@
                                     "name": "roles",
                                     "multiple": true,
                                     "native": false,
-                                    "optionLabels": { "2": "Editor", "__empty": "None" }
+                                    "optionLabels": {
+                                        "2": "Editor",
+                                        "__empty": "None"
+                                    }
                                 }
                             }
                         ],
@@ -72,7 +75,10 @@
                 "status": 422,
                 "json": {
                     "$etc": true,
-                    "errors": { "$etc": true, "arguments.filters.roles": "$any" }
+                    "errors": {
+                        "$etc": true,
+                        "arguments.filters.roles": "$any"
+                    }
                 }
             }
         },
@@ -90,7 +96,10 @@
                 "status": 422,
                 "json": {
                     "$etc": true,
-                    "errors": { "$etc": true, "arguments.filters.roles": "$any" }
+                    "errors": {
+                        "$etc": true,
+                        "arguments.filters.roles": "$any"
+                    }
                 }
             }
         },
@@ -108,7 +117,10 @@
                 "status": 422,
                 "json": {
                     "$etc": true,
-                    "errors": { "$etc": true, "arguments.filters.roles": "$any" }
+                    "errors": {
+                        "$etc": true,
+                        "arguments.filters.roles": "$any"
+                    }
                 }
             }
         },
@@ -119,7 +131,11 @@
                 "json": {
                     "component": "members",
                     "method": "searchTableFilterOptions",
-                    "arguments": { "filter": "roles", "method": "optionsPage", "arguments": { "search": null, "page": 1 } }
+                    "arguments": {
+                        "filter": "roles",
+                        "method": "optionsPage",
+                        "arguments": { "search": null, "page": 1 }
+                    }
                 }
             },
             "response": {
@@ -127,7 +143,11 @@
                 "json": {
                     "result": {
                         "options": [
-                            { "$etc": true, "value": "__empty", "label": "None" },
+                            {
+                                "$etc": true,
+                                "value": "__empty",
+                                "label": "None"
+                            },
                             { "$etc": true, "value": "1", "label": "Admin" }
                         ],
                         "hasMore": true
@@ -142,7 +162,11 @@
                 "json": {
                     "component": "members",
                     "method": "searchTableFilterOptions",
-                    "arguments": { "filter": "roles", "method": "optionsPage", "arguments": { "search": null, "page": 2 } }
+                    "arguments": {
+                        "filter": "roles",
+                        "method": "optionsPage",
+                        "arguments": { "search": null, "page": 2 }
+                    }
                 }
             },
             "response": {
@@ -165,14 +189,20 @@
                 "json": {
                     "component": "members",
                     "method": "searchTableFilterOptions",
-                    "arguments": { "filter": "roles", "method": "optionsPage", "arguments": { "search": "ed", "page": 1 } }
+                    "arguments": {
+                        "filter": "roles",
+                        "method": "optionsPage",
+                        "arguments": { "search": "ed", "page": 1 }
+                    }
                 }
             },
             "response": {
                 "status": 200,
                 "json": {
                     "result": {
-                        "options": [{ "$etc": true, "value": "2", "label": "Editor" }],
+                        "options": [
+                            { "$etc": true, "value": "2", "label": "Editor" }
+                        ],
                         "hasMore": false
                     }
                 }
@@ -185,14 +215,24 @@
                 "json": {
                     "component": "members",
                     "method": "searchTableFilterOptions",
-                    "arguments": { "filter": "roles", "method": "optionsPage", "arguments": { "search": "no", "page": 1 } }
+                    "arguments": {
+                        "filter": "roles",
+                        "method": "optionsPage",
+                        "arguments": { "search": "no", "page": 1 }
+                    }
                 }
             },
             "response": {
                 "status": 200,
                 "json": {
                     "result": {
-                        "options": [{ "$etc": true, "value": "__empty", "label": "None" }],
+                        "options": [
+                            {
+                                "$etc": true,
+                                "value": "__empty",
+                                "label": "None"
+                            }
+                        ],
                         "hasMore": false
                     }
                 }
@@ -205,7 +245,11 @@
                 "json": {
                     "component": "members",
                     "method": "searchTableFilterOptions",
-                    "arguments": { "filter": "missing", "method": "optionsPage", "arguments": { "search": null, "page": 1 } }
+                    "arguments": {
+                        "filter": "missing",
+                        "method": "optionsPage",
+                        "arguments": { "search": null, "page": 1 }
+                    }
                 }
             },
             "response": { "status": 404 }

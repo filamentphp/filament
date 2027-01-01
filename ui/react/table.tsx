@@ -757,7 +757,9 @@ function TableLayout({
         if (!chosen.length) continue
         const flat = options ? flattenOptions(options) : []
         // A record matches any chosen option, so several read as alternatives.
-        const labels = new Intl.ListFormat(lang, { type: 'disjunction' }).format(
+        const labels = new Intl.ListFormat(lang, {
+            type: 'disjunction',
+        }).format(
             chosen.map((choice) => {
                 const option = flat.find((option) => option.value === choice)
                 const label = option?.label ?? optionLabels?.[choice]
@@ -1822,7 +1824,10 @@ function TableRow({
                 ? textColumnLabel(text)
                 : names && cell.type === 'color-column'
                   ? colorColumnLabel(
-                        componentProps(cell, values) as unknown as ColorColumnProps,
+                        componentProps(
+                            cell,
+                            values,
+                        ) as unknown as ColorColumnProps,
                     )
                   : ''
         return (

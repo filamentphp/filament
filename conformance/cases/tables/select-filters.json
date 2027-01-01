@@ -44,14 +44,19 @@
                 "json": {
                     "component": "orders",
                     "method": "getRecords",
-                    "arguments": { "filters": { "status": ["open", "archived"] } }
+                    "arguments": {
+                        "filters": { "status": ["open", "archived"] }
+                    }
                 }
             },
             "response": {
                 "status": 422,
                 "json": {
                     "$etc": true,
-                    "errors": { "$etc": true, "arguments.filters.status": "$any" }
+                    "errors": {
+                        "$etc": true,
+                        "arguments.filters.status": "$any"
+                    }
                 }
             }
         },
@@ -69,7 +74,10 @@
                 "status": 422,
                 "json": {
                     "$etc": true,
-                    "errors": { "$etc": true, "arguments.filters.status": "$any" }
+                    "errors": {
+                        "$etc": true,
+                        "arguments.filters.status": "$any"
+                    }
                 }
             }
         }

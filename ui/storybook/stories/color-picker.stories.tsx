@@ -34,7 +34,9 @@ const meta = {
     },
     render: (props) => (
         <SchemaStory
-            schema={[form([component('color-picker', props)], { color: '#3b82f6' })]}
+            schema={[
+                form([component('color-picker', props)], { color: '#3b82f6' }),
+            ]}
         />
     ),
 } satisfies Meta<ColorPickerFieldProps>

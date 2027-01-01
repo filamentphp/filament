@@ -8,7 +8,9 @@ use filament::actions::{
 };
 use filament::forms::TextInput;
 use filament::infolists::TextEntry;
-use filament::query_builder::{BooleanConstraint, DateConstraint, NumberConstraint, TextConstraint};
+use filament::query_builder::{
+    BooleanConstraint, DateConstraint, NumberConstraint, TextConstraint,
+};
 use filament::resources::filters::{Filter, QueryBuilder};
 use filament::resources::{Record, Resource};
 use filament::schemas::{Breakpoint, Grid, Section, Stat, Timeline};

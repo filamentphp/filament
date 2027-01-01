@@ -89,13 +89,26 @@
                             "queryBuilder": {
                                 "boolean": "or",
                                 "rules": [
-                                    { "constraint": "is_archived", "operator": "isTrue" },
-                                    { "constraint": "is_archived", "operator": "isTrue.inverse", "settings": {} },
+                                    {
+                                        "constraint": "is_archived",
+                                        "operator": "isTrue"
+                                    },
+                                    {
+                                        "constraint": "is_archived",
+                                        "operator": "isTrue.inverse",
+                                        "settings": {}
+                                    },
                                     {
                                         "boolean": "and",
                                         "rules": [
-                                            { "constraint": "is_featured", "operator": "isFilled.inverse" },
-                                            { "constraint": "is_featured", "operator": "isTrue.inverse" }
+                                            {
+                                                "constraint": "is_featured",
+                                                "operator": "isFilled.inverse"
+                                            },
+                                            {
+                                                "constraint": "is_featured",
+                                                "operator": "isTrue.inverse"
+                                            }
                                         ]
                                     }
                                 ]
@@ -111,9 +124,18 @@
                         "$etc": true,
                         "records": [
                             { "$etc": true, "key": "is_archived|isTrue|true" },
-                            { "$etc": true, "key": "is_archived|isTrue.inverse|false" },
-                            { "$etc": true, "key": "is_featured|isFilled.inverse|" },
-                            { "$etc": true, "key": "is_featured|isTrue.inverse|false" }
+                            {
+                                "$etc": true,
+                                "key": "is_archived|isTrue.inverse|false"
+                            },
+                            {
+                                "$etc": true,
+                                "key": "is_featured|isFilled.inverse|"
+                            },
+                            {
+                                "$etc": true,
+                                "key": "is_featured|isTrue.inverse|false"
+                            }
                         ],
                         "filterIndicators": [
                             {
@@ -136,7 +158,13 @@
                         "filters": {
                             "queryBuilder": {
                                 "boolean": "and",
-                                "rules": [{ "constraint": "is_archived", "operator": "isTrue", "settings": { "value": false } }]
+                                "rules": [
+                                    {
+                                        "constraint": "is_archived",
+                                        "operator": "isTrue",
+                                        "settings": { "value": false }
+                                    }
+                                ]
                             }
                         }
                     }
@@ -157,7 +185,13 @@
                         "filters": {
                             "queryBuilder": {
                                 "boolean": "and",
-                                "rules": [{ "constraint": "is_archived", "operator": "isTrue", "settings": { "value": "yes" } }]
+                                "rules": [
+                                    {
+                                        "constraint": "is_archived",
+                                        "operator": "isTrue",
+                                        "settings": { "value": "yes" }
+                                    }
+                                ]
                             }
                         }
                     }
@@ -178,7 +212,12 @@
                         "filters": {
                             "queryBuilder": {
                                 "boolean": "and",
-                                "rules": [{ "constraint": "is_archived", "operator": "isFalse" }]
+                                "rules": [
+                                    {
+                                        "constraint": "is_archived",
+                                        "operator": "isFalse"
+                                    }
+                                ]
                             }
                         }
                     }
@@ -199,7 +238,12 @@
                         "filters": {
                             "queryBuilder": {
                                 "boolean": "and",
-                                "rules": [{ "constraint": "is_archived", "operator": "isFilled.inverse" }]
+                                "rules": [
+                                    {
+                                        "constraint": "is_archived",
+                                        "operator": "isFilled.inverse"
+                                    }
+                                ]
                             }
                         }
                     }

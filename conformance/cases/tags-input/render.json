@@ -23,7 +23,11 @@
                                         "$etc": true,
                                         "state": {
                                             "mode": null,
-                                            "keywords": ["red", " #blue", " green"],
+                                            "keywords": [
+                                                "red",
+                                                " #blue",
+                                                " green"
+                                            ],
                                             "labels": ["bug"],
                                             "dynamic": [],
                                             "locked": ["kept"],
@@ -58,7 +62,11 @@
                                                 "name": "labels",
                                                 "required": true,
                                                 "placeholder": "Add a label",
-                                                "suggestions": ["bug", "feature", "docs"],
+                                                "suggestions": [
+                                                    "bug",
+                                                    "feature",
+                                                    "docs"
+                                                ],
                                                 "splitKeys": [",", "Tab"],
                                                 "tagPrefix": "#",
                                                 "tagSuffix": "!",
@@ -82,8 +90,12 @@
                                                     "if": [
                                                         {
                                                             "eq": [
-                                                                { "state": "mode" },
-                                                                { "value": "on" }
+                                                                {
+                                                                    "state": "mode"
+                                                                },
+                                                                {
+                                                                    "value": "on"
+                                                                }
                                                             ]
                                                         },
                                                         { "value": "danger" },

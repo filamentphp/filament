@@ -104,8 +104,7 @@
     }
 
     & .fi-fo-color-picker-alpha-slider {
-        background:
-            var(--color-slider-background), var(--checkerboard);
+        background: var(--color-slider-background), var(--checkerboard);
     }
 
     & .fi-fo-color-picker-thumb {

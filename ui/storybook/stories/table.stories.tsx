@@ -1328,9 +1328,10 @@ function ownerFilter(emptyLabel: string) {
                     ),
                 }),
             ],
-            appliedFilters: (chosen.length
-                ? { owner: chosen }
-                : {}) as Record<string, FormValue>,
+            appliedFilters: (chosen.length ? { owner: chosen } : {}) as Record<
+                string,
+                FormValue
+            >,
         } satisfies TableProps
     }
     const server: Server = ({ method, arguments: input }) => {

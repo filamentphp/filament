@@ -142,7 +142,7 @@ it('pages one option at a time with the empty option on its own first page', fun
     $page(3)->assertOk()->assertJsonPath('result.options.*.label', ['Globex'])->assertJsonPath('result.hasMore', false);
 });
 
-it('validates a resource list\'s select filters in the API and describes them in OpenAPI', function (): void {
+it("validates a resource list's select filters in the API and describes them in OpenAPI", function (): void {
     $projects = Resource::make(Project::class)->slug('projects')
         ->attributes([Attribute::make('name'), Attribute::make('status')])
         ->list(RecordList::make()->filters([

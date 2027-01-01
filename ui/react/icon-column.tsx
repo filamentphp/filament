@@ -25,7 +25,9 @@ export function IconColumn({
     const icons = items.flatMap(
         ({ state, boolean, icon, color, size, tooltip }): IconValue[] => {
             const value = state ? 'true' : 'false'
-            icon ??= boolean ? `tables::columns.icon-column.${value}` : undefined
+            icon ??= boolean
+                ? `tables::columns.icon-column.${value}`
+                : undefined
             if (!hasIcon(icon)) return []
 
             return [
@@ -37,7 +39,9 @@ export function IconColumn({
                     size: size ?? 'lg',
                     tooltip,
                     label: boolean
-                        ? t(`filament-tables::table.columns.icon.boolean.${value}`)
+                        ? t(
+                              `filament-tables::table.columns.icon.boolean.${value}`,
+                          )
                         : String(state),
                 },
             ]
