@@ -7,18 +7,18 @@ return [
     'notifications' => [
 
         'rejected' => [
-            'title' => 'Elektron poçta manzilini özgartirib bölmadi',
-            'body' => 'Elektron poçtani özgartiriş yakunlanmadi. Iltimos, manzilni qayta özgartirib köring.',
+            'title' => "Elektron pochta manzilini o'zgartirib bo'lmadi",
+            'body' => "Elektron pochtani o'zgartirish yakunlanmadi. Iltimos, manzilni qayta o'zgartirib ko'ring.",
         ],
 
         'unavailable' => [
-            'title' => 'Bu elektron poçta manzili endi mavjud emas.',
-            'body' => 'Tasdiqlaş havolangiz kutilayotgan vaqtda uni boşqa hisob band qildi.',
+            'title' => 'Bu elektron pochta manzili endi mavjud emas.',
+            'body' => 'Tasdiqlash havolangiz kutilayotgan vaqtda uni boshqa hisob band qildi.',
         ],
 
         'verified' => [
-            'title' => 'Elektron poçta manzili özgartirildi',
-            'body' => 'Elektron poçta manzilingiz :email manziliga muvaffaqiyatli özgartirildi.',
+            'title' => "Elektron pochta manzili o'zgartirildi",
+            'body' => "Elektron pochta manzilingiz :email manziliga muvaffaqiyatli o'zgartirildi.",
         ],
 
     ],

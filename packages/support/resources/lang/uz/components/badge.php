@@ -7,7 +7,7 @@ return [
     'actions' => [
 
         'delete' => [
-            'label' => 'Olib taşlaş',
+            'label' => 'Olib tashlash',
         ],
 
     ],

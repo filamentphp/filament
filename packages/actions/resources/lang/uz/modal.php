@@ -4,20 +4,20 @@ declare(strict_types=1);
 
 return [
 
-    'confirmation' => 'Uşbu amalni bajarişga işonçingiz komilmi?',
+    'confirmation' => 'Ushbu amalni bajarishga ishonchingiz komilmi?',
 
     'actions' => [
 
         'cancel' => [
-            'label' => 'Bekor qiliş',
+            'label' => 'Bekor qilish',
         ],
 
         'confirm' => [
-            'label' => 'Tasdiqlaş',
+            'label' => 'Tasdiqlash',
         ],
 
         'submit' => [
-            'label' => 'Yuboriş',
+            'label' => 'Yuborish',
         ],
 
     ],

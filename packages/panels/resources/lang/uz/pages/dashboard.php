@@ -20,7 +20,7 @@ return [
 
                     'apply' => [
 
-                        'label' => 'Qöllaş',
+                        'label' => "Qo'llash",
 
                     ],
 

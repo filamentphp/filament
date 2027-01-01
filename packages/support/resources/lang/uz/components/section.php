@@ -7,11 +7,11 @@ return [
     'actions' => [
 
         'collapse' => [
-            'label' => 'Bölimni yiğiş',
+            'label' => "Bo'limni yig'ish",
         ],
 
         'expand' => [
-            'label' => 'Bölimni yoyiş',
+            'label' => "Bo'limni yoyish",
         ],
 
     ],

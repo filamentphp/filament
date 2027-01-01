@@ -6,25 +6,25 @@ return [
 
     'modal' => [
 
-        'heading' => 'Bildirişnomalar',
+        'heading' => 'Bildirishnomalar',
 
-        'unread_label' => 'Öqilmagan bildirişnoma',
+        'unread_label' => "O'qilmagan bildirishnoma",
 
         'actions' => [
 
             'clear' => [
-                'label' => 'Öçiriş',
+                'label' => "O'chirish",
             ],
 
             'mark_all_as_read' => [
-                'label' => 'Öqilgan deb belgilaş',
+                'label' => "O'qilgan deb belgilash",
             ],
 
         ],
 
         'empty' => [
-            'heading' => 'Bildirişnomalar mavjud emas',
-            'description' => 'Iltimos keyinroq tekşiring',
+            'heading' => 'Bildirishnomalar mavjud emas',
+            'description' => 'Iltimos keyinroq tekshiring',
         ],
 
     ],

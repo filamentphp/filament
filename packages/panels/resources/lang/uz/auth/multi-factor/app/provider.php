@@ -10,11 +10,11 @@ return [
 
             'label' => 'Autentifikatsiya ilovasi',
 
-            'below_content' => 'Kirişni tasdiqlaş uçun vaqtinçalik kod yaratadigan xavfsiz ilovadan foydalaning.',
+            'below_content' => 'Kirishni tasdiqlash uchun vaqtinchalik kod yaratadigan xavfsiz ilovadan foydalaning.',
 
             'messages' => [
                 'enabled' => 'Yoqilgan',
-                'disabled' => 'Öçirilgan',
+                'disabled' => "O'chirilgan",
             ],
 
         ],
@@ -34,14 +34,14 @@ return [
             'actions' => [
 
                 'use_recovery_code' => [
-                    'label' => 'Buning örniga tiklaş kodidan foydalaniş',
+                    'label' => "Buning o'rniga tiklash kodidan foydalanish",
                 ],
 
             ],
 
             'messages' => [
 
-                'invalid' => 'Siz kiritgan kod notöğri.',
+                'invalid' => "Siz kiritgan kod noto'g'ri.",
 
             ],
 
@@ -49,13 +49,13 @@ return [
 
         'recovery_code' => [
 
-            'label' => 'Yoki tiklaş kodini kiriting',
+            'label' => 'Yoki tiklash kodini kiriting',
 
-            'validation_attribute' => 'tiklaş kodi',
+            'validation_attribute' => 'tiklash kodi',
 
             'messages' => [
 
-                'invalid' => 'Siz kiritgan tiklaş kodi notöğri.',
+                'invalid' => "Siz kiritgan tiklash kodi noto'g'ri.",
 
             ],
 

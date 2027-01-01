@@ -4,15 +4,15 @@ declare(strict_types=1);
 
 return [
 
-    'title' => 'Röyxatdan ötiş',
+    'title' => "Ro'yxatdan o'tish",
 
-    'heading' => 'Hisob qaydnomasini röyxatdan ötkazing',
+    'heading' => "Hisob qaydnomasini ro'yxatdan o'tkazing",
 
     'actions' => [
 
         'login' => [
             'before' => 'yoki',
-            'label' => 'öz hisob qaydnomangiz orqali kiring',
+            'label' => "o'z hisob qaydnomangiz orqali kiring",
         ],
 
     ],
@@ -20,7 +20,7 @@ return [
     'form' => [
 
         'email' => [
-            'label' => 'Elektron poçta manzili',
+            'label' => 'Elektron pochta manzili',
         ],
 
         'name' => [
@@ -33,13 +33,13 @@ return [
         ],
 
         'password_confirmation' => [
-            'label' => 'Parolni tasdiqlaş',
+            'label' => 'Parolni tasdiqlash',
         ],
 
         'actions' => [
 
             'register' => [
-                'label' => 'Röyxatdan ötiş',
+                'label' => 'Roʻyxatdan oʻtish',
             ],
 
         ],
@@ -49,8 +49,8 @@ return [
     'notifications' => [
 
         'throttled' => [
-            'title' => 'Röyxatdan ötişga urinişlar juda köp',
-            'body' => 'Iltimos, :seconds soniyadan keyin qayta urinib köring.',
+            'title' => 'Roʻyxatdan oʻtishga urinishlar juda koʻp',
+            'body' => "Iltimos, :seconds soniyadan keyin qayta urinib ko'ring.",
         ],
 
     ],

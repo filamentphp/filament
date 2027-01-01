@@ -5,8 +5,8 @@ declare(strict_types=1);
 return [
 
     'throttled' => [
-        'title' => 'Urinişlar soni juda köp',
-        'body' => 'Iltimos, :seconds soniyadan keyin qayta urinib köring.',
+        'title' => "Urinishlar soni juda ko'p",
+        'body' => "Iltimos, :seconds soniyadan keyin qayta urinib ko'ring.",
     ],
 
 ];

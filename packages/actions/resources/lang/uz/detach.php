@@ -6,16 +6,16 @@ return [
 
     'single' => [
 
-        'label' => 'Ajratiş',
+        'label' => 'Ajratish',
 
         'modal' => [
 
-            'heading' => ':labelni ajratiş',
+            'heading' => ':labelni ajratish',
 
             'actions' => [
 
                 'detach' => [
-                    'label' => 'Ajratiş',
+                    'label' => 'Ajratish',
                 ],
 
             ],
@@ -34,16 +34,16 @@ return [
 
     'multiple' => [
 
-        'label' => 'Tanlanganlarni ajratiş',
+        'label' => 'Tanlanganlarni ajratish',
 
         'modal' => [
 
-            'heading' => ':labelni ajratiş ',
+            'heading' => ':labelni ajratish',
 
             'actions' => [
 
                 'detach' => [
-                    'label' => 'Ajratiş',
+                    'label' => 'Ajratish',
                 ],
 
             ],

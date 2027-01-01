@@ -8,28 +8,28 @@ return [
 
         'reordering' => [
             'item' => 'Blok',
-            'position' => ':label, :count tadan :position-örin',
-            'moved' => ':label :count tadan :position-öringa köçirildi',
+            'position' => ":label, :count tadan :position-o'rin",
+            'moved' => ":label :count tadan :position-o'ringa ko'chirildi",
         ],
 
         'actions' => [
 
             'clone' => [
-                'label' => 'Nusxalaş',
+                'label' => 'Nusxalash',
             ],
 
             'add' => [
 
-                'label' => ':labelga qöşiş',
+                'label' => ":labelga qo'shish",
 
                 'modal' => [
 
-                    'heading' => ':labelga qöşiş',
+                    'heading' => ":labelga qo'shish",
 
                     'actions' => [
 
                         'add' => [
-                            'label' => 'Qöşiş',
+                            'label' => "Qo'shish",
                         ],
 
                     ],
@@ -40,16 +40,16 @@ return [
 
             'add_between' => [
 
-                'label' => 'Orasiga kiritiş',
+                'label' => 'Orasiga kiritish',
 
                 'modal' => [
 
-                    'heading' => ':labelga qöşiş',
+                    'heading' => ":labelga qo'shish",
 
                     'actions' => [
 
                         'add' => [
-                            'label' => 'Qöşiş',
+                            'label' => "Qo'shish",
                         ],
 
                     ],
@@ -59,21 +59,21 @@ return [
             ],
 
             'delete' => [
-                'label' => 'Öçiriş',
+                'label' => "O'chirish",
             ],
 
             'edit' => [
 
-                'label' => 'Özgartiriş',
+                'label' => "O'zgartirish",
 
                 'modal' => [
 
-                    'heading' => 'Özgartiriş',
+                    'heading' => "O'zgartirish",
 
                     'actions' => [
 
                         'save' => [
-                            'label' => 'Özgarişlarni saqlaş',
+                            'label' => "O'zgarishlarni saqlash",
                         ],
 
                     ],
@@ -83,40 +83,40 @@ return [
             ],
 
             'reorder' => [
-                'label' => 'Köçiriş',
+                'label' => "Ko'chirish",
             ],
 
             'move_down' => [
-                'label' => 'Pastga köçiriş',
+                'label' => "Pastga ko'chirish",
             ],
 
             'move_up' => [
-                'label' => 'Yuqoriga köçiriş',
+                'label' => "Yuqoriga ko'chirish",
             ],
 
             'collapse' => [
-                'label' => 'Yiğiş',
+                'label' => "Yig'ish",
             ],
 
             'expand' => [
-                'label' => 'Yoyiş',
+                'label' => 'Yoyish',
             ],
 
             'collapse_all' => [
-                'label' => 'Barçasini yiğiş',
+                'label' => "Barchasini yig'ish",
             ],
 
             'expand_all' => [
-                'label' => 'Barçasini yoyiş',
+                'label' => 'Barchasini yoyish',
             ],
 
         ],
 
         'block_picker' => [
 
-            'no_search_results_message' => 'Sörovingizga mos keladigan bloklar yöq.',
+            'no_search_results_message' => "So'rovingizga mos keladigan bloklar yo'q.",
 
-            'search_prompt' => 'Bloklarni qidiriş',
+            'search_prompt' => 'Bloklarni qidirish',
 
         ],
 
@@ -129,11 +129,11 @@ return [
         'actions' => [
 
             'deselect_all' => [
-                'label' => 'Barçasini tanlamaslik',
+                'label' => 'Barchasini tanlamaslik',
             ],
 
             'select_all' => [
-                'label' => 'Barçasini belgilaş',
+                'label' => 'Barchasini belgilash',
             ],
 
         ],
@@ -142,7 +142,7 @@ return [
 
     'color_picker' => [
 
-        'panel_label' => 'Rang tanlagiç',
+        'panel_label' => 'Rang tanlagich',
 
     ],
 
@@ -177,11 +177,11 @@ return [
         'actions' => [
 
             'download' => [
-                'label' => 'Yuklab oliş',
+                'label' => 'Yuklab olish',
             ],
 
             'open' => [
-                'label' => 'Yangi oynada oçiş',
+                'label' => 'Yangi oynada ochish',
             ],
 
         ],
@@ -193,51 +193,51 @@ return [
             'actions' => [
 
                 'cancel' => [
-                    'label' => 'Bekor qiliş',
+                    'label' => 'Bekor qilish',
                 ],
 
                 'drag_crop' => [
-                    'label' => 'Kesiş rejimi',
+                    'label' => 'Kesish rejimi',
                 ],
 
                 'drag_move' => [
-                    'label' => 'Köçiriş rejimi',
+                    'label' => "Ko'chirish rejimi",
                 ],
 
                 'flip_horizontal' => [
-                    'label' => 'Gorizontal ravişda aylantiriş',
+                    'label' => 'Gorizontal ravishda aylantirish',
                 ],
 
                 'flip_vertical' => [
-                    'label' => 'Vertikal ravişda aylantiriş',
+                    'label' => 'Vertikal ravishda aylantirish',
                 ],
 
                 'move_down' => [
-                    'label' => 'Pastga köçiriş',
+                    'label' => "Pastga ko'chirish",
                 ],
 
                 'move_left' => [
-                    'label' => 'Çapga köçiriş',
+                    'label' => "Chapga ko'chirish",
                 ],
 
                 'move_right' => [
-                    'label' => 'Öngga köçiriş',
+                    'label' => "O'ngga ko'chirish",
                 ],
 
                 'move_up' => [
-                    'label' => 'Yuqoriga köçiriş',
+                    'label' => "Yuqoriga ko'chirish",
                 ],
 
                 'reset' => [
-                    'label' => 'Qayta örnatiş',
+                    'label' => "Qayta o'rnatish",
                 ],
 
                 'rotate_left' => [
-                    'label' => 'Çapga buriş',
+                    'label' => 'Chapga burish',
                 ],
 
                 'rotate_right' => [
-                    'label' => 'Öngga buriş',
+                    'label' => "O'ngga burish",
                 ],
 
                 'set_aspect_ratio' => [
@@ -245,19 +245,19 @@ return [
                 ],
 
                 'save' => [
-                    'label' => 'Saqlaş',
+                    'label' => 'Saqlash',
                 ],
 
                 'zoom_100' => [
-                    'label' => '100% gaça oşiriş',
+                    'label' => '100% gacha oshirish',
                 ],
 
                 'zoom_in' => [
-                    'label' => 'Kattalaştiriş',
+                    'label' => 'Kattalashtirish',
                 ],
 
                 'zoom_out' => [
-                    'label' => 'Kiçiklaştiriş',
+                    'label' => 'Kichiklashtirish',
                 ],
 
             ],
@@ -270,7 +270,7 @@ return [
                 ],
 
                 'rotation' => [
-                    'label' => 'Aylaniş',
+                    'label' => 'Aylanish',
                     'unit' => 'gradus',
                 ],
 
@@ -304,8 +304,8 @@ return [
             'svg' => [
 
                 'messages' => [
-                    'confirmation' => "SVG fayllarni tahrirlaş tavsiya etilmaydi, çunki masştab ötkazişda sifat yöqolişi mumkin.\n Davom etişni xohlaysizmi?",
-                    'disabled' => 'SVG fayllarini tahrirlaş bloklangan, çunki masştab ölçaşda sifat yöqolişi mumkin.',
+                    'confirmation' => "SVG fayllarni tahrirlash tavsiya etilmaydi, chunki masshtab o‘tkazishda sifat yo‘qolishi mumkin.\n Davom etishni xohlaysizmi?",
+                    'disabled' => 'SVG fayllarini tahrirlash bloklangan, chunki masshtab oʻlchashda sifat yoʻqolishi mumkin.',
                 ],
 
             ],
@@ -319,23 +319,23 @@ return [
         'actions' => [
 
             'add' => [
-                'label' => 'Qator qöşiş',
+                'label' => "Qator qo'shish",
             ],
 
             'delete' => [
-                'label' => 'Qatorni öçiriş',
+                'label' => "Qatorni o'chirish",
             ],
 
             'move_down' => [
-                'label' => 'Pastga köçiriş',
+                'label' => "Pastga ko'chirish",
             ],
 
             'move_up' => [
-                'label' => 'Yuqoriga köçiriş',
+                'label' => "Yuqoriga ko'chirish",
             ],
 
             'reorder' => [
-                'label' => 'Qatorni köçiriş',
+                'label' => "Qatorni ko'chirish",
             ],
 
         ],
@@ -347,7 +347,7 @@ return [
             ],
 
             'reorder' => [
-                'label' => 'Tartibini özgartiriş',
+                'label' => "Tartibini o'zgartirish",
             ],
 
         ],
@@ -355,7 +355,7 @@ return [
         'fields' => [
 
             'key' => [
-                'label' => 'Kalit söz',
+                'label' => "Kalit so'z",
             ],
 
             'value' => [
@@ -366,32 +366,32 @@ return [
 
         'reordering' => [
             'row' => 'Qator',
-            'position' => ':label, :count tadan :position-örin',
-            'moved' => ':label :count tadan :position-öringa köçirildi',
+            'position' => ":label, :count tadan :position-o'rin",
+            'moved' => ":label :count tadan :position-o'ringa ko'chirildi",
         ],
 
     ],
 
     'markdown_editor' => [
 
-        'file_attachments_accepted_file_types_message' => 'Yuklangan fayllar quyidagi turda bölişi kerak: :values.',
+        'file_attachments_accepted_file_types_message' => "Yuklangan fayllar quyidagi turda bo'lishi kerak: :values.",
 
-        'file_attachments_max_size_message' => 'Yuklangan fayllar :max kilobaytdan oşmasligi kerak.',
+        'file_attachments_max_size_message' => 'Yuklangan fayllar :max kilobaytdan oshmasligi kerak.',
 
         'tools' => [
-            'attach_files' => 'Fayl biriktiriş',
+            'attach_files' => 'Fayl biriktirish',
             'blockquote' => 'Iqtibos',
             'bold' => 'Qalin',
-            'bullet_list' => 'Nuqtalangan röyxat',
+            'bullet_list' => "Nuqtalangan ro'yxat",
             'code_block' => 'Kod',
             'heading' => 'Sarlavha',
             'italic' => 'Burilgan',
             'link' => 'Havola',
-            'ordered_list' => 'Raqamli röyxat',
-            'redo' => 'Qaytariş',
-            'strike' => 'Çizilgan',
+            'ordered_list' => "Raqamli ro'yxat",
+            'redo' => 'Qaytarish',
+            'strike' => 'Chizilgan',
             'table' => 'Jadval',
-            'undo' => 'Bekor qiliş',
+            'undo' => 'Bekor qilish',
         ],
 
     ],
@@ -402,12 +402,12 @@ return [
 
             'select' => [
 
-                'label' => 'Tanlaş',
+                'label' => 'Tanlash',
 
                 'actions' => [
 
                     'select' => [
-                        'label' => 'Tanlaş',
+                        'label' => 'Tanlash',
                     ],
 
                 ],
@@ -422,7 +422,7 @@ return [
 
         'boolean' => [
             'true' => 'Ha',
-            'false' => 'Yöq',
+            'false' => "Yo'q",
         ],
 
     ],
@@ -431,8 +431,8 @@ return [
 
         'reordering' => [
             'item' => 'Element',
-            'position' => ':label, :count tadan :position-örin',
-            'moved' => ':label :count tadan :position-öringa köçirildi',
+            'position' => ":label, :count tadan :position-o'rin",
+            'moved' => ":label :count tadan :position-o'ringa ko'chirildi",
         ],
 
         'columns' => [
@@ -442,7 +442,7 @@ return [
             ],
 
             'reorder' => [
-                'label' => 'Tartibini özgartiriş',
+                'label' => "Tartibini o'zgartirish",
             ],
 
         ],
@@ -450,47 +450,47 @@ return [
         'actions' => [
 
             'add' => [
-                'label' => ':label qöşiş',
+                'label' => ":label qo'shish",
             ],
 
             'add_between' => [
-                'label' => 'Orasiga qöşiş',
+                'label' => "Orasiga qo'shish",
             ],
 
             'delete' => [
-                'label' => 'Öçiriş',
+                'label' => "O'chirish",
             ],
 
             'clone' => [
-                'label' => 'Nusxalaş (klonlaş)',
+                'label' => 'Nusxalash (klonlash)',
             ],
 
             'reorder' => [
-                'label' => 'Köçiriş',
+                'label' => "Ko'chirish",
             ],
 
             'move_down' => [
-                'label' => 'Pastga köçiriş',
+                'label' => "Pastga ko'chirish",
             ],
 
             'move_up' => [
-                'label' => 'Yuqoriga köçiriş',
+                'label' => "Yuqoriga ko'chirish",
             ],
 
             'collapse' => [
-                'label' => 'Yiğiş',
+                'label' => "Yig'ish",
             ],
 
             'expand' => [
-                'label' => 'Yoyiş',
+                'label' => 'Yoyish',
             ],
 
             'collapse_all' => [
-                'label' => 'Barçasini yiğiş',
+                'label' => "Barchasini yig'ish",
             ],
 
             'expand_all' => [
-                'label' => 'Barçasini yoyiş',
+                'label' => 'Barchasini yoyish',
             ],
 
         ],
@@ -503,11 +503,11 @@ return [
 
             'attach_files' => [
 
-                'label' => 'Fayl yuklaş',
+                'label' => 'Fayl yuklash',
 
                 'modal' => [
 
-                    'heading' => 'Fayl yuklaş',
+                    'heading' => 'Fayl yuklash',
 
                     'form' => [
 
@@ -515,7 +515,7 @@ return [
 
                             'label' => [
                                 'new' => 'Fayl',
-                                'existing' => 'Faylni almaştiriş',
+                                'existing' => 'Faylni almashtirish',
                             ],
 
                         ],
@@ -524,7 +524,7 @@ return [
 
                             'label' => [
                                 'new' => 'Muqobil matn',
-                                'existing' => 'Muqobil matnni özgartiriş',
+                                'existing' => "Muqobil matnni o'zgartirish",
                             ],
 
                         ],
@@ -536,7 +536,7 @@ return [
             ],
 
             'close_panel' => [
-                'label' => 'Panelni yopiş',
+                'label' => 'Panelni yopish',
             ],
 
             'custom_block' => [
@@ -546,11 +546,11 @@ return [
                     'actions' => [
 
                         'insert' => [
-                            'label' => 'Qöyiş',
+                            'label' => "Qo'yish",
                         ],
 
                         'save' => [
-                            'label' => 'Saqlaş',
+                            'label' => 'Saqlash',
                         ],
 
                     ],
@@ -561,29 +561,29 @@ return [
 
             'grid' => [
 
-                'label' => 'Tör',
+                'label' => "To'r",
 
                 'modal' => [
 
-                    'heading' => 'Tör',
+                    'heading' => "To'r",
 
                     'form' => [
 
                         'preset' => [
 
-                            'label' => 'Tayyor şablon',
+                            'label' => 'Tayyor shablon',
 
                             'placeholder' => 'Tanlanmagan',
 
                             'options' => [
                                 'two' => 'Ikkita',
-                                'three' => 'Uçta',
-                                'four' => 'Törtta',
-                                'five' => 'Beşta',
-                                'two_start_third' => 'Ikkita (boşida uçdan bir)',
-                                'two_end_third' => 'Ikkita (oxirida uçdan bir)',
-                                'two_start_fourth' => 'Ikkita (boşida törtdan bir)',
-                                'two_end_fourth' => 'Ikkita (oxirida törtdan bir)',
+                                'three' => 'Uchta',
+                                'four' => "To'rtta",
+                                'five' => 'Beshta',
+                                'two_start_third' => 'Ikkita (boshida uchdan bir)',
+                                'two_end_third' => 'Ikkita (oxirida uchdan bir)',
+                                'two_start_fourth' => "Ikkita (boshida to'rtdan bir)",
+                                'two_end_fourth' => "Ikkita (oxirida to'rtdan bir)",
                             ],
                         ],
 
@@ -593,12 +593,12 @@ return [
 
                         'from_breakpoint' => [
 
-                            'label' => 'Qaysi ekran ölçamidan',
+                            'label' => "Qaysi ekran o'lchamidan",
 
                             'options' => [
-                                'default' => 'Barçasi',
-                                'sm' => 'Kiçik',
-                                'md' => 'Örta',
+                                'default' => 'Barchasi',
+                                'sm' => 'Kichik',
+                                'md' => "O'rta",
                                 'lg' => 'Katta',
                                 'xl' => 'Juda katta',
                                 '2xl' => 'Eng katta',
@@ -611,7 +611,7 @@ return [
                         ],
 
                         'start_span' => [
-                            'label' => 'Boşidagi kenglik',
+                            'label' => 'Boshidagi kenglik',
                         ],
 
                         'end_span' => [
@@ -639,7 +639,7 @@ return [
                         ],
 
                         'should_open_in_new_tab' => [
-                            'label' => 'Yangi oynada oçiş',
+                            'label' => 'Yangi oynada ochish',
                         ],
 
                     ],
@@ -662,37 +662,37 @@ return [
                             'label' => 'Rang',
 
                             'options' => [
-                                'slate' => 'Kökimtir kulrang',
+                                'slate' => "Ko'kimtir kulrang",
                                 'gray' => 'Kulrang',
                                 'zinc' => 'Rux rangi',
                                 'neutral' => 'Neytral',
-                                'stone' => 'Toş rangi',
-                                'mauve' => 'Oç binafşa',
+                                'stone' => 'Tosh rangi',
+                                'mauve' => 'Och binafsha',
                                 'olive' => 'Zaytun rang',
                                 'mist' => 'Tuman rangi',
                                 'taupe' => 'Jigarrang kulrang',
                                 'red' => 'Qizil',
-                                'orange' => 'Töq sariq',
+                                'orange' => "To'q sariq",
                                 'amber' => 'Qahrabo rang',
                                 'yellow' => 'Sariq',
                                 'lime' => 'Laym rang',
-                                'green' => 'Yaşil',
+                                'green' => 'Yashil',
                                 'emerald' => 'Zumrad rang',
-                                'teal' => 'Moviy yaşil',
+                                'teal' => 'Moviy yashil',
                                 'cyan' => 'Zangori',
                                 'sky' => 'Havorang',
-                                'blue' => 'Kök',
+                                'blue' => "Ko'k",
                                 'indigo' => 'Indigo',
-                                'violet' => 'Binafşa',
-                                'purple' => 'Töq binafşa',
+                                'violet' => 'Binafsha',
+                                'purple' => "To'q binafsha",
                                 'fuchsia' => 'Fuksiya',
-                                'pink' => 'Puşti',
+                                'pink' => 'Pushti',
                                 'rose' => 'Atirgul rang',
                             ],
                         ],
 
                         'custom_color' => [
-                            'label' => 'Boşqa rang',
+                            'label' => 'Boshqa rang',
                         ],
 
                     ],
@@ -708,33 +708,33 @@ return [
             'actions' => [
 
                 'delete' => [
-                    'label' => 'Blokni öçiriş',
+                    'label' => "Blokni o'chirish",
                 ],
 
                 'edit' => [
-                    'label' => 'Blokni tahrirlaş',
+                    'label' => 'Blokni tahrirlash',
                 ],
 
             ],
 
-            'no_search_results_message' => 'Sörovingizga mos keladigan bloklar yöq.',
+            'no_search_results_message' => "So'rovingizga mos keladigan bloklar yo'q.",
 
-            'search_label' => 'Bloklarni qidiriş',
+            'search_label' => 'Bloklarni qidirish',
 
-            'search_prompt' => 'Bloklarni qidiriş',
+            'search_prompt' => 'Bloklarni qidirish',
 
         ],
 
-        'file_attachments_accepted_file_types_message' => 'Yuklangan fayllar quyidagi turda bölişi kerak: :values.',
+        'file_attachments_accepted_file_types_message' => "Yuklangan fayllar quyidagi turda bo'lishi kerak: :values.",
 
-        'file_attachments_max_size_message' => 'Yuklangan fayllar :max kilobaytdan oşmasligi kerak.',
+        'file_attachments_max_size_message' => 'Yuklangan fayllar :max kilobaytdan oshmasligi kerak.',
 
-        'no_merge_tag_search_results_message' => 'Örniga qöyiş teglari topilmadi.',
+        'no_merge_tag_search_results_message' => "O'rniga qo'yish teglari topilmadi.",
 
         'mentions' => [
             'no_options_message' => 'Variantlar mavjud emas.',
-            'no_search_results_message' => 'Sörovingizga mos keladigan natijalar yöq.',
-            'search_prompt' => 'Qidiruv uçun matn kiriting...',
+            'no_search_results_message' => "So'rovingizga mos keladigan natijalar yo'q.",
+            'search_prompt' => 'Qidiruv uchun matn kiriting...',
             'searching_message' => 'Qidirilmoqda...',
         ],
 
@@ -743,16 +743,16 @@ return [
         ],
 
         'tools' => [
-            'align_center' => 'Markazga tekislaş',
-            'align_end' => 'Oxiriga tekislaş',
-            'align_justify' => 'Ikki tomonga tekislaş',
-            'align_start' => 'Boşiga tekislaş',
-            'attach_files' => 'Fayl biriktiriş',
+            'align_center' => 'Markazga tekislash',
+            'align_end' => 'Oxiriga tekislash',
+            'align_justify' => 'Ikki tomonga tekislash',
+            'align_start' => 'Boshiga tekislash',
+            'attach_files' => 'Fayl biriktirish',
             'blockquote' => 'Iqtibos',
             'bold' => 'Qalin',
-            'bullet_list' => 'Nuqtalangan röyxat',
-            'clear_formatting' => 'Formatlaşni tozalaş',
-            'code' => 'Satr içidagi kod',
+            'bullet_list' => "Nuqtalangan ro'yxat",
+            'clear_formatting' => 'Formatlashni tozalash',
+            'code' => 'Satr ichidagi kod',
             'code_block' => 'Kod',
             'custom_blocks' => 'Bloklar',
             'details' => 'Yoyiladigan matn',
@@ -762,36 +762,36 @@ return [
             'h4' => 'Sarlavha 4',
             'h5' => 'Sarlavha 5',
             'h6' => 'Sarlavha 6',
-            'grid' => 'Tör',
-            'grid_delete' => 'Törni öçiriş',
-            'highlight' => 'Ajratib körsatiş',
-            'horizontal_rule' => 'Gorizontal çiziq',
+            'grid' => "To'r",
+            'grid_delete' => "To'rni o'chirish",
+            'highlight' => "Ajratib ko'rsatish",
+            'horizontal_rule' => 'Gorizontal chiziq',
             'italic' => 'Burilgan',
-            'lead' => 'Kiriş matni',
+            'lead' => 'Kirish matni',
             'link' => 'Havola',
-            'merge_tags' => 'Örniga qöyiş teglari',
-            'ordered_list' => 'Raqamli röyxat',
+            'merge_tags' => "O'rniga qo'yish teglari",
+            'ordered_list' => "Raqamli ro'yxat",
             'paragraph' => 'Paragraf',
-            'redo' => 'Qaytariş',
-            'small' => 'Kiçik matn',
-            'strike' => 'Çizilgan',
+            'redo' => 'Qaytarish',
+            'small' => 'Kichik matn',
+            'strike' => 'Chizilgan',
             'subscript' => 'Pastki indeks',
             'superscript' => 'Yuqori indeks',
             'table' => 'Jadval',
-            'table_delete' => 'Jadvalni öçiriş',
-            'table_add_column_before' => 'Oldiga ustun qöşiş',
-            'table_add_column_after' => 'Keyiniga ustun qöşiş',
-            'table_delete_column' => 'Ustunni öçiriş',
-            'table_add_row_before' => 'Yuqoriga qator qöşiş',
-            'table_add_row_after' => 'Pastga qator qöşiş',
-            'table_delete_row' => 'Qatorni öçiriş',
-            'table_merge_cells' => 'Kataklarni birlaştiriş',
-            'table_split_cell' => 'Katakni böliş',
-            'table_toggle_header_row' => 'Sarlavha qatorini yoqiş/öçiriş',
-            'table_toggle_header_cell' => 'Sarlavha katagini yoqiş/öçiriş',
+            'table_delete' => "Jadvalni o'chirish",
+            'table_add_column_before' => "Oldiga ustun qo'shish",
+            'table_add_column_after' => "Keyiniga ustun qo'shish",
+            'table_delete_column' => "Ustunni o'chirish",
+            'table_add_row_before' => "Yuqoriga qator qo'shish",
+            'table_add_row_after' => "Pastga qator qo'shish",
+            'table_delete_row' => "Qatorni o'chirish",
+            'table_merge_cells' => 'Kataklarni birlashtirish',
+            'table_split_cell' => "Katakni bo'lish",
+            'table_toggle_header_row' => "Sarlavha qatorini yoqish/o'chirish",
+            'table_toggle_header_cell' => "Sarlavha katagini yoqish/o'chirish",
             'text_color' => 'Matn rangi',
-            'underline' => 'Pastki çiziq',
-            'undo' => 'Bekor qiliş',
+            'underline' => 'Pastki chiziq',
+            'undo' => 'Bekor qilish',
         ],
 
         'uploading_file_message' => 'Fayl yuklanmoqda...',
@@ -803,25 +803,25 @@ return [
         'actions' => [
 
             'clear' => [
-                'label' => 'Tanlovni tozalaş',
+                'label' => 'Tanlovni tozalash',
             ],
 
             'create_option' => [
 
-                'label' => 'Yaratiş',
+                'label' => 'Yaratish',
 
                 'modal' => [
 
-                    'heading' => 'Yaratiş',
+                    'heading' => 'Yaratish',
 
                     'actions' => [
 
                         'create' => [
-                            'label' => 'Yaratiş',
+                            'label' => 'Yaratish',
                         ],
 
                         'create_another' => [
-                            'label' => 'Yana boşqa yaratiş',
+                            'label' => 'Yana boshqa yaratish',
                         ],
 
                     ],
@@ -832,16 +832,16 @@ return [
 
             'edit_option' => [
 
-                'label' => 'Tahrirlaş',
+                'label' => 'Tahrirlash',
 
                 'modal' => [
 
-                    'heading' => 'Tahrirlaş',
+                    'heading' => 'Tahrirlash',
 
                     'actions' => [
 
                         'save' => [
-                            'label' => 'Saqlaş',
+                            'label' => 'Saqlash',
                         ],
 
                     ],
@@ -851,35 +851,35 @@ return [
             ],
 
             'remove_option' => [
-                'label' => ':labelni olib taşlaş',
+                'label' => ':labelni olib tashlash',
             ],
 
         ],
 
         'boolean' => [
             'true' => 'Ha',
-            'false' => 'Yöq',
+            'false' => "Yo'q",
         ],
 
-        'error_message' => 'Variantlarni yuklab bölmadi. Iltimos, qayta urinib köring.',
+        'error_message' => "Variantlarni yuklab bo'lmadi. Iltimos, qayta urinib ko'ring.",
 
         'loading_message' => 'Yuklanmoqda...',
 
-        'max_items_message' => 'Faqat :countta tanlaş mumkin.',
+        'max_items_message' => 'Faqat :countta tanlash mumkin.',
 
         'no_options_message' => 'Variantlar mavjud emas.',
 
-        'no_search_results_message' => 'Sörovingizga mos keladigan natijalar yöq.',
+        'no_search_results_message' => "So'rovingizga mos keladigan natijalar yo'q.",
 
-        'placeholder' => 'Variant tanlaş',
+        'placeholder' => 'Variant tanlash',
 
         'required_description' => 'Variantni tanlang.',
 
         'searching_message' => 'Qidirilmoqda...',
 
-        'search_label' => 'Qidiriş',
+        'search_label' => 'Qidirish',
 
-        'search_prompt' => 'Qidiruv uçun matn kiriting...',
+        'search_prompt' => 'Qidiruv uchun matn kiriting...',
 
     ],
 
@@ -888,16 +888,16 @@ return [
         'actions' => [
 
             'delete' => [
-                'label' => 'Öçiriş',
+                'label' => "O'chirish",
             ],
 
         ],
 
         'placeholder' => 'Yangi teg',
 
-        'tag_added' => 'Qöşildi: :tag',
+        'tag_added' => "Qo'shildi: :tag",
 
-        'tag_removed' => 'Olib taşlandi: :tag',
+        'tag_removed' => 'Olib tashlandi: :tag',
 
     ],
 
@@ -906,16 +906,16 @@ return [
         'actions' => [
 
             'copy' => [
-                'label' => 'Nusxalaş',
+                'label' => 'Nusxalash',
                 'message' => 'Nusxalandi',
             ],
 
             'hide_password' => [
-                'label' => 'Parolni yaşiriş',
+                'label' => 'Parolni yashirish',
             ],
 
             'show_password' => [
-                'label' => 'Parolni körsatiş',
+                'label' => "Parolni ko'rsatish",
             ],
 
         ],
@@ -928,7 +928,7 @@ return [
 
         'boolean' => [
             'true' => 'Ha',
-            'false' => 'Yöq',
+            'false' => "Yo'q",
         ],
 
     ],

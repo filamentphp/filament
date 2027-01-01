@@ -8,13 +8,13 @@ return [
 
         'actions' => [
 
-            'label' => 'Elektron poçta orqali tasdiqlaş kodlari',
+            'label' => 'Elektron pochta orqali tasdiqlash kodlari',
 
-            'below_content' => 'Kiriş vaqtida şaxsingizni tasdiqlaş uçun elektron poçtangizga vaqtinçalik kod oling.',
+            'below_content' => 'Kirish vaqtida shaxsingizni tasdiqlash uchun elektron pochtangizga vaqtinchalik kod oling.',
 
             'messages' => [
                 'enabled' => 'Yoqilgan',
-                'disabled' => 'Öçirilgan',
+                'disabled' => "O'chirilgan",
             ],
 
         ],
@@ -23,11 +23,11 @@ return [
 
     'login_form' => [
 
-        'label' => 'Elektron poçtangizga kod yuboriş',
+        'label' => 'Elektron pochtangizga kod yuborish',
 
         'code' => [
 
-            'label' => 'Elektron poçtangizga yuborgan 6 xonali kodni kiriting',
+            'label' => 'Elektron pochtangizga yuborgan 6 xonali kodni kiriting',
 
             'validation_attribute' => 'kod',
 
@@ -35,16 +35,16 @@ return [
 
                 'resend' => [
 
-                    'label' => 'Elektron poçtaga yangi kod yuboriş',
+                    'label' => 'Elektron pochtaga yangi kod yuborish',
 
                     'notifications' => [
 
                         'resent' => [
-                            'title' => 'Elektron poçtangizga yangi kod yubordik',
+                            'title' => 'Elektron pochtangizga yangi kod yubordik',
                         ],
 
                         'throttled' => [
-                            'title' => 'Qayta yuborişlar soni juda köp. Yana kod söraşdan oldin biroz kuting.',
+                            'title' => "Qayta yuborishlar soni juda ko'p. Yana kod so'rashdan oldin biroz kuting.",
                         ],
 
                     ],
@@ -55,7 +55,7 @@ return [
 
             'messages' => [
 
-                'invalid' => 'Siz kiritgan kod notöğri.',
+                'invalid' => "Siz kiritgan kod noto'g'ri.",
 
             ],
 

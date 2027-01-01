@@ -4,14 +4,14 @@ declare(strict_types=1);
 
 return [
 
-    'title' => 'Parolni qayta örnatiş',
+    'title' => "Parolni qayta o'rnatish",
 
-    'heading' => 'Parolni qayta örnatiş',
+    'heading' => "Parolni qayta o'rnatish",
 
     'form' => [
 
         'email' => [
-            'label' => 'Elektron poçta manzili',
+            'label' => 'Elektron pochta manzili',
         ],
 
         'password' => [
@@ -20,13 +20,13 @@ return [
         ],
 
         'password_confirmation' => [
-            'label' => 'Parolni tasdiqlaş',
+            'label' => 'Parolni tasdiqlash',
         ],
 
         'actions' => [
 
             'reset' => [
-                'label' => 'Parolni qayta örnatiş',
+                'label' => "Parolni qayta o'rnatish",
             ],
 
         ],
@@ -36,8 +36,8 @@ return [
     'notifications' => [
 
         'throttled' => [
-            'title' => 'Urinişlar juda köp',
-            'body' => 'Iltimos, :seconds soniyadan söng qayta urinib köring.',
+            'title' => "Urinishlar juda ko'p",
+            'body' => "Iltimos, :seconds soniyadan so'ng qayta urinib ko'ring.",
         ],
 
     ],

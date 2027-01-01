@@ -4,15 +4,15 @@ declare(strict_types=1);
 
 return [
 
-    'subject' => 'Elektron poçta manzilingiz özgartirilmoqda',
+    'subject' => "Elektron pochta manzilingiz o'zgartirilmoqda",
 
     'lines' => [
-        'Hisobingizga boğlangan elektron poçta manzilini özgartiriş sörovini oldik. Bu özgarişni tasdiqlaş uçun parolingizdan foydalanildi.',
-        'Tasdiqlangandan söng hisobingizning yangi elektron poçta manzili: :email.',
-        'Özgariş tasdiqlanmasdan oldin quyidagi tugmani bosib uni bloklaşingiz mumkin.',
-        'Agar bu sörovni siz yubormagan bölsangiz, darhol biz bilan boğlaning.',
+        "Hisobingizga bog'langan elektron pochta manzilini o'zgartirish so'rovini oldik. Bu o'zgarishni tasdiqlash uchun parolingizdan foydalanildi.",
+        "Tasdiqlangandan so'ng hisobingizning yangi elektron pochta manzili: :email.",
+        "O'zgarish tasdiqlanmasdan oldin quyidagi tugmani bosib uni bloklashingiz mumkin.",
+        "Agar bu so'rovni siz yubormagan bo'lsangiz, darhol biz bilan bog'laning.",
     ],
 
-    'action' => 'Elektron poçta özgarişini bloklaş',
+    'action' => "Elektron pochta o'zgarishini bloklash",
 
 ];

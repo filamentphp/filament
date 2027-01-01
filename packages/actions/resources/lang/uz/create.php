@@ -6,20 +6,20 @@ return [
 
     'single' => [
 
-        'label' => 'Yangi :labelni yaratiş',
+        'label' => 'Yangi :labelni yaratish',
 
         'modal' => [
 
-            'heading' => 'Yangi :labelni yaratiş',
+            'heading' => 'Yangi :labelni yaratish',
 
             'actions' => [
 
                 'create' => [
-                    'label' => 'Yaratiş',
+                    'label' => 'Yaratish',
                 ],
 
                 'create_another' => [
-                    'label' => 'Yaratiş va yana boşqa yaratiş',
+                    'label' => 'Yaratish va yana boshqa yaratish',
                 ],
 
             ],

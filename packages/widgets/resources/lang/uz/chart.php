@@ -13,7 +13,7 @@ return [
     ],
 
     'filter' => [
-        'label' => "Diagramma ma'lumotlarini filtrlaş",
+        'label' => "Diagramma ma'lumotlarini filtrlash",
     ],
 
     'filters' => [
@@ -21,11 +21,11 @@ return [
         'actions' => [
 
             'apply' => [
-                'label' => 'Qöllaş',
+                'label' => "Qo'llash",
             ],
 
             'reset' => [
-                'label' => 'Qayta örnatiş',
+                'label' => "Qayta o'rnatish",
             ],
 
         ],
@@ -33,7 +33,7 @@ return [
     ],
 
     'empty' => [
-        'heading' => "Körsatiş uçun ma'lumot yöq",
+        'heading' => "Ko'rsatish uchun ma'lumot yo'q",
     ],
 
 ];

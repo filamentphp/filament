@@ -4,11 +4,11 @@ declare(strict_types=1);
 
 return [
 
-    'subject' => 'Tizimga kiriş kodingiz',
+    'subject' => 'Tizimga kirish kodingiz',
 
     'lines' => [
-        'Tizimga kiriş kodingiz: :code',
-        'Uşbu kod :minutes daqiqadan söng öz kuçini yöqotadi.',
+        'Tizimga kirish kodingiz: :code',
+        "Ushbu kod :minutes daqiqadan so'ng o'z kuchini yo'qotadi.",
     ],
 
 ];

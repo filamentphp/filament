@@ -9,7 +9,7 @@ return [
     'form' => [
 
         'email' => [
-            'label' => 'Elektron poçta manzili',
+            'label' => 'Elektron pochta manzili',
         ],
 
         'name' => [
@@ -23,19 +23,19 @@ return [
 
         'password_confirmation' => [
             'label' => 'Yangi parolni tasdiqlang',
-            'validation_attribute' => 'parol tasdiği',
+            'validation_attribute' => "parol tasdig'i",
         ],
 
         'current_password' => [
             'label' => 'Joriy parol',
-            'below_content' => 'Xavfsizlik uçun davom etişdan oldin parolingizni tasdiqlang.',
+            'below_content' => 'Xavfsizlik uchun davom etishdan oldin parolingizni tasdiqlang.',
             'validation_attribute' => 'joriy parol',
         ],
 
         'actions' => [
 
             'save' => [
-                'label' => 'Özgarişlarni saqlaş',
+                'label' => "O'zgarishlarni saqlash",
             ],
 
         ],
@@ -43,14 +43,14 @@ return [
     ],
 
     'multi_factor_authentication' => [
-        'label' => 'Ikki bosqiçli autentifikatsiya (2FA)',
+        'label' => 'Ikki bosqichli autentifikatsiya (2FA)',
     ],
 
     'notifications' => [
 
         'email_change_verification_sent' => [
-            'title' => 'Elektron poçta manzilini özgartiriş sörovi yuborildi',
-            'body' => 'Elektron poçta manzilingizni özgartiriş sörovi :email manziliga yuborildi. Özgarişni tasdiqlaş uçun poçtangizni tekşiring.',
+            'title' => "Elektron pochta manzilini o'zgartirish so'rovi yuborildi",
+            'body' => "Elektron pochta manzilingizni o'zgartirish so'rovi :email manziliga yuborildi. O'zgarishni tasdiqlash uchun pochtangizni tekshiring.",
         ],
 
         'saved' => [
@@ -58,8 +58,8 @@ return [
         ],
 
         'throttled' => [
-            'title' => 'Urinişlar soni juda köp. Iltimos, :seconds soniyadan keyin qayta urinib köring.',
-            'body' => 'Iltimos, :seconds soniyadan keyin qayta urinib köring.',
+            'title' => "Urinishlar soni juda ko'p. Iltimos, :seconds soniyadan keyin qayta urinib ko'ring.",
+            'body' => "Iltimos, :seconds soniyadan keyin qayta urinib ko'ring.",
         ],
 
     ],
@@ -67,7 +67,7 @@ return [
     'actions' => [
 
         'cancel' => [
-            'label' => 'Qaytiş',
+            'label' => 'Qaytish',
         ],
 
     ],

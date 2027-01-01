@@ -4,6 +4,6 @@ declare(strict_types=1);
 
 return [
 
-    'body' => 'Saqlanmagan özgarişlaringiz bor. Bu sahifadan çiqişga işonçingiz komilmi?',
+    'body' => "Saqlanmagan o'zgarishlaringiz bor. Bu sahifadan chiqishga ishonchingiz komilmi?",
 
 ];

@@ -6,16 +6,16 @@ return [
 
     'single' => [
 
-        'label' => 'Tahrirlaş',
+        'label' => 'Tahrirlash',
 
         'modal' => [
 
-            'heading' => ':labelni tahrirlaş',
+            'heading' => ':labelni tahrirlash',
 
             'actions' => [
 
                 'save' => [
-                    'label' => 'Özgarişlarni saqlaş',
+                    'label' => "O'zgarishlarni saqlash",
                 ],
 
             ],

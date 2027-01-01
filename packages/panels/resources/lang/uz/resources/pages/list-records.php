@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 return [
 
-    'breadcrumb' => 'Röyxat',
+    'breadcrumb' => "Ro'yxat",
 
     'tabs' => [
-        'label' => 'Yozuvlarni filtrlaş',
+        'label' => 'Yozuvlarni filtrlash',
     ],
 
 ];

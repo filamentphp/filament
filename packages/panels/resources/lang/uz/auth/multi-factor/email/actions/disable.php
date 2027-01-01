@@ -4,19 +4,19 @@ declare(strict_types=1);
 
 return [
 
-    'label' => 'Öçirib qöyiş',
+    'label' => "O'chirib qo'yish",
 
     'modal' => [
 
-        'heading' => 'Elektron poçta orqali tasdiqlaş kodlarini öçirib qöyiş',
+        'heading' => "Elektron pochta orqali tasdiqlash kodlarini o'chirib qo'yish",
 
-        'description' => 'Tasdiqlaş kodlarini elektron poçta orqali olişni töxtatmoqçimisiz? Uni öçirib qöysangiz, hisobingiz qöşimça himoyadan mahrum böladi.',
+        'description' => "Tasdiqlash kodlarini elektron pochta orqali olishni to'xtatmoqchimisiz? Uni o'chirib qo'ysangiz, hisobingiz qo'shimcha himoyadan mahrum bo'ladi.",
 
         'form' => [
 
             'code' => [
 
-                'label' => 'Elektron poçtangizga yuborgan 6 xonali kodni kiriting',
+                'label' => 'Elektron pochtangizga yuborgan 6 xonali kodni kiriting',
 
                 'validation_attribute' => 'kod',
 
@@ -24,16 +24,16 @@ return [
 
                     'resend' => [
 
-                        'label' => 'Elektron poçtaga yangi kod yuboriş',
+                        'label' => 'Elektron pochtaga yangi kod yuborish',
 
                         'notifications' => [
 
                             'resent' => [
-                                'title' => 'Elektron poçtangizga yangi kod yubordik',
+                                'title' => 'Elektron pochtangizga yangi kod yubordik',
                             ],
 
                             'throttled' => [
-                                'title' => 'Qayta yuborişlar soni juda köp. Yana kod söraşdan oldin biroz kuting.',
+                                'title' => "Qayta yuborishlar soni juda ko'p. Yana kod so'rashdan oldin biroz kuting.",
                             ],
 
                         ],
@@ -44,9 +44,9 @@ return [
 
                 'messages' => [
 
-                    'invalid' => 'Siz kiritgan kod notöğri.',
+                    'invalid' => "Siz kiritgan kod noto'g'ri.",
 
-                    'rate_limited' => 'Urinişlar soni juda köp. Iltimos, keyinroq qayta urinib köring.',
+                    'rate_limited' => "Urinishlar soni juda ko'p. Iltimos, keyinroq qayta urinib ko'ring.",
 
                 ],
 
@@ -57,7 +57,7 @@ return [
         'actions' => [
 
             'submit' => [
-                'label' => 'Elektron poçta orqali tasdiqlaş kodlarini öçirib qöyiş',
+                'label' => "Elektron pochta orqali tasdiqlash kodlarini o'chirib qo'yish",
             ],
 
         ],
@@ -67,7 +67,7 @@ return [
     'notifications' => [
 
         'disabled' => [
-            'title' => 'Elektron poçta orqali tasdiqlaş kodlari öçirib qöyildi',
+            'title' => "Elektron pochta orqali tasdiqlash kodlari o'chirib qo'yildi",
         ],
 
     ],

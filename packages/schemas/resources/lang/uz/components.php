@@ -10,7 +10,7 @@ return [
             'danger' => 'Xatolik:',
             'info' => 'Eslatma:',
             'success' => 'Muvaffaqiyatli:',
-            'warning' => 'Ogohlantiriş:',
+            'warning' => 'Ogohlantirish:',
         ],
 
     ],
@@ -20,11 +20,11 @@ return [
         'actions' => [
 
             'collapse' => [
-                'label' => 'Bölimni yiğiş',
+                'label' => "Bo'limni yig'ish",
             ],
 
             'expand' => [
-                'label' => 'Bölimni yoyiş',
+                'label' => "Bo'limni yoyish",
             ],
 
         ],

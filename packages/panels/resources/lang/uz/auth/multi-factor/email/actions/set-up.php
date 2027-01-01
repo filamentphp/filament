@@ -4,19 +4,19 @@ declare(strict_types=1);
 
 return [
 
-    'label' => 'Sozlaş',
+    'label' => 'Sozlash',
 
     'modal' => [
 
-        'heading' => 'Elektron poçta orqali tasdiqlaş kodlarini sozlaş',
+        'heading' => 'Elektron pochta orqali tasdiqlash kodlarini sozlash',
 
-        'description' => 'Har safar tizimga kirganingizda yoki muhim amallarni bajarganingizda elektron poçtangizga yuboriladigan 6 xonali kodni kiritişingiz kerak böladi. Sozlaşni yakunlaş uçun poçtangizga kelgan 6 xonali kodni tekşiring.',
+        'description' => "Har safar tizimga kirganingizda yoki muhim amallarni bajarganingizda elektron pochtangizga yuboriladigan 6 xonali kodni kiritishingiz kerak bo'ladi. Sozlashni yakunlash uchun pochtangizga kelgan 6 xonali kodni tekshiring.",
 
         'form' => [
 
             'code' => [
 
-                'label' => 'Elektron poçtangizga yuborgan 6 xonali kodni kiriting',
+                'label' => 'Elektron pochtangizga yuborgan 6 xonali kodni kiriting',
 
                 'validation_attribute' => 'kod',
 
@@ -24,16 +24,16 @@ return [
 
                     'resend' => [
 
-                        'label' => 'Elektron poçtaga yangi kod yuboriş',
+                        'label' => 'Elektron pochtaga yangi kod yuborish',
 
                         'notifications' => [
 
                             'resent' => [
-                                'title' => 'Elektron poçtangizga yangi kod yubordik',
+                                'title' => 'Elektron pochtangizga yangi kod yubordik',
                             ],
 
                             'throttled' => [
-                                'title' => 'Qayta yuborişlar soni juda köp. Yana kod söraşdan oldin biroz kuting.',
+                                'title' => "Qayta yuborishlar soni juda ko'p. Yana kod so'rashdan oldin biroz kuting.",
                             ],
 
                         ],
@@ -44,9 +44,9 @@ return [
 
                 'messages' => [
 
-                    'invalid' => 'Siz kiritgan kod notöğri.',
+                    'invalid' => "Siz kiritgan kod noto'g'ri.",
 
-                    'rate_limited' => 'Urinişlar soni juda köp. Iltimos, keyinroq qayta urinib köring.',
+                    'rate_limited' => "Urinishlar soni juda ko'p. Iltimos, keyinroq qayta urinib ko'ring.",
 
                 ],
 
@@ -57,7 +57,7 @@ return [
         'actions' => [
 
             'submit' => [
-                'label' => 'Elektron poçta orqali tasdiqlaş kodlarini yoqiş',
+                'label' => 'Elektron pochta orqali tasdiqlash kodlarini yoqish',
             ],
 
         ],
@@ -67,7 +67,7 @@ return [
     'notifications' => [
 
         'enabled' => [
-            'title' => 'Elektron poçta orqali tasdiqlaş kodlari yoqildi',
+            'title' => 'Elektron pochta orqali tasdiqlash kodlari yoqildi',
         ],
 
     ],

@@ -6,11 +6,11 @@ return [
 
     'single' => [
 
-        'label' => 'Boğlaş',
+        'label' => "Bog'lash",
 
         'modal' => [
 
-            'heading' => ':labelni boğlaş',
+            'heading' => ":labelni bog'lash",
 
             'fields' => [
 
@@ -23,11 +23,11 @@ return [
             'actions' => [
 
                 'associate' => [
-                    'label' => 'Boğlaş',
+                    'label' => "Bog'lash",
                 ],
 
                 'associate_another' => [
-                    'label' => 'Boğlaş va yana boşqa boğlaş',
+                    'label' => "Bog'lash va yana boshqa bog'lash",
                 ],
 
             ],
@@ -37,7 +37,7 @@ return [
         'notifications' => [
 
             'associated' => [
-                'title' => 'Boğlangan',
+                'title' => "Bog'langan",
             ],
 
         ],

@@ -6,6 +6,6 @@ return [
 
     'label' => 'Yuklanmoqda...',
 
-    'error' => 'Yuklab bölmadi.',
+    'error' => "Yuklab bo'lmadi.",
 
 ];

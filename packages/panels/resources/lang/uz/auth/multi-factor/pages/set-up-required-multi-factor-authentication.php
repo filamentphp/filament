@@ -4,16 +4,16 @@ declare(strict_types=1);
 
 return [
 
-    'title' => 'Ikki bosqiçli autentifikatsiyani (2FA) sozlaş',
+    'title' => 'Ikki bosqichli autentifikatsiyani (2FA) sozlash',
 
-    'heading' => 'Ikki bosqiçli autentifikatsiyani sozlaş',
+    'heading' => 'Ikki bosqichli autentifikatsiyani sozlash',
 
-    'subheading' => '2FA tizimga kirişda ikkinçi tasdiqlaşni talab qilib, hisobingizga qöşimça himoya beradi.',
+    'subheading' => "2FA tizimga kirishda ikkinchi tasdiqlashni talab qilib, hisobingizga qo'shimcha himoya beradi.",
 
     'actions' => [
 
         'continue' => [
-            'label' => 'Davom etiş',
+            'label' => 'Davom etish',
         ],
 
     ],

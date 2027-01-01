@@ -4,13 +4,13 @@ declare(strict_types=1);
 
 return [
 
-    'label' => 'Öçirib qöyiş',
+    'label' => "O'chirib qo'yish",
 
     'modal' => [
 
-        'heading' => 'Autentifikatsiya ilovasini öçirib qöyiş',
+        'heading' => "Autentifikatsiya ilovasini o'chirib qo'yish",
 
-        'description' => 'Autentifikatsiya ilovasidan foydalanişni töxtatmoqçimisiz? Uni öçirib qöysangiz, hisobingiz qöşimça himoyadan mahrum böladi.',
+        'description' => "Autentifikatsiya ilovasidan foydalanishni to'xtatmoqchimisiz? Uni o'chirib qo'ysangiz, hisobingiz qo'shimcha himoyadan mahrum bo'ladi.",
 
         'form' => [
             'password' => [
@@ -27,16 +27,16 @@ return [
                 'actions' => [
 
                     'use_recovery_code' => [
-                        'label' => 'Buning örniga tiklaş kodidan foydalaniş',
+                        'label' => "Buning o'rniga tiklash kodidan foydalanish",
                     ],
 
                 ],
 
                 'messages' => [
 
-                    'invalid' => 'Siz kiritgan kod notöğri.',
+                    'invalid' => "Siz kiritgan kod noto'g'ri.",
 
-                    'rate_limited' => 'Urinişlar soni juda köp. Iltimos, keyinroq qayta urinib köring.',
+                    'rate_limited' => "Urinishlar soni juda ko'p. Iltimos, keyinroq qayta urinib ko'ring.",
 
                 ],
 
@@ -44,15 +44,15 @@ return [
 
             'recovery_code' => [
 
-                'label' => 'Yoki tiklaş kodini kiriting',
+                'label' => 'Yoki tiklash kodini kiriting',
 
-                'validation_attribute' => 'tiklaş kodi',
+                'validation_attribute' => 'tiklash kodi',
 
                 'messages' => [
 
-                    'invalid' => 'Siz kiritgan tiklaş kodi notöğri.',
+                    'invalid' => "Siz kiritgan tiklash kodi noto'g'ri.",
 
-                    'rate_limited' => 'Urinişlar soni juda köp. Iltimos, keyinroq qayta urinib köring.',
+                    'rate_limited' => "Urinishlar soni juda ko'p. Iltimos, keyinroq qayta urinib ko'ring.",
 
                 ],
 
@@ -63,7 +63,7 @@ return [
         'actions' => [
 
             'submit' => [
-                'label' => 'Autentifikatsiya ilovasini öçirib qöyiş',
+                'label' => "Autentifikatsiya ilovasini o'chirib qo'yish",
             ],
 
         ],
@@ -73,7 +73,7 @@ return [
     'notifications' => [
 
         'disabled' => [
-            'title' => 'Autentifikatsiya ilovasi öçirib qöyildi',
+            'title' => "Autentifikatsiya ilovasi o'chirib qo'yildi",
         ],
 
     ],

@@ -6,16 +6,16 @@ return [
 
     'single' => [
 
-        'label' => 'Majburiy öçiriş',
+        'label' => "Majburiy o'chirish",
 
         'modal' => [
 
-            'heading' => ':labelni majburiy öçiriş',
+            'heading' => ":labelni majburiy o'chirish",
 
             'actions' => [
 
                 'delete' => [
-                    'label' => 'Öçiriş',
+                    'label' => "O'chirish",
                 ],
 
             ],
@@ -25,7 +25,7 @@ return [
         'notifications' => [
 
             'deleted' => [
-                'title' => 'Öçirildi',
+                'title' => "O'chirildi",
             ],
 
         ],
@@ -34,16 +34,16 @@ return [
 
     'multiple' => [
 
-        'label' => 'Tanlanganlarni majburiy öçiriş',
+        'label' => "Tanlanganlarni majburiy o'chirish",
 
         'modal' => [
 
-            'heading' => ':labelni majburiy öçiriş',
+            'heading' => ":labelni majburiy o'chirish",
 
             'actions' => [
 
                 'delete' => [
-                    'label' => 'Öçiriş',
+                    'label' => "O'chirish",
                 ],
 
             ],
@@ -53,19 +53,19 @@ return [
         'notifications' => [
 
             'deleted' => [
-                'title' => 'Öçirildi',
+                'title' => "O'chirildi",
             ],
 
             'deleted_partial' => [
-                'title' => ':total tadan :count tasi öçirildi',
-                'missing_authorization_failure_message' => ':count ta yozuvni öçirişga ruxsatingiz yöq.',
-                'missing_processing_failure_message' => ':count ta yozuvni öçirib bölmadi.',
+                'title' => ":total tadan :count tasi o'chirildi",
+                'missing_authorization_failure_message' => ":count ta yozuvni o'chirishga ruxsatingiz yo'q.",
+                'missing_processing_failure_message' => ":count ta yozuvni o'chirib bo'lmadi.",
             ],
 
             'deleted_none' => [
-                'title' => 'Öçirib bölmadi',
-                'missing_authorization_failure_message' => ':count ta yozuvni öçirişga ruxsatingiz yöq.',
-                'missing_processing_failure_message' => ':count ta yozuvni öçirib bölmadi.',
+                'title' => "O'chirib bo'lmadi",
+                'missing_authorization_failure_message' => ":count ta yozuvni o'chirishga ruxsatingiz yo'q.",
+                'missing_processing_failure_message' => ":count ta yozuvni o'chirib bo'lmadi.",
             ],
 
         ],

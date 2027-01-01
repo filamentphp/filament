@@ -6,16 +6,16 @@ return [
 
     'single' => [
 
-        'label' => 'Qayta tiklaş',
+        'label' => 'Qayta tiklash',
 
         'modal' => [
 
-            'heading' => ':labelni qayta tiklaş',
+            'heading' => ':labelni qayta tiklash',
 
             'actions' => [
 
                 'restore' => [
-                    'label' => 'Qayta tiklaş',
+                    'label' => 'Qayta tiklash',
                 ],
 
             ],
@@ -34,16 +34,16 @@ return [
 
     'multiple' => [
 
-        'label' => 'Tanlangan elementlarni qayta tiklaş',
+        'label' => 'Tanlangan elementlarni qayta tiklash',
 
         'modal' => [
 
-            'heading' => ':labelni qayta tiklaş',
+            'heading' => ':labelni qayta tiklash',
 
             'actions' => [
 
                 'restore' => [
-                    'label' => 'Qayta tiklaş',
+                    'label' => 'Qayta tiklash',
                 ],
 
             ],
@@ -58,14 +58,14 @@ return [
 
             'restored_partial' => [
                 'title' => ':total tadan :count tasi qayta tiklandi',
-                'missing_authorization_failure_message' => ':count ta yozuvni qayta tiklaşga ruxsatingiz yöq.',
-                'missing_processing_failure_message' => ':count ta yozuvni qayta tiklab bölmadi.',
+                'missing_authorization_failure_message' => ":count ta yozuvni qayta tiklashga ruxsatingiz yo'q.",
+                'missing_processing_failure_message' => ":count ta yozuvni qayta tiklab bo'lmadi.",
             ],
 
             'restored_none' => [
-                'title' => 'Qayta tiklab bölmadi',
-                'missing_authorization_failure_message' => ':count ta yozuvni qayta tiklaşga ruxsatingiz yöq.',
-                'missing_processing_failure_message' => ':count ta yozuvni qayta tiklab bölmadi.',
+                'title' => "Qayta tiklab bo'lmadi",
+                'missing_authorization_failure_message' => ":count ta yozuvni qayta tiklashga ruxsatingiz yo'q.",
+                'missing_processing_failure_message' => ":count ta yozuvni qayta tiklab bo'lmadi.",
             ],
 
         ],

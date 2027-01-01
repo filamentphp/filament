@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 return [
 
-    'title' => 'Tizimga kiriş',
+    'title' => 'Tizimga kirish',
 
     'heading' => 'Hisobingizga kiring',
 
@@ -12,7 +12,7 @@ return [
 
         'register' => [
             'before' => 'yoki',
-            'label' => 'hisob qaydnomasini röyxatdan ötkazing',
+            'label' => "hisob qaydnomasini ro'yxatdan o'tkazing",
         ],
 
         'request_password_reset' => [
@@ -24,7 +24,7 @@ return [
     'form' => [
 
         'email' => [
-            'label' => 'Elektron poçta manzili',
+            'label' => 'Elektron pochta manzili',
         ],
 
         'password' => [
@@ -38,7 +38,7 @@ return [
         'actions' => [
 
             'authenticate' => [
-                'label' => 'Hisob qaydnomasiga kiriş',
+                'label' => 'Hisob qaydnomasiga kirish',
             ],
 
         ],
@@ -47,20 +47,20 @@ return [
 
     'multi_factor' => [
 
-        'heading' => 'Şaxsingizni tasdiqlang',
+        'heading' => 'Shaxsingizni tasdiqlang',
 
-        'subheading' => 'Tizimga kirişni davom ettiriş uçun şaxsingizni tasdiqlaşingiz kerak.',
+        'subheading' => 'Tizimga kirishni davom ettirish uchun shaxsingizni tasdiqlashingiz kerak.',
 
         'form' => [
 
             'provider' => [
-                'label' => 'Qanday tasdiqlaşni xohlaysiz?',
+                'label' => 'Qanday tasdiqlashni xohlaysiz?',
             ],
 
             'actions' => [
 
                 'authenticate' => [
-                    'label' => 'Kirişni tasdiqlaş',
+                    'label' => 'Kirishni tasdiqlash',
                 ],
 
             ],
@@ -71,15 +71,15 @@ return [
 
     'messages' => [
 
-        'failed' => 'Siz kiritgan foydalanuvçi nomi yoki parol notöğri.',
+        'failed' => "Siz kiritgan foydalanuvchi nomi yoki parol noto'g'ri.",
 
     ],
 
     'notifications' => [
 
         'throttled' => [
-            'title' => 'Kiriş uçun urinişlar soni juda köp',
-            'body' => 'Iltimos, :seconds soniyadan keyin qayta urinib köring.',
+            'title' => 'Kirish uchun urinishlar soni juda koʻp',
+            'body' => "Iltimos, :seconds soniyadan keyin qayta urinib ko'ring.",
         ],
 
     ],

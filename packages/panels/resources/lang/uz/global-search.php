@@ -6,18 +6,18 @@ return [
 
     'field' => [
         'label' => 'Global qidiruv',
-        'placeholder' => 'Qidiriş',
-        'instructions' => 'Natijalarni köriş uçun pastga strelkasini bosing. Natijalar orasida yuqoriga va pastga strelkalari bilan harakatlaning, natija amallariga ötiş uçun Tab tugmasini bosing. Natijalarni yopiş uçun Escape tugmasini bosing.',
+        'placeholder' => 'Qidirish',
+        'instructions' => "Natijalarni ko'rish uchun pastga strelkasini bosing. Natijalar orasida yuqoriga va pastga strelkalari bilan harakatlaning, natija amallariga o'tish uchun Tab tugmasini bosing. Natijalarni yopish uchun Escape tugmasini bosing.",
     ],
 
     'results_label' => 'Global qidiruv natijalari',
 
-    'results_count' => ':count ta natija körsatildi.',
+    'results_count' => ":count ta natija ko'rsatildi.",
 
     'loading_message' => 'Qidirilmoqda...',
 
-    'failure_message' => 'Qidiruv yakunlanmadi. Qayta uriniş uçun sahifani yangilang.',
+    'failure_message' => 'Qidiruv yakunlanmadi. Qayta urinish uchun sahifani yangilang.',
 
-    'no_results_message' => 'Heç narsa topilmadi.',
+    'no_results_message' => 'Hech narsa topilmadi.',
 
 ];

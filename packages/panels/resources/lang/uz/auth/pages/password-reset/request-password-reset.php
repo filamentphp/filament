@@ -4,14 +4,14 @@ declare(strict_types=1);
 
 return [
 
-    'title' => 'Parolni qayta örnatiş',
+    'title' => "Parolni qayta o'rnatish",
 
     'heading' => 'Parolni unutdingizmi?',
 
     'actions' => [
 
         'login' => [
-            'label' => 'Kiriş sahifasiga qaytiş',
+            'label' => 'Kirish sahifasiga qaytish',
         ],
 
     ],
@@ -19,13 +19,13 @@ return [
     'form' => [
 
         'email' => [
-            'label' => 'Elektron poçta manzili',
+            'label' => 'Elektron pochta manzili',
         ],
 
         'actions' => [
 
             'request' => [
-                'label' => 'Xabar yuboriş',
+                'label' => 'Xabar yuborish',
             ],
 
         ],
@@ -35,12 +35,12 @@ return [
     'notifications' => [
 
         'sent' => [
-            'body' => 'Agar hisobingiz mavjud bölmasa, sizga xat kelmaydi.',
+            'body' => "Agar hisobingiz mavjud bo'lmasa, sizga xat kelmaydi.",
         ],
 
         'throttled' => [
-            'title' => 'Urinişlar soni juda köp',
-            'body' => 'Iltimos, :seconds soniyadan keyin qayta urinib köring.',
+            'title' => "Urinishlar soni juda ko'p",
+            'body' => "Iltimos, :seconds soniyadan keyin qayta urinib ko'ring.",
         ],
 
     ],

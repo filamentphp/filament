@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 return [
 
-    'title' => 'Sahifani yuklaşda xatolik',
+    'title' => 'Sahifani yuklashda xatolik',
 
-    'body' => 'Sahifani yuklaşda xatolik yuz berdi. Iltimos, keyinroq qayta urinib köring.',
+    'body' => "Sahifani yuklashda xatolik yuz berdi. Iltimos, keyinroq qayta urinib ko'ring.",
 
 ];

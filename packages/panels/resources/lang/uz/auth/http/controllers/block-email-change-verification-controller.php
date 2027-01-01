@@ -7,13 +7,13 @@ return [
     'notifications' => [
 
         'blocked' => [
-            'title' => 'Elektron poçta manzilini özgartiriş bloklandi',
-            'body' => 'Siz elektron poçta manzilini :email manziliga özgartiriş urinişini muvaffaqiyatli blokladingiz. Agar bu sörovni siz yubormagan bölsangiz, darhol biz bilan boğlaning.',
+            'title' => "Elektron pochta manzilini o'zgartirish bloklandi",
+            'body' => "Siz elektron pochta manzilini :email manziliga o'zgartirish urinishini muvaffaqiyatli blokladingiz. Agar bu so'rovni siz yubormagan bo'lsangiz, darhol biz bilan bog'laning.",
         ],
 
         'failed' => [
-            'title' => 'Elektron poçta manzilini özgartirişni bloklab bölmadi',
-            'body' => 'Afsuski, elektron poçta manzilining :email manziliga özgartirilişini töxtata olmadingiz, çunki u siz bloklaşdan oldin tasdiqlangan edi. Agar bu sörovni siz yubormagan bölsangiz, darhol biz bilan boğlaning.',
+            'title' => "Elektron pochta manzilini o'zgartirishni bloklab bo'lmadi",
+            'body' => "Afsuski, elektron pochta manzilining :email manziliga o'zgartirilishini to'xtata olmadingiz, chunki u siz bloklashdan oldin tasdiqlangan edi. Agar bu so'rovni siz yubormagan bo'lsangiz, darhol biz bilan bog'laning.",
         ],
 
     ],

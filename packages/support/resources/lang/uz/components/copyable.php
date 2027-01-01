@@ -4,11 +4,11 @@ declare(strict_types=1);
 
 return [
 
-    'label' => ':labeldan nusxa oliş',
+    'label' => ':labeldan nusxa olish',
 
     'messages' => [
         'copied' => 'Nusxalandi',
-        'failed' => 'Nusxalab bölmadi',
+        'failed' => "Nusxalab bo'lmadi",
     ],
 
 ];

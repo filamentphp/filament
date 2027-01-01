@@ -4,29 +4,29 @@ declare(strict_types=1);
 
 return [
 
-    'label' => 'Sozlaş',
+    'label' => 'Sozlash',
 
     'modal' => [
 
-        'heading' => 'Autentifikatsiya ilovasini sozlaş',
+        'heading' => 'Autentifikatsiya ilovasini sozlash',
 
         'description' => <<<'BLADE'
-            Bu jarayonni yakunlaş uçun sizga Google Authenticator (<x-filament::link href="https://itunes.apple.com/us/app/google-authenticator/id388497605" target="_blank">iOS</x-filament::link>, <x-filament::link href="https://play.google.com/store/apps/details?id=com.google.android.apps.authenticator2" target="_blank">Android</x-filament::link>) kabi ilova kerak böladi.
+            Bu jarayonni yakunlash uchun sizga Google Authenticator (<x-filament::link href="https://itunes.apple.com/us/app/google-authenticator/id388497605" target="_blank">iOS</x-filament::link>, <x-filament::link href="https://play.google.com/store/apps/details?id=com.google.android.apps.authenticator2" target="_blank">Android</x-filament::link>) kabi ilova kerak bo'ladi.
             BLADE,
 
         'content' => [
 
             'qr_code' => [
 
-                'instruction' => 'Uşbu QR kodni autentifikatsiya ilovangiz bilan skanerlang:',
+                'instruction' => 'Ushbu QR kodni autentifikatsiya ilovangiz bilan skanerlang:',
 
-                'alt' => 'Autentifikatsiya ilovasi bilan skanerlaş uçun QR kod',
+                'alt' => 'Autentifikatsiya ilovasi bilan skanerlash uchun QR kod',
 
             ],
 
             'text_code' => [
 
-                'instruction' => 'Yoki uşbu kodni qölda kiriting:',
+                'instruction' => "Yoki ushbu kodni qo'lda kiriting:",
 
                 'messages' => [
                     'copied' => 'Nusxalandi',
@@ -36,7 +36,7 @@ return [
 
             'recovery_codes' => [
 
-                'instruction' => 'Iltimos, quyidagi tiklaş kodlarini xavfsiz joyda saqlang. Ular faqat bir marta körsatiladi, lekin autentifikatsiya ilovasiga kira olmay qolsangiz, sizga kerak böladi:',
+                'instruction' => "Iltimos, quyidagi tiklash kodlarini xavfsiz joyda saqlang. Ular faqat bir marta ko'rsatiladi, lekin autentifikatsiya ilovasiga kira olmay qolsangiz, sizga kerak bo'ladi:",
 
             ],
 
@@ -55,13 +55,13 @@ return [
 
                 'validation_attribute' => 'kod',
 
-                'below_content' => 'Har safar tizimga kirganingizda yoki muhim amallarni bajarganingizda autentifikatsiya ilovangizdagi 6 xonali kodni kiritişingiz kerak böladi.',
+                'below_content' => "Har safar tizimga kirganingizda yoki muhim amallarni bajarganingizda autentifikatsiya ilovangizdagi 6 xonali kodni kiritishingiz kerak bo'ladi.",
 
                 'messages' => [
 
-                    'invalid' => 'Siz kiritgan kod notöğri.',
+                    'invalid' => "Siz kiritgan kod noto'g'ri.",
 
-                    'rate_limited' => 'Urinişlar soni juda köp. Iltimos, keyinroq qayta urinib köring.',
+                    'rate_limited' => "Urinishlar soni juda ko'p. Iltimos, keyinroq qayta urinib ko'ring.",
 
                 ],
 
@@ -72,7 +72,7 @@ return [
         'actions' => [
 
             'submit' => [
-                'label' => 'Autentifikatsiya ilovasini yoqiş',
+                'label' => 'Autentifikatsiya ilovasini yoqish',
             ],
 
         ],

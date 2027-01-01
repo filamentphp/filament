@@ -4,6 +4,6 @@ declare(strict_types=1);
 
 return [
 
-    'title' => ':label: :relationshipni boşqariş',
+    'title' => ':label: :relationshipni boshqarish',
 
 ];

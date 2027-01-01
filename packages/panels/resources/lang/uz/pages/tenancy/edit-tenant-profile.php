@@ -9,7 +9,7 @@ return [
         'actions' => [
 
             'save' => [
-                'label' => 'Özgarişlarni saqlaş',
+                'label' => "O'zgarishlarni saqlash",
             ],
 
         ],

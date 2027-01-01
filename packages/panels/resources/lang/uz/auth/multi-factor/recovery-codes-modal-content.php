@@ -6,19 +6,19 @@ return [
 
     'actions' => [
 
-        'Barça kodlarni birdaniga',
+        'Barcha kodlarni birdaniga',
 
         'copy' => [
-            'label' => 'nusxalaş',
+            'label' => 'nusxalash',
         ],
 
         'yoki',
 
         'download' => [
-            'label' => 'yuklab oliş',
+            'label' => 'yuklab olish',
         ],
 
-        'uçun bosing.',
+        'uchun bosing.',
 
     ],
 

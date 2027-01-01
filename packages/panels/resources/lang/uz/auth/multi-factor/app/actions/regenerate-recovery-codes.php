@@ -4,13 +4,13 @@ declare(strict_types=1);
 
 return [
 
-    'label' => 'Tiklaş kodlarini qayta yaratiş',
+    'label' => 'Tiklash kodlarini qayta yaratish',
 
     'modal' => [
 
-        'heading' => 'Autentifikatsiya ilovasining tiklaş kodlarini qayta yaratiş',
+        'heading' => 'Autentifikatsiya ilovasining tiklash kodlarini qayta yaratish',
 
-        'description' => 'Agar tiklaş kodlaringizni yöqotsangiz, ularni şu yerda qayta yaratişingiz mumkin. Eski tiklaş kodlaringiz darhol bekor qilinadi.',
+        'description' => "Agar tiklash kodlaringizni yo'qotsangiz, ularni shu yerda qayta yaratishingiz mumkin. Eski tiklash kodlaringiz darhol bekor qilinadi.",
 
         'form' => [
 
@@ -22,9 +22,9 @@ return [
 
                 'messages' => [
 
-                    'invalid' => 'Siz kiritgan kod notöğri.',
+                    'invalid' => "Siz kiritgan kod noto'g'ri.",
 
-                    'rate_limited' => 'Urinişlar soni juda köp. Iltimos, keyinroq qayta urinib köring.',
+                    'rate_limited' => "Urinishlar soni juda ko'p. Iltimos, keyinroq qayta urinib ko'ring.",
 
                 ],
 
@@ -43,7 +43,7 @@ return [
         'actions' => [
 
             'submit' => [
-                'label' => 'Tiklaş kodlarini qayta yaratiş',
+                'label' => 'Tiklash kodlarini qayta yaratish',
             ],
 
         ],
@@ -53,7 +53,7 @@ return [
     'notifications' => [
 
         'regenerated' => [
-            'title' => 'Autentifikatsiya ilovasi uçun yangi tiklaş kodlari yaratildi',
+            'title' => 'Autentifikatsiya ilovasi uchun yangi tiklash kodlari yaratildi',
         ],
 
     ],
@@ -62,14 +62,14 @@ return [
 
         'modal' => [
 
-            'heading' => 'Yangi tiklaş kodlari',
+            'heading' => 'Yangi tiklash kodlari',
 
-            'description' => 'Iltimos, quyidagi tiklaş kodlarini xavfsiz joyda saqlang. Ular faqat bir marta körsatiladi, lekin autentifikatsiya ilovasiga kira olmay qolsangiz, sizga kerak böladi:',
+            'description' => "Iltimos, quyidagi tiklash kodlarini xavfsiz joyda saqlang. Ular faqat bir marta ko'rsatiladi, lekin autentifikatsiya ilovasiga kira olmay qolsangiz, sizga kerak bo'ladi:",
 
             'actions' => [
 
                 'submit' => [
-                    'label' => 'Yopiş',
+                    'label' => 'Yopish',
                 ],
 
             ],

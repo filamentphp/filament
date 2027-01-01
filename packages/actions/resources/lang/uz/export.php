@@ -4,11 +4,11 @@ declare(strict_types=1);
 
 return [
 
-    'label' => ':labelni export qiliş',
+    'label' => ':labelni export qilish',
 
     'modal' => [
 
-        'heading' => ':labelni export qiliş',
+        'heading' => ':labelni export qilish',
 
         'form' => [
 
@@ -19,11 +19,11 @@ return [
                 'actions' => [
 
                     'select_all' => [
-                        'label' => 'Barçasini belgilaş',
+                        'label' => 'Barchasini belgilash',
                     ],
 
                     'deselect_all' => [
-                        'label' => 'Barçasini belgilamaslik',
+                        'label' => 'Barchasini belgilamaslik',
                     ],
 
                 ],
@@ -63,11 +63,11 @@ return [
             'actions' => [
 
                 'download_csv' => [
-                    'label' => 'Yuklab oliş .csv',
+                    'label' => 'Yuklab olish .csv',
                 ],
 
                 'download_xlsx' => [
-                    'label' => 'Yuklab oliş .xlsx',
+                    'label' => 'Yuklab olish .xlsx',
                 ],
 
             ],
@@ -75,18 +75,18 @@ return [
         ],
 
         'max_rows' => [
-            'title' => 'Export qiliş uçun juda katta',
-            'body' => 'Bir vaqtning özida :count satrdan ortiq eksport qila olmaysiz.',
+            'title' => 'Export qilish uchun juda katta',
+            'body' => "Bir vaqtning o'zida :count satrdan ortiq eksport qila olmaysiz.",
         ],
 
         'no_columns' => [
             'title' => 'Ustunlar tanlanmagan',
-            'body' => 'Iltimos, export qiliş uçun kamida bitta ustunni tanlang.',
+            'body' => 'Iltimos, export qilish uchun kamida bitta ustunni tanlang.',
         ],
 
         'started' => [
-            'title' => 'Export boşlandi',
-            'body' => 'Eksportingiz boşlandi va :count qatorlari fonda qayta işlanadi. Yuklab oliş tugallangandan söng siz yuklab oliş havolasi bilan bildirişnoma olasiz.',
+            'title' => 'Export boshlandi',
+            'body' => "Eksportingiz boshlandi va :count qatorlari fonda qayta ishlanadi. Yuklab olish tugallangandan so'ng siz yuklab olish havolasi bilan bildirishnoma olasiz.",
         ],
 
     ],
