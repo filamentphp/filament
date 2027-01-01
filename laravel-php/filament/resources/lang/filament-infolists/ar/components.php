@@ -6,6 +6,9 @@ return [
             'false' => 'لا',
             'true' => 'نعم',
         ],
+        'image' => [
+            'remaining_images' => '{1} صورة أخرى|{2} صورتان أخريان|[3,10] :count صور أخرى|[11,*] :count صورة أخرى',
+        ],
         'key_value' => [
             'columns' => [
                 'key' => [

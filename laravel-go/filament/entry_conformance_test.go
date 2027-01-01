@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"path"
 	"strings"
 	"time"
 
@@ -176,6 +177,34 @@ func colorEntriesConformancePage() *filament.Page {
 			}),
 		).FromState(true)),
 	).Subject(filament.NewMapSubject(map[string]any{"brand_color": "#123abc"})))
+}
+
+func imageEntriesConformancePage() *filament.Page {
+	team := []string{"https://example.com/ada.jpg", "https://example.com/ben.jpg", "https://example.com/cy.jpg", "https://example.com/di.jpg"}
+	person := func(ctx *filament.Context) string {
+		return strings.TrimSuffix(path.Base(ctx.EntryState().(string)), ".jpg")
+	}
+
+	return filament.NewPage("image-entries").Content(filament.NewSchema(
+		infolists.NewImageEntry("photo").Alt("Our office").ImageHeight(64).Square(true).
+			Tooltip("London").URL("/offices/london").OpenURLInNewTab(true),
+		infolists.NewImageEntry("team").
+			Circular(true).
+			Stacked(true).
+			Limit(2).
+			LimitedRemainingText(true).
+			LimitedRemainingTextTooltip(func(ctx *filament.Context) (string, error) {
+				return fmt.Sprintf("%d people", len(ctx.EntryState().([]string))), nil
+			}).
+			Alt(func(ctx *filament.Context) (string, error) { return person(ctx), nil }).
+			ExtraImgAttributes(map[string]string{"loading": "lazy"}).
+			MergeExtraImgAttributes(func(ctx *filament.Context) (map[string]string, error) {
+				return map[string]string{"data-person": person(ctx)}, nil
+			}).
+			DefaultImageURL(func(*filament.Context) (string, error) { panic("unexpected default image callback") }),
+		infolists.NewImageEntry("logo").DefaultImageURL("/images/default-logo.svg").Alt("Default logo").ImageWidth("6rem"),
+		infolists.NewImageEntry("banner").Placeholder("No banner").EmptyTooltip("Upload a banner").URL("/banners").Wrap(false),
+	).Subject(filament.NewMapSubject(map[string]any{"photo": "https://example.com/office.jpg", "team": team, "logo": nil})))
 }
 
 func keyValueEntriesConformancePage() *filament.Page {

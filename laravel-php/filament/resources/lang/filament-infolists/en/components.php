@@ -6,6 +6,9 @@ return [
             'false' => 'No',
             'true' => 'Yes',
         ],
+        'image' => [
+            'remaining_images' => ':count more image|:count more images',
+        ],
         'key_value' => [
             'columns' => [
                 'key' => [

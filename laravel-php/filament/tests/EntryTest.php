@@ -9,6 +9,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Forms\FormState;
 use Filament\Infolists\Components\Entry;
 use Filament\Infolists\Components\IconEntry;
+use Filament\Infolists\Components\ImageEntry;
 use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Page;
@@ -26,7 +27,8 @@ it('only accepts custom slot positions on custom entries', function (): void {
     $fields = [TextInput::make('note')->required()];
 
     expect(static fn () => TextEntry::make('name')->slot('header', $fields))->toThrow(LogicException::class, 'Unsupported slot')
-        ->and(static fn () => RepeatableEntry::make('teams')->slot('prefixActions', $fields))->toThrow(LogicException::class, 'Unsupported slot');
+        ->and(static fn () => RepeatableEntry::make('teams')->slot('prefixActions', $fields))->toThrow(LogicException::class, 'Unsupported slot')
+        ->and(static fn () => ImageEntry::make('photo')->slot('header', $fields))->toThrow(LogicException::class, 'Unsupported slot');
 
     $entry = new class('score') extends Entry
     {

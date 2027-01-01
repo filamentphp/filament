@@ -449,6 +449,7 @@ export const english: Record<string, string> = {
     "filament-forms::review.values.not_set": "Not set",
     "filament-infolists::components.entries.icon.false": "No",
     "filament-infolists::components.entries.icon.true": "Yes",
+    "filament-infolists::components.entries.image.remaining_images": ":count more image|:count more images",
     "filament-infolists::components.entries.text.actions.collapse_list": "Show :count less",
     "filament-infolists::components.entries.text.actions.expand_list": "Show :count more",
     "filament-infolists::components.entries.text.more_list_items": "and :count more",

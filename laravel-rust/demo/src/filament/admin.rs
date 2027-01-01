@@ -75,6 +75,7 @@ pub fn panel(upload_documents_to_s3: bool, shared_project_id: Option<u64>) -> Pa
             pages::callouts::page().navigation_group("Components"),
             pages::empty_states::page().navigation_group("Components"),
             pages::icons::page().navigation_group("Components"),
+            pages::images::page().navigation_group("Components"),
             tables.navigation_group("Components"),
             pages::contact::page().navigation_group("Forms"),
             pages::publishing::page().navigation_group("Forms"),

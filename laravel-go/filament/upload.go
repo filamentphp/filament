@@ -400,6 +400,44 @@ func init() {
 
 		return c.CurrentUpload().isFilled(reference)
 	}
+	uploads.PreviewsFormField = func(ctx context.Context, entry any) bool {
+		c, ok := ctx.(*Context)
+		previewer, isEntry := entry.(interface{ browserStatePath(ctx *Context) string })
+
+		return ok && c != nil && isEntry && previewer.browserStatePath(c) != ""
+	}
+	uploads.CanSignEntryFile = func(ctx context.Context, entry any, reference string) (bool, error) {
+		c, ok := ctx.(*Context)
+		previewer, isEntry := entry.(interface{ browserStatePath(ctx *Context) string })
+		if !ok || !isEntry {
+			return false, nil
+		}
+		path := previewer.browserStatePath(c)
+		request := c.Request()
+		if path == "" || request != nil && (request.Method == http.MethodGet || request.Method == http.MethodHead) {
+			return true, nil
+		}
+
+		// Without an image in its field as the entry reads it, the entry shows its own default, which the browser can't choose.
+		if value, _ := State("/" + path).node.evaluate(c).(string); strings.TrimSpace(value) == "" {
+			return true, nil
+		}
+
+		// A form request's state comes from the browser, so only the file the server filled into the previewed field is trusted.
+		var fill func() (*FormState, error)
+		if c.where.tree != nil {
+			fill = memoOf(c).filler(strings.Join(c.where.tree.rootKeys, "."))
+		}
+		if fill == nil {
+			return false, nil
+		}
+		filled, err := fill()
+		if err != nil {
+			return false, err
+		}
+
+		return filled.String(path) == reference, nil
+	}
 	uploads.WithoutMinSize = func(policy any) {
 		upload := policy.(*Upload)
 		upload.minSize, upload.hasMinSize = 0, false

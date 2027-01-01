@@ -4,7 +4,7 @@ use std::sync::Arc;
 use filament::expression::{state, when};
 use filament::forms::{Form, Repeater, TextInput};
 use filament::infolists::{
-    ColorEntry, Entry, IconEntry, KeyValueEntry, RepeatableEntry, TextEntry,
+    ColorEntry, Entry, IconEntry, ImageEntry, KeyValueEntry, RepeatableEntry, TextEntry,
 };
 use filament::schemas::{Breakpoint, Component, CustomComponent, Section, TableColumn};
 use filament::support::state::LazyLoadedStateGroup;
@@ -421,6 +421,54 @@ pub(super) fn color() -> Page {
     .subject(json!({"brand_color": "#123abc"}));
 
     Page::new("color-entries").content(schema)
+}
+
+pub(super) fn image() -> Page {
+    let team = ["ada", "ben", "cy", "di"].map(|name| format!("https://example.com/{name}.jpg"));
+    let person = |context: &Context| {
+        let path = context.entry_state().as_str().expect("image");
+        let name = path.rsplit('/').next().expect("name");
+        name.strip_suffix(".jpg").unwrap_or(name).to_owned()
+    };
+    let schema = Schema::new((
+        ImageEntry::new("photo")
+            .alt("Our office")
+            .image_height(64)
+            .square(true)
+            .tooltip("London")
+            .url("/offices/london")
+            .open_url_in_new_tab(true),
+        ImageEntry::new("team")
+            .circular(true)
+            .stacked(true)
+            .limit(2)
+            .limited_remaining_text(true)
+            .limited_remaining_text_tooltip(|context: Context| async move {
+                let count = context.entry_state().as_array().map_or(0, Vec::len);
+                Ok(format!("{count} people"))
+            })
+            .alt(move |context: Context| async move { Ok(person(&context)) })
+            .extra_img_attributes([("loading", "lazy")])
+            .merge_extra_img_attributes(move |context: Context| async move {
+                Ok(BTreeMap::from([(
+                    "data-person".to_owned(),
+                    Value::String(person(&context)),
+                )]))
+            })
+            .default_image_url(|_| async { panic!("unexpected default image callback") }),
+        ImageEntry::new("logo")
+            .default_image_url("/images/default-logo.svg")
+            .alt("Default logo")
+            .image_width("6rem"),
+        ImageEntry::new("banner")
+            .placeholder("No banner")
+            .empty_tooltip("Upload a banner")
+            .url("/banners")
+            .wrap(false),
+    ))
+    .subject(json!({"photo": "https://example.com/office.jpg", "team": team, "logo": null}));
+
+    Page::new("image-entries").content(schema)
 }
 
 pub(super) fn key_value() -> Page {

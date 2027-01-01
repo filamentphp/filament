@@ -804,6 +804,27 @@ export function colorEntryProps(
     return { ...entryDefaults, label, state, placeholder: null, ...props }
 }
 
+export function imageEntryProps(
+    label: string,
+    items: Props<'image-entry'>['items'],
+    props: Partial<Props<'image-entry'>> = {},
+): Props<'image-entry'> {
+    return {
+        ...entryDefaults,
+        label,
+        state: null,
+        placeholder: null,
+        items,
+        imageWidth: null,
+        imageHeight: null,
+        circular: false,
+        square: false,
+        stacked: false,
+        wrap: true,
+        ...props,
+    }
+}
+
 export function keyValueEntryProps(
     label: string,
     rows: Props<'key-value-entry'>['rows'],

@@ -1,0 +1,67 @@
+.fi-in-image {
+    @apply flex items-center gap-1.5;
+
+    & img {
+        @apply rounded-fi block h-32 max-w-full object-cover object-center;
+    }
+
+    &.fi-wrapped {
+        @apply flex-wrap;
+    }
+
+    &.fi-square img,
+    &.fi-circular img,
+    &.fi-square .fi-in-image-limited-remaining-text,
+    &.fi-circular .fi-in-image-limited-remaining-text {
+        aspect-ratio: 1;
+    }
+
+    &.fi-circular img,
+    &.fi-circular .fi-in-image-limited-remaining-text {
+        @apply rounded-full;
+    }
+
+    /* A `span`, to keep the entry's dotted underline for tooltip triggers off the count. */
+    & span.fi-in-image-limited-remaining-text {
+        @apply rounded-fi flex h-32 shrink-0 items-center justify-center px-2 font-medium whitespace-nowrap tabular-nums no-underline;
+        min-width: 2.5rem;
+        /* Opaque, so a stacked image it overlaps doesn't show through, and lighter than a dark surface. */
+        background-color: color-mix(
+            in oklab,
+            var(--fi-label-color) 8%,
+            var(--fi-color-surface)
+        );
+        color: var(--fi-label-color);
+        font-size: var(--fi-image-remaining-count-font-size);
+    }
+
+    &.fi-stacked {
+        @apply gap-x-0;
+
+        & img,
+        & .fi-in-image-limited-remaining-text {
+            @apply h-10;
+            box-shadow: 0 0 0 var(--fi-image-stack-ring-width)
+                var(--fi-color-surface);
+        }
+
+        & > :not(:first-child, .fi-tooltip) {
+            margin-inline-start: calc(-1 * var(--fi-image-stack-overlap));
+        }
+    }
+
+    .fi-align-center > & {
+        @apply justify-center;
+    }
+
+    .fi-align-end > &,
+    .fi-align-right:dir(ltr) > &,
+    .fi-align-left:dir(rtl) > & {
+        @apply justify-end;
+    }
+
+    .fi-align-justify > &,
+    .fi-align-between > & {
+        @apply justify-between;
+    }
+}

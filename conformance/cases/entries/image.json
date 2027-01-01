@@ -1,0 +1,112 @@
+{
+    "description": "Image entries send each image the server resolved, up to the limit, with its own alt text, tooltip, link and safe attributes. A limit counts the hidden images, and its tooltip sees every image. An empty entry shows its default image, or its placeholder with the empty tooltip and the entry's link.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/image-entries",
+                "headers": {
+                    "X-Inertia": "true"
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "type": "image-entry",
+                                    "props": {
+                                        "$etc": true,
+                                        "label": "Photo",
+                                        "state": null,
+                                        "imageWidth": null,
+                                        "imageHeight": 64,
+                                        "square": true,
+                                        "circular": false,
+                                        "stacked": false,
+                                        "wrap": true,
+                                        "openUrlInNewTab": true,
+                                        "items": [
+                                            {
+                                                "src": "https://example.com/office.jpg",
+                                                "alt": "Our office",
+                                                "tooltip": "London",
+                                                "url": "/offices/london"
+                                            }
+                                        ]
+                                    }
+                                },
+                                {
+                                    "type": "image-entry",
+                                    "props": {
+                                        "$etc": true,
+                                        "label": "Team",
+                                        "circular": true,
+                                        "stacked": true,
+                                        "limitedRemainingCount": 2,
+                                        "limitedRemainingTextTooltip": "4 people",
+                                        "items": [
+                                            {
+                                                "src": "https://example.com/ada.jpg",
+                                                "alt": "ada",
+                                                "tooltip": null,
+                                                "url": null,
+                                                "extraImgAttributes": {
+                                                    "loading": "lazy",
+                                                    "data-person": "ada"
+                                                }
+                                            },
+                                            {
+                                                "src": "https://example.com/ben.jpg",
+                                                "alt": "ben",
+                                                "tooltip": null,
+                                                "url": null,
+                                                "extraImgAttributes": {
+                                                    "loading": "lazy",
+                                                    "data-person": "ben"
+                                                }
+                                            }
+                                        ]
+                                    }
+                                },
+                                {
+                                    "type": "image-entry",
+                                    "props": {
+                                        "$etc": true,
+                                        "label": "Logo",
+                                        "imageWidth": "6rem",
+                                        "items": [
+                                            {
+                                                "src": "/images/default-logo.svg",
+                                                "alt": "Default logo",
+                                                "tooltip": null,
+                                                "url": null
+                                            }
+                                        ]
+                                    }
+                                },
+                                {
+                                    "type": "image-entry",
+                                    "props": {
+                                        "$etc": true,
+                                        "label": "Banner",
+                                        "items": [],
+                                        "placeholder": "No banner",
+                                        "emptyTooltip": "Upload a banner",
+                                        "url": "/banners",
+                                        "wrap": false
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        }
+    ]
+}

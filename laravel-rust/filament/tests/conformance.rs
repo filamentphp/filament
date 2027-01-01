@@ -316,6 +316,7 @@ fn fixture() -> Panel {
         entries::dates(),
         entries::icon(),
         entries::color(),
+        entries::image(),
         entries::repeatable(),
         entries::key_value(),
         entries::lazy(),

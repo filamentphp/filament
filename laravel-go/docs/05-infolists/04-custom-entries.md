@@ -107,3 +107,9 @@ Embed a configured [`*infolists.IconEntry`](icon-entry) and override `Node()` an
 ## Reusing color swatches
 
 Embed a configured [`*infolists.ColorEntry`](color-entry) and override `Node()` and `Render()` as above to reuse its palette and copy settings. Pass the props to the [React `ColorEntry` renderer](../../../ui/docs/05-custom-entries.md#reusing-color-swatches).
+
+## Reusing image settings
+
+Embed a configured [`*infolists.ImageEntry`](image-entry) and override `Node()` and `Render()` as above to reuse its storage, stacking and limits. Pass the props to the [React `ImageEntry` renderer](../../../ui/docs/05-custom-entries.md#reusing-image-settings).
+
+To show images from another source, such as a media library, return their absolute `https://` URLs from `State()`, which skip the disk.

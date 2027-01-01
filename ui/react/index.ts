@@ -78,6 +78,8 @@ export type {
     HistoryRecoveryPreview,
     IconEntryProps,
     IconSize,
+    ImageEntryItem,
+    ImageEntryProps,
     KeyValueEntryProps,
     KeyValueFieldProps,
     KeyValueInputFieldProps,
@@ -249,6 +251,7 @@ export { SchemaIcon } from './schema-icon'
 export { Entry, EntryLayout } from './infolists/entry'
 export { ColorEntry } from './infolists/color-entry'
 export { IconEntry } from './infolists/icon-entry'
+export { ImageEntry } from './infolists/image-entry'
 export { KeyValueEntry } from './infolists/key-value-entry'
 export { RepeatableEntry } from './infolists/repeatable-entry'
 export { RepeatableTable, RepeatableTableCells } from './repeatable-table'

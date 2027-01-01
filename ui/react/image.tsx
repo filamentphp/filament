@@ -7,7 +7,7 @@ import { withAttributes } from './input-attributes'
 import { withTooltip } from './tooltip'
 
 // Image identity and semantics belong to its settings, not arbitrary attributes.
-const controlledAttributes = new Set([
+export const controlledImageAttributes = new Set([
     'src',
     'alt',
     'role',
@@ -22,7 +22,7 @@ const controlledAttributes = new Set([
 ])
 
 /** Relative, HTTP(S), `blob:` and `data:image/` sources, which an image can't run scripts from. */
-function isImageSource(url: string): boolean {
+export function isImageSource(url: string): boolean {
     return /^\s*(?:blob:|data:image\/)/i.test(url) || isSafeUrl(url)
 }
 
@@ -66,7 +66,7 @@ export function Image({
                         height: imageHeight ?? '8rem',
                     },
                 },
-                controlledAttributes,
+                controlledImageAttributes,
             )}
         />
     )

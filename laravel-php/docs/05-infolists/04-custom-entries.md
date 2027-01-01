@@ -74,3 +74,24 @@ Extend [`IconEntry`](icon-entry) and override `getType()` to reuse its boolean i
 ## Reusing color swatches
 
 Extend [`ColorEntry`](color-entry) and override `getType()` to reuse its palette and copy settings. Pass the props to the [React `ColorEntry` renderer](../../../ui/docs/05-custom-entries.md#reusing-color-swatches).
+
+## Reusing image settings
+
+Extend [`ImageEntry`](image-entry) to reuse its storage, stacking and limits. Override `getImageUrl()` to supply each image's URL from another source, such as a CDN or media library, and return `null` to show the default image instead:
+
+```php
+namespace App\Filament\Infolists;
+
+use Filament\Context;
+use Filament\Infolists\Components\ImageEntry;
+
+class CdnImageEntry extends ImageEntry
+{
+    protected function getImageUrl(Context $context, string $state, array $parameters): ?string
+    {
+        return 'https://cdn.example.com/' . $state . '?width=400';
+    }
+}
+```
+
+The URL is sent to the browser, so only return URLs the current user may open. To render it yourself, override `getType()` and pass the props to the [React `ImageEntry` renderer](../../../ui/docs/05-custom-entries.md#reusing-image-settings).

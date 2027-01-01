@@ -60,6 +60,7 @@ mod tree;
 mod upload;
 mod user_menu_position;
 mod vertical_alignment;
+mod visibility;
 mod vite;
 mod width;
 
@@ -102,6 +103,7 @@ pub use theme_mode::ThemeMode;
 pub use upload::{Upload, UploadFile, UploadRequest};
 pub use user_menu_position::UserMenuPosition;
 pub use vertical_alignment::VerticalAlignment;
+pub use visibility::Visibility;
 pub use width::Width;
 
 /// What [`field_builders!`] and [`entry_builders!`] expand to, which isn't part of the API.

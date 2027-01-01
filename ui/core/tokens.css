@@ -168,6 +168,9 @@
     --fi-focus-offset: 2px;
     --fi-focus-halo-width: 3px;
     --fi-button-press-offset: 1px;
+    --fi-image-stack-overlap: 0.5rem;
+    --fi-image-stack-ring-width: 2px;
+    --fi-image-remaining-count-font-size: var(--fi-font-size-body);
     --fi-opacity-disabled: 0.6;
     --fi-motion-duration: 120ms;
     --fi-motion-exit-duration: 90ms;

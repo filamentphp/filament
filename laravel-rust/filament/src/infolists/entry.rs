@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 
 use super::color_entry::ColorSettings;
 use super::icon_entry::IconSettings;
+use super::image_entry::ImageEntrySettings;
 use super::key_value_entry::KeyValueSettings;
 use super::text_entry::TextSettings;
 use super::{Presentation, subject_value};
@@ -20,6 +21,7 @@ use crate::schemas::{Component, ComponentProps, ComponentSchema, CustomComponent
 #[cfg(feature = "database")]
 use crate::subject::Instance;
 use crate::subject::Scope;
+use crate::support::images::{ImageSettings, Signing};
 use crate::support::state::LazyLoadedStateGroup;
 use crate::support::text::DateFormat;
 #[cfg(feature = "database")]
@@ -107,6 +109,7 @@ impl Entry {
                 text: None,
                 icon: None,
                 color: None,
+                image: None,
                 key_value: None,
                 lazy_loaded_state: None,
                 lazy_loaded_state_group: None,
@@ -393,6 +396,10 @@ impl Entry {
         Arc::make_mut(self.settings.color.get_or_insert_default())
     }
 
+    pub(super) fn image_mut(&mut self) -> &mut ImageEntrySettings {
+        Arc::make_mut(self.settings.image.get_or_insert_default())
+    }
+
     pub(super) fn text_mut(&mut self) -> &mut TextSettings {
         Arc::make_mut(self.settings.text.get_or_insert_default())
     }
@@ -406,7 +413,13 @@ impl Entry {
             _ => settings
                 .color
                 .as_deref()
-                .and_then(ColorSettings::expression_problem),
+                .and_then(ColorSettings::expression_problem)
+                .or_else(|| {
+                    settings
+                        .image
+                        .as_deref()
+                        .and_then(ImageEntrySettings::expression_problem)
+                }),
         };
         if let Some(problem) = problem {
             self.component.props = NodeProps::Invalid(problem);
@@ -424,6 +437,7 @@ impl Entry {
             && settings.open_url_in_new_tab.is_local()
             && settings.tooltip_date.is_none()
             && settings.lazy_condition().is_none()
+            && settings.image.is_none()
             && settings
                 .text
                 .as_deref()
@@ -535,7 +549,7 @@ macro_rules! entry_builders {
     ($type:ty) => {
         $crate::component_builders!($type);
         $crate::entry_builders!(@settings $type,
-            /// Overrides the schema's source. Text, icon and color entries also accept a list of scalars.
+            /// Overrides the schema's source. Text, icon, color and image entries also accept a list of scalars.
             state: $crate::__private::serde_json::Value,
             /// Supplies a fallback for missing, null or blank state. A callback keeps state updates server-side.
             default: $crate::__private::serde_json::Value,
@@ -809,7 +823,7 @@ pub(super) struct Settings {
     pub(super) tooltip: Prop<String>,
     /// Replaces `tooltip` with the state formatted as a date.
     pub(super) tooltip_date: Option<DateFormat>,
-    empty_tooltip: Option<Prop<String>>,
+    pub(super) empty_tooltip: Option<Prop<String>>,
     /// Moved into an `action` slot when the entry becomes a component.
     action: Option<Box<Action>>,
     pub(super) url: Prop<String>,
@@ -817,6 +831,7 @@ pub(super) struct Settings {
     text: Option<Arc<TextSettings>>,
     icon: Option<Arc<IconSettings>>,
     color: Option<Arc<ColorSettings>>,
+    image: Option<Arc<ImageEntrySettings>>,
     key_value: Option<Arc<KeyValueSettings>>,
     lazy_loaded_state: Option<Prop<bool>>,
     lazy_loaded_state_group: Option<LazyLoadedStateGroup>,
@@ -904,7 +919,11 @@ impl Settings {
         } else if let State::Invalid(problem) = *source {
             return Err(laravel::Error::msg(problem));
         } else if context.entry_scope.from_state {
-            let source = context.entry_state_at(path);
+            let mut source = context.entry_state_at(path);
+            // The browser can send any value in a form's state, so only a string is an image.
+            if self.image.is_some() && !source.0.is_string() {
+                source.0 = Value::Null;
+            }
             if context.entry_scope.local_items.is_some() && source.1.is_none() {
                 return Err(laravel::Error::msg(
                     "a local preview needs a matching field in the item template",
@@ -943,7 +962,9 @@ impl Settings {
     }
 
     fn can_display_state_in_browser(&self) -> bool {
-        if let Some(text) = &self.text {
+        if self.image.is_some() {
+            false
+        } else if let Some(text) = &self.text {
             text.can_display_state_in_browser() && self.enum_options().is_empty()
         } else if let Some(color) = &self.color {
             color.can_display_state_in_browser()
@@ -964,6 +985,9 @@ impl Settings {
     ) -> laravel::Result<Value> {
         if self.key_value.is_some() {
             return KeyValueSettings::normalize(state);
+        }
+        if self.image.is_some() {
+            return ImageSettings::normalize(state);
         }
         if let Some(text) = &self.text {
             state = text.split(state, context).await?;
@@ -1068,6 +1092,7 @@ impl Settings {
             .await?;
         if let Some(tooltip) = &self.empty_tooltip
             && !has_items
+            && self.image.is_none()
         {
             props = props
                 .prop_map("emptyTooltip", tooltip, context, non_empty)
@@ -1078,6 +1103,21 @@ impl Settings {
         }
         if let Some(color) = &self.color {
             return color.props(props, context, self).await;
+        }
+        if let Some(image) = &self.image {
+            // A page visit renders the state the server filled. A form request's state comes
+            // from the browser, so a preview of it only signs the file the server filled into
+            // its field, or its own default. Expressions only return literal values.
+            let signing = if matches!(source, State::Inherited)
+                && context.entry_scope.from_state
+                && !used_default
+                && !matches!(context.request().method().as_str(), "GET" | "HEAD")
+            {
+                Signing::Filled(&self.presentation.path)
+            } else {
+                Signing::Any
+            };
+            return image.props(props, context, self, signing).await;
         }
         if let Some(text) = &self.text {
             return text.props(props, context, &state, self).await;

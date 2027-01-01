@@ -774,6 +774,7 @@
     "filament-forms::validation.tel": "The :attribute field must be a valid phone number.",
     "filament-infolists::components.entries.icon.false": "No",
     "filament-infolists::components.entries.icon.true": "Yes",
+    "filament-infolists::components.entries.image.remaining_images": ":count more image|:count more images",
     "filament-infolists::components.entries.key_value.columns.key.label": "Key",
     "filament-infolists::components.entries.key_value.columns.value.label": "Value",
     "filament-infolists::components.entries.key_value.placeholder": "No entries",

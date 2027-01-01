@@ -7,6 +7,7 @@ pub mod discussions;
 pub mod empty_states;
 pub mod file_uploads;
 pub mod icons;
+pub mod images;
 pub mod products;
 pub mod projects;
 pub mod publishing;

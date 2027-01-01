@@ -2,6 +2,7 @@
 
 pub(crate) mod date;
 pub(crate) mod format;
+pub(crate) mod images;
 pub mod state;
 pub(crate) mod text;
 

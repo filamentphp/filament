@@ -671,6 +671,21 @@ class Context
         return $this->filledState === null ? null : ($this->filledState)();
     }
 
+    /** @internal The same context reading the form's server-filled state instead of the browser's, or `null` outside a filled form. */
+    public function filled(): ?static
+    {
+        $state = $this->getFilledState();
+
+        if ($state === null) {
+            return null;
+        }
+
+        $context = $this->at($state, $this->container);
+        $context->expressionValues = null;
+
+        return $context;
+    }
+
     public function upload(?string $key = null): Upload
     {
         if ($key !== null && $this->resolveUpload !== null) {

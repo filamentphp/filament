@@ -31,6 +31,7 @@ func TestTheAdminPanelListsItsPages(t *testing.T) {
 				{"label": "Callouts", "url": "/admin/callouts", "active": false},
 				{"label": "Empty states", "url": "/admin/empty-states", "active": false},
 				{"label": "Icons", "url": "/admin/icons", "active": false},
+				{"label": "Images", "url": "/admin/images", "active": false},
 				{"label": "Project tables", "url": "/admin/tables", "active": false},
 			}},
 			{"label": "Forms", "icon": "heroicon-o-pencil-square", "collapsed": true, "items": []map[string]any{

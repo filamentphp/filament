@@ -41,7 +41,10 @@ func Options() laravel.Options {
 	updates := realtime.New()
 
 	return laravel.Options{
-		Configure: func(_ *config.Config, env *config.Env) {
+		Configure: func(configuration *config.Config, env *config.Env) {
+			// Private demo images, which the images page shows through temporary URLs.
+			configuration.Filesystems.Disks["images"] = config.LocalDisk{Root: "resources/images", Mount: "/demo-images"}
+
 			if env.Bool("FILAMENT_DEMO_S3", false) {
 				documents.TemporaryDisk("s3").Direct(true).ChunkSize(5 << 10)
 			}

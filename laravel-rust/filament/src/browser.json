@@ -448,6 +448,7 @@
     "filament-forms::review.values.not_set",
     "filament-infolists::components.entries.icon.false",
     "filament-infolists::components.entries.icon.true",
+    "filament-infolists::components.entries.image.remaining_images",
     "filament-infolists::components.entries.text.actions.collapse_list",
     "filament-infolists::components.entries.text.actions.expand_list",
     "filament-infolists::components.entries.text.more_list_items",

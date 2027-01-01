@@ -4210,6 +4210,92 @@
                     "properties": {
                         "type": {
                             "type": "string",
+                            "const": "image-entry"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "realtime": {
+                            "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
+                        },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
+                        "props": {
+                            "$ref": "#/definitions/ImageEntryProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
                             "const": "repeatable-entry"
                         },
                         "key": {
@@ -12197,6 +12283,196 @@
             ],
             "additionalProperties": false,
             "description": "The original value is plain text. Only a checked color paints the swatch."
+        },
+        "ImageEntryProps": {
+            "type": "object",
+            "properties": {
+                "hint": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintIcon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "A Heroicon name, or a custom icon's name."
+                },
+                "hintIconTooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintColor": {
+                    "$ref": "#/definitions/Color",
+                    "description": "The color of the hint and its icon."
+                },
+                "label": {
+                    "type": "string"
+                },
+                "placeholder": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hiddenLabel": {
+                    "type": "boolean"
+                },
+                "inlineLabel": {
+                    "type": "boolean"
+                },
+                "helperText": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the entry's displayed value."
+                },
+                "extraEntryWrapperAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the entry wrapper around the label and content."
+                },
+                "state": {
+                    "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "null"
+                    ],
+                    "description": "Includes any default. Only null displays the placeholder."
+                },
+                "alignment": {
+                    "$ref": "#/definitions/Alignment"
+                },
+                "tooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "emptyTooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Replaces `tooltip` while the entry displays its placeholder."
+                },
+                "url": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "openUrlInNewTab": {
+                    "type": "boolean"
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ImageEntryItem"
+                    }
+                },
+                "imageWidth": {
+                    "type": [
+                        "number",
+                        "string",
+                        "null"
+                    ]
+                },
+                "imageHeight": {
+                    "type": [
+                        "number",
+                        "string",
+                        "null"
+                    ]
+                },
+                "circular": {
+                    "type": "boolean"
+                },
+                "square": {
+                    "type": "boolean"
+                },
+                "stacked": {
+                    "type": "boolean"
+                },
+                "wrap": {
+                    "type": "boolean"
+                },
+                "limitedRemainingCount": {
+                    "type": "number",
+                    "description": "The number of images the limit hides, shown after the images.",
+                    "minimum": 1
+                },
+                "limitedRemainingTextTooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                }
+            },
+            "required": [
+                "alignment",
+                "circular",
+                "hiddenLabel",
+                "imageHeight",
+                "imageWidth",
+                "inlineLabel",
+                "items",
+                "label",
+                "openUrlInNewTab",
+                "placeholder",
+                "square",
+                "stacked",
+                "state",
+                "tooltip",
+                "url",
+                "wrap"
+            ],
+            "additionalProperties": false,
+            "description": "Images the server resolved, sent with a `null` state. Without `items`, the entry displays its placeholder."
+        },
+        "ImageEntryItem": {
+            "type": "object",
+            "properties": {
+                "src": {
+                    "type": "string",
+                    "description": "The image source, which may be a short-lived signed URL."
+                },
+                "alt": {
+                    "type": "string",
+                    "description": "Meaningful alternative text, or empty text for a decorative image."
+                },
+                "tooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "url": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "extraImgAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes"
+                }
+            },
+            "required": [
+                "src",
+                "alt",
+                "tooltip",
+                "url"
+            ],
+            "additionalProperties": false,
+            "description": "One image the server resolved, with its own link and tooltip."
         },
         "RepeatableEntryProps": {
             "type": "object",
@@ -21022,6 +21298,7 @@
                             "text-entry",
                             "icon-entry",
                             "color-entry",
+                            "image-entry",
                             "repeatable-entry",
                             "repeatable-item",
                             "key-value-entry",
@@ -22381,6 +22658,9 @@
                 "color-entry": {
                     "$ref": "#/definitions/ColorEntryProps"
                 },
+                "image-entry": {
+                    "$ref": "#/definitions/ImageEntryProps"
+                },
                 "repeatable-entry": {
                     "$ref": "#/definitions/RepeatableEntryProps"
                 },
@@ -22596,6 +22876,7 @@
                 "text-entry",
                 "icon-entry",
                 "color-entry",
+                "image-entry",
                 "repeatable-entry",
                 "repeatable-item",
                 "key-value-entry",

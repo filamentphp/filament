@@ -75,3 +75,7 @@ For a custom icon entry, pass `IconEntryProps` to `IconEntry` from `@filament-hq
 ## Reusing color swatches
 
 Pass `ColorEntryProps` to `ColorEntry` from `@filament-hq/ui/react` with the same `slots` and `children` as above. It checks each color before applying it, names the swatch for screen readers and handles clipboard feedback. Pass a single value as `state`, or set `state` to `null` and supply `items` for a palette. Each item has its own `state`, `tooltip` and optional `copyable`, `copyableState` and `copyMessage` settings.
+
+## Reusing image settings
+
+For a custom image entry, pass `ImageEntryProps` to `ImageEntry` from `@filament-hq/ui/react` with the same `slots` and `children` as above. It renders each image's `src` separately, names linked images without alt text after the entry's label and names the `+N` count for screen readers.

@@ -774,6 +774,7 @@
     "filament-forms::validation.tel": "يجب أن يكون حقل :attribute رقم هاتف صالحًا.",
     "filament-infolists::components.entries.icon.false": "لا",
     "filament-infolists::components.entries.icon.true": "نعم",
+    "filament-infolists::components.entries.image.remaining_images": "{1} صورة أخرى|{2} صورتان أخريان|[3,10] :count صور أخرى|[11,*] :count صورة أخرى",
     "filament-infolists::components.entries.key_value.columns.key.label": "المفتاح",
     "filament-infolists::components.entries.key_value.columns.value.label": "القيمة",
     "filament-infolists::components.entries.key_value.placeholder": "لا توجد مدخلات",

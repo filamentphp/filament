@@ -1970,7 +1970,12 @@ impl CustomComponent {
         );
         if matches!(
             self.kind.as_str(),
-            "text-entry" | "icon-entry" | "color-entry" | "repeatable-entry" | "key-value-entry"
+            "text-entry"
+                | "icon-entry"
+                | "color-entry"
+                | "image-entry"
+                | "repeatable-entry"
+                | "key-value-entry"
         ) {
             assert!(
                 matches!(

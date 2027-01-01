@@ -626,6 +626,7 @@ export interface SchemaComponentProps {
     'text-entry': TextEntryProps
     'icon-entry': IconEntryProps
     'color-entry': ColorEntryProps
+    'image-entry': ImageEntryProps
     'repeatable-entry': RepeatableEntryProps
     'repeatable-item': Record<string, never>
     'key-value-entry': KeyValueEntryProps
@@ -1557,6 +1558,37 @@ export interface ColorEntryItem {
 export interface ColorEntryProps extends EntryProps, ColorEntryItem {
     items?: ColorEntryItem[]
     wrap?: boolean
+}
+
+/** One image the server resolved, with its own link and tooltip. */
+export interface ImageEntryItem {
+    /** The image source, which may be a short-lived signed URL. */
+    src: string
+    /** Meaningful alternative text, or empty text for a decorative image. */
+    alt: string
+    tooltip: string | null
+    url: string | null
+    extraImgAttributes?: ExtraAttributes
+}
+
+/**
+ * Images the server resolved, sent with a `null` state. Without `items`, the
+ * entry displays its placeholder.
+ */
+export interface ImageEntryProps extends EntryProps {
+    items: ImageEntryItem[]
+    imageWidth: number | string | null
+    imageHeight: number | string | null
+    circular: boolean
+    square: boolean
+    stacked: boolean
+    wrap: boolean
+    /**
+     * The number of images the limit hides, shown after the images.
+     * @minimum 1
+     */
+    limitedRemainingCount?: number
+    limitedRemainingTextTooltip?: string | null
 }
 
 /**

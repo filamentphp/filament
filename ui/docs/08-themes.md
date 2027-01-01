@@ -158,6 +158,14 @@ Sizes default to Tailwind's `--text-*` scale. Line heights are `rem` lengths, so
 
 Reduced motion sets the durations and press offset to zero. Keep that override when you set your own motion tokens.
 
+### Styling image stacks
+
+| Tokens | Purpose |
+| --- | --- |
+| `--fi-image-stack-overlap` | How far each stacked image overlaps the one before it |
+| `--fi-image-stack-ring-width` | The ring that separates stacked images, in the color of the surface beneath |
+| `--fi-image-remaining-count-font-size` | The text size of an image entry's `+N` count of images its limit hides |
+
 ## Changing colors
 
 Set `--primary` to change the accent for buttons, focus and selection, and `--danger` for errors and invalid fields. Add `-light` or `-dark` to set one mode:

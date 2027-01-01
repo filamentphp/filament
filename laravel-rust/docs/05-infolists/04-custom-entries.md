@@ -75,3 +75,20 @@ Use [`IconEntry::custom()`](icon-entry) to reuse its boolean icons, colors and s
 ## Reusing color swatches
 
 Use [`ColorEntry::custom()`](color-entry) to reuse its palette and copy settings. Pass the props to the [React `ColorEntry` renderer](../../../ui/docs/05-custom-entries.md#reusing-color-swatches).
+
+## Reusing image settings
+
+Use [`ImageEntry::custom()`](image-entry) to reuse its storage, stacking and limits:
+
+```rust
+use filament::infolists::ImageEntry;
+use filament::schemas::CustomComponent;
+
+ImageEntry::custom("photos", CustomComponent::new("gallery", ()))
+    .disk("s3")
+    .limit(6)
+```
+
+To show images from another source, such as a media library, return their absolute `https://` URLs from `state()`, which skip the disk.
+
+Pass the props to the [React `ImageEntry` renderer](../../../ui/docs/05-custom-entries.md#reusing-image-settings).

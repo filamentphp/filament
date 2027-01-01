@@ -73,6 +73,7 @@ import { IconColumn } from './icon-column'
 import { withAttributes } from './input-attributes'
 import { ColorEntry } from './infolists/color-entry'
 import { IconEntry } from './infolists/icon-entry'
+import { ImageEntry } from './infolists/image-entry'
 import { KeyValueEntry } from './infolists/key-value-entry'
 import { RepeatableEntry } from './infolists/repeatable-entry'
 import { TextEntry } from './infolists/text-entry'
@@ -278,6 +279,14 @@ export const builtInRenderers: {
         <ColorEntry {...props} slots={slots}>
             {children}
         </ColorEntry>
+    ),
+    'image-entry': (
+        props: SchemaComponentProps['image-entry'],
+        { children, slots },
+    ) => (
+        <ImageEntry {...props} slots={slots}>
+            {children}
+        </ImageEntry>
     ),
     'repeatable-entry': (
         props: SchemaComponentProps['repeatable-entry'],

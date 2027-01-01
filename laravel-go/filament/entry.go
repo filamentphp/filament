@@ -354,7 +354,7 @@ func (e *EntryLabelBase[Self]) Slot[V SlotContent](name string, components V) Se
 	case "aboveLabel", "belowLabel", "beforeLabel", "afterLabel", "aboveContent", "belowContent", "beforeContent", "afterContent":
 	default:
 		kind := any(e.self).(Component).Node().Type
-		if kind == "repeatable-entry" || kind == "key-value-entry" || kind == "icon-entry" || kind == "color-entry" || (kind == "text-entry" && name != "prefixActions" && name != "suffixActions") {
+		if kind == "repeatable-entry" || kind == "key-value-entry" || kind == "icon-entry" || kind == "color-entry" || kind == "image-entry" || (kind == "text-entry" && name != "prefixActions" && name != "suffixActions") {
 			panic(fmt.Sprintf("filament: unsupported slot [%s] on [%s]", name, kind))
 		}
 	}
@@ -498,6 +498,17 @@ func (e *EntryBase[Self]) HasEntryCallbacks() bool {
 // HasTooltipCallback reports whether the server supplies the value's tooltip.
 func (e *EntryBase[Self]) HasTooltipCallback() bool {
 	return HasCallbacks(e.tooltip)
+}
+
+// browserStatePath returns the state path of the form field whose value the
+// entry previews, which the browser can change, or "". Expressions only
+// return literal values.
+func (e *EntryBase[Self]) browserStatePath(ctx *Context) string {
+	if e.entryStatePath(ctx) == "" {
+		return ""
+	}
+
+	return relative(ctx.where.container, nil, e.name)
 }
 
 // ResolveState evaluates the state and default in the caller's scope, without

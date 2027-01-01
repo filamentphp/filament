@@ -40,6 +40,16 @@ return [
             'report' => false,
         ],
 
+        // Private demo images, which the image entries page shows through temporary URLs.
+        'images' => [
+            'driver' => 'local',
+            'root' => resource_path('images'),
+            'url' => rtrim(env('APP_URL', 'http://localhost'), '/') . '/demo-images',
+            'serve' => true,
+            'throw' => false,
+            'report' => false,
+        ],
+
         'public' => [
             'driver' => 'local',
             'root' => storage_path('app/public'),

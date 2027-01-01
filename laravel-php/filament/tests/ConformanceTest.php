@@ -66,6 +66,7 @@ use Filament\IconSize;
 use Filament\Infolists\Components\ColorEntry;
 use Filament\Infolists\Components\Entry;
 use Filament\Infolists\Components\IconEntry;
+use Filament\Infolists\Components\ImageEntry;
 use Filament\Infolists\Components\KeyValueEntry;
 use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\TextEntry;
@@ -1558,6 +1559,7 @@ class ConformanceFixture
             ])),
             static::iconEntriesPage(),
             static::colorEntriesPage(),
+            static::imageEntriesPage(),
             static::repeatableEntriesPage(),
             static::keyValueEntriesPage(),
             static::keyValuePage(),
@@ -2049,6 +2051,28 @@ class ConformanceFixture
                 ColorEntry::make('accent')->default('#123')->tooltip($copyColor),
                 ColorEntry::make('accent')->default('#456')->copyable(static fn (string $state): bool => $state === '#456'),
             ])),
+        ]));
+    }
+
+    protected static function imageEntriesPage(): Page
+    {
+        $team = array_map(static fn (string $name): string => "https://example.com/{$name}.jpg", ['ada', 'ben', 'cy', 'di']);
+        $unused = static fn (): never => throw new RuntimeException('Unexpected default image callback');
+
+        return Page::make('image-entries')->content(Schema::make()->subject(['photo' => 'https://example.com/office.jpg', 'team' => $team, 'logo' => null])->components([
+            ImageEntry::make('photo')->alt('Our office')->imageHeight(64)->square()->tooltip('London')->url('/offices/london')->openUrlInNewTab(),
+            ImageEntry::make('team')
+                ->circular()
+                ->stacked()
+                ->limit(2)
+                ->limitedRemainingText()
+                ->limitedRemainingTextTooltip(static fn (array $state): string => count($state) . ' people')
+                ->alt(static fn (string $state): string => basename($state, '.jpg'))
+                ->extraImgAttributes(['loading' => 'lazy'])
+                ->extraImgAttributes(static fn (string $state): array => ['data-person' => basename($state, '.jpg')], merge: true)
+                ->defaultImageUrl($unused),
+            ImageEntry::make('logo')->defaultImageUrl('/images/default-logo.svg')->alt('Default logo')->imageWidth('6rem'),
+            ImageEntry::make('banner')->placeholder('No banner')->emptyTooltip('Upload a banner')->url('/banners')->wrap(false),
         ]));
     }
 

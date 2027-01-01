@@ -16,6 +16,7 @@ use App\Filament\EmptyStates;
 use App\Filament\FileUploads;
 use App\Filament\FollowUpCalls;
 use App\Filament\Icons;
+use App\Filament\Images;
 use App\Filament\MembershipAttribute;
 use App\Filament\Posts;
 use App\Filament\ProductResource;
@@ -151,6 +152,7 @@ class FilamentServiceProvider extends ServiceProvider
                 Callouts::make()->navigationGroup('Components'),
                 EmptyStates::make()->navigationGroup('Components'),
                 Icons::make()->navigationGroup('Components'),
+                Images::make()->navigationGroup('Components'),
                 Tables::make()->navigationGroup('Components'),
                 Contact::make()->navigationGroup('Forms'),
                 Publishing::make()->navigationGroup('Forms'),

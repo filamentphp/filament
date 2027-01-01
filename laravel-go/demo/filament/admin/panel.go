@@ -64,6 +64,7 @@ func Panel(documents *filament.Upload, projectsPage *filament.Page, projectResou
 			pages.Callouts().NavigationGroup("Components"),
 			pages.EmptyStates().NavigationGroup("Components"),
 			pages.Icons().NavigationGroup("Components"),
+			pages.Images().NavigationGroup("Components"),
 			pages.Tables(projectResource).NavigationGroup("Components"),
 			pages.Contact().NavigationGroup("Forms"),
 			pages.Publishing().NavigationGroup("Forms"),

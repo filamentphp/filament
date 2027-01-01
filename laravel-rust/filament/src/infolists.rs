@@ -1,12 +1,14 @@
 //! Infolists: read-only entries in ordinary [schemas](crate::Schema).
 //!
 //! Use [`TextEntry`] for plain text, [`IconEntry`] for icons, [`ColorEntry`] for color swatches,
+//! [`ImageEntry`] for images,
 //! [`KeyValueEntry`] for named values, [`RepeatableEntry`] for collections, or build a custom
 //! entry with [`Entry::custom`] and [`entry_builders!`](crate::entry_builders).
 
 mod color_entry;
 mod entry;
 mod icon_entry;
+mod image_entry;
 mod key_value_entry;
 mod repeatable_entry;
 mod text_entry;
@@ -30,6 +32,7 @@ pub use entry::Entry;
 pub(crate) use entry::{DisplaySubject, OptionFilter, ReadDisplay, RelatedProjection};
 pub(crate) use entry::{LazyLoadedState, LoadedState};
 pub use icon_entry::IconEntry;
+pub use image_entry::ImageEntry;
 pub use key_value_entry::KeyValueEntry;
 pub use repeatable_entry::{RepeatableEntry, RepeatableState};
 pub use text_entry::TextEntry;
