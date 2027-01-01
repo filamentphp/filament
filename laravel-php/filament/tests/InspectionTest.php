@@ -103,7 +103,7 @@ function registerStaff(int $rateLimit = 5, bool $renameApi = true): Panel
         ])])
         ->readIdentifierUsing(static fn (Project $record): string => (string) $record->getAttribute('name'))
         ->authorizeDeleteUsing(static fn (): bool => true)
-        ->api(static fn (Api $api) => $api->lists(['active']))
+        ->api(static fn (Api $api): Api => $api->lists(['active']))
         ->dataSource()
         ->actions([
             Action::make('rename')
@@ -302,7 +302,7 @@ it('reports a custom query and a schema built in a callback as unknown', functio
 
 it('reports source list restrictions without evaluating them during inspection', function (): void {
     $source = DataSource::make('countries')->records(static fn (): array => [])
-        ->defaultList(static fn (RecordList $list, GenericUser $user) => $list->only($user->attributes));
+        ->defaultList(static fn (RecordList $list, GenericUser $user): RecordList => $list->only($user->attributes));
     $countries = Resource::fromSource($source)->attributes([Attribute::make('name')])->api()->dataSource();
     Panel::make('staff')->pages([])->resources([$countries])->register();
 
@@ -331,7 +331,7 @@ it('finds actions in embedded schemas and fields in layouts without running call
         ->slug('sorted-projects')
         ->attributes([Attribute::make('name')->sortable(static fn (): bool => Auth::user()->manager)])
         ->lists(['mine' => RecordList::make()->defaultSort(static fn (): string => Auth::user()->manager ? 'name' : 'id')])
-        ->api(static fn (Api $api) => $api->lists(['mine']));
+        ->api(static fn (Api $api): Api => $api->lists(['mine']));
     $viewed = Resource::make(Project::class)
         ->slug('viewed-projects')
         ->attributes(ProjectAttribute::class)
@@ -341,7 +341,7 @@ it('finds actions in embedded schemas and fields in layouts without running call
         ->slug('related-projects')
         ->relationships(static fn (): array => Auth::user()->manager ? ['organization'] : [])
         ->attributes(ProjectAttribute::class)
-        ->dataSource(static fn (DataSource $source) => $source->only(['name', 'organization.name']));
+        ->dataSource(static fn (DataSource $source): DataSource => $source->only(['name', 'organization.name']));
     Panel::make('staff')
         ->login()
         ->canAccessPanel(true)

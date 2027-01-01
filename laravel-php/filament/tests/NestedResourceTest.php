@@ -179,7 +179,7 @@ beforeEach(function (): void {
     $this->lessons = LessonResource::make()
         ->table(Table::make()->columns([TextColumn::make('title')]))
         ->attributes(LessonAttribute::class)
-        ->api(static fn (Api $api) => $api->create()->update()->delete())
+        ->api(static fn (Api $api): Api => $api->create()->update()->delete())
         ->dataSource()
         ->actions([CreateAction::make(), EditAction::make(), DeleteAction::make()])
         ->pages([
@@ -396,7 +396,7 @@ it('registers create and view pages together and opens each lesson only under it
 it('refuses a course page that shares URLs with the lesson list', function (string $path): void {
     $this->courses->pages(['index' => ListRecords::route('/'), 'edit' => EditRecord::route('/{record}/edit'), 'clash' => RecordPage::route($path)]);
 
-    expect(fn () => registerPanel($this->courses, $this->lessons))->toThrow(LogicException::class, 'overlaps');
+    expect(fn (): Panel => registerPanel($this->courses, $this->lessons))->toThrow(LogicException::class, 'overlaps');
 })->with(['/archived/{record}', '/{record}/lessons']);
 
 it('hides a denied exercise, refuses it when an ancestor is denied and refuses lessons when the course list is denied', function (): void {
@@ -548,7 +548,7 @@ it('uses a custom relationship and inverse name', function (): void {
 
 it('rejects a relationship that does not lead to the nested model or a parent missing from the panel', function (): void {
     $this->lessons->parentResource($this->courses->asParent()->relationship('instructors'));
-    expect(fn () => registerPanel($this->courses, $this->lessons))->toThrow(LogicException::class, 'has-many or many-to-many relationship');
+    expect(fn (): Panel => registerPanel($this->courses, $this->lessons))->toThrow(LogicException::class, 'has-many or many-to-many relationship');
 
     $other = LessonResource::make()->pages([]);
     expect(fn () => Panel::make('studio')->resources([$other])->register())->toThrow(LogicException::class);

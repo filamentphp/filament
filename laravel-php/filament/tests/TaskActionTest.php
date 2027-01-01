@@ -98,7 +98,7 @@ it('only offers selected retryable record actions with accessible fields', funct
 
 it('validates before confirmation and only delivers the exact mapped input once', function (): void {
     foreach ([[], ['name' => 'very long name'], ['name' => 'new', 'record' => 43]] as $input) {
-        expect(fn () => TaskAction::prepare($this->context, $this->page, $this->record, 'sync', $input))->toThrow(ValidationException::class);
+        expect(fn (): array => TaskAction::prepare($this->context, $this->page, $this->record, 'sync', $input))->toThrow(ValidationException::class);
     }
 
     $confirmation = json_decode(json_encode(($this->prepare)(), JSON_THROW_ON_ERROR), true);
@@ -114,7 +114,7 @@ it('rejects a substituted record, requester, input or fresh mapping', function (
     $confirmation = ($this->prepare)();
     $other = Project::findOrFail(43);
     $context = $this->context->withSubjectScope(new SubjectScope(Project::class, $other));
-    expect(fn () => TaskAction::confirm($context, $this->page, $other, $confirmation, SyncProject::class, $this->check))->toThrow(StaleTaskAction::class)
+    expect(fn (): ?string => TaskAction::confirm($context, $this->page, $other, $confirmation, SyncProject::class, $this->check))->toThrow(StaleTaskAction::class)
         ->and(fn () => ($this->confirm)([...$confirmation, 'input' => ['name' => 'OTHER']]))->toThrow(StaleTaskAction::class);
     $this->actingAs(new GenericUser(['id' => 8]));
     expect(fn () => ($this->run)($confirmation))->toThrow(StaleTaskAction::class);
@@ -194,13 +194,13 @@ it('follows accepted work through the guarded receipt without starting another a
     config(['testing.accept' => true]);
     $this->projects->actions([$this->action->schema(null)]);
     $confirmation = TaskAction::prepare($this->context, $this->page, $this->record, 'sync', []);
-    expect(fn () => TaskAction::outcome($this->page, 'sync', 'task-request'))->toThrow(NotFoundHttpException::class)
+    expect(fn (): string => TaskAction::outcome($this->page, 'sync', 'task-request'))->toThrow(NotFoundHttpException::class)
         ->and(($this->confirm)($confirmation))->toBeNull()
         ->and(($this->run)($confirmation))->toBe('accepted');
     app(ActionReceipts::class)->complete(DB::table('filament_action_receipts')->sole()->id);
     expect(TaskAction::outcome($this->page, 'sync', 'task-request'))->toBe('success');
     config(['testing.private' => true]);
-    expect(fn () => TaskAction::outcome($this->page, 'sync', 'task-request'))->toThrow(AuthorizationException::class)
+    expect(fn (): string => TaskAction::outcome($this->page, 'sync', 'task-request'))->toThrow(AuthorizationException::class)
         ->and(app(SyncProject::class)->calls)->toBe([[42, 7, []]]);
 });
 

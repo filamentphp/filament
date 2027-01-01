@@ -435,7 +435,7 @@ trait ReadsModels
             }
 
             if ($filter instanceof Filter) {
-                ($scope ?? $query)->where(static fn (Builder $query) => $filter->apply($query, is_array($value) ? $value : ['isActive' => $value]));
+                ($scope ?? $query)->where(static fn (Builder $query): Builder => $filter->apply($query, is_array($value) ? $value : ['isActive' => $value]));
 
                 continue;
             }

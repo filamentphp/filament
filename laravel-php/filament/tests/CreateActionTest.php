@@ -327,7 +327,7 @@ it('projects retained repeater values onto visible non-password field paths', fu
 })->with(['callback' => true, 'listed fields' => false]);
 
 it('rejects `requiresConfirmation()` because a create action always opens its form', function (): void {
-    expect(fn () => CreateAction::make()->requiresConfirmation())->toThrow(LogicException::class, 'Create actions always open their form');
+    expect(fn (): CreateAction => CreateAction::make()->requiresConfirmation())->toThrow(LogicException::class, 'Create actions always open their form');
 });
 
 it('shows and accepts `createAnother()` from an expression', function (): void {

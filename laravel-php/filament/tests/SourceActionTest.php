@@ -176,7 +176,7 @@ it('distinguishes a refused source write from a failed hook after the provider s
     $refused = (clone $create)->before(static function (CreateAction $action): void {
         $action->failure('Not open.');
     });
-    $saved = (clone $create)->after(static fn () => throw new ActionFailed('Could not send receipt.'));
+    $saved = (clone $create)->after(static fn (): never => throw new ActionFailed('Could not send receipt.'));
 
     expect(static fn () => $refused->run(data: ['name' => 'Denied']))->toThrow(ActionFailed::class, 'Not open.')
         ->and(static fn () => $saved->run(data: ['name' => 'New']))->toThrow(AfterSaveException::class)
@@ -196,7 +196,7 @@ it('rejects model approvals and retry receipts when binding source actions', fun
 it('rejects an unsupported write when binding standalone and registered actions', function (): void {
     $this->source->updateUsing(null);
 
-    expect(fn () => EditAction::make()->source($this->source))->toThrow(LogicException::class, '`updateUsing()`')
+    expect(fn (): EditAction => EditAction::make()->source($this->source))->toThrow(LogicException::class, '`updateUsing()`')
         ->and(fn () => $this->invoices->getAction('edit'))->toThrow(LogicException::class, '`updateUsing()`');
 });
 

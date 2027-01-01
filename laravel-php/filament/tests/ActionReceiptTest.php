@@ -210,7 +210,7 @@ it('claims the write before a concurrent request can run its handler', function 
         DB::purge('second');
         unlink($database);
     }
-})->skip(fn () => DB::getDriverName() !== 'sqlite');
+})->skip(fn (): bool => DB::getDriverName() !== 'sqlite');
 
 it('checks read identifiers on new attempts but not after the refund changed the record', function (): void {
     $this->orders->readIdentifierUsing(static fn (Order $record): int => $record->refunded)

@@ -197,7 +197,7 @@ it('reviews and confirms `ModalTableSelect` choices across pages and searches, t
             ->authorizeOptionUsing(static fn (Tag $record): bool => (bool) $record->allowed)
             ->tableConfiguration(static fn (): string => TagsTable::class)
             ->tableArguments(['limit' => $this->case['limit']])
-            ->selectAction(static fn (Action $action) => $action->label('Choose tags')),
+            ->selectAction(static fn (Action $action): Action => $action->label('Choose tags')),
     ]);
     $this->get('/admin/post', ['X-Inertia' => 'true'])->assertOk()
         ->assertJsonMissingPath('props.page.schema.0.schema.0.props.selectAction.trigger')
@@ -312,7 +312,7 @@ it('restricts a shared standalone table to each enabled field and its own select
         $field('first')->tableArguments(static fn () => null),
         $field('second')->multiple(Expression::state('first')->is('a'))->badge(static fn () => null),
         $field('disabled')->disabled(),
-        $field('blocked')->selectAction(static fn (Action $action) => $action->disabled()),
+        $field('blocked')->selectAction(static fn (Action $action): Action => $action->disabled()),
         Section::make('Container')->key('container')->disabled()->schema([$field('nested')]),
     ]);
     $this->get('/admin/post', ['X-Inertia' => 'true'])->assertOk()
@@ -405,7 +405,7 @@ it('uses the customized modal schema and keeps computed ordering columns during 
     registerPostForm([$this->author->relationship('author', 'name', static fn (Builder $query) => $query
         ->select('users.*')->selectRaw('lower(name) as sort_name')->orderBy('sort_name')->limit(3))
         ->manageOptionForm([TextInput::make('email')])
-        ->manageOptionActions(static fn (Action $action) => $action->schema([TextInput::make('name')]))]);
+        ->manageOptionActions(static fn (Action $action): Action => $action->schema([TextInput::make('name')]))]);
 
     optionForm('2', null)->assertOk()->assertJsonPath('result.schema.0.props.state.name', 'Grace');
     optionForm('2', 'Grace Hopper')->assertOk();
@@ -415,7 +415,7 @@ it('uses the customized modal schema and keeps computed ordering columns during 
 it('passes the final action schema to both option write overrides', function (): void {
     $fields = [];
     registerPostForm([$this->author->manageOptionForm([TextInput::make('email')])
-        ->manageOptionActions(static fn (Action $action) => $action->schema([TextInput::make('name')]))
+        ->manageOptionActions(static fn (Action $action): Action => $action->schema([TextInput::make('name')]))
         ->createOptionUsing(static function (Schema $schema) use (&$fields): int {
             $fields[] = $schema->getComponents()[0]->getName();
 
@@ -439,7 +439,7 @@ it('does not insert on the default connection when the relationship inherits ano
     ])])->register();
 
     $this->withoutExceptionHandling();
-    expect(fn () => optionForm(null, 'Lin'))->toThrow(LogicException::class, 'Automatic option writes require')
+    expect(fn (): TestResponse => optionForm(null, 'Lin'))->toThrow(LogicException::class, 'Automatic option writes require')
         ->and(User::count())->toBe(3)
         ->and(DB::connection('other')->table('users')->count())->toBe(0);
 });
@@ -547,7 +547,7 @@ it('rejects pivot data that could redirect the association', function (): void {
     registerPostForm([$this->tags->pivotData(['tag_id' => 4])]);
     $this->withoutExceptionHandling();
 
-    expect(fn () => submitPost(['tags' => ['1']]))->toThrow(LogicException::class, 'pivotData');
+    expect(fn (): TestResponse => submitPost(['tags' => ['1']]))->toThrow(LogicException::class, 'pivotData');
     expect(Post::count())->toBe(0)->and(links())->toBe([]);
 });
 
@@ -630,7 +630,7 @@ it('infers `multiple()` from a `BelongsToMany` relationship ', function (): void
 it('rejects a `multiple()` setting that contradicts the relationship', function (Select $select): void {
     registerPostForm([$select->preload()->authorizeOptionUsing(static fn (): bool => true)]);
     $this->withoutExceptionHandling();
-    expect(fn () => optionsPage('form.' . $select->getName()))->toThrow(LogicException::class, 'must declare');
+    expect(fn (): TestResponse => optionsPage('form.' . $select->getName()))->toThrow(LogicException::class, 'must declare');
 })->with([
     'single `BelongsToMany`' => fn (): Select => Select::make('tags')->multiple(false)->relationship(titleAttribute: 'name'),
     'multiple `BelongsTo`' => fn (): Select => Select::make('author_id')->multiple()->relationship('author', 'name'),
@@ -912,7 +912,7 @@ it('refuses ambiguous pivot updates when only one role is manageable', function 
     Post::first()->tags()->attach(1, ['role' => 'reader']);
     registerPostForm([$this->tags->relationship('reviewers', 'name')]);
     $this->withoutExceptionHandling();
-    expect(fn () => submitPost(['tags' => ['1']]))->toThrow(MultipleRecordsFoundException::class);
+    expect(fn (): TestResponse => submitPost(['tags' => ['1']]))->toThrow(MultipleRecordsFoundException::class);
     expect(DB::table('post_tag')->orderBy('role')->pluck('role')->all())->toBe(['reader', 'reviewer']);
 });
 
@@ -937,7 +937,7 @@ it('rejects ungrouped pivot alternatives before they can change another parent',
     Post::find(2)->tags()->attach(2, ['role' => 'editor']);
     registerPostForm([$this->tags->relationship('contributors', 'name')]);
     $this->withoutExceptionHandling();
-    expect(fn () => submitPost(['tags' => []]))->toThrow(LogicException::class, 'orWherePivot');
+    expect(fn (): TestResponse => submitPost(['tags' => []]))->toThrow(LogicException::class, 'orWherePivot');
     expect(DB::table('post_tag')->count())->toBe(2);
 });
 
@@ -960,7 +960,7 @@ it('rolls back a cancelled custom pivot save and preserves links outside the piv
     $this->get('/admin/post', ['X-Inertia' => 'true'])->assertOk()->assertJsonPath('props.page.schema.0.props.state.tags', ['1']);
     PostTag::saving(static fn (PostTag $link): bool => $link->tag_id !== 3);
     $this->withoutExceptionHandling();
-    expect(fn () => submitPost(['author_id' => '2', 'tags' => ['3']]))->toThrow(SaveRejectedException::class);
+    expect(fn (): TestResponse => submitPost(['author_id' => '2', 'tags' => ['3']]))->toThrow(SaveRejectedException::class);
     expect(Post::sole()->author_id)->toBe(1)->and(links())->toBe([1 => 'editor', 2 => 'reader']);
     submitPost(['author_id' => '2', 'tags' => []])->assertOk()->assertJsonStructure(['submitted']);
     expect(links())->toBe([2 => 'reader']);
@@ -973,7 +973,7 @@ it('rolls back the parent and earlier pivot writes if a later attachment fails',
     registerPostForm([$this->author, $this->tags]);
     $this->withoutExceptionHandling();
 
-    expect(fn () => submitPost($this->case['edit']))->toThrow(QueryException::class, 'Attachment failed');
+    expect(fn (): TestResponse => submitPost($this->case['edit']))->toThrow(QueryException::class, 'Attachment failed');
     expect(Post::sole()->author_id)->toBe(1)->and(links())->toBe([1 => 'reader']);
 });
 

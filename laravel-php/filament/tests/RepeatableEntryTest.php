@@ -176,7 +176,7 @@ it('stops oversized iterables before resolving any schemas and without exhaustin
 it('rejects mismatched table columns in fixed and dynamic item schemas', function (): void {
     $entry = RepeatableEntry::make('members')->state([[]])->table([TableColumn::make('Name')]);
     expect(static fn () => Schema::validate([$entry->schema([])]))->toThrow(LogicException::class, 'one column')
-        ->and(static fn () => Schema::render([$entry->schema(static fn (): array => [])], new Context(Request::create('/'))))->toThrow(LogicException::class, 'one column');
+        ->and(static fn (): array => Schema::render([$entry->schema(static fn (): array => [])], new Context(Request::create('/'))))->toThrow(LogicException::class, 'one column');
 });
 
 it('checks empty display tables built by a dynamic section after sibling defaults settle', function (): void {
@@ -210,5 +210,5 @@ it('rejects interactive components and persistence mappings even in nested slots
     };
     $entry = RepeatableEntry::make('members')->state([[]]);
     expect(static fn () => Schema::validate([$entry->schema([Section::make()->afterHeader([$component])])]))->toThrow(LogicException::class, 'cannot contain')
-        ->and(static fn () => Schema::render([$entry->schema(static fn (): array => [$component])], new Context(Request::create('/'))))->toThrow(LogicException::class, 'cannot contain');
+        ->and(static fn (): array => Schema::render([$entry->schema(static fn (): array => [$component])], new Context(Request::create('/'))))->toThrow(LogicException::class, 'cannot contain');
 })->with(['field', 'form', 'action', 'group', 'surface', 'relationship', 'method']);

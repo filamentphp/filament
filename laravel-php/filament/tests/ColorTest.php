@@ -53,7 +53,7 @@ it('restores gray when a callback or expression returns `null` without losing th
 
 it('rejects malformed names and integer-backed colors', function (): void {
     foreach (['', '1brand', "brand\n", PlanColor::Invalid, NumericColor::Red, static fn (): NumericColor => NumericColor::Red] as $color) {
-        expect(fn () => Text::make('Invalid')->color($color)->getProps(app(Context::class)))
+        expect(fn (): array => Text::make('Invalid')->color($color)->getProps(app(Context::class)))
             ->toThrow(LogicException::class, 'Unsupported text color');
     }
 });

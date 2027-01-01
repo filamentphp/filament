@@ -11,6 +11,7 @@ use Filament\Infolists\Components\TextEntry;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Schemas\Components\Section;
+use Filament\Testing\TestPage;
 use Illuminate\Http\Request;
 use PHPUnit\Framework\AssertionFailedError;
 
@@ -52,9 +53,9 @@ it('checks expressions against unsent edits and respects hidden ancestors', func
     ])])->register();
 
     $page = page($this, '/admin/settings')->assertSchemaComponentHidden('details')->assertFormFieldDoesNotExist('details')->assertFormFieldHidden('email')->assertFormFieldHidden('secret')->assertFormFieldHidden('brief.summary')->assertFormFieldDoesNotExist('notes.summary');
-    expect(fn () => $page->fillForm(['email' => 'hidden']))->toThrow(AssertionFailedError::class);
+    expect(fn (): TestPage => $page->fillForm(['email' => 'hidden']))->toThrow(AssertionFailedError::class);
     $page->fillForm(['name' => 'Ada'])->assertSchemaComponentVisible('details')->assertFormFieldDisabled('email');
-    expect(fn () => $page->fillForm(['email' => 'disabled']))->toThrow(AssertionFailedError::class);
+    expect(fn (): TestPage => $page->fillForm(['email' => 'disabled']))->toThrow(AssertionFailedError::class);
     $page->fillForm(['name' => 'Asha', 'email' => 'asha@example.com'])->assertSchemaStateSet(['email' => 'asha@example.com']);
 });
 
@@ -89,7 +90,7 @@ it('stops after a failed request but keeps its response readable', function (): 
 
     $page = page($this, '/admin/settings')->fillForm(['code' => str_repeat('a', 525000), 'name' => 'Ada']);
     $page->response->assertStatus(413);
-    expect(fn () => $page->assertSchemaStateSet(['name' => 'Ada']))->toThrow(AssertionFailedError::class, 'HTTP 413');
+    expect(fn (): TestPage => $page->assertSchemaStateSet(['name' => 'Ada']))->toThrow(AssertionFailedError::class, 'HTTP 413');
 });
 
 it('finds repeater items after the repeater slots and checks whether each can be deleted', function (): void {
@@ -103,6 +104,6 @@ it('finds repeater items after the repeater slots and checks whether each can be
     ])])->register();
 
     $page = page($this, '/admin/settings');
-    expect(fn () => $page->removeRepeaterItem('tasks', 0))->toThrow(AssertionFailedError::class, 'cannot be deleted');
+    expect(fn (): TestPage => $page->removeRepeaterItem('tasks', 0))->toThrow(AssertionFailedError::class, 'cannot be deleted');
     $page->removeRepeaterItem('tasks', 1)->assertSchemaStateSet(['tasks.0.name' => 'Locked'])->assertFormFieldDoesNotExist('tasks.1.name');
 });

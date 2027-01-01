@@ -98,7 +98,7 @@ it('keeps zero, empty and narrowed summaries distinct', function (): void {
 
     expect(values($result['summaries']['all']))->toBe(['amount' => ['25', 'None', '1', '0', '$10']])
         // An all-digit ID would become an integer key.
-        ->and(static fn () => RecordList::make()->summarize('amount', Sum::make('2026')))->toThrow(LogicException::class, 'not only digits');
+        ->and(static fn (): RecordList => RecordList::make()->summarize('amount', Sum::make('2026')))->toThrow(LogicException::class, 'not only digits');
 });
 
 it('formats summaries with locales, money and sanitized markup', function (): void {
@@ -183,11 +183,11 @@ it('shows only group summaries in pages of groups', function (): void {
 
     // Cursor pages and supplied records can't summarize groups.
     $this->withoutExceptionHandling();
-    expect(static fn () => render(orders()->groupsOnly()->list(RecordList::make()->paginationMode(PaginationMode::Cursor)->groups(['status'])->summarize('amount', Sum::make()))))
+    expect(static fn (): array => render(orders()->groupsOnly()->list(RecordList::make()->paginationMode(PaginationMode::Cursor)->groups(['status'])->summarize('amount', Sum::make()))))
         ->toThrow(LogicException::class, 'Groups-only tables need numbered or simple pagination.')
-        ->and(static fn () => render(Table::make()->columns([TextColumn::make('amount')])->groupsOnly()->records(static fn (): array => [])))
+        ->and(static fn (): array => render(Table::make()->columns([TextColumn::make('amount')])->groupsOnly()->records(static fn (): array => [])))
         ->toThrow(LogicException::class, 'Groups-only tables summarize groups in the database')
-        ->and(static fn () => render(orders()->paginated([10])->list(RecordList::make()
+        ->and(static fn (): array => render(orders()->paginated([10])->list(RecordList::make()
             ->groups([Group::make('status')->groupQueryUsing(static fn (Builder $query) => $query->groupByRaw('substr(status, 1, ?)', [1]))])
             ->defaultGroup('status')
             ->summarize('amount', Sum::make()))))
@@ -316,7 +316,7 @@ it('calculates summaries in a fixed number of queries', function (): void {
     $count = static function (int $perPage) use ($orders): int {
         DB::flushQueryLog();
         DB::enableQueryLog();
-        render(Table::make()->query(static fn () => $orders)->columns([TextColumn::make('status'), TextColumn::make('amount'), TextColumn::make('organization.rate')])->paginated([$perPage]), ['grouping' => 'status']);
+        render(Table::make()->query(static fn (): Resource => $orders)->columns([TextColumn::make('status'), TextColumn::make('amount'), TextColumn::make('organization.rate')])->paginated([$perPage]), ['grouping' => 'status']);
 
         return count(DB::getQueryLog());
     };

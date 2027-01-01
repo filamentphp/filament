@@ -136,7 +136,7 @@ it('isolates model visibility for tables sharing a query', function (): void {
 it('applies the configured default only on initial load and rechecks registration on each request', function (bool $default): void {
     $filter = TrashedFilter::make('archive')->default(static fn (): bool => $default)
         ->label('Archive')->placeholder('Current')->trueLabel(static fn (TrashedFilter $filter): string => $filter->getLabel() . ' and current')
-        ->falseLabel('Archived')->modifyFormFieldUsing(static fn (Select $field) => $field->native(false));
+        ->falseLabel('Archived')->modifyFormFieldUsing(static fn (Select $field): Select => $field->native(false));
     $table = Table::make()->query(Project::query())->columns([TextColumn::make('id')])
         ->filters(static fn (Member $user): array => $user->manager ? [$filter] : []);
     Panel::make('admin')->pages([Page::make('overview')->content([$table])])->register();

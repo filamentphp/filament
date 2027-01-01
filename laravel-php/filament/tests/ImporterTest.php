@@ -215,7 +215,7 @@ it('resolves column names, guesses, mapping flags, helper text and examples with
         }
     };
 
-    expect(static fn () => ImportColumn::make(' '))->toThrow(InvalidArgumentException::class)
+    expect(static fn (): ImportColumn => ImportColumn::make(' '))->toThrow(InvalidArgumentException::class)
         ->and($default::make()->getName())->toBe('default')
         ->and($default->name('item_code')->getLabel($context))->toBe('Item code')
         ->and($column->getHelperText($context))->toBe('Help')

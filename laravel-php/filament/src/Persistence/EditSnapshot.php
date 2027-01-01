@@ -300,7 +300,7 @@ class EditSnapshot
             return true;
         }
 
-        return array_any($before + $after, static fn ($value, $key) => self::changesStructure($before[$key] ?? null, $after[$key] ?? null));
+        return array_any($before + $after, static fn ($value, $key): bool => self::changesStructure($before[$key] ?? null, $after[$key] ?? null));
     }
 
     private static function relationshipBinding(ResolvedComponent $entry, FormState $state): ?string
@@ -1417,7 +1417,7 @@ class EditSnapshot
 
     private static function participates(ResolvedComponent $entry, Context $context, FormState $state): bool
     {
-        return array_all([...$entry->ancestors, $entry], fn ($ancestor) => ! ($ancestor->component instanceof Field && ! $ancestor->component->isSubmitted($ancestor->context($context, $state))));
+        return array_all([...$entry->ancestors, $entry], fn ($ancestor): bool => ! ($ancestor->component instanceof Field && ! $ancestor->component->isSubmitted($ancestor->context($context, $state))));
     }
 
     /**

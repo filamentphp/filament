@@ -16,6 +16,7 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Components\HeaderActions;
 use Filament\Tables\Components\Toolbar;
 use Filament\Tables\Table;
+use Filament\Testing\TestPage;
 use PHPUnit\Framework\AssertionFailedError;
 
 use function Filament\Testing\page;
@@ -139,7 +140,7 @@ it('checks exact record keys and their relative order on the current page', func
     Panel::make('admin')->pages([Page::make('projects')->content([$table, $closed])])->register();
 
     $page = page($this, '/admin/projects');
-    expect(fn () => $page->assertCountTableRecords(0))->toThrow(AssertionFailedError::class);
+    expect(fn (): TestPage => $page->assertCountTableRecords(0))->toThrow(AssertionFailedError::class);
 
     $page->table('closed')->assertCountTableRecords(0)
         ->table('open')
@@ -153,18 +154,18 @@ it('checks exact record keys and their relative order on the current page', func
         ->assertCanSeeTableRecords(['01', 10], inOrder: true)
         ->assertCanNotSeeTableRecords([1]);
 
-    expect(fn () => $page->assertCanSeeTableRecords([1]))->toThrow(AssertionFailedError::class)
-        ->and(fn () => $page->assertTableColumnStateNotSet('name', 'Review', record: 1))->toThrow(AssertionFailedError::class)
-        ->and(fn () => $page->assertTableColumnStateSet('name', 'Launch', record: '01'))->toThrow(AssertionFailedError::class)
-        ->and(fn () => $page->assertCanSeeTableRecords([10, 0], inOrder: true))->toThrow(AssertionFailedError::class)
-        ->and(fn () => $page->assertCanNotSeeTableRecords(['01']))->toThrow(AssertionFailedError::class);
+    expect(fn (): TestPage => $page->assertCanSeeTableRecords([1]))->toThrow(AssertionFailedError::class)
+        ->and(fn (): TestPage => $page->assertTableColumnStateNotSet('name', 'Review', record: 1))->toThrow(AssertionFailedError::class)
+        ->and(fn (): TestPage => $page->assertTableColumnStateSet('name', 'Launch', record: '01'))->toThrow(AssertionFailedError::class)
+        ->and(fn (): TestPage => $page->assertCanSeeTableRecords([10, 0], inOrder: true))->toThrow(AssertionFailedError::class)
+        ->and(fn (): TestPage => $page->assertCanNotSeeTableRecords(['01']))->toThrow(AssertionFailedError::class);
 });
 
 it('distinguishes removing filters from restoring defaults inside a form', function (): void {
     $table = Table::make()->columns([TextColumn::make('name')])->filters([
-        Filter::make('active')->default()->modifyFormFieldUsing(static fn (Checkbox $field) => $field->key('featured')),
-        Filter::make('private')->default()->modifyFormFieldUsing(static fn (Checkbox $field) => $field->hidden()),
-        Filter::make('public')->modifyFormFieldUsing(static fn (Checkbox $field) => $field->hidden(Expression::state('private')->is(true))),
+        Filter::make('active')->default()->modifyFormFieldUsing(static fn (Checkbox $field): Checkbox => $field->key('featured')),
+        Filter::make('private')->default()->modifyFormFieldUsing(static fn (Checkbox $field): Checkbox => $field->hidden()),
+        Filter::make('public')->modifyFormFieldUsing(static fn (Checkbox $field): Checkbox => $field->hidden(Expression::state('private')->is(true))),
         Filter::make('cost')->form([TextInput::make('from')->integer(), TextInput::make('until')->integer()]),
     ])->records(static function (array $filters, Context $context): array {
         $rows = [1 => ['name' => $context->getString('name')], 2 => ['name' => 'Review']];
@@ -203,10 +204,10 @@ it('distinguishes removing filters from restoring defaults inside a form', funct
         ->resetTableFilters()->assertCountTableRecords(1)
         ->assertSchemaStateSet(['title' => 'Draft']);
 
-    expect(fn () => $page->assertTableFilterExists('featured'))->toThrow(AssertionFailedError::class)
-        ->and(fn () => $page->filterTable('private'))->toThrow(AssertionFailedError::class);
+    expect(fn (): TestPage => $page->assertTableFilterExists('featured'))->toThrow(AssertionFailedError::class)
+        ->and(fn (): TestPage => $page->filterTable('private'))->toThrow(AssertionFailedError::class);
     $page->filterTable('cost', ['from' => 'invalid'])->response->assertUnprocessable();
-    expect(fn () => $page->assertCountTableRecords(1))->toThrow(AssertionFailedError::class, 'HTTP 422');
+    expect(fn (): TestPage => $page->assertCountTableRecords(1))->toThrow(AssertionFailedError::class, 'HTTP 422');
 });
 
 it('keeps incomplete filter defaults in the draft when sorting', function (): void {

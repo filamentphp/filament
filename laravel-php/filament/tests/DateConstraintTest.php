@@ -146,7 +146,7 @@ it('infers date constraints with times for date-time attributes', function (): v
     expect($matching('placed_at', 'isAfter', ['date' => '2026-03-01T21:59:59']))->toBe([3, 4, 6])
         ->and($matching('placed_on', 'isAfter', ['date' => '2026-03-01']))->toBe([3, 4])
         ->and($matching('placed_at', 'isAfter', ['mode' => 'relative', 'preset' => 'custom', 'tense' => 'past', 'relative_value' => '3', 'relative_unit' => 'hour']))->toBe([6])
-        ->and(static fn () => $matching('placed_on', 'isAfter', ['mode' => 'relative', 'preset' => 'past_hour']))->toThrow(InvalidSelection::class)
+        ->and(static fn (): array => $matching('placed_on', 'isAfter', ['mode' => 'relative', 'preset' => 'past_hour']))->toThrow(InvalidSelection::class)
         ->and($matching('placed_on', 'isFilled.inverse'))->toBe([5])
         ->and($matching('reference', 'isFilled.inverse'))->toBe([1, 2, 3, 4, 5, 6]);
 });

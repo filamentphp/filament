@@ -229,11 +229,11 @@ it('scopes source lists, lookups, options and writes to the verified tenant', fu
         ->attributes([Attribute::make('name')])
         ->authorizeRecordUsing(static fn (Record $record): bool => $record->key !== 'private')
         ->actions([EditAction::make()])
-        ->api(static fn (Api $api) => $api->update())
+        ->api(static fn (Api $api): Api => $api->update())
         ->dataSource();
     Panel::make('app')->tenant(Organization::class, 'slug')->resources([$projects])->pages([])->register();
 
-    expect(fn () => $projects->find('007'))->toThrow(HttpException::class);
+    expect(fn (): ?Record => $projects->find('007'))->toThrow(HttpException::class);
     $this->postJson('/app/north/_data/projects', ['key' => '007'])->assertExactJson(['record' => ['key' => '007', 'attributes' => ['name' => 'Atlas']]]);
     $this->postJson('/app/north/_data/projects', ['key' => 'private'])->assertNotFound();
     $this->postJson('/app/north/_data/projects', [])->assertOk()->assertJsonPath('total', 1)->assertJsonPath('records.0.key', '007');
@@ -305,9 +305,9 @@ it('creates records for the current API tenant and never edits or deletes anothe
     DB::statement('create table projects (id integer primary key, organization_id integer, name text)');
     $projects = Resource::make(Project::class)->attributes([Attribute::make('name'), Attribute::make('organization_id')])
         ->actions([CreateAction::make(), EditAction::make(), DeleteAction::make()])
-        ->api(static fn (Api $api) => $api->create()->update()->delete());
+        ->api(static fn (Api $api): Api => $api->create()->update()->delete());
     $shared = Resource::make(Project::class)->slug('catalogue')->scopeToTenant(false)->attributes([Attribute::make('name')])
-        ->actions([DeleteAction::make()])->api(static fn (Api $api) => $api->delete());
+        ->actions([DeleteAction::make()])->api(static fn (Api $api): Api => $api->delete());
     Panel::make('app')->tenant(Organization::class, 'slug')->resources([$projects, $shared])->pages([])->register();
     $headers = ['CONTENT_TYPE' => 'application/vnd.api+json'];
     $this->call('POST', '/api/app/north/projects', server: $headers, content: '{"data":{"type":"projects","attributes":{"organization_id":2}}}')
@@ -346,7 +346,7 @@ it('reads nested records only under a parent in the current tenant', function ()
 it('rejects both polymorphic owner attributes for the current API tenant', function (): void {
     DB::statement('create table projects (id integer primary key, owner_type text, owner_id integer)');
     $projects = Resource::make(Project::class)->attributes([Attribute::make('owner_type'), Attribute::make('owner_id')])
-        ->actions([CreateAction::make()])->api(static fn (Api $api) => $api->create());
+        ->actions([CreateAction::make()])->api(static fn (Api $api): Api => $api->create());
     Panel::make('app')->tenant(Organization::class, 'slug', ownershipRelationship: 'owner')->resources([$projects])->pages([])->register();
     $this->call('POST', '/api/app/north/projects', server: ['CONTENT_TYPE' => 'application/vnd.api+json'], content: '{"data":{"type":"projects","attributes":{"owner_type":"member","owner_id":2}}}')
         ->assertUnprocessable()->assertJsonPath('errors.0.source.pointer', '/data/attributes/owner_type')->assertJsonPath('errors.1.source.pointer', '/data/attributes/owner_id');
@@ -1366,12 +1366,12 @@ it('requires an offered page, a registered panel and an identified tenant', func
     expect($projects->hasPage('index'))->toBeFalse()
         ->and($projects->getUrl('history', ['record' => 12], isAbsolute: false, panel: 'staff'))->toBe('/staff/projects/12/history')
         ->and($projects->getUrl('history', ['record' => 12], isAbsolute: false, panel: 'app', tenant: Organization::findOrFail(2)))->toBe('http://south.example.com/app/projects/12/history');
-    expect(static fn () => $projects->getUrl(panel: 'staff'))->toThrow(LogicException::class);
-    expect(static fn () => $projects->getUrl('history', panel: 'staff'))->toThrow(LogicException::class);
-    expect(static fn () => $projects->getUrl('history', ['record' => '../other'], panel: 'staff'))->toThrow(LogicException::class);
-    expect(static fn () => $projects->getUrl('history', ['record' => 12]))->toThrow(LogicException::class);
-    expect(static fn () => $projects->getUrl('history', ['record' => 12], panel: 'app'))->toThrow(LogicException::class);
-    expect(static fn () => $projects->getUrl('history', ['record' => 12], panel: 'other'))->toThrow(LogicException::class);
+    expect(static fn (): string => $projects->getUrl(panel: 'staff'))->toThrow(LogicException::class);
+    expect(static fn (): string => $projects->getUrl('history', panel: 'staff'))->toThrow(LogicException::class);
+    expect(static fn (): string => $projects->getUrl('history', ['record' => '../other'], panel: 'staff'))->toThrow(LogicException::class);
+    expect(static fn (): string => $projects->getUrl('history', ['record' => 12]))->toThrow(LogicException::class);
+    expect(static fn (): string => $projects->getUrl('history', ['record' => 12], panel: 'app'))->toThrow(LogicException::class);
+    expect(static fn (): string => $projects->getUrl('history', ['record' => 12], panel: 'other'))->toThrow(LogicException::class);
 });
 
 it('prefers literal routes and preserves model route keys in record links', function (): void {
@@ -1800,8 +1800,8 @@ it('binds model queries to the requested tenant without changing subsequent quer
         ->and($panel->newQueryForTenant(Project::class, $north)->whereKey(12)->orWhere('id', 11)->sole()->id)->toBe(12)
         ->and($panel->newQueryForTenant(Project::class, Organization::findOrFail(3))->count())->toBe(0)
         ->and(app(Context::class)->newQuery(Project::class)->count())->toBe(2);
-    expect(static fn () => $panel->newQueryForTenant(Project::class, new Organization))->toThrow(LogicException::class);
-    expect(static fn () => $panel->newQueryForTenant(Project::class, Project::findOrFail(11)))->toThrow(LogicException::class);
+    expect(static fn (): Builder => $panel->newQueryForTenant(Project::class, new Organization))->toThrow(LogicException::class);
+    expect(static fn (): Builder => $panel->newQueryForTenant(Project::class, Project::findOrFail(11)))->toThrow(LogicException::class);
 });
 
 it('uses the explicit tenant for the ownership subquery when the tenant model is also scoped', function (): void {
@@ -2577,7 +2577,7 @@ it('carries the tenant into every agent tool call without pages', function (): v
         ->and(DB::table('projects')->where('name', 'Atlas')->value('organization_id'))->toBe(1)
         ->and($call($south, 'projects_update', ['key' => '11', 'attributes' => ['name' => 'Orion']])['errors'][0]['status'])->toBe('404')
         ->and(DB::table('projects')->where('id', 11)->value('name'))->toBeNull();
-    expect(static fn () => ResourceTools::make(['projects' => ['list']])->getTools('app'))->toThrow(LogicException::class, 'Pass the tenant');
+    expect(static fn (): array => ResourceTools::make(['projects' => ['list']])->getTools('app'))->toThrow(LogicException::class, 'Pass the tenant');
 });
 
 it('runs tenant middleware and access checks on every pageless agent tool call', function (): void {
@@ -2593,7 +2593,7 @@ it('runs tenant middleware and access checks on every pageless agent tool call',
     [$north] = $tools('north');
 
     expect($call($north))->toHaveKey('data')
-        ->and(static fn () => $tools('south'))->toThrow(HttpException::class);
+        ->and(static fn (): array => $tools('south'))->toThrow(HttpException::class);
     CloseTenant::$closed = true;
     expect($call($north)['errors'][0]['status'])->toBe('423');
     CloseTenant::$closed = false;

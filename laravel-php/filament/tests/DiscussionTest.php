@@ -64,7 +64,7 @@ function discussionContext(Member $member, int $tenant = 1, int $record = 42, st
     $request = Request::create('/projects');
     $route = new Route('GET', 'projects', [])->defaults('filamentPage', $page)->defaults('filamentPanel', 'staff')->bind($request);
     $request->setRouteResolver(static fn () => $route);
-    $request->setUserResolver(static fn () => $member);
+    $request->setUserResolver(static fn (): Member => $member);
     $request->attributes->set('filament.tenant', (new Organization)->newFromBuilder(['id' => $tenant]));
 
     return new Context($request)->withSubjectScope(new SubjectScope(Project::class, (new Project)->newFromBuilder(['id' => $record])));
@@ -241,12 +241,12 @@ it('finds older messages after a follow only in the original tenant', function (
 
 it('shares each named record audience across resources and custom pages in the panel', function (): void {
     $components = static fn (Model $record): array => [
-        Timeline::make()->subject(static fn () => $record)->sources([
+        Timeline::make()->subject(static fn (): Model => $record)->sources([
             Discussion::forRecord()->mentionableUsersUsing(static fn () => Member::query()->get()),
             Discussion::forRecord()->name('private'),
         ]),
-        Presence::forRecord()->subject(static fn () => $record),
-        Presence::forRecord()->key('private')->name('private')->subject(static fn () => $record),
+        Presence::forRecord()->subject(static fn (): Model => $record),
+        Presence::forRecord()->key('private')->name('private')->subject(static fn (): Model => $record),
     ];
     $content = $components((new Project)->newFromBuilder(['id' => 42]));
     $projects = Resource::make(Project::class)

@@ -308,7 +308,7 @@ it('reflects the section transaction in the record and the form after a halt', f
     registerPersistenceForm(Form::make('form')->subject(static fn () => $post->fresh())->persistence(postMapping())->schema([
         TextInput::make('title'),
         Text::make(static fn (PersistedPost $subject): string => $subject->title),
-        Action::make('save')->saveFormComponentOnly('title')->databaseTransaction()->after(static fn (Action $action) => $action->halt($rollback)),
+        Action::make('save')->saveFormComponentOnly('title')->databaseTransaction()->after(static fn (Action $action): never => $action->halt($rollback)),
     ]));
 
     $response = $this->postJson('/admin/persistence', [
@@ -2341,7 +2341,7 @@ it('checks the original keys from the form tenant before accepting `modifyRecord
     });
     $form = persistenceForm(postMapping(), comments: $comments, subject: $post);
 
-    expect(static fn () => $form->render($context, 'form'))->toThrow(NotFoundHttpException::class);
+    expect(static fn (): array => $form->render($context, 'form'))->toThrow(NotFoundHttpException::class);
 });
 
 it('rolls back a custom repeater order write that changes ownership before running related callbacks', function (string $column, string $exception): void {

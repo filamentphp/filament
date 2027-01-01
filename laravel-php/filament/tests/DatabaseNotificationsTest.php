@@ -188,8 +188,8 @@ it('does not queue live notifications against an unrelated transaction', functio
     $message = Notification::make()->title('Project assigned');
 
     try {
-        expect(fn () => $message->broadcast($this->recipient, panel: 'admin'))->toThrow(LogicException::class, 'Multiple connections');
-        expect(fn () => $message->sendToDatabase($this->recipient, isEventDispatched: true, panel: 'admin'))->toThrow(LogicException::class, 'Multiple connections');
+        expect(fn (): Notification => $message->broadcast($this->recipient, panel: 'admin'))->toThrow(LogicException::class, 'Multiple connections');
+        expect(fn (): Notification => $message->sendToDatabase($this->recipient, isEventDispatched: true, panel: 'admin'))->toThrow(LogicException::class, 'Multiple connections');
     } finally {
         DB::connection('other')->rollBack();
         DB::rollBack();

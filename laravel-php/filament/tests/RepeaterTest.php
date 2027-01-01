@@ -89,11 +89,11 @@ it('checks the strictest processing limit before allocating or filling default i
     $members = Repeater::make('members')->key('names')->defaultItems(static fn (): int => PHP_INT_MAX);
     $roles = Repeater::make('members')->key('roles')->maxItemsForProcessing(2);
 
-    expect(fn () => $render(Form::make('form')->schema([$members, $roles])))
+    expect(fn (): array => $render(Form::make('form')->schema([$members, $roles])))
         ->toThrow(LogicException::class, 'The members field may not have more than 2 items.');
 
     $members->defaultItems(static fn (): int => -1);
-    expect(fn () => $render(Form::make('form')->schema([$members])))
+    expect(fn (): array => $render(Form::make('form')->schema([$members])))
         ->toThrow(LogicException::class, 'The members field needs a non-negative default item count.');
 
     $calls = 0;
@@ -106,7 +106,7 @@ it('checks the strictest processing limit before allocating or filling default i
         Repeater::make('teams')->defaultItems(2)->schema([$members]),
     ]);
 
-    expect(fn () => $render($form))->toThrow(LogicException::class, 'The form may not have more than 5 items.')
+    expect(fn (): array => $render($form))->toThrow(LogicException::class, 'The form may not have more than 5 items.')
         ->and($calls)->toBe(1);
 
     $siblings = [$members, Repeater::make('guests')];
@@ -116,14 +116,14 @@ it('checks the strictest processing limit before allocating or filling default i
         $form = Form::make('form')->maxItemsForProcessing(4)->schema([
             Repeater::make('teams')->default([['guests' => [[], []]]])->schema($fields),
         ]);
-        expect(fn () => $render($form))->toThrow(LogicException::class, 'The form may not have more than 4 items.')
+        expect(fn (): array => $render($form))->toThrow(LogicException::class, 'The form may not have more than 4 items.')
             ->and($calls)->toBe(0);
     }
 
     $form = Form::make('form')->maxItemsForProcessing(3)
         ->fillUsing(static fn (): array => ['tags' => (object) ['first' => 'news', 'second' => 'php']])
         ->schema([$members, Repeater::make('tags')->simple(TextInput::make('tag'))]);
-    expect(fn () => $render($form))->toThrow(LogicException::class, 'The form may not have more than 3 items.')
+    expect(fn (): array => $render($form))->toThrow(LogicException::class, 'The form may not have more than 3 items.')
         ->and($calls)->toBe(0);
 });
 
@@ -260,11 +260,11 @@ it('checks fixed column counts at startup and dynamic columns and each resolved 
     $form = Form::make('edit')->fillUsing(static fn (): array => ['members' => [[], []]])->schema([$repeater]);
     $repeater->schema(static fn (Context $context): array => $context->getItemIndex() === 0 ? [TextInput::make('name')] : []);
     Schema::validate([$form]);
-    expect(static fn () => Schema::render([$form], new Context(Request::create('/'))))->toThrow(LogicException::class, 'one column');
+    expect(static fn (): array => Schema::render([$form], new Context(Request::create('/'))))->toThrow(LogicException::class, 'one column');
 
     $repeater->schema([TextInput::make('name')])->table(static fn (): array => [TableColumn::make('Name'), TableColumn::make('Role')]);
     Schema::validate([$form]);
-    expect(static fn () => Schema::render([$form], new Context(Request::create('/'))))->toThrow(LogicException::class, 'one column');
+    expect(static fn (): array => Schema::render([$form], new Context(Request::create('/'))))->toThrow(LogicException::class, 'one column');
 });
 
 it('checks tables built by a dynamic section after sibling defaults settle, even without rows', function (): void {

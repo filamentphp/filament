@@ -48,12 +48,12 @@ enum InvoiceAttribute: string implements HasAttribute
 it('describes only the caller’s source attributes and list choices without fetching records', function (): void {
     $source = DataSource::make('invoices')->attributes(InvoiceAttribute::class)
         ->list(RecordList::make()->filters([SelectFilter::fromAttribute(InvoiceAttribute::Status)])->groups(['status', 'total'])->paginated([5, 10]))
-        ->records(static fn () => throw new LogicException('Discovery must not read invoices.'));
+        ->records(static fn (): never => throw new LogicException('Discovery must not read invoices.'));
     $resource = Resource::fromSource($source)
         ->authorizeResourceUsing(static fn (GenericUser $user): bool => $user->id !== 3)
         ->lists(['numbers' => RecordList::make()->only(['number'])])
         ->api(Api::make()->lists(['numbers'])->only(['number', 'status', 'total'])->recordOnly(['number', 'total'])
-            ->defaultList(static fn (RecordList $list) => $list->paginated([5])->filters([SelectFilter::fromAttribute(InvoiceAttribute::Status)->options(['open' => 'Open'])])));
+            ->defaultList(static fn (RecordList $list): RecordList => $list->paginated([5])->filters([SelectFilter::fromAttribute(InvoiceAttribute::Status)->options(['open' => 'Open'])])));
     Panel::make('staff')->pages([])->resources([$resource])->openApi()->register();
 
     $this->getJson('/api/staff/openapi.json')->assertUnauthorized();
@@ -103,7 +103,7 @@ it('lets resource attributes narrow but not expand source sorting and search', f
     $this->get('/api/staff/invoices?searchTerm=ABC')->assertBadRequest();
     $this->actingAs(new GenericUser(['id' => 2]))->get('/api/staff/invoices?searchTerm=ABC')->assertOk();
 
-    $source->defaultList(static fn (RecordList $list) => $list->searchable(['number']));
+    $source->defaultList(static fn (RecordList $list): RecordList => $list->searchable(['number']));
     $this->actingAs(new GenericUser(['id' => 1]))->get('/api/staff/invoices')->assertOk();
     $this->get('/api/staff/invoices?searchTerm=ABC')->assertBadRequest();
 
@@ -112,7 +112,7 @@ it('lets resource attributes narrow but not expand source sorting and search', f
     $this->get('/api/staff/invoices?sort=status')->assertBadRequest();
     expect($resource->resolveList()->resolveSearch($resource->declaredAttributes())->global)->toBe(['notes']);
 
-    $source->defaultList(static fn (RecordList $list) => $list->sorts(['number', 'notes']));
+    $source->defaultList(static fn (RecordList $list): RecordList => $list->sorts(['number', 'notes']));
     $this->get('/api/staff/invoices')->assertOk();
     $resource->attributes([ResourceAttribute::make('number')]);
     $parameters = array_column($this->getJson('/api/staff/openapi.json')->assertOk()->json('paths')['/api/staff/invoices']['get']['parameters'], 'schema', 'name');
@@ -124,7 +124,7 @@ it('keeps opaque keys and limits source API reads before applying sparse fields'
     $source = DataSource::make('invoices')->attributes(InvoiceAttribute::class)
         ->only(['number', 'status', 'total'])->recordOnly(['number', 'total'])
         ->list(RecordList::make()->paginated([5, 10]))
-        ->defaultList(static fn (RecordList $list) => $list->only(['status', 'total', 'notes'])->paginated([5]))
+        ->defaultList(static fn (RecordList $list): RecordList => $list->only(['status', 'total', 'notes'])->paginated([5]))
         ->records(static fn (): array => [
             '007' => ['number' => 'A', 'status' => 'paid', 'total' => 42, 'private' => true, 'notes' => 'Internal'],
             'B-2' => ['number' => 'B', 'status' => 'open', 'total' => 80, 'private' => false],
@@ -156,7 +156,7 @@ it('keeps opaque keys and limits source API reads before applying sparse fields'
 it('validates source write permissions, rules and options against the original row', function (): void {
     $source = DataSource::make('invoices')->attributes(InvoiceAttribute::class)
         ->records(static fn (): array => ['007' => ['number' => 'A', 'limit' => 2, 'status' => 'paid']])
-        ->createUsing(static fn () => throw new LogicException('Invalid create.'))
+        ->createUsing(static fn (): never => throw new LogicException('Invalid create.'))
         ->updateUsing(static fn (Record $record, array $data): Record => app(Record::class, ['key' => $record->key, 'attributes' => $data + $record->attributes]));
     $resource = Resource::fromSource($source)
         ->attributes([ResourceAttribute::make('number'), ResourceAttribute::make('status')])
@@ -183,7 +183,7 @@ it('rejects an unsupported source write before publishing the API', function (st
     $resource = Resource::fromSource($source)->actions([CreateAction::make(), EditAction::make(), DeleteAction::make()])->api(Api::make()->{$operation}());
     $panel = Panel::make('staff')->pages([])->openApi();
 
-    expect(static fn () => $panel->resources([$resource]))->toThrow(LogicException::class, "`{$operation}Using()`")
+    expect(static fn (): Panel => $panel->resources([$resource]))->toThrow(LogicException::class, "`{$operation}Using()`")
         ->and($panel->getOpenApiResourceSlugs())->toBe([]);
 })->with(['create', 'update', 'delete']);
 
@@ -209,7 +209,7 @@ it('does not publish a lookup or edit action for a list-only source', function (
 
     $source->updateUsing(static fn (Record $record): Record => $record);
     $resource = Resource::fromSource($source)->actions([EditAction::make()->api()])->api();
-    expect(static fn () => Panel::make('billing')->resources([$resource]))->toThrow(LogicException::class, 'requires record lookups');
+    expect(static fn (): Panel => Panel::make('billing')->resources([$resource]))->toThrow(LogicException::class, 'requires record lookups');
 });
 
 it('offers agent tools only for the reads and writes the source supports', function (): void {
@@ -231,8 +231,8 @@ it('offers agent tools only for the reads and writes the source supports', funct
         ->and($call('invoices_list', ['sort' => 'status'])['errors'][0]['source']['parameter'])->toBe('sort')
         ->and($call('invoices_read', ['key' => '007'])['data']['attributes']['number'])->toBe('A')
         ->and($call('invoices_update', ['key' => '007', 'attributes' => ['number' => 'AB']])['data']['attributes']['number'])->toBe('AB')
-        ->and(static fn () => ResourceTools::make(['invoices' => ['create']])->getTools('staff'))->toThrow(LogicException::class, '`createUsing()`');
+        ->and(static fn (): array => ResourceTools::make(['invoices' => ['create']])->getTools('staff'))->toThrow(LogicException::class, '`createUsing()`');
 
     $source->record(false);
-    expect(static fn () => ResourceTools::make(['invoices' => ['read']])->getTools('staff'))->toThrow(LogicException::class, 'requires record lookups');
+    expect(static fn (): array => ResourceTools::make(['invoices' => ['read']])->getTools('staff'))->toThrow(LogicException::class, 'requires record lookups');
 });

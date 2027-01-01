@@ -2,6 +2,7 @@
 
 use Filament\Context;
 use Filament\Expression;
+use Filament\Expression\Operand;
 use Filament\Forms\FormState;
 use Illuminate\Http\Request;
 
@@ -42,8 +43,8 @@ it('compares literal and state operands with `is()` and `isNot()`', function ():
 it('rejects completed expressions as `is()` and `isNot()` arguments', function (): void {
     $expression = Expression::state('enabled')->isFilled();
 
-    expect(fn () => Expression::state('other')->is($expression))->toThrow(InvalidArgumentException::class)
-        ->and(fn () => Expression::state('other')->isNot($expression))->toThrow(InvalidArgumentException::class);
+    expect(fn (): Expression => Expression::state('other')->is($expression))->toThrow(InvalidArgumentException::class)
+        ->and(fn (): Expression => Expression::state('other')->isNot($expression))->toThrow(InvalidArgumentException::class);
 });
 
 it('negates JSON membership with `isNotIn()` for scalar and list operands', function (): void {
@@ -182,20 +183,20 @@ it('groups immutable mixed `and()` and `or()` chains from left to right', functi
 
 it('rejects bare operands as `Expression` logic conditions', function (): void {
     foreach ([Expression::state('flag'), Expression::value(true)] as $operand) {
-        expect(fn () => Expression::all($operand))->toThrow(TypeError::class)
-            ->and(fn () => Expression::any($operand))->toThrow(TypeError::class)
-            ->and(fn () => Expression::all()->and($operand))->toThrow(TypeError::class)
-            ->and(fn () => Expression::any()->or($operand))->toThrow(TypeError::class)
-            ->and(fn () => Expression::when($operand, then: 'then', otherwise: 'otherwise'))->toThrow(TypeError::class);
+        expect(fn (): Expression => Expression::all($operand))->toThrow(TypeError::class)
+            ->and(fn (): Expression => Expression::any($operand))->toThrow(TypeError::class)
+            ->and(fn (): Expression => Expression::all()->and($operand))->toThrow(TypeError::class)
+            ->and(fn (): Expression => Expression::any()->or($operand))->toThrow(TypeError::class)
+            ->and(fn (): Expression => Expression::when($operand, then: 'then', otherwise: 'otherwise'))->toThrow(TypeError::class);
     }
 });
 
 it('rejects operands and expressions as literal `when()` and `switch()` branch results', function (): void {
     foreach ([Expression::state('flag'), Expression::value(true), Expression::when(Expression::all(), then: 'yes', otherwise: 'no')] as $result) {
-        expect(fn () => Expression::when(Expression::all(), then: $result, otherwise: false))->toThrow(InvalidArgumentException::class)
-            ->and(fn () => Expression::when(Expression::all(), then: false, otherwise: $result))->toThrow(InvalidArgumentException::class)
-            ->and(fn () => Expression::switch(Expression::state('mode'), cases: [], otherwise: $result))->toThrow(InvalidArgumentException::class)
-            ->and(fn () => Expression::switch(Expression::state('mode'), cases: [['on', $result]], otherwise: 0))->toThrow(InvalidArgumentException::class);
+        expect(fn (): Expression => Expression::when(Expression::all(), then: $result, otherwise: false))->toThrow(InvalidArgumentException::class)
+            ->and(fn (): Expression => Expression::when(Expression::all(), then: false, otherwise: $result))->toThrow(InvalidArgumentException::class)
+            ->and(fn (): Expression => Expression::switch(Expression::state('mode'), cases: [], otherwise: $result))->toThrow(InvalidArgumentException::class)
+            ->and(fn (): Expression => Expression::switch(Expression::state('mode'), cases: [['on', $result]], otherwise: 0))->toThrow(InvalidArgumentException::class);
     }
 });
 
@@ -338,19 +339,19 @@ it('rejects invalid JSON eagerly in literals and when read from state', function
     $context = new Context(Request::create('/'));
 
     foreach ([INF, -INF, NAN, "\xB1", $recursive, ExpressionTestUnitValue::Email] as $invalid) {
-        expect(fn () => Expression::value($invalid))->toThrow(JsonException::class)
-            ->and(fn () => Expression::value(null)->is($invalid))->toThrow(JsonException::class)
-            ->and(fn () => Expression::value(null)->isNot($invalid))->toThrow(JsonException::class)
-            ->and(fn () => Expression::value(null)->isIn([$invalid]))->toThrow(JsonException::class)
-            ->and(fn () => Expression::value(null)->isNotIn([$invalid]))->toThrow(JsonException::class)
-            ->and(fn () => Expression::when(Expression::value(false)->isTrue(), then: $invalid, otherwise: null))->toThrow(JsonException::class)
-            ->and(fn () => Expression::switch(Expression::value(null), cases: [[$invalid, null]], otherwise: null))->toThrow(JsonException::class)
-            ->and(fn () => Expression::switch(Expression::value(null), cases: [[null, $invalid]], otherwise: null))->toThrow(JsonException::class)
+        expect(fn (): Operand => Expression::value($invalid))->toThrow(JsonException::class)
+            ->and(fn (): Expression => Expression::value(null)->is($invalid))->toThrow(JsonException::class)
+            ->and(fn (): Expression => Expression::value(null)->isNot($invalid))->toThrow(JsonException::class)
+            ->and(fn (): Expression => Expression::value(null)->isIn([$invalid]))->toThrow(JsonException::class)
+            ->and(fn (): Expression => Expression::value(null)->isNotIn([$invalid]))->toThrow(JsonException::class)
+            ->and(fn (): Expression => Expression::when(Expression::value(false)->isTrue(), then: $invalid, otherwise: null))->toThrow(JsonException::class)
+            ->and(fn (): Expression => Expression::switch(Expression::value(null), cases: [[$invalid, null]], otherwise: null))->toThrow(JsonException::class)
+            ->and(fn (): Expression => Expression::switch(Expression::value(null), cases: [[null, $invalid]], otherwise: null))->toThrow(JsonException::class)
             ->and(fn () => Expression::state('invalid')->evaluate($context->at(new FormState(['invalid' => $invalid]))))->toThrow(JsonException::class);
     }
 
-    expect(fn () => Expression::value(1)->isGreaterThan(INF))->toThrow(JsonException::class)
-        ->and(fn () => Expression::value(1)->isLessThan(NAN))->toThrow(JsonException::class);
+    expect(fn (): Expression => Expression::value(1)->isGreaterThan(INF))->toThrow(JsonException::class)
+        ->and(fn (): Expression => Expression::value(1)->isLessThan(NAN))->toThrow(JsonException::class);
 });
 
 enum ExpressionTestBackedValue: string

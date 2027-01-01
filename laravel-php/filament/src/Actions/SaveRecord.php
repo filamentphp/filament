@@ -12,6 +12,7 @@ use Filament\Resources\Record;
 use Filament\Schema;
 use Filament\Schemas\Tree;
 use Filament\Subject\SubjectScope;
+use Illuminate\Auth\Access\Response;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -51,7 +52,7 @@ class SaveRecord
         }
 
         if ($record === null) {
-            $mapping->authorizeUsing(static fn () => $records->authorization('create'));
+            $mapping->authorizeUsing(static fn (): Response => $records->authorization('create'));
         } else {
             // Compare the action's mutation with the reconciled draft before writing relationships.
             $mapping->forActionEdit($records)->mutateDataBeforeSaveUsing(static fn (): array => $data);

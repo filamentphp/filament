@@ -733,7 +733,7 @@ it('can retry `moveFiles()` after `submitUsing()` rejects another field', functi
 it('keeps a moved upload available when a section action rolls back', function (): void {
     $form = Form::make('files')->fillUsing(fn (): array => $this->disk->exists('uploads/cover.png') ? ['cover' => 'uploads/cover.png'] : [])->schema([
         FileUpload::make('cover')->upload($this->upload)->moveFiles()->getUploadedFileNameForStorageUsing(static fn (): string => 'cover'),
-        Action::make('stop')->saveFormComponentOnly('cover')->databaseTransaction()->after(static fn (Action $action) => $action->halt()),
+        Action::make('stop')->saveFormComponentOnly('cover')->databaseTransaction()->after(static fn (Action $action): never => $action->halt()),
         Action::make('retry')->saveFormComponentOnly('cover')->databaseTransaction(),
     ])->submitUsing(static fn (array $data) => expect($data['cover'])->toBe('uploads/cover.png'));
     Panel::make('admin')->pages([Page::make('edit')->content([$form])])->register();

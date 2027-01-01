@@ -76,7 +76,7 @@ it('hides the user menu from guests and when disabled, and moves it to the sideb
 it('only accepts URL actions in the user menu, including from item functions', function (): void {
     expect(static fn () => Panel::make('staff')->userMenuItems([Action::make('archive')->action(static fn () => null)])->register())
         ->toThrow(LogicException::class, 'User menu items must be URL actions without a modal.');
-    expect(static fn () => Panel::make('staff')->userMenuItems([Action::make('help')->url('/help'), [Action::make('terms')->url('/terms')]]))
+    expect(static fn (): Panel => Panel::make('staff')->userMenuItems([Action::make('help')->url('/help'), [Action::make('terms')->url('/terms')]]))
         ->toThrow(LogicException::class, 'Group all user menu items or none of them.');
 
     Panel::make('staff')->login()->canAccessPanel(true)
