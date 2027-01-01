@@ -8025,13 +8025,17 @@ async fn a_relationship_filter_matches_only_the_tenants_related_records() -> lar
     let app = app([panel()
         .scope_model_to_tenant::<Project>()
         .pages([Page::new("tasks").content([table])])]);
-    app.scope(async || {
-        seed_projects().await?;
-        ProjectTask::create().project_id(11_u64).await?;
-        ProjectTask::create().project_id(12_u64).await?;
-        ProjectTask::create().project_id(13_u64).await
-    })
-    .await?;
+    // Auto-increment IDs keep counting between tests on MySQL and PostgreSQL, so the tasks'
+    // keys come from the rows.
+    let (own, other) = app
+        .scope(async || {
+            seed_projects().await?;
+            let own = ProjectTask::create().project_id(11_u64).await?;
+            let other = ProjectTask::create().project_id(12_u64).await?;
+            ProjectTask::create().project_id(13_u64).await?;
+            Ok::<_, laravel::Error>((own.id.to_string(), other.id.to_string()))
+        })
+        .await?;
     let url = methods_url(&app, "/app/north/tasks").await;
     let read = |project: Value| {
         app.post(&url).acting_as(&member()).json(common::call(
@@ -8050,11 +8054,11 @@ async fn a_relationship_filter_matches_only_the_tenants_related_records() -> lar
             .collect()
     };
 
-    assert_eq!(keys(read(json!(["11"])).await.assert_ok().json()), ["1"]);
+    assert_eq!(keys(read(json!(["11"])).await.assert_ok().json()), [own]);
     // Another tenant's project counts as no project.
     assert_eq!(
         keys(read(json!(["__empty"])).await.assert_ok().json()),
-        ["2"]
+        [other]
     );
     read(json!(["12"])).await.assert_status(422);
     Ok(())

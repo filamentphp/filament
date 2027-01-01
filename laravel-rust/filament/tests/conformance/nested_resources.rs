@@ -313,6 +313,7 @@ async fn nested_creates_join_the_parent_from_the_page_and_the_api() -> laravel::
     for case in cases["creates"].as_array().unwrap() {
         let path = case["path"].as_str().unwrap();
         let title = case["title"].as_str().unwrap();
+        let mut redirect = None;
         if path.starts_with("/api/") {
             let mut attributes = json!({"title": title});
             if let Some(extra) = case.get("attributes").and_then(Value::as_object) {
@@ -340,25 +341,28 @@ async fn nested_creates_join_the_parent_from_the_page_and_the_api() -> laravel::
                 .submit_form()
                 .await
                 .assert_has_no_form_errors();
-            let redirect = page.response.json()["actionSuccess"]["redirectUrl"].clone();
-            assert_eq!(
-                url::Url::parse(redirect.as_str().unwrap())?.path(),
-                case["redirect"].as_str().unwrap(),
-                "{}",
-                case["name"]
-            );
+            let url = page.response.json()["actionSuccess"]["redirectUrl"].clone();
+            redirect = Some(url::Url::parse(url.as_str().unwrap())?.path().to_owned());
         }
-        let course = app
+        let lesson = app
             .scope(async move || {
                 Lesson::query()
                     .filter(Lesson::title.eq(title))
                     .first()
                     .await
-                    .map(|lesson| lesson.map(|lesson| lesson.course_id))
+                    .map(|lesson| lesson.map(|lesson| (lesson.id, lesson.course_id)))
             })
             .await?;
+        if let Some(redirect) = redirect {
+            // Auto-increment IDs keep counting between tests on MySQL and PostgreSQL, so the
+            // created lesson's key replaces the one the case expects.
+            let expected = case["redirect"].as_str().unwrap();
+            let (parent, _) = expected.trim_end_matches("/edit").rsplit_once('/').unwrap();
+            let (id, _) = lesson.expect("the page created the lesson");
+            assert_eq!(redirect, format!("{parent}/{id}/edit"), "{}", case["name"]);
+        }
         assert_eq!(
-            course.map_or(Value::Null, Value::from),
+            lesson.map_or(Value::Null, |(_, course)| Value::from(course)),
             case.get("course").cloned().unwrap_or(Value::Null),
             "{}",
             case["name"]
