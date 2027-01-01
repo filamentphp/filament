@@ -412,18 +412,19 @@ class Color
 
     public static function convertToOklch(string $color): string
     {
-        if (str_starts_with($color, 'oklch(')) {
-            return $color;
+        if (stripos($color, 'oklch(') === 0) {
+            // CSS allows the lightness as a percentage, as in `oklch(63.7% 0.237 25.331)`.
+            if (preg_match('/^oklch\(\s*([\d.]+)%\s+([\d.]+)\s+([\d.]+)/i', $color, $matches)) {
+                return 'oklch(' . ($matches[1] / 100) . " {$matches[2]} {$matches[3]})";
+            }
+
+            return 'oklch(' . substr($color, 6);
         }
 
-        $color = str_replace(' ', '', $color);
-
-        if (str_starts_with($color, '#')) {
+        if (stripos($color, 'rgb(') === 0 || stripos($color, 'rgba(') === 0 || str_starts_with($color, '#')) {
             [$red, $green, $blue] = sscanf(static::convertToRgb($color), 'rgb(%d, %d, %d)');
-        } elseif (str_starts_with($color, 'rgb(')) {
-            [$red, $green, $blue] = sscanf($color, 'rgb(%d,%d,%d)');
         } else {
-            [$red, $green, $blue] = sscanf($color, '%d,%d,%d');
+            [$red, $green, $blue] = sscanf(str_replace(' ', '', $color), '%d,%d,%d');
         }
 
         // Normalize RGB values to between 0 and 1
@@ -466,8 +467,8 @@ class Color
 
     public static function convertToRgb(string $color): string
     {
-        if (str_starts_with($color, 'rgb(')) {
-            return $color;
+        if (preg_match('/^rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)(?:\s*[,\/]\s*[\d.]+%?)?\s*\)$/i', $color, $matches)) {
+            return "rgb({$matches[1]}, {$matches[2]}, {$matches[3]})";
         }
 
         if (str_starts_with($color, '#')) {
@@ -480,12 +481,12 @@ class Color
             return "rgb({$red}, {$green}, {$blue})";
         }
 
-        if (! str_starts_with($color, 'oklch(')) {
+        if (stripos($color, 'oklch(') !== 0) {
             return "rgb({$color})";
         }
 
-        // Parse the OKLCH values
-        [$lightness, $chroma, $hue] = sscanf($color, 'oklch(%f %f %f)');
+        // Parse the OKLCH values, normalizing a percentage lightness and the function name's case
+        [$lightness, $chroma, $hue] = sscanf(static::convertToOklch($color), 'oklch(%f %f %f)');
 
         // Convert hue to radians
         $hue = deg2rad($hue ?? 0);
