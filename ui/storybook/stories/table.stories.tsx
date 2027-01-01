@@ -2331,7 +2331,11 @@ export const BulkSelection: Story = {
 }
 
 const bulkDeleteServer: Server = (request) => {
-    if (request.method === 'getRecords' || !request.table)
+    if (
+        request.method === 'getRecords' ||
+        !request.table ||
+        'key' in request.table
+    )
         return bulkServer(request)
     const snapshot = snapshots.get(request.table.selection)
     if (!snapshot) return bulkServer(request)
@@ -2377,7 +2381,6 @@ export const BulkDelete: Story = {
                             {
                                 heading: 'Delete selected Projects',
                                 icon: 'heroicon-o-trash',
-                                iconColor: 'danger',
                                 submitActionLabel: 'Delete',
                             },
                             { bulk: true, color: 'danger' },
