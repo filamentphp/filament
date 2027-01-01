@@ -71,3 +71,7 @@ TextEntry::custom("subtotal", CustomComponent::new("subtotal", ()))
 ## Reusing icon settings
 
 Use [`IconEntry::custom()`](icon-entry) to reuse its boolean icons, colors and sizes. Pass the props to the [React `IconEntry` renderer](../../../ui/docs/05-custom-entries.md#reusing-icon-settings).
+
+## Reusing color swatches
+
+Use [`ColorEntry::custom()`](color-entry) to reuse its palette and copy settings. Pass the props to the [React `ColorEntry` renderer](../../../ui/docs/05-custom-entries.md#reusing-color-swatches).

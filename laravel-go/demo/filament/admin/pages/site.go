@@ -63,5 +63,17 @@ func Site() *filament.Page {
 							Visible(filament.State("support_email").IsBlank()),
 					).FromState(true)),
 			}),
+		schemas.NewSection("Brand colors").
+			Description("Select a swatch to copy its color.").
+			Schema(filament.NewSchema(
+				infolists.NewColorEntry("primary").Default("#6366f1").Copyable(true).CopyMessage("Primary color copied"),
+				infolists.NewColorEntry("accents").State([]string{"hsl(188 86% 43%)", "rgb(16, 185, 129)", "rgba(245, 158, 11, 0.8)"}).
+					Tooltip(func(ctx *filament.Context) (string, error) {
+						color, _ := ctx.EntryState().(string)
+
+						return color, nil
+					}).Copyable(true),
+				infolists.NewColorEntry("background").Placeholder("Not set"),
+			).Columns(3)),
 	})
 }

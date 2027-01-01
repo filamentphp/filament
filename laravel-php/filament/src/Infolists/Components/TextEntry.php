@@ -11,6 +11,7 @@ use Filament\EnumPresentation;
 use Filament\Expression;
 use Filament\Forms\Components\RichEditor\RichContent;
 use Filament\Infolists\Concerns\CanAggregateRelatedModels;
+use Filament\Infolists\Concerns\CanListWithLineBreaks;
 use Filament\Infolists\Concerns\HasColor;
 use Filament\Infolists\Concerns\HasEntryList;
 use Filament\Infolists\Concerns\HasIcon;
@@ -22,6 +23,7 @@ class TextEntry extends Entry
 {
     use CanAggregateRelatedModels;
     use CanFormatText;
+    use CanListWithLineBreaks;
     use HasColor;
     use HasEntryList;
     use HasIcon;

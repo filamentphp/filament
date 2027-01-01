@@ -70,6 +70,7 @@ import { FormTargets, FormTargetsContext } from './form-targets'
 import { HiddenField } from './hidden'
 import { Icon } from './icon'
 import { withAttributes } from './input-attributes'
+import { ColorEntry } from './infolists/color-entry'
 import { IconEntry } from './infolists/icon-entry'
 import { KeyValueEntry } from './infolists/key-value-entry'
 import { RepeatableEntry } from './infolists/repeatable-entry'
@@ -266,6 +267,14 @@ export const builtInRenderers: {
         <IconEntry {...props} slots={slots}>
             {children}
         </IconEntry>
+    ),
+    'color-entry': (
+        props: SchemaComponentProps['color-entry'],
+        { children, slots },
+    ) => (
+        <ColorEntry {...props} slots={slots}>
+            {children}
+        </ColorEntry>
     ),
     'repeatable-entry': (
         props: SchemaComponentProps['repeatable-entry'],

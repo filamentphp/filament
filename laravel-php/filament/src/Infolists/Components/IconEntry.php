@@ -8,6 +8,7 @@ use Filament\Attribute;
 use Filament\Context;
 use Filament\EnumPresentation;
 use Filament\Expression;
+use Filament\Infolists\Concerns\CanListWithLineBreaks;
 use Filament\Infolists\Concerns\HasColor;
 use Filament\Infolists\Concerns\HasEntryList;
 use Filament\Infolists\Concerns\HasIcon;
@@ -17,6 +18,7 @@ use UnitEnum;
 
 class IconEntry extends Entry
 {
+    use CanListWithLineBreaks;
     use HasColor;
     use HasEntryList;
     use HasIcon;

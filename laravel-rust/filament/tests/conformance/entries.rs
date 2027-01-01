@@ -3,7 +3,9 @@ use std::sync::Arc;
 
 use filament::expression::{state, when};
 use filament::forms::{Form, Repeater, TextInput};
-use filament::infolists::{Entry, IconEntry, KeyValueEntry, RepeatableEntry, TextEntry};
+use filament::infolists::{
+    ColorEntry, Entry, IconEntry, KeyValueEntry, RepeatableEntry, TextEntry,
+};
 use filament::schemas::{Breakpoint, Component, CustomComponent, Section, TableColumn};
 use filament::support::state::LazyLoadedStateGroup;
 use filament::{
@@ -347,6 +349,78 @@ pub(super) fn icon() -> Page {
     .subject(json!({"approved": false}));
 
     Page::new("icon-entries").content(schema)
+}
+
+pub(super) fn color() -> Page {
+    let copy_color = |context: Context| async move {
+        let color = context.entry_state().as_str().expect("color");
+        Ok(format!("Color: {color}"))
+    };
+    let preview = Schema::new((
+        TextInput::new("accent"),
+        ColorEntry::new("accent")
+            .default("rgb(4, 5, 6)")
+            .copyable(state("accent").is_filled())
+            .copyable_state(|_| async { panic!("removed copy state") })
+            .without_copyable_state(),
+        ColorEntry::new("accent")
+            .default("#abc")
+            .copyable(true)
+            .copyable_state(copy_color),
+        ColorEntry::new("accent")
+            .placeholder("Not set")
+            .copyable(true)
+            .copyable_state(copy_color),
+        ColorEntry::new("accent")
+            .default("#123")
+            .tooltip(copy_color),
+        ColorEntry::new("accent")
+            .default("#456")
+            .copyable(|context: Context| async move { Ok(context.entry_state() == "#456") }),
+    ))
+    .from_state(true);
+
+    let schema = Schema::new((
+        ColorEntry::new("brand_color")
+            .copyable(true)
+            .copy_message(" "),
+        ColorEntry::new("background")
+            .placeholder("Not set")
+            .empty_tooltip("No theme")
+            .tooltip(|_| async { panic!("empty tooltip") })
+            .copyable(|_| async { panic!("empty copyable") }),
+        ColorEntry::new("overlay")
+            .state(json!([]))
+            .separator(",")
+            .default("rgba(10, 20, 30, 0.5)")
+            .align_end(),
+        ColorEntry::new("gaps")
+            .state(json!([null, " "]))
+            .copyable(true)
+            .copyable_state(copy_color),
+        ColorEntry::new("palette")
+            .state("#fff||hsl(210 50% 40%)")
+            .separator("|")
+            .wrap(false)
+            .url("/theme")
+            .tooltip(|context: Context| async move {
+                Ok(match context.entry_state().as_str() {
+                    Some("#fff") => "Light",
+                    Some("") => "Unset",
+                    _ => "Dark",
+                }
+                .to_owned())
+            })
+            .copyable(
+                |context: Context| async move { Ok(context.entry_state() == "hsl(210 50% 40%)") },
+            )
+            .copyable_state(copy_color)
+            .copy_message("Accent copied"),
+        Form::new("preview").schema(preview),
+    ))
+    .subject(json!({"brand_color": "#123abc"}));
+
+    Page::new("color-entries").content(schema)
 }
 
 pub(super) fn key_value() -> Page {

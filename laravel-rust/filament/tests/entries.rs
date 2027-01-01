@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use filament::actions::Action;
 use filament::expression::{case, state, switch, when};
 use filament::forms::{Form, Repeater, TextInput};
-use filament::infolists::{Entry, IconEntry, RepeatableEntry, TextEntry};
+use filament::infolists::{ColorEntry, Entry, IconEntry, RepeatableEntry, TextEntry};
 use filament::props::{Prop, Props};
 use filament::schemas::{Component, CustomComponent, Method, Section, Text};
 use filament::{Alignment, Context, Page, Panel, Schema, Subject};
@@ -24,6 +24,7 @@ fn only_custom_entries_accept_custom_slot_positions() {
     let fields = || [TextInput::new("note").required(true)];
     assert!(catch_unwind(|| TextEntry::new("name").slot("header", fields())).is_err());
     assert!(catch_unwind(|| IconEntry::new("paid").slot("prefixActions", fields())).is_err());
+    assert!(catch_unwind(|| ColorEntry::new("color").slot("prefixActions", fields())).is_err());
     assert!(
         catch_unwind(|| RepeatableEntry::new("teams").slot("prefixActions", fields())).is_err()
     );
@@ -1195,6 +1196,7 @@ async fn entries_reject_containers_and_custom_props_that_replace_the_entry_state
         Schema::new([TextEntry::new("customer").default(json!([{"secret": "private"}]))]),
         Schema::new([IconEntry::new("customer").state(json!({"secret": "private"}))]),
         Schema::new([IconEntry::new("checks").default(json!([[false]]))]),
+        Schema::new([ColorEntry::new("palette").state(json!([{"secret": "private"}]))]),
         Schema::new([TextEntry::new("customer").state(when(
             state("show").is_true(),
             json!({"secret": "private"}),

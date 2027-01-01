@@ -15,6 +15,8 @@ use LogicException;
  */
 trait CanFormatNumbers
 {
+    use EvaluatesStringSettings;
+
     public function numeric(int | Closure | null $decimalPlaces = null, string | Closure | null $decimalSeparator = null, string | Closure | null $thousandsSeparator = null, int | Closure | null $maxDecimalPlaces = null, string | BackedEnum | Closure | null $locale = null): static
     {
         return $this->formatStateUsing(static function (Context $context, self $component, mixed $state, mixed $record = null) use ($decimalPlaces, $decimalSeparator, $thousandsSeparator, $maxDecimalPlaces, $locale): mixed {
@@ -69,18 +71,6 @@ trait CanFormatNumbers
 
         if (($value !== null) && (! is_int($value))) {
             throw new LogicException('A formatting setting expected an integer.');
-        }
-
-        return $value;
-    }
-
-    /** @param array<string, mixed> $parameters */
-    protected function evaluateString(string | Closure | null $setting, Context $context, array $parameters): ?string
-    {
-        $value = $this->evaluate($setting, $context->inside(''), $parameters);
-
-        if (($value !== null) && (! is_string($value))) {
-            throw new LogicException('A formatting setting expected a string.');
         }
 
         return $value;

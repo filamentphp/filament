@@ -7,6 +7,7 @@ use Filament\Forms\Components\Form;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Get;
 use Filament\Forms\Set;
+use Filament\Infolists\Components\ColorEntry;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Page;
 use Filament\Schema;
@@ -88,6 +89,14 @@ class Site extends Page
                                 ->visible(Expression::state('support_email')->isBlank()),
                         ])),
                 ]),
+            Section::make('Brand colors')
+                ->description('Select a swatch to copy its color.')
+                ->schema(Schema::make()->columns(3)->components([
+                    ColorEntry::make('primary')->default('#6366f1')->copyable()->copyMessage('Primary color copied'),
+                    ColorEntry::make('accents')->state(['hsl(188 86% 43%)', 'rgb(16, 185, 129)', 'rgba(245, 158, 11, 0.8)'])
+                        ->tooltip(static fn (string $state): string => $state)->copyable(),
+                    ColorEntry::make('background')->placeholder('Not set'),
+                ])),
         ]);
     }
 }

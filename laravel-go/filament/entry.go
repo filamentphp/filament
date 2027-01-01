@@ -35,9 +35,10 @@ type EntryBase[Self any] struct {
 // list or a time, or format its state on the server. [EntryBase] checks for it
 // on the entry.
 type EntryStateNormalizer interface {
-	// NormalizeEntryState converts the resolved state and the default before
-	// rendering, returning nil for a missing value. A non-scalar result reaches
-	// the browser as a nil state.
+	// NormalizeEntryState converts the resolved state before rendering,
+	// returning nil for a missing value. It also converts the default unless
+	// the entry has a NormalizeEntryDefault(*Context, any) (any, error) method.
+	// A non-scalar result reaches the browser as a nil state.
 	NormalizeEntryState(ctx *Context, state any) (any, error)
 	// DisplaysStateInBrowser reports whether the browser shows the state
 	// itself, so it can follow a state expression.
@@ -353,7 +354,7 @@ func (e *EntryLabelBase[Self]) Slot[V SlotContent](name string, components V) Se
 	case "aboveLabel", "belowLabel", "beforeLabel", "afterLabel", "aboveContent", "belowContent", "beforeContent", "afterContent":
 	default:
 		kind := any(e.self).(Component).Node().Type
-		if kind == "repeatable-entry" || kind == "key-value-entry" || kind == "icon-entry" || (kind == "text-entry" && name != "prefixActions" && name != "suffixActions") {
+		if kind == "repeatable-entry" || kind == "key-value-entry" || kind == "icon-entry" || kind == "color-entry" || (kind == "text-entry" && name != "prefixActions" && name != "suffixActions") {
 			panic(fmt.Sprintf("filament: unsupported slot [%s] on [%s]", name, kind))
 		}
 	}
@@ -491,7 +492,12 @@ func (e *EntryBase[Self]) HasEntryCallbacks() bool {
 	}
 
 	return e.EntryLabelBase.HasEntryCallbacks() || e.lazyState.configured() || e.state != nil && e.state.using != nil ||
-		e.fallback.using != nil || HasCallbacks(e.alignment, e.tooltip, e.emptyTooltip, e.url, e.openURLInNewTab)
+		e.fallback.using != nil || e.HasTooltipCallback() || HasCallbacks(e.alignment, e.emptyTooltip, e.url, e.openURLInNewTab)
+}
+
+// HasTooltipCallback reports whether the server supplies the value's tooltip.
+func (e *EntryBase[Self]) HasTooltipCallback() bool {
+	return HasCallbacks(e.tooltip)
 }
 
 // ResolveState evaluates the state and default in the caller's scope, without
@@ -655,12 +661,12 @@ func (e *EntryBase[Self]) resolveState(ctx *Context) (resolvedEntryState, error)
 		// Select one scalar without copying the whole subject for every entry.
 		source.value = ctx.entryValue(e.name)
 	}
-	for _, setting := range []entrySetting{source, e.fallback} {
+	for index, setting := range []entrySetting{source, e.fallback} {
 		state, err := setting.resolveState(ctx)
 		if err != nil {
 			return resolved, err
 		}
-		state, wireState, err := e.normalizeState(ctx, state)
+		state, wireState, err := e.normalizeState(ctx, state, index == 1)
 		if err != nil {
 			return resolved, err
 		}
@@ -680,7 +686,7 @@ func (e *EntryBase[Self]) resolveState(ctx *Context) (resolvedEntryState, error)
 
 // normalizeState returns the state to display and its browser copy, or nil
 // for a missing value.
-func (e *EntryBase[Self]) normalizeState(ctx *Context, state any) (any, any, error) {
+func (e *EntryBase[Self]) normalizeState(ctx *Context, state any, fallback bool) (any, any, error) {
 	values, ok := any(e.self).(EntryStateNormalizer)
 	if !ok {
 		wireState, err := e.EntryWireState(state)
@@ -691,7 +697,13 @@ func (e *EntryBase[Self]) normalizeState(ctx *Context, state any) (any, any, err
 		return state, wireState, nil
 	}
 
-	state, err := values.NormalizeEntryState(ctx, state)
+	normalize := values.NormalizeEntryState
+	if defaults, ok := values.(interface {
+		NormalizeEntryDefault(*Context, any) (any, error)
+	}); fallback && ok {
+		normalize = defaults.NormalizeEntryDefault
+	}
+	state, err := normalize(ctx, state)
 	if err != nil || state == nil {
 		return nil, nil, err
 	}
@@ -755,12 +767,19 @@ func (e *EntryBase[Self]) wireExpression(node *expressionNode, setting *entrySet
 // EntryWireState checks a scalar value, such as one item of a list, and
 // returns its browser representation, or nil for a blank value.
 func (e *EntryBase[Self]) EntryWireState(state any) (any, error) {
+	value, err := e.EntryWireValue(state)
+	if blank(value) {
+		return nil, err
+	}
+
+	return value, err
+}
+
+// EntryWireValue checks a scalar and preserves blank strings in a list.
+func (e *EntryBase[Self]) EntryWireValue(state any) (any, error) {
 	wireState, ok := entryWireState(state)
 	if !ok {
 		return nil, fmt.Errorf("filament: entry %q requires a scalar value or nil, got %T", e.name, state)
-	}
-	if blank(wireState) {
-		return nil, nil
 	}
 
 	return wireState, nil

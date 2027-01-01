@@ -1,8 +1,8 @@
 use filament::expression::{state, when};
 use filament::forms::{Form, TextInput};
-use filament::infolists::TextEntry;
+use filament::infolists::{ColorEntry, TextEntry};
 use filament::schemas::Section;
-use filament::{Page, Schema};
+use filament::{Context, Page, Schema};
 use laravel::prelude::Str;
 use laravel::validation::{InvalidInput, Rule};
 use serde_json::{Value, json};
@@ -91,9 +91,33 @@ pub fn page() -> Page {
             .from_state(true),
         );
 
-    Page::new("site")
-        .title("Site settings")
-        .content([Section::new("Site settings")
+    Page::new("site").title("Site settings").content([
+        Section::new("Site settings")
             .description("Configuration for your workspace.")
-            .schema([form])])
+            .schema([form]),
+        Section::new("Brand colors")
+            .description("Select a swatch to copy its color.")
+            .columns(3)
+            .schema([
+                ColorEntry::new("primary")
+                    .default("#6366f1")
+                    .copyable(true)
+                    .copy_message("Primary color copied"),
+                ColorEntry::new("accents")
+                    .state(json!([
+                        "hsl(188 86% 43%)",
+                        "rgb(16, 185, 129)",
+                        "rgba(245, 158, 11, 0.8)"
+                    ]))
+                    .tooltip(|context: Context| async move {
+                        Ok(context
+                            .entry_state()
+                            .as_str()
+                            .unwrap_or_default()
+                            .to_owned())
+                    })
+                    .copyable(true),
+                ColorEntry::new("background").placeholder("Not set"),
+            ]),
+    ])
 }

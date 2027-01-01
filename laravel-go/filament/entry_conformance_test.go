@@ -140,6 +140,44 @@ func iconEntriesConformancePage() *filament.Page {
 	).Subject(filament.NewMapSubject(map[string]any{"approved": false})))
 }
 
+func colorEntriesConformancePage() *filament.Page {
+	copyColor := func(ctx *filament.Context) (string, error) { return "Color: " + ctx.EntryState().(string), nil }
+
+	return filament.NewPage("color-entries").Content(filament.NewSchema(
+		infolists.NewColorEntry("brand_color").Copyable(true).CopyMessage(" "),
+		infolists.NewColorEntry("background").Placeholder("Not set").EmptyTooltip("No theme").
+			Tooltip(func(*filament.Context) (string, error) { panic("empty entry tooltip") }).
+			Copyable(func(*filament.Context) (bool, error) { panic("empty entry copyable") }),
+		infolists.NewColorEntry("overlay").State([]any{}).Separator(",").Default("rgba(10, 20, 30, 0.5)").AlignEnd(),
+		infolists.NewColorEntry("gaps").State([]any{nil, " "}).Copyable(true).CopyableState(copyColor),
+		infolists.NewColorEntry("palette").State("#fff||hsl(210 50% 40%)").Separator("|").Wrap(false).URL("/theme").
+			Tooltip(func(ctx *filament.Context) (string, error) {
+				switch ctx.EntryState() {
+				case "#fff":
+					return "Light", nil
+				case "":
+					return "Unset", nil
+				}
+
+				return "Dark", nil
+			}).
+			Copyable(func(ctx *filament.Context) (bool, error) { return ctx.EntryState() == "hsl(210 50% 40%)", nil }).
+			CopyableState(copyColor).
+			CopyMessage("Accent copied"),
+		forms.NewForm("preview").Schema(filament.NewSchema(
+			forms.NewTextInput("accent"),
+			infolists.NewColorEntry("accent").Default("rgb(4, 5, 6)").Copyable(filament.State("accent").IsFilled()).
+				CopyableState(func(*filament.Context) (string, error) { panic("removed copy state") }).WithoutCopyableState(),
+			infolists.NewColorEntry("accent").Default("#abc").Copyable(true).CopyableState(copyColor),
+			infolists.NewColorEntry("accent").Placeholder("Not set").Copyable(true).CopyableState(copyColor),
+			infolists.NewColorEntry("accent").Default("#123").Tooltip(copyColor),
+			infolists.NewColorEntry("accent").Default("#456").Copyable(func(ctx *filament.Context) (bool, error) {
+				return ctx.EntryState() == "#456", nil
+			}),
+		).FromState(true)),
+	).Subject(filament.NewMapSubject(map[string]any{"brand_color": "#123abc"})))
+}
+
 func keyValueEntriesConformancePage() *filament.Page {
 	return filament.NewPage("key-value-entries").Content(filament.NewSchema(
 		infolists.NewKeyValueEntry("meta"),

@@ -18,7 +18,7 @@ import (
 // adding a form field. Without server formatting, the browser displays the
 // state itself and can follow a state expression.
 type TextEntry struct {
-	listEntry[*TextEntry]
+	styledListEntry[*TextEntry]
 	text.Formatting[*TextEntry]
 
 	formatting  *text.Settings
@@ -157,7 +157,7 @@ func (e *TextEntry) NormalizeEntryState(ctx *filament.Context, state any) (any, 
 		return nil, err
 	}
 
-	return normalizeList(state, func(item any) (any, error) {
+	return normalizeList(state, false, func(item any) (any, error) {
 		if _, isTime := item.(time.Time); isTime {
 			return item, nil
 		}

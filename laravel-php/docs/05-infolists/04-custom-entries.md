@@ -70,3 +70,7 @@ Subtotal::make('subtotal')
 ## Reusing icon settings
 
 Extend [`IconEntry`](icon-entry) and override `getType()` to reuse its boolean icons, colors and sizes. Pass the props to the [React `IconEntry` renderer](../../../ui/docs/05-custom-entries.md#reusing-icon-settings).
+
+## Reusing color swatches
+
+Extend [`ColorEntry`](color-entry) and override `getType()` to reuse its palette and copy settings. Pass the props to the [React `ColorEntry` renderer](../../../ui/docs/05-custom-entries.md#reusing-color-swatches).

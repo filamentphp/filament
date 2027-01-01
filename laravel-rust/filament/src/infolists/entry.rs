@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 
+use super::color_entry::ColorSettings;
 use super::icon_entry::IconSettings;
 use super::key_value_entry::KeyValueSettings;
 use super::text_entry::TextSettings;
@@ -105,6 +106,7 @@ impl Entry {
                 tooltip_date: None,
                 text: None,
                 icon: None,
+                color: None,
                 key_value: None,
                 lazy_loaded_state: None,
                 lazy_loaded_state_group: None,
@@ -387,27 +389,32 @@ impl Entry {
         Arc::make_mut(self.settings.icon.get_or_insert_default())
     }
 
+    pub(super) fn color_mut(&mut self) -> &mut ColorSettings {
+        Arc::make_mut(self.settings.color.get_or_insert_default())
+    }
+
     pub(super) fn text_mut(&mut self) -> &mut TextSettings {
         Arc::make_mut(self.settings.text.get_or_insert_default())
     }
 
     pub(super) fn into_list_component(mut self) -> Component {
         // A fixed schema checks the problem at startup, a dynamic one when it renders.
-        let problem = match self.settings.state {
+        let settings = &self.settings;
+        let problem = match settings.state {
             State::Invalid(problem) => Some(problem),
-            _ => self
-                .settings
-                .text
+            _ if let Some(text) = &settings.text => text.expression_problem(),
+            _ => settings
+                .color
                 .as_deref()
-                .and_then(TextSettings::expression_problem),
+                .and_then(ColorSettings::expression_problem),
         };
         if let Some(problem) = problem {
             self.component.props = NodeProps::Invalid(problem);
             return self.component.into();
         }
-        let settings = &self.settings;
-        self.component.supports_local_items = settings.presentation.supports_local_items()
-            && settings.enum_options().is_empty()
+        self.component.supports_local_items = matches!(self.component.props, NodeProps::Static(_))
+            && settings.presentation.supports_local_items()
+            && settings.can_display_state_in_browser()
             && !matches!(&settings.state, State::Setting(setting) if !setting.is_local())
             && settings.default.is_local()
             && settings.alignment.is_local()
@@ -424,7 +431,11 @@ impl Entry {
             && settings
                 .icon
                 .as_deref()
-                .is_none_or(IconSettings::supports_local_items);
+                .is_none_or(IconSettings::supports_local_items)
+            && settings
+                .color
+                .as_deref()
+                .is_none_or(ColorSettings::supports_local_items);
         self.into()
     }
 }
@@ -524,7 +535,7 @@ macro_rules! entry_builders {
     ($type:ty) => {
         $crate::component_builders!($type);
         $crate::entry_builders!(@settings $type,
-            /// Overrides the schema's source. Text and icon entries also accept a list of scalars.
+            /// Overrides the schema's source. Text, icon and color entries also accept a list of scalars.
             state: $crate::__private::serde_json::Value,
             /// Supplies a fallback for missing, null or blank state. A callback keeps state updates server-side.
             default: $crate::__private::serde_json::Value,
@@ -805,6 +816,7 @@ pub(super) struct Settings {
     pub(super) open_url_in_new_tab: Prop<bool>,
     text: Option<Arc<TextSettings>>,
     icon: Option<Arc<IconSettings>>,
+    color: Option<Arc<ColorSettings>>,
     key_value: Option<Arc<KeyValueSettings>>,
     lazy_loaded_state: Option<Prop<bool>>,
     lazy_loaded_state_group: Option<LazyLoadedStateGroup>,
@@ -912,11 +924,11 @@ impl Settings {
             )
         };
 
-        state = self.normalize(state, context).await?;
+        state = self.normalize(state, context, false).await?;
         let used_default = blank(&state);
         if used_default {
             state = self
-                .normalize(self.default.resolve(context).await?, context)
+                .normalize(self.default.resolve(context).await?, context, true)
                 .await?;
             if blank(&state) {
                 state = Value::Null;
@@ -930,20 +942,52 @@ impl Settings {
         })
     }
 
-    async fn normalize(&self, mut state: Value, context: &Context) -> laravel::Result<Value> {
+    fn can_display_state_in_browser(&self) -> bool {
+        if let Some(text) = &self.text {
+            text.can_display_state_in_browser() && self.enum_options().is_empty()
+        } else if let Some(color) = &self.color {
+            color.can_display_state_in_browser()
+                && self.tooltip.is_local()
+                && !self.default.value().is_some_and(Value::is_array)
+        } else if self.icon.is_some() {
+            self.enum_options().is_empty() && !self.default.value().is_some_and(Value::is_array)
+        } else {
+            self.key_value.is_none()
+        }
+    }
+
+    async fn normalize(
+        &self,
+        mut state: Value,
+        context: &Context,
+        is_default: bool,
+    ) -> laravel::Result<Value> {
         if self.key_value.is_some() {
             return KeyValueSettings::normalize(state);
         }
         if let Some(text) = &self.text {
             state = text.split(state, context).await?;
+        } else if !is_default
+            && !blank(&state)
+            && let Some(separator) = self
+                .color
+                .as_ref()
+                .and_then(|color| color.separator.as_ref())
+            && let Value::String(text) = &state
+            && let separator = separator.resolve(context).await?
+            && !separator.is_empty()
+        {
+            state = text.split(separator.as_str()).map(Value::from).collect();
         }
 
         // A keyed object usually represents a record. Only a flat list can display its values.
-        if (self.text.is_some() || self.icon.is_some())
+        if (self.text.is_some() || self.icon.is_some() || self.color.is_some())
             && let Value::Array(items) = &mut state
         {
             items.iter().try_for_each(ensure_scalar)?;
-            items.retain(|item| !blank(item));
+            if self.color.is_none() {
+                items.retain(|item| !blank(item));
+            }
             if items.is_empty() {
                 return Ok(Value::Null);
             }
@@ -1002,16 +1046,9 @@ impl Settings {
         context.entry_state = Some(Arc::clone(&state));
 
         // Server-formatted values can't follow the state in the browser.
-        let displays_state = if let Some(text) = &self.text {
-            text.can_display_state_in_browser() && self.enum_options().is_empty()
-        } else if self.icon.is_some() {
-            !state.is_array()
-                && !self.default.value().is_some_and(Value::is_array)
-                && self.enum_options().is_empty()
-        } else {
-            self.key_value.is_none()
-        };
-        if displays_state
+        let has_items = state.is_array() && (self.icon.is_some() || self.color.is_some());
+        if !has_items
+            && self.can_display_state_in_browser()
             && let Some((mut source, mut fallback)) =
                 self.state_expression(source, context.container_levels(), state_path, used_default)
         {
@@ -1030,7 +1067,7 @@ impl Settings {
             .prop("alignment", &self.alignment, context)
             .await?;
         if let Some(tooltip) = &self.empty_tooltip
-            && (self.icon.is_none() || !state.is_array())
+            && !has_items
         {
             props = props
                 .prop_map("emptyTooltip", tooltip, context, non_empty)
@@ -1038,6 +1075,9 @@ impl Settings {
         }
         if let Some(icon) = &self.icon {
             return icon.props(props, context, self).await;
+        }
+        if let Some(color) = &self.color {
+            return color.props(props, context, self).await;
         }
         if let Some(text) = &self.text {
             return text.props(props, context, &state, self).await;
@@ -1223,13 +1263,46 @@ fn normalize_results(node: &mut Node) -> laravel::Result<()> {
     Ok(())
 }
 
+pub(super) trait ListSettings {
+    async fn item(
+        &self,
+        props: Props,
+        context: &Context,
+        entry: &Settings,
+    ) -> laravel::Result<Props>;
+
+    /// A single value can follow expressions in the browser. Lists keep just each item's
+    /// resolved values, so its expressions never replace those on the entry.
+    async fn item_props(
+        &self,
+        mut props: Props,
+        context: &Context,
+        entry: &Settings,
+    ) -> laravel::Result<Props> {
+        let Value::Array(values) = context.entry_state() else {
+            return self.item(props, context, entry).await;
+        };
+
+        let mut items = Vec::with_capacity(values.len());
+        for value in values {
+            let context = item_context(context, value);
+            let props = Props::new().insert("state", browser_number(value.clone()));
+            items.push(Value::Object(
+                self.item(props, &context, entry).await?.values,
+            ));
+        }
+        props.values.insert("items".to_owned(), Value::Array(items));
+        Ok(props.insert("tooltip", Value::Null))
+    }
+}
+
 pub(super) fn item_context(context: &Context, value: &Value) -> Context {
     let mut context = context.clone();
     context.entry_state = Some(Arc::new(value.clone()));
     context
 }
 
-fn blank(value: &Value) -> bool {
+pub(super) fn blank(value: &Value) -> bool {
     value.is_null() || value.as_str().is_some_and(|text| text.trim().is_empty())
 }
 

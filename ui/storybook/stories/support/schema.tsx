@@ -736,6 +736,14 @@ export function iconEntryProps(
     return { ...entryDefaults, label, state, placeholder: null, ...props }
 }
 
+export function colorEntryProps(
+    label: string,
+    state: Props<'color-entry'>['state'],
+    props: Partial<Props<'color-entry'>> = {},
+): Props<'color-entry'> {
+    return { ...entryDefaults, label, state, placeholder: null, ...props }
+}
+
 export function keyValueEntryProps(
     label: string,
     rows: Props<'key-value-entry'>['rows'],

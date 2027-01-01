@@ -12,9 +12,6 @@ trait HasEntryList
     /** @var bool | Expression<bool> | Closure(mixed ...): bool */
     protected bool | Expression | Closure $canWrap = true;
 
-    /** @var bool | Expression<bool> | Closure(mixed ...): bool */
-    protected bool | Expression | Closure $isListWithLineBreaks = false;
-
     public function supportsLocalItems(bool $fromState): bool
     {
         return static::class === self::class && ($fromState || $this->hasState) && ! $this->hasLazyLoadedStateConfiguration() && $this->hasFixedItemSettings() && $this->canDisplayStateInBrowser()
@@ -29,25 +26,17 @@ trait HasEntryList
         return $this;
     }
 
-    /** @param bool | Expression<bool> | Closure $condition */
-    public function listWithLineBreaks(bool | Expression | Closure $condition = true): static
-    {
-        $this->isListWithLineBreaks = $condition;
-
-        return $this;
-    }
-
-    protected function normalizeList(mixed $state): mixed
+    protected function normalizeList(mixed $state, bool $preserveBlankItems = false): mixed
     {
         // A keyed array is usually a record, so only a list displays its items.
         if ((is_array($state) && array_is_list($state)) || ($state instanceof Traversable)) {
             $items = [];
 
             foreach ($state as $item) {
-                $item = $this->normalizeItem($item);
+                $value = $this->normalizeItem($item);
 
-                if ($item !== null) {
-                    $items[] = $item;
+                if ($value !== null || $preserveBlankItems) {
+                    $items[] = $value ?? $item;
                 }
             }
 

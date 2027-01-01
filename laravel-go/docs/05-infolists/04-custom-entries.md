@@ -103,3 +103,7 @@ Configure the text entry before wrapping it. Its fluent methods return `*infolis
 ## Reusing icon settings
 
 Embed a configured [`*infolists.IconEntry`](icon-entry) and override `Node()` and `Render()` as above to reuse its boolean icons, colors and sizes. Pass the props to the [React `IconEntry` renderer](../../../ui/docs/05-custom-entries.md#reusing-icon-settings).
+
+## Reusing color swatches
+
+Embed a configured [`*infolists.ColorEntry`](color-entry) and override `Node()` and `Render()` as above to reuse its palette and copy settings. Pass the props to the [React `ColorEntry` renderer](../../../ui/docs/05-custom-entries.md#reusing-color-swatches).
