@@ -91,7 +91,7 @@ class KeyValueEntry extends Entry implements HasEmbeddedView
                         </th>
 
                         <td>
-                            <?= e($value === null || is_scalar($value) || ($value instanceof Stringable) || ($value instanceof Htmlable) ? $value : json_encode($value)) ?>
+                            <?= e($value === null || (is_scalar($value) && (! is_bool($value))) || ($value instanceof Stringable) || ($value instanceof Htmlable) ? $value : json_encode($value)) ?>
                         </td>
                     </tr>
                 <?php } ?>
