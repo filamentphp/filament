@@ -16,6 +16,8 @@ Users press Enter to add the typed tag, and focus leaving the field adds it too.
 
 You may fill it with a list of strings. Numbers become text, and other items are left out.
 
+To save tags with [Spatie's tags package](https://spatie.be/docs/laravel-tags), use the [Spatie tags plugin](../../spatie-laravel-tags-plugin/README.md).
+
 ### Saving to an Eloquent model
 
 If you save the tags in an Eloquent model, add an `array` [cast](https://laravel.com/docs/eloquent-mutators#array-and-json-casting) to the attribute:

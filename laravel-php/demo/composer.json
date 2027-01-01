@@ -7,6 +7,7 @@
         "php": "^8.4",
         "acme/billing": "dev-main",
         "filament/laravel": "dev-main",
+        "filament/laravel-spatie-tags-plugin": "dev-main",
         "laravel/fortify": "^1.45",
         "laravel/framework": "^13.0",
         "laravel/reverb": "^1.0",
@@ -27,6 +28,16 @@
                 "symlink": true,
                 "versions": {
                     "acme/billing": "dev-main"
+                }
+            }
+        },
+        {
+            "type": "path",
+            "url": "../spatie-laravel-tags-plugin",
+            "options": {
+                "symlink": true,
+                "versions": {
+                    "filament/laravel-spatie-tags-plugin": "dev-main"
                 }
             }
         },
@@ -69,7 +80,7 @@
             "@rector",
             "@pint"
         ],
-        "rector": "rector process app bootstrap/app.php bootstrap/providers.php config database packages routes tests --config=../rector.php",
-        "pint": "pint --config=../../pint.json"
+        "rector": "rector process app bootstrap/app.php bootstrap/providers.php config database packages routes tests ../spatie-laravel-tags-plugin/src --config=../rector.php",
+        "pint": "pint --config=../../pint.json . ../spatie-laravel-tags-plugin"
     }
 }

@@ -46,6 +46,7 @@ Follow the [installation guide](docs/01-introduction/02-installation.md) to add 
 - [Tables](docs/09-tables/01-overview.md) with resource lists, Eloquent queries or application records, text, icon, color and custom columns, [responsive layouts](docs/09-tables/07-layout.md), [global and individual search](docs/09-tables/01-overview.md#searching-records), [filters](docs/09-tables/02-filters.md), a [query builder](docs/09-tables/03-query-builder.md), [grouping](docs/09-tables/06-grouping.md), record links and [bulk actions](docs/09-tables/04-actions.md)
 - [Database notifications](docs/10-notifications/02-database-notifications.md) with an unread count and optional pop-ups
 - [Broadcast notifications](docs/10-notifications/03-broadcast-notifications.md) for live pop-ups and updates to the unread count and open list
+- An optional [Spatie tags plugin](spatie-laravel-tags-plugin/README.md) with a tags input, table column and infolist entry for [`spatie/laravel-tags`](https://spatie.be/docs/laravel-tags)
 - Testing [pages and forms](docs/11-testing/01-overview.md), [tables](docs/11-testing/03-testing-tables.md) and [actions](docs/11-testing/05-testing-actions.md) with Laravel HTTP tests
 
 See [notifications](docs/10-notifications/01-overview.md) for popup messages and action feedback.

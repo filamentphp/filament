@@ -74,6 +74,8 @@ class AdminSeeder extends Seeder
                     }
 
                     $project->templates()->syncWithoutDetaching(ProjectTemplate::whereIn('name', ['Design review', 'Product launch'])->pluck('id'));
+                    $project->attachTags(['Marketing', 'Accessibility']);
+                    $project->attachTags(['Redesign'], 'topic');
                 }
 
                 if (($summary !== null) && ! $project->brief()->exists()) {

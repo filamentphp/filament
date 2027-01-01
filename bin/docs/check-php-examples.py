@@ -128,6 +128,8 @@ configuration.write_text(
         f"        - {path}\n"
         for path in [fixtures / "php-app.php", *declarations.values()]
     )
+    + "    scanDirectories:\n"
+    + "".join(f"        - {path}\n" for path in sorted(repository.glob("laravel-php/*-plugin/src")))
     + f"    stubFiles:\n        - {fixtures / 'request.stub'}\n"
     + f"    tmpDir: {directory / 'phpstan'}\n"
 )

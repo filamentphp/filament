@@ -5,6 +5,18 @@ use Filament\Schema;
 use Orchestra\Testbench\Foundation\Application;
 
 require $argv[1] . '/laravel-php/filament/vendor/autoload.php';
+
+// Optional first-party plugins share the `Filament` namespace with the package.
+spl_autoload_register(static function (string $class) use ($argv): void {
+    if (! str_starts_with($class, 'Filament\\')) {
+        return;
+    }
+
+    foreach (glob($argv[1] . '/laravel-php/*-plugin/src/' . str_replace('\\', '/', substr($class, strlen('Filament\\'))) . '.php') ?: [] as $file) {
+        require_once $file;
+    }
+});
+
 require __DIR__ . '/php-app.php';
 
 $application = Application::create();

@@ -51,9 +51,11 @@ use Filament\Facades\FilamentHistory;
 use Filament\Facades\FilamentRealtime;
 use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\Select;
+use Filament\Forms\Components\SpatieTagsInput;
 use Filament\Forms\Components\TextInput;
 use Filament\Heroicon;
 use Filament\History\Tracking;
+use Filament\Infolists\Components\SpatieTagsEntry;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Navigation\NavigationGroup;
 use Filament\Page;
@@ -82,6 +84,7 @@ use Filament\Schemas\Components\Inbox;
 use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
+use Filament\Tables\Columns\SpatieTagsColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Filament\UserMenuPosition;
@@ -282,7 +285,7 @@ class FilamentServiceProvider extends ServiceProvider
             ->authorizeEditUsing(static fn (User $user): bool => $user->is_admin)
             ->attributes(ProjectAttribute::class)
             ->recordTitleAttribute('name')
-            ->relationships(['brief'])
+            ->relationships(['brief', 'tags'])
             ->relations([
                 'tasks' => RelationManager::make('tasks')->table($tasks),
                 'templates' => RelationManager::make('templates')->relatedResource($templates),
@@ -295,6 +298,8 @@ class FilamentServiceProvider extends ServiceProvider
                 Section::make('Project details')->schema([
                     TextEntry::fromAttribute(ProjectAttribute::Name),
                     TextEntry::fromAttribute(ProjectAttribute::CreatedAt)->dateTime(),
+                    SpatieTagsEntry::make('tags'),
+                    SpatieTagsEntry::make('topics')->type('topic'),
                 ])->columns(2),
             ]))
             ->form(Schema::make()->components([
@@ -305,6 +310,8 @@ class FilamentServiceProvider extends ServiceProvider
                     ->searchable()
                     ->bulkToggleable()
                     ->columns(4),
+                SpatieTagsInput::make('tags'),
+                SpatieTagsInput::make('topics')->type('topic'),
                 CheckboxList::make('templates')
                     ->label(static fn (): string => Lang::string('Templates'))
                     ->relationship(titleAttribute: 'name')
@@ -354,7 +361,11 @@ class FilamentServiceProvider extends ServiceProvider
             ->resources([
                 $projects
                     ->table(Table::make()
-                        ->columns([TextColumn::make('name')->sortable()])
+                        ->columns([
+                            TextColumn::make('name')->sortable(),
+                            SpatieTagsColumn::make('tags'),
+                            SpatieTagsColumn::make('topics')->type('topic'),
+                        ])
                         ->filters([
                             // Templates are shared across all workspaces, so every member may filter by any of them.
                             SelectFilter::make('templates')

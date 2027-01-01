@@ -1,0 +1,19 @@
+{
+    "name": "filament/laravel-spatie-tags-plugin",
+    "description": "Filament support for `spatie/laravel-tags` on Laravel PHP.",
+    "type": "library",
+    "license": "MIT",
+    "require": {
+        "php": "^8.4",
+        "filament/laravel": "*",
+        "spatie/laravel-tags": "^4.12"
+    },
+    "autoload": {
+        "psr-4": {
+            "Filament\\": "src/"
+        }
+    },
+    "config": {
+        "sort-packages": true
+    }
+}

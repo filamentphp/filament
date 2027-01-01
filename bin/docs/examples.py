@@ -47,6 +47,7 @@ def files(areas):
         paths.update((directory / "docs").rglob("*.md"))
         paths.update(directory.glob("README.md"))
         paths.update((directory / "filament").glob("README.md"))
+        paths.update(directory.glob("*-plugin/README.md"))
         for source in ["filament/src", "core", "react", "vite-plugin"]:
             paths.update(
                 path
