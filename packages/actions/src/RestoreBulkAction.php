@@ -102,8 +102,10 @@ class RestoreBulkAction extends BulkAction
                     }
 
                     try {
-                        $record->restore() || $action->reportBulkProcessingFailure();
+                        $action->withDatabaseSavepoint(static fn (): mixed => $record->restore()) || $action->reportBulkProcessingFailure();
                     } catch (Throwable $exception) {
+                        throw_if($action->hasLostDatabaseTransaction(), $exception);
+
                         $action->reportBulkProcessingFailure();
 
                         if ($isFirstException) {

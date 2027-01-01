@@ -133,7 +133,8 @@ it('counts pivot event vetoes and authorization failures separately when detachi
         $attemptedRecords[] = $pivot->department_id;
 
         if ($throwsException && ($pivot->department_id === $vetoedDepartment->getKey())) {
-            throw new RuntimeException('Detachment prevented');
+            // PostgreSQL aborts the transaction when a query fails.
+            DB::table('departments')->insert(['id' => $pivot->department_id]);
         }
 
         return $pivot->department_id !== $vetoedDepartment->getKey();

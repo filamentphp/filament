@@ -98,8 +98,10 @@ class ForceDeleteBulkAction extends BulkAction
 
                 $records->each(static function (Model $record) use ($action, &$isFirstException): void {
                     try {
-                        $record->forceDelete() || $action->reportBulkProcessingFailure();
+                        $action->withDatabaseSavepoint(static fn (): mixed => $record->forceDelete()) || $action->reportBulkProcessingFailure();
                     } catch (Throwable $exception) {
+                        throw_if($action->hasLostDatabaseTransaction(), $exception);
+
                         $action->reportBulkProcessingFailure();
 
                         if ($isFirstException) {
