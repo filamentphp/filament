@@ -186,8 +186,11 @@ async fn registering_and_verifying_returns_to_the_requested_workspace_page(app: 
         .assert_inertia()
         .component("filament/Page")
         .equals("panel.brandName", "Workspace")
+        .equals("panel.brandLogo", "/images/account-logo.svg")
+        .equals("panel.darkModeBrandLogo", "/images/account-logo-dark.svg")
+        .equals("panel.favicon", "/images/account-favicon.svg")
         .missing("panel.userMenu")
-        .equals("page.schema.0.schema.0.schema.0.props.logo", "Workspace")
+        .equals("page.schema.0.schema.0.schema.0.props.logo", true)
         .equals(
             "page.schema.0.schema.0.schema.0.schema.1.props.url",
             "/account/register",
