@@ -565,7 +565,7 @@ jobs:
         run: sed -n 's/^cargo_deny_version=/version=/p' .agents/toolchain >> "$GITHUB_OUTPUT"
       - name: Install cargo-deny
         if: matrix.db == 'sqlite'
-        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
         with:
           tool: cargo-deny@${{ steps.cargo-deny.outputs.version }}
       - name: Cache Cargo
@@ -612,7 +612,7 @@ jobs:
         run: sed -n 's/^cargo_deny_version=/version=/p' .agents/toolchain >> "$GITHUB_OUTPUT"
       - name: Install cargo-deny
         if: matrix.db == 'sqlite'
-        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
         with:
           tool: cargo-deny@${{ steps.cargo-deny.outputs.version }}
       - name: Cache Cargo
