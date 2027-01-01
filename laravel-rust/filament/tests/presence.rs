@@ -1,9 +1,8 @@
 //! Presence uses fresh account and field permissions, not browser-supplied identities or state.
 #![cfg(feature = "database")]
 
-mod common;
-#[path = "common/user.rs"]
-mod user;
+use crate::common;
+use crate::user;
 
 use std::time::Duration;
 
@@ -11,15 +10,15 @@ use filament::forms::{Form, TextInput};
 use filament::schemas::Presence;
 use filament::{Context, Page, Panel, Subject};
 use laravel::auth::Access;
+use laravel::broadcast;
 use laravel::config::broadcasting::Reverb;
 use laravel::model::{create, update};
 use laravel::testing::prelude::*;
-use laravel::{broadcast, db};
 use serde_json::Value;
 
-use user::User;
+use crate::user::User;
 
-db::migrations!(fn migrations = "tests/fixtures/authentication");
+use crate::migrations::authentication as migrations;
 
 const PAGE: &str = "/admin/projects";
 

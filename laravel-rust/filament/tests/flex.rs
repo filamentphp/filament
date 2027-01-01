@@ -1,6 +1,6 @@
 //! Native flex shortcuts, growth inheritance and local-item callback boundaries.
 
-mod common;
+use crate::common;
 
 use filament::expression::{state, when};
 use filament::forms::{Form, Repeater, TextInput};

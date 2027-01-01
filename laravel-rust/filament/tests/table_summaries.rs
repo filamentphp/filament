@@ -2,9 +2,8 @@
 #![cfg(feature = "database")]
 
 #[cfg(feature = "agents")]
-#[path = "common/agent_tools.rs"]
-mod agent_tools;
-mod common;
+use crate::agent_tools;
+use crate::common;
 
 use std::collections::BTreeMap;
 use std::future::ready;
@@ -26,7 +25,7 @@ use laravel::{Application, Enum};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-db::migrations!(fn migrations = "tests/fixtures/resources");
+use crate::migrations::resources as migrations;
 
 #[model]
 struct Project {

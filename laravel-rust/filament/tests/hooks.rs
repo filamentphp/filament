@@ -1,6 +1,6 @@
 //! `after_state_updated()` hooks, and how they bubble to the components around a changed field.
 
-mod common;
+use crate::common;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -11,7 +11,7 @@ use filament::{Context, Subject};
 use laravel::testing::prelude::*;
 use serde_json::Map;
 
-use common::{METHODS, Submission, Submitted};
+use crate::common::{METHODS, Submission, Submitted};
 
 #[laravel::test]
 async fn hooks_bubble_to_every_component_around_a_field_once_innermost_first() {

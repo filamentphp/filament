@@ -1,7 +1,7 @@
 //! Subject change signals, viewer scopes and private grants.
 #![cfg(feature = "database")]
 
-mod common;
+use crate::common;
 
 use std::fmt;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -27,7 +27,7 @@ use laravel::{broadcast, db};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use common::PAGE;
+use crate::common::PAGE;
 
 db::migrations!(fn migrations = "tests/fixtures/persistence");
 

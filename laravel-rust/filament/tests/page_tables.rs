@@ -1,7 +1,7 @@
 //! Stats that read the query of the table on their page.
 #![cfg(feature = "database")]
 
-mod common;
+use crate::common;
 
 use filament::forms::Form;
 use filament::props::Prop;

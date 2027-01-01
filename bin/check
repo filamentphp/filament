@@ -80,7 +80,28 @@ check_php() {
     done
 }
 
+# Cargo builds only the test binaries `Cargo.toml` lists, so every other test file must be a suite's module.
+check_rust_test_suites() {
+    local file
+    local missing=0
+
+    for file in tests/*.rs; do
+        file="$(basename "$file" .rs)"
+        case "$file" in
+            suite_* | conformance) continue ;;
+        esac
+        if ! grep -Eqx "mod $file;" tests/suite_*.rs; then
+            echo "tests/$file.rs is not a module of a tests/suite_*.rs test binary." >&2
+            missing=1
+        fi
+    done
+
+    return "$missing"
+}
+
 check_rust() {
+    step laravel-rust/filament check_rust_test_suites
+
     if [[ "$database" != sqlite ]]; then
         DB_CONNECTION="$database" DATABASE_URL="$(database_url)"
         export DB_CONNECTION DATABASE_URL

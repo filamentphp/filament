@@ -1,6 +1,6 @@
 //! Public expression builders, their results, and the unchanged expression wire format.
 
-mod common;
+use crate::common;
 
 use filament::Context;
 use filament::expression::{Expression, all, any, case, state, switch, value, when};
@@ -12,7 +12,7 @@ use laravel::testing::prelude::*;
 use serde::Serialize;
 use serde_json::json;
 
-use common::{METHODS, PAGE};
+use crate::common::{METHODS, PAGE};
 
 fn app(expressions: Vec<(&'static str, Expression<bool>)>) -> Application {
     common::form_app(

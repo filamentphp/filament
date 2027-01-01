@@ -1,7 +1,7 @@
 //! Panel plugins: their pages, settings on each panel, and middleware.
 #![cfg(feature = "database")]
 
-mod common;
+use crate::common;
 
 use std::future::ready;
 use std::sync::Arc;
@@ -22,7 +22,7 @@ use laravel::testing::TestRequest;
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
-db::migrations!(fn migrations = "tests/fixtures/tenancy");
+use crate::migrations::tenancy as migrations;
 
 #[model]
 struct Organization {
@@ -293,7 +293,7 @@ async fn middleware_that_a_plugin_adds_runs_on_its_panels_resource_api() {
 }
 
 #[test]
-#[should_panic(expected = "duplicate plugin [plugins::Reports] in panel [admin]")]
+#[should_panic(expected = "duplicate plugin [suite_panels::plugins::Reports] in panel [admin]")]
 fn a_panel_rejects_a_second_plugin_of_the_same_type() {
     let _ = Panel::new("admin")
         .plugin(Reports::new())

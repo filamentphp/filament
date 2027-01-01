@@ -1,9 +1,8 @@
 //! Personal profiles, application sign-in and confirmation of email changes.
 #![cfg(feature = "database")]
 
-mod common;
-#[path = "common/user.rs"]
-mod user;
+use crate::common;
+use crate::user;
 
 use std::future::ready;
 use std::time::Duration;
@@ -23,9 +22,9 @@ use laravel::testing::{TestResponse, prelude::*};
 use laravel::{db, event, hash, mail};
 use serde_json::Value;
 
-use user::User;
+use crate::user::User;
 
-db::migrations!(fn migrations = "tests/fixtures/authentication");
+use crate::migrations::authentication as migrations;
 
 impl HasTenants<User> for User {
     fn get_tenants(&self, _: &str) -> impl Future<Output = laravel::Result<Vec<User>>> {

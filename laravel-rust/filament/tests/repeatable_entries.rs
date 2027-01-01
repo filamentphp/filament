@@ -1,6 +1,6 @@
 //! Read-only collections and keyed form previews.
 
-mod common;
+use crate::common;
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -17,7 +17,7 @@ use filament::{Alignment, Context, Page, Panel, Schema};
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
-use common::{METHODS, PAGE, Submission, Submitted};
+use crate::common::{METHODS, PAGE, Submission, Submitted};
 
 #[laravel::test]
 async fn keyed_subject_items_have_distinct_scopes_and_render_only_selected_values() {

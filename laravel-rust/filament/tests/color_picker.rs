@@ -1,6 +1,6 @@
 //! Color pickers: settings resolved per request, preset labels and the submitted text.
 
-mod common;
+use crate::common;
 
 use filament::expression::state;
 use filament::forms::{ColorFormat, ColorPicker, ColorPickerPreset, TextInput};

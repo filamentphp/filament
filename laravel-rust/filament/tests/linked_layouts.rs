@@ -1,7 +1,7 @@
 //! Independent singular relationships through the form HTTP API.
 #![cfg(feature = "database")]
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -20,7 +20,7 @@ use laravel::testing::prelude::*;
 use laravel::{auth, db};
 use serde_json::Value;
 
-use common::{METHODS, PAGE, Submission};
+use crate::common::{METHODS, PAGE, Submission};
 
 db::migrations!(fn migrations = "tests/fixtures/linked_layouts");
 

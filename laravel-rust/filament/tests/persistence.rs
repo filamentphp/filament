@@ -3,7 +3,7 @@
 
 #[path = "persistence/authorization.rs"]
 mod authorization;
-mod common;
+use crate::common;
 #[path = "persistence/concurrent.rs"]
 mod concurrent;
 #[path = "persistence/conditions.rs"]
@@ -36,7 +36,7 @@ use laravel::testing::prelude::*;
 use laravel::validation::InvalidInput;
 use serde_json::Value;
 
-use common::{METHODS, PAGE, Submission};
+use crate::common::{METHODS, PAGE, Submission};
 
 db::migrations!(fn migrations = "tests/fixtures/persistence");
 

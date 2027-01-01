@@ -1,6 +1,6 @@
 //! Native batch limits, error statuses and request-local resolution.
 
-mod common;
+use crate::common;
 
 use std::io;
 use std::sync::Arc;
@@ -13,7 +13,7 @@ use filament::{Context, Page, Panel};
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
-use common::PAGE;
+use crate::common::PAGE;
 
 #[laravel::test]
 async fn malformed_batches_fail_before_rendering_and_limits_count_utf8_bytes() {

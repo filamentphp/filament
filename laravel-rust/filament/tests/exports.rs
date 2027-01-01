@@ -1,7 +1,7 @@
 //! Page and table exports over HTTP and through the database queue.
 #![cfg(feature = "database")]
 
-mod common;
+use crate::common;
 
 use std::io::{Cursor, Read};
 use std::sync::Arc;

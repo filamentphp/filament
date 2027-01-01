@@ -1,6 +1,6 @@
 //! Timeline source configuration and method dispatch.
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeMap;
 

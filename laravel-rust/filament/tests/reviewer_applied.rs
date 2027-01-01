@@ -1,9 +1,8 @@
 //! Requesting and applying changes through a registered action.
 #![cfg(feature = "database")]
 
-mod common;
-#[path = "common/user.rs"]
-mod user;
+use crate::common;
+use crate::user;
 
 use std::future::ready;
 use std::sync::Arc;
@@ -23,13 +22,13 @@ use laravel::testing::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use user::User;
+use crate::user::User;
 
-db::migrations!(fn users = "tests/fixtures/authentication");
+use crate::migrations::authentication as users;
 db::migrations!(fn reviewer_applied = "tests/fixtures/reviewer_applied");
 db::migrations!(fn approval_rounds = "tests/fixtures/approval_rounds");
 db::migrations!(fn history = "tests/fixtures/history");
-db::migrations!(fn organizations = "tests/fixtures/tenancy");
+use crate::migrations::tenancy as organizations;
 
 #[model]
 struct Product {

@@ -1,6 +1,6 @@
 //! Builder blocks and custom typed collections.
 
-mod common;
+use crate::common;
 
 use filament::actions::Action;
 use filament::expression::{state, when};
@@ -15,7 +15,7 @@ use laravel::auth::Access;
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
-use common::{METHODS, PAGE, Submission, Submitted};
+use crate::common::{METHODS, PAGE, Submission, Submitted};
 
 #[laravel::test]
 #[expect(

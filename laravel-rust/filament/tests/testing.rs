@@ -1,6 +1,6 @@
 //! Feature tests through the page test client.
 
-mod common;
+use crate::common;
 
 use filament::expression::{case, state, switch, when};
 use filament::forms::{Form, Repeater, TextInput};
@@ -12,7 +12,7 @@ use filament::{Context, Page, Panel, Subject};
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
-use common::{PAGE, Submitted};
+use crate::common::{PAGE, Submitted};
 
 #[laravel::test]
 async fn live_updates_keep_the_query_original_values_and_partial_renders() {

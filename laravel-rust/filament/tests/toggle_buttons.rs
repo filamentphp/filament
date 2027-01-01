@@ -1,6 +1,6 @@
 //! Toggle buttons: option styling, value conversion and validation.
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeMap;
 
@@ -12,7 +12,7 @@ use laravel::Enum as _;
 use laravel::testing::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use common::{METHODS, PAGE, Submission, Submitted};
+use crate::common::{METHODS, PAGE, Submission, Submitted};
 
 #[derive(Clone, Copy, Serialize, Deserialize, laravel::Enum)]
 #[serde(rename_all = "snake_case")]

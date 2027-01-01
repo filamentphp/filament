@@ -1,9 +1,8 @@
 //! The panel's browser gate and Laravel's session and credential lifecycle.
 #![cfg(feature = "database")]
 
-mod common;
-#[path = "common/user.rs"]
-mod user;
+use crate::common;
+use crate::user;
 
 use std::future::ready;
 use std::time::Duration;
@@ -14,16 +13,15 @@ use filament::auth::{
 };
 use filament::{Context, Page, Panel};
 use laravel::auth::{Authenticatable, TwoFactorCredentials};
-use laravel::db;
 use laravel::foundation::ApplicationBuilder;
 use laravel::http::Request;
 use laravel::model::{create, update};
 use laravel::testing::{TestResponse, prelude::*};
 use serde_json::Value;
 
-use user::User;
+use crate::user::User;
 
-db::migrations!(fn migrations = "tests/fixtures/authentication");
+use crate::migrations::authentication as migrations;
 
 const SETUP: &str = "/staff/multi-factor-authentication/set-up";
 const CHALLENGE: &str = "/staff/multi-factor-authentication/challenge";

@@ -1,6 +1,6 @@
 //! Date constraints compare half-open ranges in the constraint's time zone and describe them to records providers.
 
-mod common;
+use crate::common;
 
 use std::sync::{Arc, Mutex};
 

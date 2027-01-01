@@ -3,8 +3,7 @@
 #[path = "resources/accepted.rs"]
 mod accepted;
 #[cfg(feature = "agents")]
-#[path = "common/agent_tools.rs"]
-mod agent_tools;
+use crate::agent_tools;
 #[path = "resources/api.rs"]
 mod api;
 #[path = "resources/approvals.rs"]
@@ -13,7 +12,7 @@ mod approvals;
 mod bulk;
 #[path = "resources/checkbox_column.rs"]
 mod checkbox_column;
-mod common;
+use crate::common;
 #[path = "resources/create.rs"]
 mod create;
 #[path = "resources/data_sources.rs"]

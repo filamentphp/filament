@@ -1,7 +1,7 @@
 //! Resources that manage their records in dialogs on one list page.
 #![cfg(feature = "database")]
 
-mod common;
+use crate::common;
 
 use filament::Panel;
 use filament::actions::{Action, CreateAction, EditAction, ViewAction};
@@ -17,7 +17,7 @@ use laravel::model::{Users, model};
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
-db::migrations!(fn migrations = "tests/fixtures/resources");
+use crate::migrations::resources as migrations;
 
 #[model]
 #[derive(Default, Authenticatable)]

@@ -3,11 +3,9 @@
 #![cfg(feature = "database")]
 
 #[cfg(feature = "agents")]
-#[path = "common/agent_tools.rs"]
-mod agent_tools;
-mod common;
-#[path = "common/user.rs"]
-mod user;
+use crate::agent_tools;
+use crate::common;
+use crate::user;
 
 use std::collections::BTreeMap;
 use std::future::ready;
@@ -33,7 +31,7 @@ use laravel::testing::prelude::*;
 use serde_json::{Value, json};
 
 db::migrations!(fn migrations = "tests/fixtures/nested_resources");
-db::migrations!(fn receipts = "tests/fixtures/action_receipts");
+use crate::migrations::action_receipts as receipts;
 
 const MEDIA_TYPE: &str = "application/vnd.api+json";
 
@@ -1476,8 +1474,8 @@ mod collaboration {
     use super::user::{self, User};
     use super::*;
 
-    db::migrations!(fn users = "tests/fixtures/authentication");
-    db::migrations!(fn discussions = "tests/fixtures/discussions");
+    use crate::migrations::authentication as users;
+    use crate::migrations::discussions;
 
     async fn methods(app: &Application, user: &User, path: &str) -> String {
         app.get(path)
@@ -1607,7 +1605,7 @@ mod collaboration {
 
         use super::*;
 
-        db::migrations!(fn conversations = "tests/fixtures/agents");
+        use crate::migrations::agents as conversations;
 
         #[derive(Clone)]
         struct Tutor;

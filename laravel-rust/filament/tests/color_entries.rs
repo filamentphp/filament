@@ -1,6 +1,6 @@
 //! Color entry attributes, custom renderers and expression boundaries.
 
-mod common;
+use crate::common;
 
 use filament::expression::{state, when};
 use filament::infolists::ColorEntry;

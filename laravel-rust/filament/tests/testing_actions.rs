@@ -1,6 +1,6 @@
 //! Action tests through the page test client.
 
-mod common;
+use crate::common;
 
 use std::sync::{Arc, Mutex};
 
@@ -18,7 +18,7 @@ use laravel::testing::prelude::*;
 use serde::de::IgnoredAny;
 use serde_json::Value;
 
-use common::PAGE;
+use crate::common::PAGE;
 
 #[derive(Clone, Default, auth::Authenticatable)]
 struct User {

@@ -1,7 +1,7 @@
 //! Recovering retained values through a signed-in user's registered resource action.
 #![cfg(feature = "database")]
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 

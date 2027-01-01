@@ -1,7 +1,7 @@
 //! Committed history, attribution and access to older entries.
 #![cfg(feature = "database")]
 
-mod common;
+use crate::common;
 
 use std::any::type_name;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -21,7 +21,7 @@ use laravel::model::{create, model};
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
-db::migrations!(fn migrations = "tests/fixtures/persistence");
+use crate::migrations::persistence as migrations;
 db::migrations!(fn history_migrations = "tests/fixtures/history");
 
 #[model(table = "persisted_articles")]

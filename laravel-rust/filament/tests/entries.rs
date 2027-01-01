@@ -1,6 +1,6 @@
 //! Entry state resolution, presentation and subject scopes.
 
-mod common;
+use crate::common;
 
 use std::panic::catch_unwind;
 use std::sync::Arc;
@@ -17,7 +17,7 @@ use laravel::testing::prelude::*;
 use serde::de::IgnoredAny;
 use serde_json::Value;
 
-use common::{METHODS, PAGE};
+use crate::common::{METHODS, PAGE};
 
 #[test]
 fn only_custom_entries_accept_custom_slot_positions() {

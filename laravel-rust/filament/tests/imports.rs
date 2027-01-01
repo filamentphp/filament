@@ -1,6 +1,6 @@
 //! CSV imports through the upload endpoint, mounted action and database worker.
 #![cfg(feature = "database")]
-mod common;
+use crate::common;
 #[path = "imports/relationships.rs"]
 mod relationships;
 #[path = "imports/tenancy.rs"]

@@ -1,7 +1,7 @@
 //! The signed-in user's menu: its items, name, avatar and position.
 #![cfg(feature = "database")]
 
-mod common;
+use crate::common;
 
 use filament::actions::Action;
 use filament::schemas::Method;

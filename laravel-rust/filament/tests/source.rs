@@ -1,9 +1,8 @@
 //! Source-backed resources and actions on opaque, non-model records.
 
 #[cfg(feature = "agents")]
-#[path = "common/agent_tools.rs"]
-mod agent_tools;
-mod common;
+use crate::agent_tools;
+use crate::common;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};

@@ -1,7 +1,7 @@
 //! Live fields, which render the form again when they change, and the settings that read the
 //! form's state each time it renders.
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -15,7 +15,7 @@ use filament::schemas::{CustomComponent, Section, Text};
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
-use common::{METHODS, PAGE, Submission, Submitted};
+use crate::common::{METHODS, PAGE, Submission, Submitted};
 
 fn country() -> Select {
     Select::new("country")

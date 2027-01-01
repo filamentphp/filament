@@ -1,7 +1,7 @@
 //! Application rules from `rules()`, and `validation_attribute()`, `validation_messages()` and
 //! `validated()`, which change how a field validates and what its messages say.
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeMap;
 use std::future;
@@ -19,7 +19,7 @@ use laravel::time::civil::date;
 use laravel::validation::{Field as RuleField, InvalidInput, Rule, RuleError, ValidationRule};
 use serde_json::Value;
 
-use common::{METHODS, Submission, Submitted};
+use crate::common::{METHODS, Submission, Submitted};
 
 /// The validation messages of a submission of `form` with `state`, by state path, or `null`
 /// once it submitted.

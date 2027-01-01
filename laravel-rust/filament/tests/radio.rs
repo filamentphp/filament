@@ -1,6 +1,6 @@
 //! Radio option resolution, value conversion and validation.
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeMap;
 
@@ -11,7 +11,7 @@ use filament::{Context, GridDirection, HtmlString};
 use laravel::testing::prelude::*;
 use serde::Deserialize;
 
-use common::{METHODS, PAGE, Submission, Submitted};
+use crate::common::{METHODS, PAGE, Submission, Submitted};
 
 #[laravel::test]
 async fn boolean_choices_validate_string_keys_and_submit_nullable_booleans() {

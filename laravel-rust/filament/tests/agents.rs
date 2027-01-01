@@ -1,9 +1,8 @@
 //! Laravel AI SDK conversations through authenticated panel requests.
 #![cfg(feature = "database")]
 
-mod common;
-#[path = "common/user.rs"]
-mod user;
+use crate::common;
+use crate::user;
 
 use std::future::ready;
 use std::panic::catch_unwind;
@@ -30,13 +29,13 @@ use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
-use user::User;
+use crate::user::User;
 
-db::migrations!(fn users = "tests/fixtures/authentication");
-db::migrations!(fn tenancy = "tests/fixtures/tenancy");
-db::migrations!(fn agents = "tests/fixtures/agents");
-db::migrations!(fn receipts = "tests/fixtures/action_receipts");
-db::migrations!(fn discussions = "tests/fixtures/discussions");
+use crate::migrations::action_receipts as receipts;
+use crate::migrations::agents;
+use crate::migrations::authentication as users;
+use crate::migrations::discussions;
+use crate::migrations::tenancy;
 
 #[model]
 struct Organization {

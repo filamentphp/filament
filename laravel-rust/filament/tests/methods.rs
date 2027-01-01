@@ -1,6 +1,6 @@
 //! The routes' request bodies, and the route that runs components' methods.
 
-mod common;
+use crate::common;
 
 use std::io;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -19,7 +19,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use tracing::instrument::WithSubscriber;
 
-use common::{METHODS, PAGE, Submission, Submitted};
+use crate::common::{METHODS, PAGE, Submission, Submitted};
 
 fn app() -> Application {
     common::form_app(

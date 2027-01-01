@@ -1,14 +1,12 @@
 //! Date ranges are one field, including in custom fill and submit callbacks.
 
-mod common;
-
 use filament::Context;
 use filament::forms::{DatePicker, DateRangePicker, DateRangePreset, Field, Form};
 use laravel::testing::prelude::*;
 use laravel::time::civil::date;
 use serde_json::Value;
 
-use common::{METHODS, PAGE, Submission, Submitted, call, form_app, submit};
+use crate::common::{METHODS, PAGE, Submission, Submitted, call, form_app, submit};
 
 #[test]
 fn schema_validation_rejects_invalid_fixed_presets_without_resolving_callbacks() {

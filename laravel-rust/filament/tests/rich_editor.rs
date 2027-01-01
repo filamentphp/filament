@@ -1,6 +1,6 @@
 //! Rich editor storage, visible text validation and safe rendering.
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeMap;
 use std::fmt::Write;
@@ -31,7 +31,7 @@ use laravel::testing::prelude::*;
 use laravel_core::html::escape;
 use serde_json::Value;
 
-use common::{METHODS, PAGE, Submission, Submitted};
+use crate::common::{METHODS, PAGE, Submission, Submitted};
 
 #[cfg(feature = "database")]
 #[model]

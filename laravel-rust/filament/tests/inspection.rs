@@ -2,7 +2,7 @@
 //! reading a record, against the fixture panel that `conformance/inspection.json` describes.
 #![cfg(feature = "database")]
 
-mod common;
+use crate::common;
 
 use std::env;
 use std::fs;

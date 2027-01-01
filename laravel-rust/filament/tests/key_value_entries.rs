@@ -1,6 +1,6 @@
 //! Named values displayed as rows of keys and values.
 
-mod common;
+use crate::common;
 
 use filament::expression::{state, when};
 use filament::infolists::KeyValueEntry;
@@ -9,7 +9,7 @@ use filament::{Page, Panel};
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
-use common::{PAGE, render_entries as render};
+use crate::common::{PAGE, render_entries as render};
 
 #[laravel::test]
 async fn rows_keep_list_order_plain_text_and_large_numbers_exact() {

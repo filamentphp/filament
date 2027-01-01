@@ -1,6 +1,6 @@
 //! Read-only timed refreshes and native duration configuration.
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -15,7 +15,7 @@ use filament::{Context, Page, Panel, Upload};
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
-use common::PAGE;
+use crate::common::PAGE;
 
 #[laravel::test]
 async fn durations_replace_callbacks_and_support_the_full_millisecond_range() {

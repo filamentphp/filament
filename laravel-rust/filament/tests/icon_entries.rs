@@ -1,7 +1,5 @@
 //! Icon entry type inference, callback selection and custom components.
 
-mod common;
-
 use filament::infolists::IconEntry;
 use filament::schemas::CustomComponent;
 use filament::{Attribute, Attributes, Color, Context, Heroicon, Schema};
@@ -10,7 +8,7 @@ use laravel::model::model;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use common::render_entries as render;
+use crate::common::render_entries as render;
 
 #[model]
 struct Order {

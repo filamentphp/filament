@@ -1,6 +1,6 @@
 //! Image entry storage URLs, limits, custom components and signing of form state.
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;

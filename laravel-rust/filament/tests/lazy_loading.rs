@@ -1,6 +1,6 @@
 //! Deferred rendering and lazy target validation.
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -20,7 +20,7 @@ use laravel::testing::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use common::{PAGE, Submission as _, Submitted};
+use crate::common::{PAGE, Submission as _, Submitted};
 
 #[laravel::test]
 async fn lazy_reads_recheck_visibility_and_conditions_before_resolving_only_the_target() {

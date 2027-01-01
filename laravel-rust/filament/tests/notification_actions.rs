@@ -1,6 +1,6 @@
 //! Notification buttons, and the page actions they run.
 
-mod common;
+use crate::common;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};

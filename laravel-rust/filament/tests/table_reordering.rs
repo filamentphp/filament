@@ -1,7 +1,7 @@
 //! Reordering through model queries, resource lists and application-provided records.
 #![cfg(feature = "database")]
 
-mod common;
+use crate::common;
 
 use std::sync::{Arc, Mutex};
 
@@ -21,7 +21,7 @@ use laravel::{Application, Enum};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-db::migrations!(fn migrations = "tests/fixtures/resources");
+use crate::migrations::resources as migrations;
 
 #[model]
 #[derive(Default, Authenticatable)]

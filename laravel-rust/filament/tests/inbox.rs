@@ -1,6 +1,6 @@
 //! Application sources share an inbox key space.
 
-mod common;
+use crate::common;
 
 use filament::props::Prop;
 use filament::schemas::{Inbox, InboxItem};

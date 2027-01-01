@@ -1,6 +1,6 @@
 //! What a form submits: fields that aren't submitted, and hidden or disabled ones that opt in.
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -14,7 +14,7 @@ use laravel::testing::prelude::*;
 use laravel::validation::Rule;
 use serde_json::Value;
 
-use common::{METHODS, PAGE, Submission, Submitted};
+use crate::common::{METHODS, PAGE, Submission, Submitted};
 
 #[laravel::test]
 async fn form_notifications_default_to_saved_and_the_last_setting_wins() {

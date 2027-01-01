@@ -1,7 +1,7 @@
 //! Copying a record with `ReplicateAction`, from tables and record pages.
 #![cfg(feature = "database")]
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};

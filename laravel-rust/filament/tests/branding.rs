@@ -1,6 +1,6 @@
 //! Each panel sends its own brand name, logos and favicon.
 
-mod common;
+use crate::common;
 
 use std::sync::{Arc, Mutex};
 

@@ -2,9 +2,8 @@
 #![cfg(feature = "database")]
 
 #[cfg(feature = "agents")]
-#[path = "common/agent_tools.rs"]
-mod agent_tools;
-mod common;
+use crate::agent_tools;
+use crate::common;
 
 use std::future::ready;
 use std::sync::Arc;
@@ -24,7 +23,7 @@ use laravel::validation::{InvalidInput, Rule};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-db::migrations!(fn migrations = "tests/fixtures/resources");
+use crate::migrations::resources as migrations;
 
 const URL: &str = "/api/staff/projects";
 const MEDIA_TYPE: &str = "application/vnd.api+json";

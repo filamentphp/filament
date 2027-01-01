@@ -1,7 +1,7 @@
 //! Owned records saved through morph-one and morph-many relationships.
 #![cfg(feature = "database")]
 
-mod common;
+use crate::common;
 
 use filament::expression::state;
 use filament::forms::{Form, Repeater, TextInput};
@@ -14,7 +14,7 @@ use laravel::model::{Model, MorphMany, MorphOne, MorphTo, MorphType, model, morp
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
-use common::{METHODS, PAGE, Submission};
+use crate::common::{METHODS, PAGE, Submission};
 
 db::migrations!(fn migrations = "tests/fixtures/owned_morph_records");
 

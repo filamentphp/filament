@@ -1,6 +1,6 @@
 //! Lists of tags, typed and removed one at a time.
 
-mod common;
+use crate::common;
 
 use filament::forms::{Form, TagsInput};
 use filament::{Context, HtmlString};

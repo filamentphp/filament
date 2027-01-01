@@ -11,6 +11,11 @@ keywords = ["filament", "laravel", "admin", "inertia", "forms"]
 categories = ["web-programming", "web-programming::http-server", "gui"]
 include = ["src/**", "Cargo.toml", "README.md", "LICENSE.md"]
 
+# Each `tests/*.rs` file but `conformance.rs` is a module of one of the `tests/suite_*.rs` binaries
+# below. Test files build about twice as fast together as one binary each, and suites of about
+# 300 KB keep each compiler small enough for CI to build four at once.
+autotests = false
+
 [lib]
 name = "filament"
 
@@ -20,35 +25,56 @@ database = ["laravel/database", "dep:csv", "dep:laravel-database", "dep:regex", 
 s3 = ["laravel/s3"]
 
 [[test]]
-name = "agents"
-required-features = ["agents"]
+name = "suite_actions"
+path = "tests/suite_actions.rs"
+
+[[test]]
+name = "suite_fields"
+path = "tests/suite_fields.rs"
+
+[[test]]
+name = "suite_infolists"
+path = "tests/suite_infolists.rs"
+
+[[test]]
+name = "suite_panels"
+path = "tests/suite_panels.rs"
+
+[[test]]
+name = "suite_persistence"
+path = "tests/suite_persistence.rs"
+
+[[test]]
+name = "suite_relationships"
+path = "tests/suite_relationships.rs"
+
+[[test]]
+name = "suite_resources"
+path = "tests/suite_resources.rs"
+
+[[test]]
+name = "suite_schemas"
+path = "tests/suite_schemas.rs"
+
+[[test]]
+name = "suite_tables"
+path = "tests/suite_tables.rs"
+
+[[test]]
+name = "suite_tenancy"
+path = "tests/suite_tenancy.rs"
+
+[[test]]
+name = "suite_uploads"
+path = "tests/suite_uploads.rs"
+
+[[test]]
+name = "suite_user"
+path = "tests/suite_user.rs"
 
 [[test]]
 name = "conformance"
-required-features = ["database"]
-
-[[test]]
-name = "boolean_constraints"
-required-features = ["database"]
-
-[[test]]
-name = "date_constraints"
-required-features = ["database"]
-
-[[test]]
-name = "number_constraints"
-required-features = ["database"]
-
-[[test]]
-name = "persistence"
-required-features = ["database"]
-
-[[test]]
-name = "resources"
-required-features = ["database"]
-
-[[test]]
-name = "source"
+path = "tests/conformance.rs"
 required-features = ["database"]
 
 [lints.rust]

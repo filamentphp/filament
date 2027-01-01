@@ -1,6 +1,6 @@
 //! Text inputs: their props, rules, and submitted values.
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -10,7 +10,7 @@ use filament::forms::{Form, InputType, Mask, TextInput};
 use filament::{Color, Context, Heroicon, Schema};
 use laravel::testing::prelude::*;
 
-use common::{METHODS, PAGE, Submission, Submitted};
+use crate::common::{METHODS, PAGE, Submission, Submitted};
 
 #[laravel::test]
 async fn a_text_input_sends_its_props() {

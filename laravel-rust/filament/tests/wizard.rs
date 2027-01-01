@@ -1,6 +1,6 @@
 //! Wizard settings, navigation actions and scoped validation inside a form.
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -15,7 +15,7 @@ use laravel::validation::InvalidInput;
 use serde::de::IgnoredAny;
 use serde_json::Value;
 
-use common::{METHODS, PAGE, Submission};
+use crate::common::{METHODS, PAGE, Submission};
 
 #[laravel::test]
 async fn writing_methods_validate_by_ancestry_with_normalized_comparisons_but_no_submit_transforms()

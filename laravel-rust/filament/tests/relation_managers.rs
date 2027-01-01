@@ -1,7 +1,7 @@
 //! Related lists on verified record pages.
 #![cfg(feature = "database")]
 
-mod common;
+use crate::common;
 #[path = "relation_managers/regressions.rs"]
 mod regressions;
 

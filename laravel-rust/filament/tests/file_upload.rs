@@ -1,6 +1,6 @@
 //! File upload fields over the page's POST route.
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeMap;
 use std::io::Cursor;
@@ -28,7 +28,7 @@ use laravel::validation::{InvalidInput, Rule};
 use serde::Deserialize;
 use serde_json::Value;
 
-use common::{METHODS, PAGE, Submission, Submitted};
+use crate::common::{METHODS, PAGE, Submission, Submitted};
 
 fn documents() -> Upload {
     Upload::new("documents")

@@ -1,6 +1,6 @@
 //! Image settings, typed dimensions, expressions and local repeater templates.
 
-mod common;
+use crate::common;
 
 use filament::expression::{state, when};
 use filament::forms::{Checkbox, Form, Repeater, TextInput};

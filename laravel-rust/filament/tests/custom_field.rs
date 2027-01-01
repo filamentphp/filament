@@ -2,7 +2,7 @@
 //! would be, gets every field's powers: shared props, hiding, validation, value
 //! conversion, hooks, live updates, methods and startup checks.
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -20,7 +20,7 @@ use laravel::testing::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use common::{METHODS, PAGE, Submission, Submitted};
+use crate::common::{METHODS, PAGE, Submission, Submitted};
 
 /// A field that holds a number of stars.
 #[derive(Clone, Debug)]

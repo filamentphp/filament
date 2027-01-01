@@ -1,6 +1,6 @@
 //! Named values edited as rows of keys and values.
 
-mod common;
+use crate::common;
 
 use std::sync::{Arc, Mutex};
 
@@ -11,7 +11,7 @@ use filament::{Context, Page, Panel};
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
-use common::{METHODS, PAGE, call, form_app};
+use crate::common::{METHODS, PAGE, call, form_app};
 
 async fn render(form: Form) -> Value {
     form_app(form)

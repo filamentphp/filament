@@ -1,6 +1,6 @@
 //! Filling a form's initial values.
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -10,7 +10,7 @@ use filament::{Context, Page, Panel};
 use laravel::testing::prelude::*;
 use serde::Serialize;
 
-use common::{METHODS, PAGE, Submission, Submitted};
+use crate::common::{METHODS, PAGE, Submission, Submitted};
 
 #[laravel::test]
 async fn fields_without_a_filled_value_use_their_defaults() {

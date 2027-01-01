@@ -1,7 +1,7 @@
 //! Page filters, which stats and charts read, and chart filters.
 #![cfg(feature = "database")]
 
-mod common;
+use crate::common;
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;

@@ -1,6 +1,6 @@
 //! Number constraints compare stored values, related values and aggregates at full precision.
 
-mod common;
+use crate::common;
 
 use std::sync::{Arc, Mutex};
 

@@ -1,6 +1,6 @@
 //! Selects: their options, labels, and rules.
 
-mod common;
+use crate::common;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -19,7 +19,7 @@ use laravel::model::model;
 use laravel::testing::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use common::{METHODS, PAGE, Submission, Submitted};
+use crate::common::{METHODS, PAGE, Submission, Submitted};
 
 #[laravel::test]
 async fn a_select_sends_its_props_and_options() {

@@ -1,6 +1,6 @@
 //! Picker state across fills, edits, validation and submission.
 
-mod common;
+use crate::common;
 
 use filament::expression::state;
 use filament::forms::{
@@ -14,7 +14,7 @@ use laravel::time::civil::{date, time};
 use laravel::validation::Rule;
 use serde::{Deserialize, Serialize};
 
-use common::{METHODS, PAGE, Submission, Submitted, call, form_app, update};
+use crate::common::{METHODS, PAGE, Submission, Submitted, call, form_app, update};
 
 #[laravel::test]
 async fn restoring_a_combined_picker_keeps_the_wall_clock_or_day_in_the_display_zone() {

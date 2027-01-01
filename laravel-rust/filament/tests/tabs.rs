@@ -1,6 +1,6 @@
 //! Schema tab keys, panel attributes, settings and deferred badge reads.
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -13,7 +13,7 @@ use filament::{Color, Context, Heroicon, HtmlString, IconPosition, Page, Panel};
 use laravel::testing::prelude::*;
 use serde::de::IgnoredAny;
 
-use common::PAGE;
+use crate::common::PAGE;
 
 #[laravel::test]
 async fn tabs_validate_keys_badge_values_and_server_side_timing_at_startup() {

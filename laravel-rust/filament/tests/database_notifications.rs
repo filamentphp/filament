@@ -1,7 +1,7 @@
 //! Panel notifications over HTTP, including shared method cases.
 #![cfg(feature = "database")]
 
-mod common;
+use crate::common;
 
 use std::future::ready;
 use std::time::Duration;
@@ -22,7 +22,7 @@ use laravel::{auth, broadcast};
 use serde_json::Value;
 
 db::migrations!(fn migrations = "tests/fixtures/notifications");
-db::migrations!(fn tenancy = "tests/fixtures/tenancy");
+use crate::migrations::tenancy;
 
 const DASHBOARD: &str = "/admin/dashboard";
 

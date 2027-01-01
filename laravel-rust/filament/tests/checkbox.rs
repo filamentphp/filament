@@ -1,11 +1,11 @@
 //! Boolean form fields.
 
-mod common;
+use crate::common;
 
 use filament::forms::Checkbox;
 use laravel::testing::prelude::*;
 
-use common::{METHODS, PAGE, Submission, Submitted};
+use crate::common::{METHODS, PAGE, Submission, Submitted};
 
 #[laravel::test]
 async fn checkboxes_fill_and_submit_booleans_and_reject_non_boolean_values() {

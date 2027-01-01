@@ -1,6 +1,6 @@
 //! Schema components: sections, text, and custom components.
 
-mod common;
+use crate::common;
 
 use std::borrow::Cow;
 use std::sync::Arc;
@@ -22,7 +22,7 @@ use laravel::testing::prelude::*;
 use serde::de::IgnoredAny;
 use serde_json::{Map, Value};
 
-use common::{METHODS, PAGE, Submission, Submitted};
+use crate::common::{METHODS, PAGE, Submission, Submitted};
 
 fn app(schema: impl Into<Schema>) -> Application {
     common::app([Panel::new("admin").pages([Page::new("home").content(schema)])])

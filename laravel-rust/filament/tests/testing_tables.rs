@@ -1,6 +1,6 @@
 //! Table tests through the page test client.
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeMap;
 use std::num::NonZeroU64;
@@ -20,7 +20,7 @@ use laravel::testing::prelude::*;
 use serde::de::IgnoredAny;
 use serde_json::Value;
 
-use common::PAGE;
+use crate::common::PAGE;
 
 #[laravel::test]
 async fn header_and_toolbar_actions_refresh_the_filtered_table_without_a_row() {

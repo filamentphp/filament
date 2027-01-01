@@ -2,9 +2,8 @@
 #![cfg(feature = "database")]
 
 #[cfg(feature = "agents")]
-#[path = "common/agent_tools.rs"]
-mod agent_tools;
-mod common;
+use crate::agent_tools;
+use crate::common;
 
 use std::future::{poll_fn, ready};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -56,7 +55,7 @@ use laravel::{OrAbort, auth, broadcast, storage};
 use serde_json::Value;
 use tokio::sync::Notify;
 
-use common::Submission;
+use crate::common::Submission;
 
 db::migrations!(fn migrations = "tests/fixtures/tenancy");
 db::migrations!(fn approval_rounds = "tests/fixtures/approval_rounds");

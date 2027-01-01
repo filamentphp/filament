@@ -1,7 +1,7 @@
 //! Existing records linked and unlinked through registered parent actions.
 #![cfg(feature = "database")]
 
-mod common;
+use crate::common;
 
 use std::future::ready;
 use std::sync::Arc;

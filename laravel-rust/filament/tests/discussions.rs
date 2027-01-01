@@ -1,9 +1,8 @@
 //! Participant, tenant and target checks on interactive timeline sources.
 #![cfg(feature = "database")]
 
-mod common;
-#[path = "common/user.rs"]
-mod user;
+use crate::common;
+use crate::user;
 
 use std::fmt;
 use std::future::ready;
@@ -27,11 +26,11 @@ use laravel::testing::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use user::User;
+use crate::user::User;
 
-db::migrations!(fn users = "tests/fixtures/authentication");
-db::migrations!(fn tenancy = "tests/fixtures/tenancy");
-db::migrations!(fn discussions = "tests/fixtures/discussions");
+use crate::migrations::authentication as users;
+use crate::migrations::discussions;
+use crate::migrations::tenancy;
 db::migrations!(fn notifications = "tests/fixtures/notifications");
 
 #[model]

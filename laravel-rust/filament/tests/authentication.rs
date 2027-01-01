@@ -1,9 +1,8 @@
 //! Session authentication, panel policies and the application's password broker.
 #![cfg(feature = "database")]
 
-mod common;
-#[path = "common/user.rs"]
-mod user;
+use crate::common;
+use crate::user;
 
 use std::sync::{Arc, Mutex};
 
@@ -23,10 +22,10 @@ use laravel::{db, mail};
 use serde::Deserialize;
 use serde_json::Value;
 
-use common::Submission;
-use user::User;
+use crate::common::Submission;
+use crate::user::User;
 
-db::migrations!(fn migrations = "tests/fixtures/authentication");
+use crate::migrations::authentication as migrations;
 
 fn configure() -> ApplicationBuilder {
     user::configure([])

@@ -1,6 +1,6 @@
 //! Optimistic edits through a service rather than model persistence.
 
-mod common;
+use crate::common;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -14,7 +14,7 @@ use laravel::Application;
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
-use common::{METHODS, PAGE, Submission};
+use crate::common::{METHODS, PAGE, Submission};
 
 fn editor(project: &Arc<Mutex<Value>>) -> Form {
     let read = Arc::clone(project);

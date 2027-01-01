@@ -1,7 +1,7 @@
 //! Checkbox lists, including those that link records through a belongs-to-many relationship.
 #![cfg(feature = "database")]
 
-mod common;
+use crate::common;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -19,7 +19,7 @@ use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
 use serde_json::Value;
 
-use common::{METHODS, PAGE, Submission, Submitted};
+use crate::common::{METHODS, PAGE, Submission, Submitted};
 
 db::migrations!(fn migrations = "tests/fixtures/checkbox_list");
 

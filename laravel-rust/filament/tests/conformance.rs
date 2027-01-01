@@ -6718,12 +6718,35 @@ fn directory() -> Schema {
     .inputs([("team", [Rule::required(), Rule::one_of(["north", "south"])])])
 }
 
+// Each shard is its own test, so libtest runs them on parallel threads, each with its own database.
+const CONFORMANCE_SHARDS: usize = 4;
+
 #[laravel::test]
+async fn conformance_cases_pass_in_shard_1() {
+    conformance_cases_pass(0).await;
+}
+
+#[laravel::test]
+async fn conformance_cases_pass_in_shard_2() {
+    conformance_cases_pass(1).await;
+}
+
+#[laravel::test]
+async fn conformance_cases_pass_in_shard_3() {
+    conformance_cases_pass(2).await;
+}
+
+#[laravel::test]
+async fn conformance_cases_pass_in_shard_4() {
+    conformance_cases_pass(3).await;
+}
+
+/// Runs every case whose position in the sorted list falls in this shard.
 #[expect(
     clippy::too_many_lines,
     reason = "each case shares its app, edit tokens, subscription and uploads across steps"
 )]
-async fn every_conformance_case_passes() {
+async fn conformance_cases_pass(shard: usize) {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../conformance");
     let schema: Value = serde_json::from_str(
         &fs::read_to_string(root.join("contract.schema.json")).expect("schema"),
@@ -6736,7 +6759,7 @@ async fn every_conformance_case_passes() {
 
     let mut failures = String::new();
 
-    for path in cases {
+    for path in cases.into_iter().skip(shard).step_by(CONFORMANCE_SHARDS) {
         let name = path
             .strip_prefix(&root)
             .unwrap_or(&path)

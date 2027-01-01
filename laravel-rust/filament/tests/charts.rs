@@ -1,6 +1,6 @@
 //! Chart settings and the read-only plot's request scope.
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -13,7 +13,7 @@ use filament::{Color, Context, HtmlString, Page, Panel};
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
-use common::PAGE;
+use crate::common::PAGE;
 
 #[laravel::test]
 async fn only_the_visible_plot_reads_data_once_and_shares_it_with_isolated_settings() {

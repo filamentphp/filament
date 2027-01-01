@@ -1,6 +1,6 @@
 //! Panels: their routes, paths, navigation, theme, and middleware.
 
-mod common;
+use crate::common;
 
 use filament::actions::{Action, ActionGroup};
 use filament::expression::state;
@@ -24,7 +24,7 @@ use laravel::session::StartSession;
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
-use common::{Submission, Submitted};
+use crate::common::{Submission, Submitted};
 
 fn pages() -> [Page; 2] {
     [

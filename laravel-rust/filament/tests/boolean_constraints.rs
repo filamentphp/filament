@@ -1,6 +1,6 @@
 //! Boolean constraints match stored true and false exactly and describe them to records providers.
 
-mod common;
+use crate::common;
 
 use std::sync::{Arc, Mutex};
 

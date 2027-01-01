@@ -2,11 +2,10 @@
 #![cfg(feature = "database")]
 
 #[cfg(feature = "agents")]
-#[path = "common/agent_tools.rs"]
-mod agent_tools;
+use crate::agent_tools;
 #[path = "related_record_actions/api.rs"]
 mod api;
-mod common;
+use crate::common;
 
 use std::future::{Ready, ready};
 use std::sync::Arc;

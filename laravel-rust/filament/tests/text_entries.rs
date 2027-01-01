@@ -1,6 +1,6 @@
 //! Text entry formatting that Laravel Rust implements itself, and settings that replace each other.
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -16,7 +16,7 @@ use laravel::testing::prelude::*;
 use serde_json::Value;
 use tokio::task;
 
-use common::{PAGE, render_entries as render};
+use crate::common::{PAGE, render_entries as render};
 
 async fn texts(entries: Vec<TextEntry>) -> Vec<Value> {
     render(entries)

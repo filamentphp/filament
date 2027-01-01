@@ -1,6 +1,6 @@
 //! Application-supplied tables work without model or database integration.
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;

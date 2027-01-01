@@ -1,6 +1,6 @@
 //! Component uploads and the operations available to a custom field's submit handler.
 
-mod common;
+use crate::common;
 #[cfg(feature = "s3")]
 #[path = "uploads/multipart.rs"]
 mod multipart;
@@ -28,7 +28,7 @@ use laravel::testing::prelude::*;
 use serde::Deserialize;
 use serde_json::Value;
 
-use common::{METHODS, PAGE, Submission};
+use crate::common::{METHODS, PAGE, Submission};
 
 const TARGET: &str = "settings.attachment";
 // A PNG signature padded to one kilobyte, the smallest size limit.

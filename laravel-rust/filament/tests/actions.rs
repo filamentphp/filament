@@ -1,6 +1,6 @@
 //! Typed action input and isolated form contexts.
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -27,10 +27,10 @@ use serde::Deserialize;
 use serde::de::IgnoredAny;
 use serde_json::Value;
 
-use common::{METHODS, PAGE, Submission, Submitted};
+use crate::common::{METHODS, PAGE, Submission, Submitted};
 
 #[cfg(feature = "database")]
-db::migrations!(fn migrations = "tests/fixtures/persistence");
+use crate::migrations::persistence as migrations;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

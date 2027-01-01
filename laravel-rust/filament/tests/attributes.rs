@@ -1,6 +1,6 @@
 //! Record metadata, independent of resource selection and form persistence.
 
-mod common;
+use crate::common;
 
 use std::any::TypeId;
 use std::collections::BTreeMap;
@@ -26,7 +26,7 @@ use laravel::{Application, Enum, lang};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use common::{METHODS, PAGE, Submission, Submitted};
+use crate::common::{METHODS, PAGE, Submission, Submitted};
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]

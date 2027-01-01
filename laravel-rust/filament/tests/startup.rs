@@ -1,6 +1,6 @@
 //! The checks that stop an app with a misconfigured panel from starting.
 
-mod common;
+use crate::common;
 
 use std::future::Ready;
 use std::time::Duration;

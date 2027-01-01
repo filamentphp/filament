@@ -1,6 +1,6 @@
 //! Request-local built-in translations, native application overrides and the shared wire contract.
 
-mod common;
+use crate::common;
 
 use filament::expression::{state, when};
 use filament::forms::{Form, KeyValue, Radio, Repeater, RichEditor, Select, TextColor, TextInput};
