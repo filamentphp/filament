@@ -1,5 +1,6 @@
 <?php
 
+use Rector\CodeQuality\Rector\If_\ArrayExplicitBoolCompareRector;
 use Rector\CodingStyle\Rector\String_\SimplifyQuoteEscapeRector;
 use Rector\Config\RectorConfig;
 use Rector\Php71\Rector\FuncCall\RemoveExtraParametersRector;
@@ -12,6 +13,7 @@ return RectorConfig::configure()
         ClassPropertyAssignToConstructorPromotionRector::RENAME_PROPERTY => false,
     ])
     ->withRules([
+        ArrayExplicitBoolCompareRector::class,
         SimplifyQuoteEscapeRector::class,
     ])
     ->withSkip([

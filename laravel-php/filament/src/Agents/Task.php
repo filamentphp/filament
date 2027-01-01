@@ -106,7 +106,7 @@ class Task
         );
         self::query($task->id, $task->directory, $owner)->insert($task->data() + [
             'id' => $task->id, 'directory' => $task->directory, 'owner' => $owner,
-            'readers' => $readers ? json_encode($readers, JSON_THROW_ON_ERROR) : null,
+            'readers' => $readers !== [] ? json_encode($readers, JSON_THROW_ON_ERROR) : null,
         ]);
 
         return $task->dispatch();

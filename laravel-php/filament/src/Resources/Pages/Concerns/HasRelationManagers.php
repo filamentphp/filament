@@ -158,7 +158,7 @@ trait HasRelationManagers
                 $components[] = $manager->component("relation-{$key}");
             }
 
-            if ($components) {
+            if ($components !== []) {
                 $this->relationTabs[$key] = $manager->getTabComponent($this->record, static::class)->schema($components);
             }
         }

@@ -2091,7 +2091,7 @@ class Table extends Component
                     }
                 }
 
-                if ($requested) {
+                if ($requested !== []) {
                     $requested = $this->viewableAttributes($requested);
                     $readable = $resource !== null
                         ? $resource->readableTableAttributes($model, $registeredTable, $registeredList, $requested, $aggregates)
