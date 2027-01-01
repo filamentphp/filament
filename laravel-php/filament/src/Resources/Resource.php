@@ -87,6 +87,8 @@ class Resource
 
     protected ?Closure $authorizeForceDeleteUsing = null;
 
+    protected ?Closure $authorizeReplicateUsing = null;
+
     protected ?Closure $generationUsing = null;
 
     protected ?Closure $readIdentifierUsing = null;
@@ -443,6 +445,28 @@ class Resource
     final public function authorizeForceDelete(Model $record): void
     {
         $this->getForceDeleteAuthorizationResponse($record)->authorize();
+    }
+
+    public function authorizeReplicateUsing(Closure $callback): static
+    {
+        $this->authorizeReplicateUsing = $callback;
+
+        return $this;
+    }
+
+    public function getReplicateAuthorizationResponse(Model $record): Response
+    {
+        return $this->authorizationResponse('replicate', $this->authorizeReplicateUsing, $record);
+    }
+
+    final public function canReplicate(Model $record): bool
+    {
+        return $this->getReplicateAuthorizationResponse($record)->allowed();
+    }
+
+    final public function authorizeReplicate(Model $record): void
+    {
+        $this->getReplicateAuthorizationResponse($record)->authorize();
     }
 
     /** @param class-string<HasAttribute> | list<Attribute | AttributeGroup> | Closure | null $attributes */

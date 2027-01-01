@@ -124,9 +124,19 @@ class ModelPersistence
 
     private ?Model $prototype = null;
 
+    private ?Model $newRecord = null;
+
     public static function make(): static
     {
         return app(static::class);
+    }
+
+    /** @internal */
+    public function withNewRecord(?Model $record): static
+    {
+        $this->newRecord = $record;
+
+        return $this;
     }
 
     /** @internal */
@@ -999,7 +1009,7 @@ class ModelPersistence
         $mapping = $tree === null ? $this->mapping($schemaSource->withSubjectScope($context->getSubjectScope())) : $this->resolvedMapping($tree, $source, $submitted);
         $conditions = [];
         $links = [];
-        $target = $record ?? $this->newModel();
+        $target = $record ?? ($this->newRecord === null ? $this->newModel() : clone $this->newRecord);
 
         foreach ($mapping['relationships'] as $path => $configuration) {
             $columns = $configuration['mapping']->linkColumns;

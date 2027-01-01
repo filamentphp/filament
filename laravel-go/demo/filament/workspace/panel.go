@@ -3,6 +3,7 @@ package workspace
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
@@ -114,6 +115,12 @@ func Panel() *filament.Panel {
 					return taskResource.URL().Page("create").Parent("project", project).Build(ctx)
 				})),
 		"edit": filament.NewEditRecord("/{record}/edit").HeaderActions(
+			actions.NewReplicateAction().Color(filament.ColorGray).
+				Schema(projectFields()).
+				MutateRecordDataUsing(func(_ *filament.Context, data map[string]any) (map[string]any, error) {
+					data["name"] = fmt.Sprint(data["name"], " (copy)")
+					return data, nil
+				}),
 			actions.NewAction("refresh").Label("Refresh").Color(filament.ColorGray).RefreshForm("edit"),
 			actions.NewAction("summary").Label("Summary").Color(filament.ColorGray).URL(projectPageURL(projectList, "summary")),
 			actions.NewAction("tasks").Label("View tasks").Color(filament.ColorGray).

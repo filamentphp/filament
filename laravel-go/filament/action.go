@@ -27,6 +27,7 @@ type Action struct {
 	linkViewEditToPage    bool
 	export                *exportSettings
 	imports               *importSettings
+	replicate             *replicateSettings
 }
 
 type actionLookup struct {
@@ -568,7 +569,7 @@ func (a *ActionBase[Self]) ParentForm[V bool | string](target V) Self {
 // RequiresConfirmation controls whether a simple operation opens its modal.
 // It never bypasses a schema or removes presentation settings.
 func (a *ActionBase[Self]) RequiresConfirmation[V bool | func(ctx *Context) (bool, error) | Expression[bool]](required V) Self {
-	if a.save != nil {
+	if a.save != nil && a.resourceAction.ability != abilityReplicate {
 		panic("filament: create and edit actions always open their form, so they cannot require confirmation")
 	}
 	condition := NewProp[bool](required)

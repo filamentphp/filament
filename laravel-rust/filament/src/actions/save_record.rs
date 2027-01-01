@@ -328,11 +328,6 @@ macro_rules! save_action_methods {
             self
         }
 
-        pub(crate) fn inline(mut self) -> Self {
-            Arc::make_mut(&mut self.action).source = Source::Resource;
-            self
-        }
-
         /// Changes the registered action name.
         #[must_use]
         pub fn key(mut self, key: impl Into<String>) -> Self {
@@ -437,21 +432,12 @@ macro_rules! save_action_methods {
     };
 
     (@shared $data:ident) => {
-        /// Restricts this action in addition to the host's checks.
-        #[must_use]
-        pub fn authorize(mut self, authorized: impl Into<Prop<bool>>) -> Self {
-            self.action = Arc::new((*self.action).clone().authorize(authorized));
-            self
-        }
+        save_action_methods!(@settings);
+        save_action_methods!(@hooks $data);
+        save_action_methods!(@after pub after);
+    };
 
-        /// Replaces the inferred trigger label.
-        #[must_use]
-        pub fn label(mut self, label: impl Into<Prop<String>>) -> Self {
-            Arc::make_mut(&mut self.action);
-            self.label = Some(label.into());
-            self
-        }
-
+    (@hooks $data:ident) => {
         /// Changes submitted data before the write.
         #[must_use]
         pub fn mutate_data_using<F, Fut>(mut self, mutate: F) -> Self
@@ -485,10 +471,12 @@ macro_rules! save_action_methods {
             M::hooks(&mut self.mapping).before_write = Some(Arc::new(move |context| Box::pin(callback(context))));
             self
         }
+    };
 
+    (@after $vis:vis $name:ident) => {
         /// Runs with the saved record. Model writes can still roll back; source writes cannot.
         #[must_use]
-        pub fn after<F, Fut>(mut self, callback: F) -> Self
+        $vis fn $name<F, Fut>(mut self, callback: F) -> Self
         where
             F: Fn(Context, M) -> Fut + Send + Sync + 'static,
             Fut: Future<Output = laravel::Result<()>> + Send + 'static,
@@ -510,6 +498,23 @@ macro_rules! save_action_methods {
                     Ok(())
                 })
             }));
+            self
+        }
+    };
+
+    (@settings) => {
+        /// Restricts this action in addition to the host's checks.
+        #[must_use]
+        pub fn authorize(mut self, authorized: impl Into<Prop<bool>>) -> Self {
+            self.action = Arc::new((*self.action).clone().authorize(authorized));
+            self
+        }
+
+        /// Replaces the inferred trigger label.
+        #[must_use]
+        pub fn label(mut self, label: impl Into<Prop<String>>) -> Self {
+            Arc::make_mut(&mut self.action);
+            self.label = Some(label.into());
             self
         }
 

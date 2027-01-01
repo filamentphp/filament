@@ -380,6 +380,7 @@ pub struct Resource<M: ResourceRecord, A> {
     view: Option<AuthorizeRecord<M, A>>,
     edit: Option<AuthorizeRecord<M, A>>,
     delete: Option<AuthorizeRecord<M, A>>,
+    replicate: Option<AuthorizeRecord<M, A>>,
     participants: BTreeMap<Option<String>, Arc<dyn Participants>>,
     pub(crate) attributes: Option<Attributes<A>>,
     relationships: Option<Rule<A, display::Relationships<M>>>,
@@ -440,6 +441,7 @@ impl<M: ResourceRecord, A> Resource<M, A> {
             view: None,
             edit: None,
             delete: None,
+            replicate: None,
             participants: BTreeMap::new(),
             relationships: None,
             queryable_relationships: None,
@@ -893,6 +895,55 @@ impl<M: ResourceRecord, A> Resource<M, A> {
     /// Returns the original denial or policy error.
     pub async fn authorize_delete(&self, access: &A, record: &M) -> laravel::Result<()> {
         self.delete_authorization_response(access, record)
+            .await?
+            .authorize()
+    }
+
+    /// Checks a policy method before copying a record, in addition to its view and create
+    /// policies.
+    #[must_use]
+    pub fn authorize_replicate_using<Marker: 'static>(
+        mut self,
+        authorize: impl for<'a> Ability<A, &'a M, Marker> + 'static,
+    ) -> Self {
+        self.replicate = Some(Box::new(move |access, model| {
+            Box::pin(authorize.check(Some(access), model))
+        }));
+        self
+    }
+
+    /// Returns the replicate decision, allowing copies if no policy was configured.
+    ///
+    /// # Errors
+    /// Returns the policy's error if it failed to decide.
+    pub async fn replicate_authorization_response(
+        &self,
+        access: &A,
+        record: &M,
+    ) -> laravel::Result<Access> {
+        match &self.replicate {
+            Some(authorize) => authorize(access, record).await,
+            None => Ok(Access::allow()),
+        }
+    }
+
+    /// Whether the replicate policy allows the caller to copy this record.
+    ///
+    /// # Errors
+    /// Returns the policy's error if it failed to decide.
+    pub async fn can_replicate(&self, access: &A, record: &M) -> laravel::Result<bool> {
+        Ok(self
+            .replicate_authorization_response(access, record)
+            .await?
+            .allowed())
+    }
+
+    /// Enforces the replicate policy independently of resource access.
+    ///
+    /// # Errors
+    /// Returns the original denial or policy error.
+    pub async fn authorize_replicate(&self, access: &A, record: &M) -> laravel::Result<()> {
+        self.replicate_authorization_response(access, record)
             .await?
             .authorize()
     }

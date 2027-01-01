@@ -82,6 +82,7 @@ class ActionRecords
                 'delete' => $this->resource->getDeleteAuthorizationResponse($record),
                 'restore' => $record instanceof Model ? $this->resource->getRestoreAuthorizationResponse($record) : Response::deny(),
                 'forceDelete' => $record instanceof Model ? $this->resource->getForceDeleteAuthorizationResponse($record) : Response::deny(),
+                'replicate' => $record instanceof Model ? $this->resource->getReplicateAuthorizationResponse($record) : Response::deny(),
                 'view' => $this->resource->getViewAuthorizationResponse($record),
                 default => Response::deny(),
             },

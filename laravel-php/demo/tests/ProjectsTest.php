@@ -253,3 +253,26 @@ it('rejects foreign task selectors and revoked project ownership without partial
     $this->postJson('/admin/projects', [...$submit, 'state' => ['name' => 'Revoked', 'tasks' => []]])->assertNotFound();
     expect($project->fresh()->name)->toBe('Mine');
 });
+
+it('replicates a workspace project with a renamed copy of its brief', function (): void {
+    $user = User::where('email', 'admin@example.com')->sole();
+    $project = Project::forceCreate(['owner' => $user->id, 'organization_id' => $user->organizations()->where('slug', 'north')->sole()->id, 'name' => 'Harbour']);
+    $project->brief()->forceCreate(['summary' => 'Open the pier']);
+    $edit = "/workspace/north/projects/{$project->id}/edit";
+    $page = $this->get($edit)->assertOk()->viewData('page')['props']['page'];
+    $button = collect($page['headerActions'])->firstWhere('props.actionName', 'replicate');
+    $modal = $this->postJson($page['methodsUrl'], ['component' => $button['key'], 'method' => 'prepareSurface', 'arguments' => ['surface' => 'modal']])
+        ->assertOk()->assertJsonPath('result.schema.1.schema.0.props.color', 'primary');
+    $state = $modal->json('result.schema.0.props.state');
+    expect($state)->toMatchArray(['name' => 'Harbour (copy)', 'brief.summary' => 'Open the pier']);
+
+    $response = $this->postJson($page['methodsUrl'], ['component' => $button['key'], 'method' => 'applySurface', 'arguments' => ['surface' => 'modal', 'key' => 'modal', 'request' => [
+        'component' => 'form', 'method' => 'submit', 'state' => [...$state, 'brief.summary' => 'Open the marina'], 'arguments' => (object) [],
+    ]]])->assertOk()->assertJsonPath('notifications.0.title', 'Replicated');
+
+    $copy = Project::where('name', 'Harbour (copy)')->sole();
+    $response->assertJsonPath('result.actionSuccess.redirectUrl', url("/workspace/north/projects/{$copy->id}/edit"));
+    expect($copy->organization_id)->toBe($project->organization_id)
+        ->and($copy->brief->summary)->toBe('Open the marina')
+        ->and($project->refresh()->brief->summary)->toBe('Open the pier');
+});

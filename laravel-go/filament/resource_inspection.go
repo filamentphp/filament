@@ -333,6 +333,8 @@ func (r *Resource[T]) inspectPolicy(run *inspectionRun, ability resourceAbility)
 		return run.dynamic("AuthorizeRecordUsing() callback", nil)
 	case ability == abilityDelete && r.authorizeDelete != nil:
 		return run.dynamic("AuthorizeDeleteUsing() callback", nil)
+	case ability == abilityReplicate && r.authorizeReplicate != nil:
+		return run.dynamic("AuthorizeReplicateUsing() callback", nil)
 	case ability == abilityCreate && r.authorizeCreate != nil:
 		return allowedFact(run, "AuthorizeCreateUsing() callback", r.AuthorizeCreate)
 	}

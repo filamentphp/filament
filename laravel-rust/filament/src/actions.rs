@@ -42,6 +42,8 @@ mod records;
 #[cfg(feature = "database")]
 mod relationship_action;
 #[cfg(feature = "database")]
+mod replicate_action;
+#[cfg(feature = "database")]
 mod resource_action;
 #[cfg(feature = "database")]
 mod reviewer;
@@ -116,6 +118,8 @@ pub use relationship_action::{
     AssociateAction, AttachAction, DetachAction, DissociateAction, RecordSelectSearchColumns,
     RecordTitle,
 };
+#[cfg(feature = "database")]
+pub use replicate_action::ReplicateAction;
 #[cfg(feature = "database")]
 pub use resource_action::ActionRecord;
 #[cfg(feature = "database")]

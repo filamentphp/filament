@@ -58,6 +58,9 @@ type ModelPersistence[T any] struct {
 	mutateSave    func(*Context, map[string]any) (map[string]any, error)
 	modifyQuery   func(*Context, *model.Builder[T]) *model.Builder[T]
 	modifyRecords func(*Context, []T) ([]T, error)
+	// replicate saves a prepared copy of the subject instead of updating it.
+	replicate     func(ctx *Context, source, record *T, attributes db.Values) error
+	prepareCreate func(*Context, *T, db.Values) error
 	schema        []Component
 	loaded        *FormState
 	itemSchemas   [][]Component
@@ -594,6 +597,14 @@ func (p *ModelPersistence[T]) form() *persistentForm {
 
 				local := *p
 				local.schema = declared
+				if source := record; p.replicate != nil {
+					here.replicaSource = ctx.replicaSource
+					here.subject = ctx.subject.parent
+					local.prepareCreate = func(ctx *Context, record *T, attributes db.Values) error {
+						return p.replicate(ctx, source, record, attributes)
+					}
+					record = nil
+				}
 				saved, err := local.write(&here, record, ctx.State, create)
 				if err != nil {
 					return nil, err
@@ -759,6 +770,9 @@ func (p *ModelPersistence[T]) load(parent *Context, record *T) (map[string]any, 
 
 func (p *ModelPersistence[T]) write(parent *Context, record *T, values *FormState, create func(*Context, *T, db.Values) error) (*T, error) {
 	ctx := recordContext(newContext(parent, values), record)
+	if p.replicate != nil || p.prepareCreate != nil {
+		ctx.Context = context.WithValue(ctx.Context, replicaFormKey{}, true)
+	}
 	operation := PersistenceOperationCreate
 	if record != nil {
 		operation = PersistenceOperationUpdate
@@ -927,6 +941,11 @@ func (p *ModelPersistence[T]) write(parent *Context, record *T, values *FormStat
 					return nil, err
 				}
 				maps.Copy(updates, ownership.ownedValues(&target))
+			}
+			if p.prepareCreate != nil {
+				if err := p.prepareCreate(ctx, &target, updates); err != nil {
+					return nil, err
+				}
 			}
 			err = create(ctx, &target, updates)
 		} else if p.update != nil {
@@ -1833,6 +1852,12 @@ func (t *tree) persistenceFieldValue(ctx context.Context, index int, state *Form
 // Configuration is derived on a request-local copy. In particular, resolving a
 // dynamic schema must never append attributes to a shared policy.
 func (p *ModelPersistence[T]) configured(ctx *Context, record *T, values *FormState) (*ModelPersistence[T], error) {
+	if p.replicate != nil || p.prepareCreate != nil {
+		// Related records of the copy, at any depth, must not edit a linked record either.
+		here := *ctx
+		here.Context = context.WithValue(ctx.Context, replicaFormKey{}, true)
+		ctx = &here
+	}
 	local := *p
 	local.attributes = slices.Clone(p.attributes)
 	local.related = nil
@@ -2162,6 +2187,9 @@ func (p *ModelPersistence[T]) configured(ctx *Context, record *T, values *FormSt
 					return relationship.err
 				}
 				if relationship.link != nil {
+					if ctx.Value(replicaFormKey{}) != nil {
+						return errReplicaLink(relationship)
+					}
 					if p.deleting {
 						continue
 					}

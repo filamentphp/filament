@@ -231,6 +231,23 @@ Resource::new(Project::query)
 
 For a loaded model, use `can_delete(&user, &project).await?`, `authorize_delete(&user, &project).await?` or `delete_authorization_response(&user, &project).await?` to check, enforce or inspect the delete policy independently of resource access.
 
+### Checking replicate access
+
+For a loaded model, `can_replicate(&user, &project).await?` checks the replicate policy independently of resource access. Without a policy, it allows the copy. The [replicate action](../actions/replicate) also requires view access to the record and create access. Use `authorize_replicate(&user, &project).await?` to return an error on denial or `replicate_authorization_response(&user, &project).await?` to inspect the decision.
+
+Use `authorize_replicate_using()` to restrict copies:
+
+```rust
+use filament::resources::Resource;
+
+use crate::models::{Project, User};
+
+Resource::new(Project::query)
+    .authorize_replicate_using(|user: &User, project: &Project| {
+        user.editor && project.status != "archived"
+    })
+```
+
 ## Restricting attributes
 
 Use `readable()` on an attribute or on an `AttributeGroup` whose members share a rule. Both the group and the attribute must allow access.

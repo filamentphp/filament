@@ -1,6 +1,7 @@
 package feature_test
 
 import (
+	"fmt"
 	"net/http"
 	"net/url"
 	"testing"
@@ -288,4 +289,45 @@ func TestForeignTasksAndRevokedProjectOwnershipAreRejected(t *testing.T) {
 	update["state"] = map[string]any{"name": "Changed", "tasks": []string{}}
 	browser.PostJSON("/admin/projects", update).AssertStatus(http.StatusNotFound)
 	client.AssertDatabaseHas("projects", db.Values{"id": project.ID, "name": "Mine"})
+}
+
+func TestReplicatingAWorkspaceProjectRenamesTheCopyAndCopiesItsBrief(t *testing.T) {
+	client := tests.New(t)
+	client.Seed("admin")
+	client.Post("/workspace/login", url.Values{"email": {"admin@example.com"}, "password": {"password"}}).AssertAuthenticated()
+	north, err := model.Query[models.Organization]().WhereEq("slug", "north").Sole(client.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	project := models.Project{OrganizationID: &north.ID, Owner: "owner", Name: "Harbour"}
+	if err := model.Create(client.Context(), &project); err != nil {
+		t.Fatal(err)
+	}
+	if err := model.Create(client.Context(), &models.ProjectBrief{ProjectID: project.ID, Summary: "Open the pier"}); err != nil {
+		t.Fatal(err)
+	}
+	edit := client.Get(fmt.Sprintf("/workspace/north/projects/%d/edit", project.ID)).AssertOK().
+		AssertProp("page.headerActions.0.props.actionName", "replicate")
+	methods, key := edit.Prop[string]("page.methodsUrl"), edit.Prop[string]("page.headerActions.0.key")
+	opened := client.PostJSON(methods, map[string]any{"component": key, "method": "prepareSurface", "arguments": map[string]any{"surface": "modal"}}).AssertOK().
+		AssertJSONPath("result.schema.0.props.state.name", "Harbour (copy)").
+		AssertJSONPath("result.schema.1.schema.0.props.color", "primary")
+	state := opened.JSON[map[string]any]()["result"].(map[string]any)["schema"].([]any)[0].(map[string]any)["props"].(map[string]any)["state"].(map[string]any)
+	if state["brief.summary"] != "Open the pier" {
+		t.Fatalf("got %v, want the source's brief in the form", state)
+	}
+	state["brief.summary"] = "Open the marina"
+	response := client.PostJSON(methods, map[string]any{"component": key, "method": "applySurface", "arguments": map[string]any{
+		"surface": "modal", "key": "modal", "request": map[string]any{"component": "form", "method": "submit", "state": state, "arguments": map[string]any{}},
+	}}).AssertOK().AssertJSONPath("notifications.0.title", "Replicated")
+
+	copied, err := model.Query[models.Project]().With("brief").WhereEq("name", "Harbour (copy)").Sole(client.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.AssertJSONPath("result.actionSuccess.redirectUrl", fmt.Sprintf("%s/workspace/north/projects/%d/edit", edit.Request.Root(), copied.ID))
+	if *copied.OrganizationID != north.ID || copied.Brief == nil || copied.Brief.Summary != "Open the marina" {
+		t.Fatalf("got %+v, want a copy in North with the changed brief", copied)
+	}
+	client.AssertDatabaseHas("project_briefs", db.Values{"project_id": project.ID, "summary": "Open the pier"})
 }

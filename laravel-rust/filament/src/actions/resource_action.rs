@@ -14,7 +14,8 @@ use super::handle::RecordBinding;
 use super::relationship_action::{RelationshipAction, RelationshipPlacement};
 use super::view_action::ViewForm;
 use super::{
-    Action, ActionGroupItem, CreateAction, DeleteAction, EditAction, ResourceAbility, ViewAction,
+    Action, ActionGroupItem, CreateAction, DeleteAction, EditAction, ReplicateAction,
+    ResourceAbility, ViewAction,
 };
 use crate::context::ActionStop;
 use crate::forms::BoxFuture;
@@ -117,6 +118,7 @@ macro_rules! inline_action {
 
 inline_action!([M: Model + Serialize] CreateAction<M>, |_| Some(Standalone::form::<M>()));
 inline_action!([M: Model + Serialize] EditAction<M>, |_| Some(Standalone::form::<M>()));
+inline_action!([M: Model + Serialize] ReplicateAction<M>, |_| Some(Standalone::form::<M>()));
 inline_action!([] ViewAction, |view: &ViewAction| view.standalone);
 inline_action!([M: Model, A: Authenticatable] DeleteAction<M, A>, |_| Some(Standalone {
     model: TypeId::of::<M>(),
@@ -221,6 +223,11 @@ impl Action {
             let mut edit = edit.clone();
             edit.action = Arc::new(self);
             return edit.place(resource);
+        }
+        if let Some(replicate) = inline.definition.downcast_ref::<ReplicateAction<M>>() {
+            let mut replicate = replicate.clone();
+            replicate.action = Arc::new(self);
+            return replicate.place(resource);
         }
         if let Some(relationship) = inline.definition.downcast_ref::<RelationshipPlacement<M>>() {
             return relationship.place(&Arc::new(self), resource);
@@ -458,7 +465,11 @@ impl Prebuilt {
             || method.is_none()
             || matches!(
                 definition.resource_ability(),
-                Some(ResourceAbility::Edit | ResourceAbility::Relationship)
+                Some(
+                    ResourceAbility::Edit
+                        | ResourceAbility::Relationship
+                        | ResourceAbility::Replicate
+                )
             );
         let mut action = match method {
             Some(method) => definition.bind(method, |_| true),

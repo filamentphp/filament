@@ -742,6 +742,9 @@ func (f *formSettings) initialState(ctx context.Context, key string) (*FormState
 	}
 
 	filled := collect(resolved, values, "")
+	if f.saveAction != nil && f.saveAction.replicate != nil {
+		copyOwnedRecords(resolved, filled)
+	}
 	filled.loaded = loaded
 	filled.dynamicInitialPaths = values.dynamicInitialPaths
 
@@ -1543,7 +1546,7 @@ func (f *formSettings) filledValues(ctx context.Context, key string) (map[string
 		override := f.saveAction.fill != nil || fillUsing != nil
 		// Pivot values come from the link, not from a field of the record.
 		pivot := f.saveAction.resourceAction != nil && len(f.saveAction.resourceAction.pivotAttributes) != 0
-		if f.persistence != nil && f.persistence.load != nil && (override || pivot || f.saveAction.mutateRecordDataUsing != nil) {
+		if f.persistence != nil && f.persistence.load != nil && (override || pivot || f.saveAction.mutateRecordDataUsing != nil || f.saveAction.replicate != nil) {
 			// An override replaces the draft, not the evidence for conflict checks.
 			values, err := f.persistence.load(newContext(ctx, nil))
 			if err != nil || !override {

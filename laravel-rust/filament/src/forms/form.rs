@@ -1778,6 +1778,7 @@ impl Form {
                             Ok(None) => {
                                 context.mark_saved(key, true);
                                 let record = writing
+                                    .form_parent()
                                     .for_instance(persistence.model, writing.subject_instance());
                                 let success =
                                     Box::pin(action.success(record, context, Some((&tree, state))))
@@ -3242,7 +3243,9 @@ impl Form {
                     let data = mem::replace(&mut result.result, json!({}));
                     response["actionSuccess"] = if let Some(record) = result.saved_record.take() {
                         context.mark_saved(key, false);
-                        let saved = context.for_instance(record.as_ref().type_id(), Some(record));
+                        let saved = context
+                            .form_parent()
+                            .for_instance(record.as_ref().type_id(), Some(record));
                         action.success(saved, context, None).await?
                     } else if self.protects_against_conflicts {
                         context.mark_saved(key, true);

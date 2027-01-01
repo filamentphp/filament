@@ -189,7 +189,7 @@ func TestWorkspaceProjectRelationsCheckTheWorkspaceOnEachRequest(t *testing.T) {
 	methods := view.Prop[string]("page.methodsUrl")
 	load := map[string]any{"component": "relationManagerTabs.templates.relation-templates", "method": "filament:load", "form": ""}
 	client.PostJSON(methods, load).AssertOK().AssertJSONPath("result.schema.0.props.total", 2).AssertSee("Design review").AssertDontSee("Team retreat")
-	client.Get(path+"/edit").AssertOK().AssertProp("page.headerActions.2.props.url", view.Request.Root()+path+"/tasks")
+	client.Get(path+"/edit").AssertOK().AssertProp("page.headerActions.3.props.url", view.Request.Root()+path+"/tasks")
 	client.Get(path+"/tasks").AssertOK().AssertProp("page.schema.0.props.total", 3).AssertSee("Review wireframes")
 	client.Get(other + "/tasks").AssertNotFound()
 	if _, err := model.Query[models.Project]().WhereEq("id", project.ID).Update(client.Context(), db.Values{"organization_id": nil}); err != nil {
@@ -261,7 +261,7 @@ func TestWorkspaceSharesTemplatesButKeepsProjectsAndBriefsPrivate(t *testing.T) 
 		editor := fmt.Sprintf("%s/workspace/%s/projects/%d/edit", page.Request.Root(), slug, created.ID)
 		response.AssertJSONPath("actionSuccess.redirectUrl", editor)
 		client.Get(editor).AssertOK().AssertProp("page.title", "Edit "+created.Name).
-			AssertProp("page.headerActions.0.props.label", "Refresh").
+			AssertProp("page.headerActions.1.props.label", "Refresh").
 			AssertProp("page.schema.0.props.state", map[string]any{"name": created.Name, "brief.summary": "New brief", "labels": []any{}, "templates": []any{}})
 		client.AssertDatabaseHas("project_briefs", db.Values{"project_id": created.ID, "summary": "New brief"})
 	}

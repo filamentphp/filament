@@ -45,6 +45,8 @@ type ReadCheck = dyn Fn(Context) -> CallbackFuture<()> + Send + Sync;
 type AfterSave = Arc<dyn Fn(Context) -> CallbackFuture<()> + Send + Sync>;
 type Save<M> = Arc<dyn Fn(Context, Value) -> CallbackFuture<M> + Send + Sync>;
 type Create<M> = Arc<dyn Fn(Context, CreateBuilder<M>) -> CallbackFuture<M> + Send + Sync>;
+pub(crate) type Prepare<M> =
+    Arc<dyn Fn(Context, CreateBuilder<M>) -> CallbackFuture<CreateBuilder<M>> + Send + Sync>;
 type AfterRootWrite<M> = Arc<dyn Fn(Context, M, bool) -> CallbackFuture<()> + Send + Sync>;
 type Generation<M> = Arc<dyn Fn(&M) -> Value + Send + Sync>;
 type LoadRelated<M> = Arc<dyn Fn(Context, M, String, &str) -> CallbackFuture<Value> + Send + Sync>;
@@ -350,6 +352,10 @@ pub struct ModelPersistence<M: Model> {
     pub(crate) parent: Option<Parent<M>>,
     before_commit: Option<AfterSave>,
     pub(crate) create: Option<Create<M>>,
+    /// Fills a new record's builder before its mapped values, such as with a copied record.
+    pub(crate) seed: Option<Prepare<M>>,
+    /// Changes a new record's builder after its values, before the default insert.
+    pub(crate) before_insert: Option<Prepare<M>>,
     pub(crate) hooks: WriteHooks<M>,
     api_failure: Option<&'static str>,
     after_save: Option<AfterSave>,
@@ -389,6 +395,8 @@ impl<M: Model> ModelPersistence<M> {
             related: Vec::new(),
             save: None,
             create: None,
+            seed: None,
+            before_insert: None,
             before_commit: None,
             lock_query: None,
             parent: None,
@@ -1960,6 +1968,11 @@ impl<M: Model> ModelPersistence<M> {
                         None => create,
                     }),
                 };
+                if let Some(seed) = &mapping.seed
+                    && let Write::Create(create) = write
+                {
+                    write = Write::Create(seed(context.clone(), create).await?);
+                }
                 // Trusted values run last, so browser input cannot replace them.
                 for server_only in [false, true] {
                     if server_only {
@@ -1987,6 +2000,12 @@ impl<M: Model> ModelPersistence<M> {
                     |error| ActionFailed::database_refusal(error, mapping.api_failure);
                 match write {
                     Write::Create(create) => {
+                        let create = match &mapping.before_insert {
+                            Some(prepare) if mapping.create.is_none() => {
+                                prepare(context.clone(), create).await?
+                            }
+                            _ => create,
+                        };
                         let create = match &mut ownership {
                             Some(owner) => owner.associate(create)?,
                             None => create,

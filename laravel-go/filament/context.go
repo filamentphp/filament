@@ -52,15 +52,16 @@ type Context struct {
 	// not to authorize anything.
 	Old any
 
-	laterUpdates []string
-	where        where
-	subject      *subjectScope
-	itemIndexes  map[string]int
-	replacements map[*subjectScope]any
-	itemKey      string
-	itemIndex    int
-	repeater     parentRepeater
-	uploadScope  string
+	laterUpdates  []string
+	where         where
+	subject       *subjectScope
+	replicaSource *subjectScope
+	itemIndexes   map[string]int
+	replacements  map[*subjectScope]any
+	itemKey       string
+	itemIndex     int
+	repeater      parentRepeater
+	uploadScope   string
 	// collections are the form's fields with items by state path, which
 	// convert what Get returns, or nil when State holds submitted values.
 	collections map[string]Field
@@ -384,6 +385,7 @@ func newContext(ctx context.Context, state *FormState) *Context {
 // without a copy.
 func at(ctx context.Context, where where, state *FormState) *Context {
 	var subject *subjectScope
+	var replicaSource *subjectScope
 	var mount map[string]any
 	var itemKey string
 	var itemIndex int
@@ -392,6 +394,7 @@ func at(ctx context.Context, where where, state *FormState) *Context {
 	var collections map[string]Field
 	if parent, ok := ctx.(*Context); ok {
 		subject = parent.subject
+		replicaSource = parent.replicaSource
 		mount = parent.mount
 		itemKey, itemIndex = parent.itemKey, parent.itemIndex
 		repeater = parent.repeater
@@ -400,7 +403,7 @@ func at(ctx context.Context, where where, state *FormState) *Context {
 		ctx = parent.Context
 	}
 
-	return &Context{Context: ctx, State: state, where: where, subject: subject, itemKey: itemKey, itemIndex: itemIndex, repeater: repeater, mount: mount, itemState: itemState, collections: collections}
+	return &Context{Context: ctx, State: state, where: where, subject: subject, replicaSource: replicaSource, itemKey: itemKey, itemIndex: itemIndex, repeater: repeater, mount: mount, itemState: itemState, collections: collections}
 }
 
 // whereOf returns where the component that ctx is for is, or nothing when

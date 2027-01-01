@@ -1,0 +1,46 @@
+{
+    "label": "Replicate",
+    "heading": "Replicate Atlas",
+    "submit": "Replicate",
+    "fill": "Atlas (copy)",
+    "notification": "Replicated",
+    "failure": "The record could not be created.",
+    "denied": 404,
+    "source": {
+        "name": "Atlas",
+        "status": "active",
+        "completed_at": "2026-12-01",
+        "tasks": ["Plan", "Ship"],
+        "comments": ["Kickoff notes"]
+    },
+    "cases": [
+        {
+            "name": "",
+            "outcome": "validation",
+            "count": 1
+        },
+        {
+            "name": "Paused",
+            "outcome": "halt",
+            "message": "Check your plan.",
+            "count": 1
+        },
+        {
+            "name": "Rollback",
+            "outcome": "failure",
+            "count": 1
+        },
+        {
+            "name": "Atlas (copy)",
+            "outcome": "success",
+            "count": 2
+        }
+    ],
+    "replica": {
+        "name": "Atlas (copy)",
+        "status": "active",
+        "completed_at": null,
+        "tasks": ["Plan", "Ship"],
+        "comments": []
+    }
+}

@@ -5,6 +5,8 @@ mod import_column;
 mod relationship;
 mod save;
 
+pub(crate) use save::expression;
+
 use std::collections::BTreeMap;
 use std::fmt;
 

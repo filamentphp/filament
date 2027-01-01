@@ -82,6 +82,8 @@ func (r *modelRecords[T]) bindRecordAction(template *Action) registeredAction {
 		return r.bindView(template)
 	case abilityDelete:
 		return r.bindDelete(template)
+	case abilityReplicate:
+		return r.bindReplicate(template)
 	case abilityRelationship:
 		parent, picker := template.resourceAction.buildPicker(template)
 		return r.bindRelationshipAction(template, parent, picker)
@@ -176,6 +178,11 @@ func (a *Action) bindLocal(source actionRecordSource, parent *parentRelationship
 	if template.resourceAction.usesParent() && template.resourceAction.parent == nil {
 		template.resourceAction.parent = parent
 	}
+	if template.replicate != nil {
+		if err := template.replicaSchemaLinkProblem(); err != nil {
+			return registeredAction{}, err
+		}
+	}
 
 	return source.bindRecordAction(template), nil
 }
@@ -232,6 +239,7 @@ func (a *Action) bindDefaults(mode resolveMode, keys []string) (*Action, error) 
 			return ctx.Request().FullURL(), nil
 		})
 	}
+	a = a.replicaRedirect(page, keys, resource)
 	if a.isView() && resource.HasPage("edit") && (page == nil || !page.editRecord && page.name != "edit") {
 		a = a.snapshot()
 		a.linkViewEditToPage = true
