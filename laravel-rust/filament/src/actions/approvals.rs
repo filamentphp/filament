@@ -506,15 +506,10 @@ impl<M: Model + Serialize, A: Authenticatable + Model> Approvals<M, A> {
                     &[("action", action_label.clone())],
                 )
             } else if let Some(record) = record {
+                let target = self.resource.get_record_title(user, record).await?;
                 localization::replace(
                     "filament-actions::approval.inbox.title",
-                    &[
-                        ("action", action_label.clone()),
-                        (
-                            "target",
-                            self.resource.get_record_title(user, record).await?,
-                        ),
-                    ],
+                    &[("action", action_label.clone()), ("target", target)],
                 )
             } else {
                 localization::replace(

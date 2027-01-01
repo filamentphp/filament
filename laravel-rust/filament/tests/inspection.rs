@@ -506,7 +506,7 @@ async fn reports_a_bulk_delete_that_skips_the_registered_delete_as_unknown() {
     let bulk = DeleteBulkAction::<Project, User>::new();
     // Each case: whether the resource registers a `DeleteAction`, the bulk action, whether
     // inspection attaches it to the registered `delete`, and the handler it reports.
-    for (is_delete_action, bulk, attached, reason) in [
+    let cases = vec![
         (true, bulk.clone(), true, None),
         (true, bulk.clone().key("deleteSelected"), true, None),
         (
@@ -530,7 +530,8 @@ async fn reports_a_bulk_delete_that_skips_the_registered_delete_as_unknown() {
             None,
         ),
         (false, bulk.clone(), true, Some(fails)),
-    ] {
+    ];
+    for (is_delete_action, bulk, attached, reason) in cases {
         let delete = DeleteAction::<Project, User>::new();
         let other = Action::new("delete")
             .record_handler(async |_: &User, _: Project| Ok::<_, laravel::Error>(()));

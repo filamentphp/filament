@@ -386,10 +386,23 @@ async fn deletes_the_selection_with_one_query_per_chunk_when_given_a_reason() ->
 #[laravel::test]
 async fn a_fast_delete_continues_after_a_refused_chunk_and_stops_when_a_commit_fails()
 -> laravel::Result<()> {
-    let bulk = DeleteBulkAction::new()
+    let bulk = DeleteBulkAction::<Project, User>::new()
         .without_fetching_selected_records("Projects have no observers.")
         .chunk_selected_records(2);
-    let app = query_app(bulk);
+    let table = Table::new()
+        .query(|_: Context| async { Ok(Project::query()) })
+        .columns([TextColumn::new(Project::status)])
+        .toolbar_actions([bulk]);
+    // SQLite's deferred foreign key makes the second chunk fail at commit, not at delete.
+    let app = common::configure([Panel::new("admin")
+        .middleware(common::request_locale)
+        .pages([Page::new("settings").content([table])])])
+    .with_env("DATABASE_URL", "sqlite::memory:")
+    .with_auth(|auth, _| {
+        auth.session::<laravel::model::Users<User>>();
+    })
+    .with_migrations(super::migrations())
+    .create();
     app.scope(async || {
         seed().await?;
         let connection = db::default_connection()?;
