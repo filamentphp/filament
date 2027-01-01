@@ -5,7 +5,7 @@ import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
 
 export async function addTheme(page) {
-    const require = createRequire(resolve('laravel-go/demo/package.json'))
+    const require = createRequire(resolve('ui/package.json'))
     const { compile } = await import(require.resolve('@tailwindcss/node'))
     const compiler = await compile(readFileSync('ui/core/theme.css', 'utf8'), {
         base: resolve('ui/core'),

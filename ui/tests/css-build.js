@@ -1,4 +1,4 @@
-// Run from an installed demo: `node --test ../../ui/tests/css-build.js`.
+// Run from the test app, which installs the shared frontend like an application: `node --test ../css-build.js` in `ui/tests/app`.
 import assert from 'node:assert/strict'
 import {
     cpSync,

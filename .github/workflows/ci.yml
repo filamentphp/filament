@@ -35,6 +35,9 @@ jobs:
       ui: ${{ steps.paths.outputs.ui }}
       laravel_rust: ${{ steps.paths.outputs.laravel_rust }}
       laravel_go: ${{ steps.paths.outputs.laravel_go }}
+      laravel_php_demo: ${{ steps.paths.outputs.laravel_php_demo }}
+      laravel_rust_demo: ${{ steps.paths.outputs.laravel_rust_demo }}
+      laravel_go_demo: ${{ steps.paths.outputs.laravel_go_demo }}
       docs: ${{ steps.paths.outputs.docs }}
       examples_only: ${{ steps.paths.outputs.examples_only }}
       teams: ${{ steps.paths.outputs.teams }}
@@ -111,20 +114,50 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.composer/cache/files
-          key: neo-composer-${{ steps.php.outputs.version }}-${{ hashFiles('laravel-php/*/composer.lock') }}
+          key: neo-composer-${{ steps.php.outputs.version }}-${{ hashFiles('laravel-php/filament/composer.lock', 'laravel-php/spatie-laravel-tags-plugin/composer.lock') }}
           restore-keys: neo-composer-${{ steps.php.outputs.version }}-
+      - name: Check Laravel PHP
+        run: bin/check laravel-php --install ${{ needs.changes.outputs.examples_only == 'true' && '--examples-only' || '' }}
+
+  # Each demo is checked in its own job, which framework changes also run. Replacing a demo changes
+  # only its job and `bin/check demo`.
+  laravel-php-demo:
+    name: Neo - Laravel PHP demo
+    needs: changes
+    if: needs.changes.outputs.laravel_php_demo == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the PHP development baseline
+        id: php
+        run: sed -n 's/^php_version=/version=/p' .agents/toolchain >> "$GITHUB_OUTPUT"
+      - name: Set up PHP
+        uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: ${{ steps.php.outputs.version }}
+          extensions: mbstring, pdo_sqlite, dom, xml, curl
+          tools: composer:v2
+          coverage: none
+      - name: Cache Composer downloads
+        # zizmor: ignore[cache-poisoning]
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.composer/cache/files
+          key: neo-composer-demo-${{ steps.php.outputs.version }}-${{ hashFiles('laravel-php/demo/composer.lock') }}
+          restore-keys: neo-composer-demo-${{ steps.php.outputs.version }}-
       - name: Set up Node.js
         # zizmor: ignore[cache-poisoning]
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: npm
-          cache-dependency-path: laravel-php/demo/package-lock.json
-      - name: Check Laravel PHP
-        run: bin/check laravel-php --install ${{ needs.changes.outputs.examples_only == 'true' && '--examples-only' || '' }}
-      - name: Test Teams in Chromium
-        if: needs.changes.outputs.teams == 'true'
-        run: .github/scripts/test-teams.sh PHP
+          cache-dependency-path: |
+            ui/package-lock.json
+            laravel-php/demo/package-lock.json
+      - name: Check the Laravel PHP demo
+        run: bin/check demo laravel-php --install
 
   php-tests:
     needs: changes
@@ -468,9 +501,7 @@ jobs:
             conformance/package-lock.json
             ui/package-lock.json
             ui/storybook/package-lock.json
-            laravel-php/demo/package-lock.json
-            laravel-rust/demo/package-lock.json
-            laravel-go/demo/package-lock.json
+            ui/tests/app/package-lock.json
       - name: Check the shared UI
         run: bin/check ui --install ${{ needs.changes.outputs.examples_only == 'true' && '--examples-only' || '' }}
 
@@ -514,8 +545,8 @@ jobs:
     env:
       CARGO_TERM_COLOR: always
       CARGO_INCREMENTAL: 0
-      # `laravel-rust/.cargo/config.toml` shares `laravel-rust/target` between the package and the demo. Their
-      # build directory goes there too, so the Cargo cache includes it.
+      # `laravel-rust/.cargo/config.toml` puts the build in `laravel-rust/target`. Its build directory goes
+      # there too, so the Cargo cache includes it.
       CARGO_BUILD_BUILD_DIR: ${{ github.workspace }}/laravel-rust/target
       DB: ${{ matrix.db }}
       DB_PASSWORD: password
@@ -541,15 +572,57 @@ jobs:
         # zizmor: ignore[cache-poisoning]
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: |
-            laravel-rust/filament -> ../target
-            laravel-rust/demo -> ../target
+          workspaces: laravel-rust/filament -> ../target
           shared-key: rust
-          # The toolchain file sits above both workspaces, where the action does not look for it.
+          # The toolchain file sits above the workspace, where the action does not look for it.
           key: ${{ hashFiles('laravel-rust/rust-toolchain.toml') }}
           # The SQLite job builds everything the database jobs build, and more.
           save-if: ${{ matrix.db == 'sqlite' }}
           # Its compiled dependencies stay valid when a test fails, which would otherwise leave the cache stale.
+          cache-on-failure: true
+      - name: Check Laravel Rust
+        run: bin/check laravel-rust --db "$DB" --install ${{ needs.changes.outputs.examples_only == 'true' && '--examples-only' || '' }}
+
+  laravel-rust-demo:
+    needs: changes
+    if: needs.changes.outputs.laravel_rust_demo == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        db: ${{ fromJSON(needs.changes.outputs.neo_databases) }}
+    name: Neo - Laravel Rust demo - ${{ matrix.db }}
+    services: *databases
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: 0
+      CARGO_BUILD_BUILD_DIR: ${{ github.workspace }}/laravel-rust/target
+      DB: ${{ matrix.db }}
+      DB_PASSWORD: password
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Rust
+        working-directory: laravel-rust
+        run: rustup toolchain install --no-self-update
+      - name: Read the cargo-deny version
+        if: matrix.db == 'sqlite'
+        id: cargo-deny
+        run: sed -n 's/^cargo_deny_version=/version=/p' .agents/toolchain >> "$GITHUB_OUTPUT"
+      - name: Install cargo-deny
+        if: matrix.db == 'sqlite'
+        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        with:
+          tool: cargo-deny@${{ steps.cargo-deny.outputs.version }}
+      - name: Cache Cargo
+        # zizmor: ignore[cache-poisoning]
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: laravel-rust/demo -> ../target
+          shared-key: rust-demo
+          key: ${{ hashFiles('laravel-rust/rust-toolchain.toml') }}
+          save-if: ${{ matrix.db == 'sqlite' }}
           cache-on-failure: true
       - name: Set up Node.js
         if: matrix.db == 'sqlite'
@@ -558,12 +631,11 @@ jobs:
         with:
           node-version-file: .node-version
           cache: npm
-          cache-dependency-path: laravel-rust/demo/package-lock.json
-      - name: Check Laravel Rust
-        run: bin/check laravel-rust --db "$DB" --install ${{ needs.changes.outputs.examples_only == 'true' && '--examples-only' || '' }}
-      - name: Test Teams in Chromium
-        if: matrix.db == 'sqlite' && needs.changes.outputs.teams == 'true'
-        run: .github/scripts/test-teams.sh Rust
+          cache-dependency-path: |
+            ui/package-lock.json
+            laravel-rust/demo/package-lock.json
+      - name: Check the Laravel Rust demo
+        run: bin/check demo laravel-rust --db "$DB" --install
 
   laravel-go:
     needs: changes
@@ -605,16 +677,8 @@ jobs:
             ~/go/pkg/mod
             ~/.cache/go-build
             ~/.cache/golangci-lint
-          key: go-${{ runner.os }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('laravel-go/*/go.sum') }}
+          key: go-${{ runner.os }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('laravel-go/filament/go.sum', 'laravel-go/tools/go.sum') }}
           restore-keys: go-${{ runner.os }}-${{ steps.go.outputs.go-version }}-
-      - name: Set up Node.js
-        if: matrix.db == 'sqlite'
-        # zizmor: ignore[cache-poisoning]
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
-          cache: npm
-          cache-dependency-path: laravel-go/demo/package-lock.json
       - name: Check Laravel Go
         run: bin/check laravel-go --db "$DB" --install ${{ needs.changes.outputs.examples_only == 'true' && '--examples-only' || '' }}
       - name: Save the Go caches
@@ -625,9 +689,149 @@ jobs:
         with:
           path: *go-cache-paths
           key: ${{ steps.go-cache.outputs.cache-primary-key }}
+
+  laravel-go-demo:
+    needs: changes
+    if: needs.changes.outputs.laravel_go_demo == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        db: ${{ fromJSON(needs.changes.outputs.neo_databases) }}
+    name: Neo - Laravel Go demo - ${{ matrix.db }}
+    services: *databases
+    env:
+      DB: ${{ matrix.db }}
+      DB_PASSWORD: password
+      # The same limits as the Laravel Go job, whose runner shutdowns they prevent.
+      GOFLAGS: -p=1
+      GOMAXPROCS: 2
+      GOMEMLIMIT: 8GiB
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        id: go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: laravel-go/filament/go.mod
+          cache: false
+      - name: Restore the Go caches
+        id: go-cache
+        # zizmor: ignore[cache-poisoning]
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: *go-cache-paths
+          key: go-demo-${{ runner.os }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('laravel-go/*/go.sum', 'laravel-go/demo/packages/*/go.sum') }}
+          restore-keys: |
+            go-demo-${{ runner.os }}-${{ steps.go.outputs.go-version }}-
+            go-${{ runner.os }}-${{ steps.go.outputs.go-version }}-
+      - name: Set up Node.js
+        if: matrix.db == 'sqlite'
+        # zizmor: ignore[cache-poisoning]
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: |
+            ui/package-lock.json
+            laravel-go/demo/package-lock.json
+      - name: Check the Laravel Go demo
+        run: bin/check demo laravel-go --db "$DB" --install
+      - name: Save the Go caches
+        if: ${{ !cancelled() && matrix.db == 'sqlite' && steps.go-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: *go-cache-paths
+          key: ${{ steps.go-cache.outputs.cache-primary-key }}
+
+  # The Teams browser test runs each affected backend's test-owned fixture app, not a demo.
+  teams:
+    needs: changes
+    if: needs.changes.outputs.teams != '[]'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        implementation: ${{ fromJSON(needs.changes.outputs.teams) }}
+    name: Neo - Teams in Chromium - Laravel ${{ matrix.implementation }}
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: 0
+      CARGO_BUILD_BUILD_DIR: ${{ github.workspace }}/laravel-rust/target
+      GOFLAGS: -p=1
+      GOMAXPROCS: 2
+      GOMEMLIMIT: 8GiB
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the PHP development baseline
+        if: matrix.implementation == 'PHP'
+        id: php
+        run: sed -n 's/^php_version=/version=/p' .agents/toolchain >> "$GITHUB_OUTPUT"
+      - name: Set up PHP
+        if: matrix.implementation == 'PHP'
+        uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: ${{ steps.php.outputs.version }}
+          extensions: mbstring, pdo_sqlite, dom, xml, curl
+          tools: composer:v2
+          coverage: none
+      - name: Cache Composer downloads
+        if: matrix.implementation == 'PHP'
+        # zizmor: ignore[cache-poisoning]
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.composer/cache/files
+          key: neo-composer-${{ steps.php.outputs.version }}-${{ hashFiles('laravel-php/filament/composer.lock') }}
+          restore-keys: neo-composer-${{ steps.php.outputs.version }}-
+      - name: Install Laravel PHP
+        if: matrix.implementation == 'PHP'
+        run: composer --working-dir=laravel-php/filament install --prefer-dist --no-interaction
+      - name: Set up Rust
+        if: matrix.implementation == 'Rust'
+        working-directory: laravel-rust
+        run: rustup toolchain install --no-self-update
+      - name: Restore the Cargo cache
+        if: matrix.implementation == 'Rust'
+        # zizmor: ignore[cache-poisoning]
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: laravel-rust/filament -> ../target
+          shared-key: rust
+          key: ${{ hashFiles('laravel-rust/rust-toolchain.toml') }}
+          # The Laravel Rust SQLite job saves this cache.
+          save-if: false
+      - name: Set up Go
+        if: matrix.implementation == 'Go'
+        id: go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: laravel-go/filament/go.mod
+          cache: false
+      - name: Restore the Go caches
+        if: matrix.implementation == 'Go'
+        # zizmor: ignore[cache-poisoning]
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: *go-cache-paths
+          key: go-${{ runner.os }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('laravel-go/filament/go.sum', 'laravel-go/tools/go.sum') }}
+          restore-keys: go-${{ runner.os }}-${{ steps.go.outputs.go-version }}-
+      - name: Set up Node.js
+        # zizmor: ignore[cache-poisoning]
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            ui/tests/app/package-lock.json
       - name: Test Teams in Chromium
-        if: matrix.db == 'sqlite' && needs.changes.outputs.teams == 'true'
-        run: .github/scripts/test-teams.sh Go
+        env:
+          IMPLEMENTATION: ${{ matrix.implementation }}
+        run: .github/scripts/test-teams.sh "$IMPLEMENTATION"
 
   shellcheck:
     runs-on: ubuntu-latest
@@ -655,6 +859,10 @@ jobs:
         laravel-php,
         laravel-rust,
         laravel-go,
+        laravel-php-demo,
+        laravel-rust-demo,
+        laravel-go-demo,
+        teams,
         docs,
         shellcheck,
       ]

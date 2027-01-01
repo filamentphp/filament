@@ -9,7 +9,7 @@ import { expect } from 'playwright/test'
 import { addTheme } from './fixtures/accessibility.mjs'
 
 test('buttons and badges preserve authored colors, prefer complete palette treatments and retain action semantics', async (context) => {
-    const dependencies = resolve('laravel-go/demo/node_modules')
+    const dependencies = resolve('ui/node_modules')
     const bundle = await build({
         entryPoints: ['ui/tests/browser/fixtures/buttons-badges.tsx'],
         outfile: 'preview.js',

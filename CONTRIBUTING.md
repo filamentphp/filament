@@ -27,7 +27,7 @@ For another database, run both groups, for example `composer test:mysql` and `co
 
 ## Laravel PHP, Laravel Rust, Laravel Go and the shared UI
 
-Choose the directory you changed. The `bin/check` commands use Python 3.11+ and SQLite by default. Each backend checks its package and builds its demo. The UI check runs the shared browser tests and validates the generated schema.
+Choose the directory you changed. The `bin/check` commands use Python 3.11+ and SQLite by default. Each backend checks its package, and the UI check runs the shared browser tests and validates the generated schema. None of them reads a demo. `bin/check demo laravel-php`, `bin/check demo laravel-rust` and `bin/check demo laravel-go` check each demo application separately, with the same `--install` and `--db` options. They also need Node.js and npm.
 
 | Directory | Additional prerequisites | First run or lockfile change |
 | --- | --- | --- |

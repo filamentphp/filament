@@ -24,3 +24,5 @@ phpunit.xml
 /ui/node_modules
 /ui/storybook/node_modules
 /ui/storybook/storybook-static
+/ui/tests/app/node_modules
+/ui/tests/app/public

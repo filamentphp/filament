@@ -621,7 +621,7 @@ test('custom types reuse built-in conversion, empty slots and schema visibility'
     await expect.poll(() => calls[0]?.state.amount).toBe(12.5)
 })
 
-test('the demo rating focuses the selected star and sends one update on leaving the group', async (context) => {
+test('a custom rating field focuses the selected star and sends one update on leaving the group', async (context) => {
     const calls = []
     const page = await schemaPage(
         context,

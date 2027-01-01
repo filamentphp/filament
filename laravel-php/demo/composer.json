@@ -80,7 +80,7 @@
             "@rector",
             "@pint"
         ],
-        "rector": "rector process app bootstrap/app.php bootstrap/providers.php config database packages routes tests ../spatie-laravel-tags-plugin/src --config=../rector.php",
-        "pint": "pint --config=../../pint.json . ../spatie-laravel-tags-plugin"
+        "rector": "rector process app bootstrap/app.php bootstrap/providers.php config database packages routes tests --config=../rector.php",
+        "pint": "pint --config=../../pint.json"
     }
 }

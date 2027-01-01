@@ -22,7 +22,7 @@ const receiptTarget = {
 
 // Use a real socket so Chromium reports upload progress and the server observes aborts.
 async function render(context) {
-    const dependencies = resolve('laravel-go/demo/node_modules')
+    const dependencies = resolve('ui/node_modules')
     const bundle = await build({
         entryPoints: ['ui/tests/browser/fixtures/uploads.tsx'],
         bundle: true,

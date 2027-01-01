@@ -248,7 +248,7 @@ test('`Icon` draws the build’s alias replacements, defaults and bundled icons 
                 },
             },
         ],
-        nodePaths: [resolve('laravel-php/demo/node_modules')],
+        nodePaths: [resolve('ui/node_modules')],
         outdir: root,
         format: 'esm',
         splitting: true,

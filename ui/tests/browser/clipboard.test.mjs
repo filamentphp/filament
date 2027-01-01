@@ -8,7 +8,7 @@ import { chromium } from 'playwright'
 import { expect } from 'playwright/test'
 
 async function renderClipboard(context, { secure = true } = {}) {
-    const dependencies = resolve('laravel-go/demo/node_modules')
+    const dependencies = resolve('ui/node_modules')
     const require = createRequire(resolve(dependencies, '../package.json'))
     const { compile } = require('@tailwindcss/node')
     const theme = await compile(readFileSync('ui/core/theme.css', 'utf8'), {

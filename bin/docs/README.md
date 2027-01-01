@@ -26,7 +26,7 @@ python3 bin/docs/check-typescript-examples.py ui/docs/04-custom-fields.md
 - PHP lints, constructs examples in Testbench and runs PHPStan using `laravel-php/filament`'s Composer installation. Only run it on trusted examples.
 - Rust runs `cargo check` on guides and READMEs. The full stack's Cargo tests cover source rustdoc separately.
 - Go builds and vets examples and checks template fragments against the Vite HTTP test.
-- TypeScript checks TS/TSX and parses JSON across all four areas using dependencies from `ui` and `laravel-php/demo`.
+- TypeScript checks TS/TSX and parses JSON across all four areas using dependencies from `ui` and the test app in `ui/tests/app`.
 
 Use top-level fenced examples. For fragments that depend on another example, `named_example()` selects a unique declaration on a specific page, such as `package settings` in the Go quickstart. This also loads the dependency when checking a single file. Update the selector if the declaration or path changes. Application-only supporting code lives in `fixtures/`.
 

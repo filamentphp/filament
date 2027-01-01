@@ -3,5 +3,4 @@ parameters:
     paths:
         - app
         - packages
-        - ../spatie-laravel-tags-plugin/src
     tmpDir: .phpstan.cache

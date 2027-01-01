@@ -35,14 +35,11 @@ import { Mark } from '@tiptap/core'
 import { type ReactNode, StrictMode, useMemo, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 
-import {
-    RatingField,
-    type RatingFieldProps,
-} from '../../../../laravel-php/demo/resources/js/filament/rating'
 import { MethodsUrlContext } from '../../../react/call-method'
 import { useComponentMethod } from '../../../react/component-methods'
 import { configureRealtime, type Realtime } from '../../../react/realtime'
 import { timelineRenderers } from '../../../react/timeline-source'
+import { RatingField, type RatingFieldProps } from './rating'
 
 declare global {
     interface Window {

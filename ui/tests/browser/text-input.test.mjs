@@ -7,7 +7,7 @@ import { expect } from 'playwright/test'
 import { addTheme, assertAccessible } from './fixtures/accessibility.mjs'
 
 async function renderTextInput(context) {
-    const dependencies = resolve('laravel-go/demo/node_modules')
+    const dependencies = resolve('ui/node_modules')
     const bundle = await build({
         entryPoints: ['ui/tests/browser/fixtures/text-input.tsx'],
         outfile: 'text-input.js',
@@ -300,7 +300,7 @@ function numberField(name, label, type, minValue, maxValue, step) {
 }
 
 async function renderTextInputField(context, schema, respond) {
-    const dependencies = resolve('laravel-go/demo/node_modules')
+    const dependencies = resolve('ui/node_modules')
     const bundle = await build({
         entryPoints: ['ui/tests/browser/fixtures/text-input-field.tsx'],
         outfile: 'text-input-field.js',

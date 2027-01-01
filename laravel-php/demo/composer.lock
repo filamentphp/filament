@@ -1112,18 +1112,48 @@
             "dist": {
                 "type": "path",
                 "url": "../spatie-laravel-tags-plugin",
-                "reference": "2696a467e9382c733c9b7308ed6aabb4f03257df"
+                "reference": "42b09849336a10aae8f2ab144f990e607fbb8554"
             },
             "require": {
-                "filament/laravel": "*",
+                "filament/laravel": "dev-main",
                 "php": "^8.4",
                 "spatie/laravel-tags": "^4.12"
+            },
+            "require-dev": {
+                "laravel/pint": "^1.27",
+                "orchestra/testbench": "^11.0",
+                "pestphp/pest": "^4.0",
+                "phpstan/phpstan": "^2.1",
+                "rector/rector": "^2.0"
             },
             "type": "library",
             "autoload": {
                 "psr-4": {
                     "Filament\\": "src/"
                 }
+            },
+            "autoload-dev": {
+                "psr-4": {
+                    "Filament\\SpatieLaravelTagsPlugin\\Tests\\": "tests/"
+                }
+            },
+            "scripts": {
+                "test": [
+                    "pest"
+                ],
+                "analyse": [
+                    "phpstan analyse --memory-limit=512M"
+                ],
+                "cs": [
+                    "@rector",
+                    "@pint"
+                ],
+                "rector": [
+                    "rector process src tests --config=../rector.php"
+                ],
+                "pint": [
+                    "pint --config=../../pint.json"
+                ]
             },
             "license": [
                 "MIT"

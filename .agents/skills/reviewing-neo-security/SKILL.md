@@ -104,7 +104,7 @@ Traditional PHP deployments isolate request state, but workers may reuse process
 
 ### Dependencies and CI
 
-- Composer audits in `laravel-php/filament` and `laravel-php/demo`, cargo-deny in both Laravel Rust crates and govulncheck, as `bin/check` runs them, and `npm audit` in all three Neo demos and `conformance` are clean. New runtime dependencies are justified, and test-only ones stay dev-only.
+- Composer audits, cargo-deny and govulncheck in the packages and the demos, as `bin/check` and `bin/check demo` run them, and `npm audit` in all three Neo demos and `conformance` are clean. New runtime dependencies are justified, and test-only ones stay dev-only.
 - A workflow that pushes keeps the write token away from every step that runs repository or dependency code: a token-less job runs the tools and uploads a patch, and a separate job that runs only git applies it, rejecting anything beyond the allowed edits.
 - Outputs a token-less job passes to a job with a token are checked, or worked out from trusted context instead, such as the branch to push to.
 - Actions are pinned by SHA, `permissions` default to read, `persist-credentials: false` is set wherever the job doesn't push, and caches written by jobs that run untrusted code aren't restored into jobs that hold tokens. `uvx zizmor --offline .github/workflows/` and `uvx --from actionlint-py actionlint .github/workflows/*.yml` are clean.

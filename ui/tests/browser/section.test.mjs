@@ -8,8 +8,8 @@ import { chromium } from 'playwright'
 import { expect } from 'playwright/test'
 
 async function renderSections(context) {
-    const dependencies = resolve('laravel-go/demo/node_modules')
-    const require = createRequire(resolve('laravel-go/demo/package.json'))
+    const dependencies = resolve('ui/node_modules')
+    const require = createRequire(resolve('ui/package.json'))
     const { compile } = await import(require.resolve('@tailwindcss/node'))
     const compiler = await compile(readFileSync('ui/core/theme.css', 'utf8'), {
         base: resolve('ui/core'),

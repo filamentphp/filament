@@ -9,7 +9,7 @@ import { expect } from 'playwright/test'
 import { addTheme } from './fixtures/accessibility.mjs'
 
 test('shared colors preserve authored surfaces and pairs, measure palettes and fall back without modern color functions', async (context) => {
-    const dependencies = resolve('laravel-go/demo/node_modules')
+    const dependencies = resolve('ui/node_modules')
     const bundle = await build({
         entryPoints: ['ui/tests/browser/fixtures/colors.tsx'],
         outfile: 'colors.js',

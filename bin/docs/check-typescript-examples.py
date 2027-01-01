@@ -14,7 +14,7 @@ from examples import examples, files, named_example, report, repository, run, wo
 
 directory = workspace("typescript")
 (directory / "node_modules").symlink_to(
-    repository / "laravel-php/demo/node_modules", target_is_directory=True
+    repository / "ui/tests/app/node_modules", target_is_directory=True
 )
 standalone, contextual = [], []
 blocks = [
@@ -89,10 +89,10 @@ configuration = {
                     "@filament-hq/ui-vite-plugin": "vite-plugin/index.d.ts",
                 }.items()
             },
-            # The source checkout has its own node_modules. Use one app's React
+            # The source checkout has its own node_modules. Use the test app's React
             # and Vite types throughout, as the installed packages do in a real app.
             **{
-                name: [str(repository / "laravel-php/demo/node_modules" / target)]
+                name: [str(repository / "ui/tests/app/node_modules" / target)]
                 for name, target in {
                     "react": "@types/react/index.d.ts",
                     "react/*": "@types/react/*",

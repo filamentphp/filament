@@ -8,7 +8,7 @@ import { expect } from 'playwright/test'
 import { addTheme } from './fixtures/accessibility.mjs'
 
 async function renderText(context) {
-    const dependencies = resolve('laravel-go/demo/node_modules')
+    const dependencies = resolve('ui/node_modules')
     const bundle = await build({
         entryPoints: ['ui/tests/browser/fixtures/text.tsx'],
         outfile: 'text.js',

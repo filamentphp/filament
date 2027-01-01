@@ -1,0 +1,36 @@
+# Lint and format settings for the demo and its packages. The Filament module has its own, in `../.golangci.yml`.
+version: "2"
+
+linters:
+  default: standard
+  enable:
+    - errorlint
+    - misspell
+    - nolintlint
+    - wsl_v5
+  settings:
+    wsl_v5:
+      default: none
+      enable:
+        - return
+        - branch
+  exclusions:
+    rules:
+      # `golangci-lint fmt` applies the formatters below, and CI commits its formatting
+      # on 5.x, so `golangci-lint run` doesn't fail on formatting.
+      - path: \.go$
+        linters:
+          - gofumpt
+          - goimports
+
+formatters:
+  enable:
+    - gofumpt
+    - goimports
+  settings:
+    gofumpt:
+      # The demo's domainless module path must not be grouped with the standard library.
+      module-path: app
+    goimports:
+      local-prefixes:
+        - app

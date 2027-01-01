@@ -8,7 +8,7 @@
     "scripts": {
         "lint": "vp lint && npm run lint:css",
         "lint:fix": "vp lint --fix && npm run lint:css -- --fix",
-        "lint:css": "stylelint --config stylelint.config.js 'core/**/*.css' '../laravel-*/demo/resources/css/**/*.css'",
+        "lint:css": "stylelint --config stylelint.config.js 'core/**/*.css'",
         "types:check": "tsc --noEmit"
     },
     "files": [
@@ -49,6 +49,7 @@
         "tailwindcss": "^4.1.0"
     },
     "devDependencies": {
+        "@tailwindcss/node": "4.3.5",
         "@types/node": "26.6.12",
         "@types/react": "19.3.4",
         "@types/react-dom": "19.3.0",

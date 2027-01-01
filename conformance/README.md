@@ -227,7 +227,7 @@ Write expected values from the contract and the rules in `laravel-php/AGENTS.md`
 
 ## Testing direct uploads in an orb
 
-With the root npm dependencies installed, run `.agents/demo restart laravel-php laravel-rust laravel-go` to build the current demos and migrate their databases. Then run `.agents/rustfs test` or select a subset, such as `.agents/rustfs test laravel-go`. This opt-in check needs the orb's Chromium and the Linux x86-64 RustFS binary, which the script downloads and verifies on first use.
+This check is demo validation: it runs against the demos and their seeded data, and replacing a demo means updating it. With the root npm dependencies installed, run `.agents/demo restart laravel-php laravel-rust laravel-go` to build the current demos and migrate their databases. Then run `.agents/rustfs test` or select a subset, such as `.agents/rustfs test laravel-go`. This opt-in check needs the orb's Chromium and the Linux x86-64 RustFS binary, which the script downloads and verifies on first use.
 
 The check runs a separate loopback instance of each built demo in turn. Chromium cancels a multipart upload, retries an interrupted second part without resending the first, recovers a lost completion response and uploads a small file in a single PUT. It compares the original SHA-256 digest with the temporary preview and the browser download after saving and reloading. The normal portals keep using local storage.
 
@@ -239,16 +239,16 @@ The check runs a separate loopback instance of each built demo in turn. Chromium
 
 ## Running the Teams browser integration
 
-This suite visits `/admin/teams` without mocking HTTP. CI runs it against each affected SQLite demo separately from `bin/check`. To test a running demo, install the root npm dependencies and run `npx playwright install chromium` once. Pass `PHP`, `Rust` or `Go` and the demo URL:
+This suite visits `/admin/teams` without mocking HTTP, against a test-owned fixture app in each backend: `laravel-php/filament/tests/Browser/`, `laravel-rust/filament/examples/browser/` and `laravel-go/filament/internal/browserapp/`. Each serves one panel with the Teams page, with the frontend that `ui/tests/app` builds. The panel requires a sign-in, keeps sessions in a SQLite database and admits only admins. Each fixture's setup creates `admin@example.com` and `member@example.com`, a member who isn't an admin, both with the password `password`. No demo is involved, so replacing a demo doesn't change it. CI runs it for each affected backend in its own job. To run it, install the backend's toolchain and package dependencies (`bin/check laravel-php --install`, for example), then pass `PHP`, `Rust` or `Go`:
 
 ```bash
-node conformance/browser/teams.mjs PHP "$DEMO_URL"
+.github/scripts/test-teams.sh Rust
 ```
 
-To check all three, pass their URLs in Laravel PHP, Laravel Rust and Laravel Go order. In an orb with all three demos running via `.agents/demo`, use Bash:
+The script installs the root npm dependencies and Chromium, builds the test app, migrates and seeds a fresh database, starts the fixture on port 8000 and stops it afterwards. To test an app that's already running with those accounts, pass its URL to the suite, or three URLs in Laravel PHP, Laravel Rust and Laravel Go order:
 
 ```bash
-node conformance/browser/teams.mjs $(jq -r '.links[0].url' .amp/portals/laravel-{php,rust,go}-demo.json)
+node conformance/browser/teams.mjs PHP "$APP_URL"
 ```
 
-Each test signs in as the seeded demo administrator in a fresh browser context. It retries a rejected nested name edit, confirms add, insert, move up, move down, duplicate and remove, then saves and reloads the ordered members and their roles. A second session for the same administrator checks that team changes stay in the first session. No existing browser session is used or reset.
+The first test checks that the panel refuses the member's sign-in. The others sign in as the admin, each in a fresh browser context. One retries a rejected nested name edit, confirms add, insert, move up, move down, duplicate and remove, then saves and reloads the ordered members and their roles. A second signed-in browser context checks that team changes stay in the first session. No existing browser session is used or reset.

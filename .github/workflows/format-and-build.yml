@@ -110,16 +110,16 @@ jobs:
           go-version-file: laravel-go/filament/go.mod
           cache-dependency-path: laravel-go/tools/go.sum
       - name: Format Neo Laravel PHP
+        working-directory: laravel-php/filament
         run: |
-          for package in laravel-php/filament laravel-php/demo; do
-            composer --working-dir="$package" install --no-interaction --prefer-dist
-            composer --working-dir="$package" cs
-          done
+          composer install --no-interaction --prefer-dist
+          composer cs
+          cd ../spatie-laravel-tags-plugin
+          composer install --no-interaction --prefer-dist
+          composer cs
       - name: Format Neo Laravel Rust
-        working-directory: laravel-rust
-        run: |
-          cargo fmt --manifest-path filament/Cargo.toml
-          cargo fmt --all --manifest-path demo/Cargo.toml
+        working-directory: laravel-rust/filament
+        run: cargo fmt
       - name: Format Neo Laravel Go
         working-directory: laravel-go
         env:
@@ -129,7 +129,18 @@ jobs:
           GOMEMLIMIT: 3GiB
         run: |
           tools="$PWD/tools/go.mod"
-          for module in filament demo demo/packages/billing; do
+          (cd filament && go tool -modfile="$tools" golangci-lint fmt && go tool -modfile="$tools" golangci-lint run --fix)
+      # Demo formatting is separate from the packages', so replacing a demo changes only these steps.
+      - name: Format the Neo demos
+        env:
+          GOFLAGS: -p=1
+          GOMAXPROCS: 2
+          GOMEMLIMIT: 3GiB
+        run: |
+          (cd laravel-php/demo && composer install --no-interaction --prefer-dist && composer cs)
+          (cd laravel-rust/demo && cargo fmt --all)
+          tools="$PWD/laravel-go/tools/go.mod"
+          for module in laravel-go/demo laravel-go/demo/packages/billing; do
             (cd "$module" && go tool -modfile="$tools" golangci-lint fmt && go tool -modfile="$tools" golangci-lint run --fix)
           done
       - name: Format the Neo demo frontends

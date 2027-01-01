@@ -6,14 +6,14 @@ import { openAsAdmin } from './admin.mjs'
 const expect = playwrightExpect.configure({ timeout: 30_000 })
 const args = process.argv.slice(2)
 const implementations = ['PHP', 'Rust', 'Go']
-const demos = new Map()
+const origins = new Map()
 if (args.length === 3) {
-    implementations.forEach((name, index) => demos.set(name, args[index]))
+    implementations.forEach((name, index) => origins.set(name, args[index]))
 } else if (args.length === 2 && implementations.includes(args[0])) {
-    demos.set(args[0], args[1])
+    origins.set(args[0], args[1])
 } else {
     throw new Error(
-        'Pass three demo URLs in PHP, Rust, Go order, or PHP|Rust|Go and one URL.',
+        'Pass three browser fixture URLs in PHP, Rust, Go order, or PHP|Rust|Go and one URL.',
     )
 }
 
@@ -25,7 +25,23 @@ function memberNames(owner) {
     return owner.getByRole('textbox', { name: 'Member name' })
 }
 
-for (const [implementation, origin] of demos) {
+for (const [implementation, origin] of origins) {
+    test(`Laravel ${implementation}: refuse the panel to a signed-in member`, async (context) => {
+        const url = new URL('/admin/teams', origin).href
+        const browser = await chromium.launch()
+        context.after(() => browser.close())
+        const page = await browser.newPage()
+        await page.goto(url)
+        await page.getByLabel('Email address').fill('member@example.com')
+        await page.getByLabel('Password', { exact: true }).fill('password')
+        await page.getByRole('button', { name: 'Sign in' }).click()
+        await expect(
+            page.getByText('These credentials do not match our records.').first(),
+        ).toBeVisible()
+        await page.goto(url)
+        await expect(page).toHaveURL(new URL('/admin/login', origin).href)
+    })
+
     test(`Laravel ${implementation}: open team tools and prepare successive invitations`, async (context) => {
         const url = new URL('/admin/teams', origin)
         const browser = await chromium.launch()
@@ -228,8 +244,10 @@ for (const [implementation, origin] of demos) {
         await expect(memberNames(visitor)).toHaveCount(1)
         await expect(memberNames(visitor)).toHaveValue('Ada Lovelace')
 
-        await button(page, 'Reset demo').click()
-        const reset = page.getByRole('alertdialog', { name: 'Reset the demo?' })
+        await button(page, 'Reset teams').click()
+        const reset = page.getByRole('alertdialog', {
+            name: 'Reset the teams?',
+        })
         await button(reset, 'Confirm').click()
         await expect(reset).toBeHidden()
         await page.reload()

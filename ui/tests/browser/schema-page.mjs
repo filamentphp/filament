@@ -17,7 +17,7 @@ export const refreshResponse = (request, render) => ({
 })
 
 export async function schemaPage(context, schema, respond, setup) {
-    const dependencies = resolve('laravel-php/demo/node_modules')
+    const dependencies = resolve('ui/node_modules')
     const bundle = await build({
         entryPoints: ['ui/tests/browser/fixtures/schema.tsx'],
         outfile: 'schema.js',
