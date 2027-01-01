@@ -6,7 +6,7 @@ use Illuminate\Support\Collection;
 
 final class Translator
 {
-    protected static array $translators = [];
+    private static array $translators = [];
 
     public function __construct(
         public string $githubHandle,
