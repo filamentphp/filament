@@ -368,8 +368,6 @@ impl<A: Sync + 'static> Table<A> {
             let controls = selection.controls.expect("picker controls");
             return Ok(json!({"selectedOptions":controls.options}));
         }
-        Display::new(self, false)
-            .render(context, access, arguments, selection)
-            .await
+        Box::pin(Display::new(self, false).render(context, access, arguments, selection)).await
     }
 }

@@ -1641,9 +1641,11 @@ impl<A> Table<A> {
             None
         };
         let token = arguments.reorder_token.take();
-        let Value::Object(mut props) = Display::new(self, arguments.active_reordering().is_some())
-            .render(context, &caller, arguments, selection)
-            .await?
+        let Value::Object(mut props) = Box::pin(
+            Display::new(self, arguments.active_reordering().is_some())
+                .render(context, &caller, arguments, selection),
+        )
+        .await?
         else {
             unreachable!("table props are an object")
         };

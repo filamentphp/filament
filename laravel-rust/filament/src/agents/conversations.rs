@@ -316,7 +316,7 @@ impl<'a> Conversations<'a> {
         input: MethodRequest,
     ) -> laravel::Result<Response> {
         let conversations = Self::current(context, page).await?.or_abort(404)?;
-        let result = conversations.handle(input).await?;
+        let result = Box::pin(conversations.handle(input)).await?;
         Ok(Json(json!({ "result": result })).into_response())
     }
 

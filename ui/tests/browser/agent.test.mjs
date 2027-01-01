@@ -587,6 +587,14 @@ test('hiding an allowed field in the current draft prevents sharing its value', 
 test('only the chosen draft is sent and an edited suggestion updates it without saving or replacing other edits', async (context) => {
     const calls = []
     const question = 'Make the project name clearer.'
+    const pageTables = {
+        tasks: {
+            filters: {
+                owner: 'Maya',
+                search: { query: 'doors', area: 'West' },
+            },
+        },
+    }
     const thread = {
         id: 'rename',
         title: source.title,
@@ -654,6 +662,7 @@ test('only the chosen draft is sent and an edited suggestion updates it without 
                 draft: { [name.key]: 'New entrance' },
             },
             state: {},
+            pageTables,
         },
     ])
 
@@ -690,6 +699,7 @@ test('only the chosen draft is sent and an edited suggestion updates it without 
         method: 'open',
         arguments: { scope, id: thread.id },
         state: {},
+        pageTables,
     }
     expect(calls.slice(1)).toEqual([reopen, reopen])
 })
@@ -1160,6 +1170,15 @@ test('a cached page keeps neither conversation previews nor an open private answ
 
 test('the collaboration center opens a conversation without prompting again and reviewed table changes preserve applied and pending filters', async (context) => {
     const calls = []
+    const pageTables = {
+        tasks: {
+            filters: {
+                owner: 'Maya',
+                search: { query: 'doors', area: 'West' },
+            },
+            search: 'station',
+        },
+    }
     const schema = structuredClone(workspace)
     const initial = schema.at(-1).props
     initial.sorts = [{ name: 'urgency', label: 'Urgency' }]
@@ -1242,6 +1261,7 @@ test('the collaboration center opens a conversation without prompting again and 
         method: 'open',
         arguments: { scope, id: thread.id },
         state: {},
+        pageTables,
     }
     expect(calls).toEqual([
         {
@@ -1249,6 +1269,7 @@ test('the collaboration center opens a conversation without prompting again and 
             method: 'list',
             arguments: { scope, page: 1 },
             state: {},
+            pageTables,
         },
         open,
     ])
@@ -1285,6 +1306,15 @@ test('the collaboration center opens a conversation without prompting again and 
         page: 1,
         perPage: 2,
     }
+    const filteredPageTables = {
+        tasks: {
+            filters: {
+                owner: 'Maya',
+                search: { query: 'lights', area: 'West' },
+            },
+            search: 'station',
+        },
+    }
     expect(calls.slice(2)).toEqual([
         open,
         {
@@ -1292,13 +1322,15 @@ test('the collaboration center opens a conversation without prompting again and 
             method: 'getRecords',
             arguments: selection,
             state: {},
+            pageTables,
         },
-        open,
+        { ...open, pageTables: filteredPageTables },
         {
             component: 'tasks',
             method: 'getRecords',
             arguments: { ...selection, sort: 'title', direction: 'desc' },
             state: {},
+            pageTables: filteredPageTables,
         },
     ])
     await assistant

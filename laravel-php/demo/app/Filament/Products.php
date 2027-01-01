@@ -27,8 +27,18 @@ class Products extends Page
         return $schema->components([
             Grid::make(['md' => 3])->schema([
                 Stat::make('Total products', static fn (Context $context): int => $context->getPageTableQuery()->count()),
-                Stat::make('Units in stock', static fn (Context $context): int => (int) $context->getPageTableQuery()->sum('stock')),
-                Stat::make('Average price', static fn (Context $context): ?float => $context->getPageTableQuery()->avg('price'))
+                Stat::make('Units in stock', static function (Context $context): int {
+                    /** @var int | float | numeric-string $stock */
+                    $stock = $context->getPageTableQuery()->sum('stock');
+
+                    return (int) $stock;
+                }),
+                Stat::make('Average price', static function (Context $context): ?float {
+                    /** @var int | float | numeric-string | null $price */
+                    $price = $context->getPageTableQuery()->avg('price');
+
+                    return ($price === null) ? null : (float) $price;
+                })
                     ->money('GBP'),
             ]),
             $this->products->getTable(),
