@@ -343,6 +343,8 @@ describe('rendering', function (): void {
     })->with([
         'PHP time format' => ['time', 'H:i:s'],
         'ISO time format' => ['isoTime', 'HH:mm:ss'],
+        'PHP date-time format' => ['dateTime', 'H:i:s'],
+        'ISO date-time format' => ['isoDateTime', 'HH:mm:ss'],
     ]);
 
     it('keeps the app timezone when date formatting replaces time formatting', function (string $timeMethod, string $timeFormat, string $dateMethod, string $dateFormat): void {
@@ -356,6 +358,8 @@ describe('rendering', function (): void {
     })->with([
         'PHP date format' => ['time', 'H:i:s', 'date', 'Y-m-d'],
         'ISO date format' => ['isoTime', 'HH:mm:ss', 'isoDate', 'YYYY-MM-DD'],
+        'PHP date-time format' => ['dateTime', 'Y-m-d H:i:s', 'date', 'Y-m-d'],
+        'ISO date-time format' => ['isoDateTime', 'YYYY-MM-DD HH:mm:ss', 'isoDate', 'YYYY-MM-DD'],
     ]);
 
     it('keeps wrapper `url()` links exclusive and respects click suppression', function (string $urlType, string $rendering): void {
