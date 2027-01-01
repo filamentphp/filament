@@ -127,23 +127,26 @@ func TestTernaryFiltersMatchStoredBooleansAndFilledValuesOnAJoinedQuery(t *testi
 
 func TestTernaryFilterDefaultsApplyOnTheFirstLoadAndCanBeRemoved(t *testing.T) {
 	for _, choice := range []bool{true, false} {
-		client := newPage(t, tables.NewTable().Query[ternaryProduct](model.Query[ternaryProduct]()).
-			Columns(tables.NewTextColumn("id"), tables.NewTextColumn("is_featured"), tables.NewTextColumn("verified_at"), tables.NewTextColumn("category_id")).
-			Filters([]filament.ListFilter{
-				filters.NewTernaryFilter("is_featured").Default(func(context.Context) (bool, error) { return choice, nil }),
-				filters.NewTernaryFilter("verified_at").Nullable().Default(true).WithoutDefault(),
-				// A nil choice leaves the filter unselected instead of choosing false.
-				filters.NewTernaryFilter("category_id").Nullable().Default(func(context.Context) (*bool, error) { return nil, nil }),
-			})).ActingAs(&projectUser{ID: 1})
-		seedTernaryProducts(t, client)
-		want := "2"
-		if choice {
-			want = "1"
-		}
+		// Each case gets its own app and database transaction, so seeding the same rows doesn't wait on the other's locks.
+		t.Run(map[bool]string{true: "defaults to true", false: "defaults to false"}[choice], func(t *testing.T) {
+			client := newPage(t, tables.NewTable().Query[ternaryProduct](model.Query[ternaryProduct]()).
+				Columns(tables.NewTextColumn("id"), tables.NewTextColumn("is_featured"), tables.NewTextColumn("verified_at"), tables.NewTextColumn("category_id")).
+				Filters([]filament.ListFilter{
+					filters.NewTernaryFilter("is_featured").Default(func(context.Context) (bool, error) { return choice, nil }),
+					filters.NewTernaryFilter("verified_at").Nullable().Default(true).WithoutDefault(),
+					// A nil choice leaves the filter unselected instead of choosing false.
+					filters.NewTernaryFilter("category_id").Nullable().Default(func(context.Context) (*bool, error) { return nil, nil }),
+				})).ActingAs(&projectUser{ID: 1})
+			seedTernaryProducts(t, client)
+			want := "2"
+			if choice {
+				want = "1"
+			}
 
-		filamenttest.Page(t, client, editPage).AssertCanSeeTableRecords(want).AssertCountTableRecords(1).
-			ResetTableFilters().AssertCountTableRecords(1).
-			RemoveTableFilter("is_featured").AssertCountTableRecords(3)
+			filamenttest.Page(t, client, editPage).AssertCanSeeTableRecords(want).AssertCountTableRecords(1).
+				ResetTableFilters().AssertCountTableRecords(1).
+				RemoveTableFilter("is_featured").AssertCountTableRecords(3)
+		})
 	}
 }
 
@@ -225,38 +228,40 @@ func TestTernaryFilterCustomQueriesMakeANamedFilterIncludingTheBlankChoice(t *te
 
 func TestTernaryFiltersFromAttributesShareTheAPIAndTheCallersViewAccess(t *testing.T) {
 	for _, custom := range []bool{false, true} {
-		filter := filters.NewTernaryFilterFromAttribute(ternaryProductFeatured)
-		if custom {
-			// Custom queries still check the attribute's view access.
-			filter.Queries(
-				func(_ context.Context, query *model.Builder[ternaryProduct]) *model.Builder[ternaryProduct] {
-					return query.WhereEq("is_featured", true)
-				},
-				func(_ context.Context, query *model.Builder[ternaryProduct]) *model.Builder[ternaryProduct] {
-					return query.WhereEq("is_featured", false)
-				},
-			)
-		}
-		products := filament.NewResource[ternaryProduct]().Slug("products").
-			Attributes([]filament.ResourceAttribute{filament.NewAttribute("id"), filament.NewAttributeFromAttribute(ternaryProductFeatured)}).
-			Table(tables.NewTable().Columns(tables.NewTextColumn("id"), tables.NewTextColumnFromAttribute(ternaryProductFeatured))).
-			List(filament.NewRecordList().Filters([]filament.ListFilter{filter})).
-			API(filament.NewAPI())
-		client := newClient(t, filament.NewPanel("staff").OpenAPI(true).Resources(products).
-			Pages(filament.NewPage("overview").Content([]filament.Component{products.GetTable()}))).ActingAs(&projectUser{ID: 1})
-		seedTernaryProducts(t, client)
+		t.Run(map[bool]string{false: "attribute condition", true: "custom queries"}[custom], func(t *testing.T) {
+			filter := filters.NewTernaryFilterFromAttribute(ternaryProductFeatured)
+			if custom {
+				// Custom queries still check the attribute's view access.
+				filter.Queries(
+					func(_ context.Context, query *model.Builder[ternaryProduct]) *model.Builder[ternaryProduct] {
+						return query.WhereEq("is_featured", true)
+					},
+					func(_ context.Context, query *model.Builder[ternaryProduct]) *model.Builder[ternaryProduct] {
+						return query.WhereEq("is_featured", false)
+					},
+				)
+			}
+			products := filament.NewResource[ternaryProduct]().Slug("products").
+				Attributes([]filament.ResourceAttribute{filament.NewAttribute("id"), filament.NewAttributeFromAttribute(ternaryProductFeatured)}).
+				Table(tables.NewTable().Columns(tables.NewTextColumn("id"), tables.NewTextColumnFromAttribute(ternaryProductFeatured))).
+				List(filament.NewRecordList().Filters([]filament.ListFilter{filter})).
+				API(filament.NewAPI())
+			client := newClient(t, filament.NewPanel("staff").OpenAPI(true).Resources(products).
+				Pages(filament.NewPage("overview").Content([]filament.Component{products.GetTable()}))).ActingAs(&projectUser{ID: 1})
+			seedTernaryProducts(t, client)
 
-		const path = "/api/staff/products"
-		client.Get(path+"?filter[is_featured]=true").AssertOK().AssertJSONPath("meta.total", 1).AssertJSONPath("data.0.id", "1")
-		client.Get(path+"?filter[is_featured]=false").AssertOK().AssertJSONPath("meta.total", 1).AssertJSONPath("data.0.id", "2")
-		client.Get(path + "?filter[is_featured]=maybe").AssertStatus(400)
-		document := client.Get("/api/staff/openapi.json").AssertOK().JSON[map[string]any]()
-		parameters := parameterSchemas(t, openAPIObject(document, "paths", path, "get"))
-		assertJSONEqual(t, openAPIObject(parameters, "filter[is_featured]"), map[string]any{"type": "boolean"})
-		filamenttest.Page(t, client, "/staff/overview").Table("products").
-			AssertTableFilterExists("is_featured", func(props map[string]any) bool { return props["label"] == "Featured" })
+			const path = "/api/staff/products"
+			client.Get(path+"?filter[is_featured]=true").AssertOK().AssertJSONPath("meta.total", 1).AssertJSONPath("data.0.id", "1")
+			client.Get(path+"?filter[is_featured]=false").AssertOK().AssertJSONPath("meta.total", 1).AssertJSONPath("data.0.id", "2")
+			client.Get(path + "?filter[is_featured]=maybe").AssertStatus(400)
+			document := client.Get("/api/staff/openapi.json").AssertOK().JSON[map[string]any]()
+			parameters := parameterSchemas(t, openAPIObject(document, "paths", path, "get"))
+			assertJSONEqual(t, openAPIObject(parameters, "filter[is_featured]"), map[string]any{"type": "boolean"})
+			filamenttest.Page(t, client, "/staff/overview").Table("products").
+				AssertTableFilterExists("is_featured", func(props map[string]any) bool { return props["label"] == "Featured" })
 
-		client.ActingAs(&projectUser{ID: 2}).Get(path + "?filter[is_featured]=true").AssertStatus(400)
+			client.ActingAs(&projectUser{ID: 2}).Get(path + "?filter[is_featured]=true").AssertStatus(400)
+		})
 	}
 }
 
@@ -302,22 +307,24 @@ func TestTernaryFiltersPassADataSourceTheChosenBoolean(t *testing.T) {
 
 func TestTernaryFilterNarrowsTheResourceListOnlyWithTheSameMode(t *testing.T) {
 	for _, nullable := range []bool{true, false} {
-		narrowed := filters.NewTernaryFilter("verified").Attribute("verified_at")
-		if nullable {
-			narrowed.Nullable()
-		}
-		products := filament.NewResource[ternaryProduct]().Slug("products").
-			Attributes([]filament.ResourceAttribute{filament.NewAttribute("id"), filament.NewAttribute("verified_at")}).
-			List(filament.NewRecordList().Filters([]filament.ListFilter{filters.NewTernaryFilter("verified").Attribute("verified_at").Nullable()})).
-			API(filament.NewAPI().DefaultList(filament.NewRecordList().Filters([]filament.ListFilter{narrowed})))
-		client := newClient(t, filament.NewPanel("staff").Resources(products)).ActingAs(&projectUser{ID: 1})
-		seedTernaryProducts(t, client)
+		t.Run(map[bool]string{true: "same mode", false: "different mode"}[nullable], func(t *testing.T) {
+			narrowed := filters.NewTernaryFilter("verified").Attribute("verified_at")
+			if nullable {
+				narrowed.Nullable()
+			}
+			products := filament.NewResource[ternaryProduct]().Slug("products").
+				Attributes([]filament.ResourceAttribute{filament.NewAttribute("id"), filament.NewAttribute("verified_at")}).
+				List(filament.NewRecordList().Filters([]filament.ListFilter{filters.NewTernaryFilter("verified").Attribute("verified_at").Nullable()})).
+				API(filament.NewAPI().DefaultList(filament.NewRecordList().Filters([]filament.ListFilter{narrowed})))
+			client := newClient(t, filament.NewPanel("staff").Resources(products)).ActingAs(&projectUser{ID: 1})
+			seedTernaryProducts(t, client)
 
-		response := client.Get("/api/staff/products?filter[verified]=0")
-		if nullable {
-			response.AssertOK().AssertJSONPath("meta.total", 1).AssertJSONPath("data.0.id", "2")
-		} else {
-			response.AssertStatus(400)
-		}
+			response := client.Get("/api/staff/products?filter[verified]=0")
+			if nullable {
+				response.AssertOK().AssertJSONPath("meta.total", 1).AssertJSONPath("data.0.id", "2")
+			} else {
+				response.AssertStatus(400)
+			}
+		})
 	}
 }
