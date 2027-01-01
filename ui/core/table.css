@@ -676,7 +676,9 @@
         background-color: var(--fi-track-fill);
     }
 
-    & .fi-ta-group-header-row:has(> .fi-ta-group-header-summary-cell) > .fi-ta-group-header-cell {
+    &
+        .fi-ta-group-header-row:has(> .fi-ta-group-header-summary-cell)
+        > .fi-ta-group-header-cell {
         @apply align-top;
     }
 }

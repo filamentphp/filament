@@ -3195,8 +3195,7 @@ impl RelationshipSubject {
         let subject = Subject::of::<N>().optional_resolve_using(move |context: Context| {
             let reading = Arc::clone(&reading);
             async move {
-                if let Some(problem) = unsupported_relationship(relation.__relation(), collection)
-                {
+                if let Some(problem) = unsupported_relationship(relation.__relation(), collection) {
                     return Err(laravel::Error::msg(problem));
                 }
                 if M::META.connection != N::META.connection {

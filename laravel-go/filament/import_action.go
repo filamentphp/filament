@@ -35,8 +35,10 @@ type importSettings struct {
 func NewImportAction(file func(*Context, *Upload, string, string, func(*Context) error) Field, selectColumn func(*Context, string, string, string, bool, func(*Context) ([]SelectOption, error)) Field) *Action {
 	action := NewAction("import").Label(translated("filament-actions::import.label")).Color(ColorGray).Icon(HeroiconArrowUpTray).
 		SuccessNotificationTitle(translated("filament-actions::import.notifications.started.title"))
-	action.imports = &importSettings{fileRows: fileRows{chunk: fixed(100)}, file: file, selectColumn: selectColumn,
-		upload: NewUpload("import").AcceptedFileTypes("text/csv", "text/plain", "application/csv", "application/vnd.ms-excel", "text/tab-separated-values")}
+	action.imports = &importSettings{
+		fileRows: fileRows{chunk: fixed(100)}, file: file, selectColumn: selectColumn,
+		upload: NewUpload("import").AcceptedFileTypes("text/csv", "text/plain", "application/csv", "application/vnd.ms-excel", "text/tab-separated-values"),
+	}
 	action.Modal(func(modal *Modal) { modal.Width(WidthLarge); modal.primarySubmitForGrayTrigger(action.color) })
 	action.surfaces["modal"].defaultSubmitActionLabel = "filament-actions::import.modal.actions.import.label"
 	action.surfaces["modal"].lazy = new(true)

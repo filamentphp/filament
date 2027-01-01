@@ -8,7 +8,13 @@
     "pivot": {
         "create": { "role": "manager" },
         "edit": { "role": "contributor" },
-        "invalid": [{ "role": "owner" }, { "role": null }, { "role": ["manager"] }, { "role": [] }, { "status": "active" }],
+        "invalid": [
+            { "role": "owner" },
+            { "role": null },
+            { "role": ["manager"] },
+            { "role": [] },
+            { "status": "active" }
+        ],
         "read": {
             "links": [
                 { "parent": 7, "pivot": { "role": "manager" } },

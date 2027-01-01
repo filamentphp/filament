@@ -101,11 +101,23 @@
     },
     "inbox": {
         "titles": ["Review Export orders", "Review Refund on 42"],
-        "assignee": { "type": "group", "id": "reviewers", "label": "Reviewers", "mine": true },
+        "assignee": {
+            "type": "group",
+            "id": "reviewers",
+            "label": "Reviewers",
+            "mine": true
+        },
         "reviewerActions": ["approve", "requestChanges", "reject", "open"],
         "viewerActions": ["open"],
         "appliedByReviewerActions": ["requestChanges", "reject"],
-        "explanation": { "submitted": " Check the delivery date. ", "stored": "Check the delivery date." },
-        "selection": { "title": "Review Refund on selected records", "label": "Orders", "records": ["42", "43"] }
+        "explanation": {
+            "submitted": " Check the delivery date. ",
+            "stored": "Check the delivery date."
+        },
+        "selection": {
+            "title": "Review Refund on selected records",
+            "label": "Orders",
+            "records": ["42", "43"]
+        }
     }
 }

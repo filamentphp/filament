@@ -508,6 +508,7 @@ func (dividerBlock) PreviewLabel(config map[string]any) string {
 	label, _ := config["title"].(string)
 	return label
 }
+
 func (dividerBlock) ShouldApplyProseStylingToPreview(config map[string]any) bool {
 	return config["prose"] == true
 }
@@ -530,7 +531,8 @@ func TestRichEditorGroupsFormlessBlocksWithoutGivingThemASurface(t *testing.T) {
 		AssertPropMissing("page.schema.0.schema.1.props.customBlocks").AssertProp("page.schema.0.schema.1.props.toolbarButtons.4", []string{"table"})
 	arguments := map[string]any{"customBlocks": []any{
 		map[string]any{"id": "divider", "key": 1, "config": map[string]any{"title": "Break", "prose": true}, "preview": "forged"},
-		map[string]any{"id": "hero", "key": "wrong"}, nil,
+		map[string]any{"id": "hero", "key": "wrong"},
+		nil,
 	}}
 	client.PostJSON(methodsURL, call("post.body", "getCustomBlockPreviewsForJs", arguments, map[string]any{"body": nil})).AssertOK().
 		AssertJSONPath("result", []any{map[string]any{"key": 1, "label": "Break", "preview": nil, "shouldApplyProseStylingToPreview": true}})

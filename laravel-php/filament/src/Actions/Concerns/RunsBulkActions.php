@@ -231,7 +231,7 @@ trait RunsBulkActions
                 throw new ModelNotFoundException;
             }
 
-            $resource === null ? ModelAuthorization::inspect('view', $record, null)->authorize() : $resource->authorizeView($record);
+            $resource?->authorizeView($record) ?? ModelAuthorization::inspect('view', $record, null)->authorize();
             $selection->ensureSelectable($record);
 
             if ($rounds !== null) {

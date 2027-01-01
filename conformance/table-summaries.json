@@ -1,10 +1,7 @@
 [
     {
         "arguments": {},
-        "keys": [
-            "6",
-            "3"
-        ],
+        "keys": ["6", "3"],
         "summaries": {
             "page": {
                 "heading": "This page",
@@ -23,10 +20,7 @@
                             "state": "2"
                         },
                         {
-                            "range": [
-                                "0",
-                                "50"
-                            ]
+                            "range": ["0", "50"]
                         }
                     ],
                     "status": [
@@ -54,10 +48,7 @@
                             "state": "6"
                         },
                         {
-                            "range": [
-                                "0",
-                                "90"
-                            ]
+                            "range": ["0", "90"]
                         }
                     ],
                     "status": [
@@ -75,11 +66,7 @@
             "perPage": 5,
             "search": "Oak"
         },
-        "keys": [
-            "1",
-            "5",
-            "8"
-        ],
+        "keys": ["1", "5", "8"],
         "summaries": {
             "all": {
                 "heading": "Summary",
@@ -98,10 +85,7 @@
                             "state": "3"
                         },
                         {
-                            "range": [
-                                "30",
-                                "90"
-                            ]
+                            "range": ["30", "90"]
                         }
                     ],
                     "status": [
@@ -119,13 +103,7 @@
             "grouping": "status",
             "perPage": 5
         },
-        "keys": [
-            "4",
-            "6",
-            "3",
-            "1",
-            "5"
-        ],
+        "keys": ["4", "6", "3", "1", "5"],
         "summaries": {
             "page": {
                 "heading": "This page",
@@ -144,10 +122,7 @@
                             "state": "5"
                         },
                         {
-                            "range": [
-                                "0",
-                                "60"
-                            ]
+                            "range": ["0", "60"]
                         }
                     ],
                     "status": [
@@ -175,10 +150,7 @@
                             "state": "6"
                         },
                         {
-                            "range": [
-                                "0",
-                                "90"
-                            ]
+                            "range": ["0", "90"]
                         }
                     ],
                     "status": [
@@ -210,9 +182,7 @@
                             "state": "1"
                         },
                         {
-                            "range": [
-                                "10"
-                            ]
+                            "range": ["10"]
                         }
                     ],
                     "status": [
@@ -231,9 +201,7 @@
             "perPage": 5,
             "page": 2
         },
-        "keys": [
-            "8"
-        ],
+        "keys": ["8"],
         "summaries": {
             "page": {
                 "heading": "This page",
@@ -252,9 +220,7 @@
                             "state": "1"
                         },
                         {
-                            "range": [
-                                "90"
-                            ]
+                            "range": ["90"]
                         }
                     ],
                     "status": [
@@ -282,10 +248,7 @@
                             "state": "6"
                         },
                         {
-                            "range": [
-                                "0",
-                                "90"
-                            ]
+                            "range": ["0", "90"]
                         }
                     ],
                     "status": [
@@ -317,10 +280,7 @@
                             "state": "5"
                         },
                         {
-                            "range": [
-                                "0",
-                                "90"
-                            ]
+                            "range": ["0", "90"]
                         }
                     ],
                     "status": [
@@ -336,10 +296,7 @@
     {
         "mode": "cursor",
         "arguments": {},
-        "keys": [
-            "6",
-            "3"
-        ],
+        "keys": ["6", "3"],
         "summaries": {
             "page": {
                 "heading": "This page",
@@ -358,10 +315,7 @@
                             "state": "2"
                         },
                         {
-                            "range": [
-                                "0",
-                                "50"
-                            ]
+                            "range": ["0", "50"]
                         }
                     ],
                     "status": [

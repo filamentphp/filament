@@ -5,17 +5,29 @@
         {
             "operation": "create",
             "path": "/admin/projects/new",
-            "fields": { "name": "editable", "budget": "editable", "status": "editable" }
+            "fields": {
+                "name": "editable",
+                "budget": "editable",
+                "status": "editable"
+            }
         },
         {
             "operation": "edit",
             "path": "/admin/projects/1/edit",
-            "fields": { "name": "editable", "budget": "disabled", "status": "editable" }
+            "fields": {
+                "name": "editable",
+                "budget": "disabled",
+                "status": "editable"
+            }
         },
         {
             "operation": "view",
             "path": "/admin/projects/1",
-            "fields": { "name": "disabled", "budget": "disabled", "status": "hidden" }
+            "fields": {
+                "name": "disabled",
+                "budget": "disabled",
+                "status": "hidden"
+            }
         }
     ]
 }

@@ -1325,6 +1325,9 @@ async fn a_polymorphic_owner_shows_sorts_and_searches_only_its_own_links() -> la
     let sorted = read(json!({"sort":"pivot.note", "direction":"asc"})).await;
     assert_eq!(sorted, [note("6", "a post"), note("5", "b post")]);
     assert_eq!(read(json!({"search":"video"})).await, []);
-    assert_eq!(read(json!({"search":"b post"})).await, [note("5", "b post")]);
+    assert_eq!(
+        read(json!({"search":"b post"})).await,
+        [note("5", "b post")]
+    );
     Ok(())
 }

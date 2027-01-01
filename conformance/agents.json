@@ -39,13 +39,27 @@
         "invalid": [
             { "view": "private", "inputs": {} },
             { "view": "projects", "inputs": { "direction": "drop" } },
-            { "view": "projects", "inputs": { "direction": "asc", "url": "/private" } }
+            {
+                "view": "projects",
+                "inputs": { "direction": "asc", "url": "/private" }
+            }
         ],
         "live": { "view": "projects", "inputs": { "direction": "desc" } },
-        "result": { "view": "summary", "inputs": { "text": "Two notes mention lighting." } },
+        "result": {
+            "view": "summary",
+            "inputs": { "text": "Two notes mention lighting." }
+        },
         "expected": [
-            { "name": "projects", "inputs": { "direction": "desc" }, "result": false },
-            { "name": "summary", "inputs": { "text": "Two notes mention lighting." }, "result": true }
+            {
+                "name": "projects",
+                "inputs": { "direction": "desc" },
+                "result": false
+            },
+            {
+                "name": "summary",
+                "inputs": { "text": "Two notes mention lighting." },
+                "result": true
+            }
         ]
     },
     "read": {

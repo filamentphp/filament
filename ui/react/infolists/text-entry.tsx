@@ -1,6 +1,10 @@
 import type { TextEntryItem, TextEntryProps } from '../../core/contract'
 import { TextValues } from '../text-values'
-import { EntryLayout, EntryPlaceholder, type EntryComponentProps } from './entry'
+import {
+    EntryLayout,
+    EntryPlaceholder,
+    type EntryComponentProps,
+} from './entry'
 
 type TextEntryComponentProps = EntryComponentProps &
     Partial<Omit<TextEntryProps, keyof EntryComponentProps>>

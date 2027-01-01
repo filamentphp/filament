@@ -1402,7 +1402,7 @@ class Action extends ActionTrigger
             throw new LogicException('Read identifiers require a resource action.');
         }
 
-        $query = $selection !== null ? $selection->query($resource) : $records->scopedQuery(withTrashed: $this->requiresTrashedRecord);
+        $query = $selection?->query($resource) ?? $records->scopedQuery(withTrashed: $this->requiresTrashedRecord);
 
         $result = $this->runInTransaction(function () use ($resource, $query, $key, $context, $identifier, $run, $selection): mixed {
             $check = $this->requiresReadIdentifier || $identifier !== null;

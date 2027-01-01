@@ -557,7 +557,10 @@ async fn an_unchanged_save_writes_pivot_data_to_visible_links_and_leaves_the_oth
             ))
             .await
             .assert_submitted();
-        assert_eq!(Member::find_or_fail(member.id).await.unwrap().name, "Changed");
+        assert_eq!(
+            Member::find_or_fail(member.id).await.unwrap().name,
+            "Changed"
+        );
         assert_eq!(
             links().await,
             json!([[1, "form"], [2, "form"], [4, "import"], [5, "import"]])
@@ -585,7 +588,10 @@ async fn a_role_that_disable_option_when_disables_is_rejected_without_saving_the
             .json(common::submit(json!({"name": "Changed", "roles": ["3"]})))
             .await
             .assert_errors(&["roles"]);
-        assert_eq!(Member::find_or_fail(member.id).await.unwrap().name, "Original");
+        assert_eq!(
+            Member::find_or_fail(member.id).await.unwrap().name,
+            "Original"
+        );
         assert_eq!(links().await, json!([[1, "import"]]));
     })
     .await;
@@ -664,7 +670,10 @@ async fn above_100_options_the_list_neither_requires_a_value_nor_evaluates_pivot
             response.assert_submitted().json()["submitted"]["state"].get("roles"),
             Some(&case["state"])
         );
-        assert_eq!(Member::find_or_fail(member.id).await.unwrap().name, "Changed");
+        assert_eq!(
+            Member::find_or_fail(member.id).await.unwrap().name,
+            "Changed"
+        );
         assert_eq!(links().await, original);
 
         app.get(PAGE)

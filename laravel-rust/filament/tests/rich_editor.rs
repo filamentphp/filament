@@ -1855,8 +1855,7 @@ async fn the_default_image_tool_follows_the_policy_and_resolves_upload_permissio
             .rich_content(&content)
             .save_uploaded_file_attachment_using(|_, _| async { Ok("7".to_owned()) })
     };
-    let app = common::form_app(
-        Form::new("settings").schema(vec![
+    let app = common::form_app(Form::new("settings").schema(vec![
             editor("existing").without_save_uploaded_file_attachment_using(),
             editor("disabled").file_attachments(move |_: Context| {
                 count.fetch_add(1, Ordering::Relaxed);
@@ -1869,8 +1868,7 @@ async fn the_default_image_tool_follows_the_policy_and_resolves_upload_permissio
                 .file_attachments(false)
                 .without_file_attachments(),
             editor("removed").rich_content(content.clone().without_upload()),
-        ]),
-    );
+        ]));
     let response = app.get(PAGE).header("x-inertia", "true").await;
     let fields = &response.assert_ok().json()["props"]["page"]["schema"][0]["schema"];
     assert_eq!(calls.load(Ordering::Relaxed), 1);
@@ -3015,8 +3013,7 @@ fn deeply_nested_content_and_repeated_long_links_are_bounded() {
 async fn one_field_can_override_shared_storage_without_changing_its_siblings() {
     let content = RichContent::new().json(true).link_protocols(["https"]);
     let submitted = Submitted::default();
-    let app = common::form_app(
-        submitted.form().schema(vec![
+    let app = common::form_app(submitted.form().schema(vec![
             RichEditor::new("html").json(false).rich_content(&content),
             RichEditor::new("html").key("alternate").hidden(true),
             RichEditor::new("document")
@@ -3028,8 +3025,7 @@ async fn one_field_can_override_shared_storage_without_changing_its_siblings() {
             RichEditor::new("plain")
                 .rich_content(&content)
                 .without_rich_content(),
-        ]),
-    );
+        ]));
     app.post(METHODS)
         .json(common::submit(json!({
             "html":raw("One"), "document":raw("<a href='http://example.org'>Two</a>"), "plain":raw("Three")

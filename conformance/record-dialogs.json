@@ -23,15 +23,8 @@
         "name": "Cygnus",
         "heading": "Edit Cygnus"
     },
-    "unavailable": [
-        "2",
-        "99"
-    ],
-    "openFromUrl": [
-        "create",
-        "edit",
-        "view"
-    ],
+    "unavailable": ["2", "99"],
+    "openFromUrl": ["create", "edit", "view"],
     "search": {
         "query": "Cygnus",
         "url": "/app/projects?tableAction=view&tableActionRecord=3",

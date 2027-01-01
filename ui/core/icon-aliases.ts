@@ -14,7 +14,8 @@ export const iconAliases = {
     'forms::components.builder.actions.move-down': 'heroicon-m-arrow-down',
     'forms::components.builder.actions.move-up': 'heroicon-m-arrow-up',
     'forms::components.builder.actions.reorder': 'heroicon-m-arrows-up-down',
-    'forms::components.checkbox-list.search-field': 'heroicon-m-magnifying-glass',
+    'forms::components.checkbox-list.search-field':
+        'heroicon-m-magnifying-glass',
     'forms::components.date-time-picker.calendar': 'heroicon-m-calendar',
     'forms::components.date-time-picker.clock': 'heroicon-m-clock',
     'forms::components.date-time-picker.previous-month':

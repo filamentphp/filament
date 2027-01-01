@@ -267,8 +267,7 @@ fn project_api_panels() -> ApplicationBuilder {
                     .paginated([2])
             })
             .api(Api::new().only([Project::name]));
-        providers.add(
-            panel("staff").path("work").resources(vec![
+        providers.add(panel("staff").path("work").resources(vec![
                 projects().api(|api: Api<Caller>| {
                     api.lists(["active"])
                         .only([Project::name, Project::status])
@@ -286,8 +285,7 @@ fn project_api_panels() -> ApplicationBuilder {
                     .lists([("active", RecordList::new())])
                     .without_attributes()
                     .api(Api::new().lists(["active"])),
-            ]),
-        );
+            ]));
         providers.add(panel("office").resources([projects().api(true)]));
     })
 }

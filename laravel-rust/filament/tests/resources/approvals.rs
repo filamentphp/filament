@@ -2973,19 +2973,18 @@ async fn requests_stay_hidden_for_a_page_subject_outside_the_resource_query() {
     reason = "one inbox follows the requester, reviewer and viewer through a decision"
 )]
 async fn the_inbox_lists_pending_requests_and_decides_them_with_the_same_checks() {
-    let refund = Arc::new(
-        Action::new("refund")
-            .label("Refund")
-            .schema([TextInput::new("amount")
-                .label("Refund amount")
-                .required(true)])
-            .handler(refund)
-            .requires_approval(
-                review()
-                    .reviewable_inputs(["amount"])
-                    .authorize_view_using(|user: &User, _: ApprovalContext<'_, Order>| user.id == 3),
-            ),
-    );
+    let refund =
+        Arc::new(
+            Action::new("refund")
+                .label("Refund")
+                .schema([TextInput::new("amount")
+                    .label("Refund amount")
+                    .required(true)])
+                .handler(refund)
+                .requires_approval(review().reviewable_inputs(["amount"]).authorize_view_using(
+                    |user: &User, _: ApprovalContext<'_, Order>| user.id == 3,
+                )),
+        );
     let export = Action::new("export")
         .label("Export orders")
         .schema([TextInput::new("format")])
@@ -3010,8 +3009,8 @@ async fn the_inbox_lists_pending_requests_and_decides_them_with_the_same_checks(
     // Requests on selected records come from a table in the panel, so request one in a panel request.
     let owner = Arc::clone(&orders);
     let bulk = Arc::clone(&refund);
-    let request_selection = Action::new("requestSelection").action(Method::write(
-        move |context: Context, _: Value| {
+    let request_selection =
+        Action::new("requestSelection").action(Method::write(move |context: Context, _: Value| {
             let (orders, refund) = (Arc::clone(&owner), Arc::clone(&bulk));
             async move {
                 let user = context.request().user::<User>().await?.or_abort(401)?;
@@ -3021,8 +3020,7 @@ async fn the_inbox_lists_pending_requests_and_decides_them_with_the_same_checks(
                     .await?;
                 Ok(requested.id)
             }
-        },
-    ));
+        }));
     let buttons = (
         refund.for_subject(&orders).unwrap().subject(order()),
         export.for_user(&orders).unwrap(),
@@ -3193,7 +3191,12 @@ async fn the_inbox_lists_pending_requests_and_decides_them_with_the_same_checks(
         let selection_id = app
             .post("/staff/support")
             .acting_as(&requester)
-            .json(common::call("requestSelection", "action", json!({}), json!({})))
+            .json(common::call(
+                "requestSelection",
+                "action",
+                json!({}),
+                json!({}),
+            ))
             .await
             .assert_ok()
             .json()["result"]

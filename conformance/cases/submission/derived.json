@@ -20,7 +20,10 @@
                                     "$etc": true,
                                     "props": {
                                         "$etc": true,
-                                        "state": { "title": "First", "slug": "first" }
+                                        "state": {
+                                            "title": "First",
+                                            "slug": "first"
+                                        }
                                     }
                                 }
                             ]
@@ -42,7 +45,11 @@
             },
             "response": {
                 "status": 200,
-                "json": { "result": null, "state": { "slug": "second" }, "schema": "$any" }
+                "json": {
+                    "result": null,
+                    "state": { "slug": "second" },
+                    "schema": "$any"
+                }
             }
         },
         {

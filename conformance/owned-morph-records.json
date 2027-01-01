@@ -2,13 +2,19 @@
     {
         "case": "create-parent",
         "order": false,
-        "submit": { "address": "Order Street", "contacts": [{ "name": "Ada" }] },
+        "submit": {
+            "address": "Order Street",
+            "contacts": [{ "name": "Ada" }]
+        },
         "address": "Order Street",
         "contacts": ["Ada"]
     },
     {
         "case": "create",
-        "submit": { "address": "Order Street", "contacts": [{ "name": "Ada" }] },
+        "submit": {
+            "address": "Order Street",
+            "contacts": [{ "name": "Ada" }]
+        },
         "address": "Order Street",
         "contacts": ["Ada"]
     },

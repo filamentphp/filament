@@ -456,6 +456,7 @@ func TestRelationshipCheckboxListWritesPivotDataToVisibleLinksOnAnUnchangedSaveA
 	client.AssertDatabaseHas("checkbox_members", db.Values{"name": "Changed"})
 	assertLinks(t, client, map[int64]string{1: "form", 2: "form", 4: "import", 5: "import"})
 }
+
 func TestRelationshipCheckboxListRejectsARoleThatDisableOptionWhenDisablesWithoutSavingTheMember(t *testing.T) {
 	cases, roles := relationshipCheckboxList(t)
 	client := checkboxMemberPages(t, checkboxMemberPolicy(), forms.NewTextInput("name"),
@@ -467,6 +468,7 @@ func TestRelationshipCheckboxListRejectsARoleThatDisableOptionWhenDisablesWithou
 	client.AssertDatabaseHas("checkbox_members", db.Values{"name": "Original"})
 	assertLinks(t, client, map[int64]string{1: "import"})
 }
+
 func TestRelationshipCheckboxListAbove100OptionsNeitherRequiresAValueNorEvaluatesPivotDataAndExplainsTheLimitInArabic(t *testing.T) {
 	cases, roles := relationshipCheckboxList(t)
 	oversized := cases.Oversized
@@ -492,6 +494,7 @@ func TestRelationshipCheckboxListAbove100OptionsNeitherRequiresAValueNorEvaluate
 	client.WithContext(func(ctx context.Context) context.Context { return lang.WithLocale(ctx, "ar") }).Get(editPage).AssertOK().
 		AssertProp(field+"props.helperText", oversized.ArabicHelperText)
 }
+
 func TestRelationshipCheckboxListWithReplacedOptionsExplainsTheLinkLimitAbove100Links(t *testing.T) {
 	cases, roles := relationshipCheckboxList(t)
 	roles.Options([][2]string{{"1", "Admin"}, {"2", "Editor"}}).PivotData(func(*filament.Context) (db.Values, error) {

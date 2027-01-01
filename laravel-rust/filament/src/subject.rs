@@ -444,11 +444,10 @@ impl Context {
                     .filter(|parent| parent.is_action_parent)
             });
         let allowed = owner.as_ref().map(|owner| {
-            owner.pivot_attributes.as_ref().map(|attributes| {
-                attributes
-                    .iter()
-                    .any(|attribute| attribute.name() == name)
-            })
+            owner
+                .pivot_attributes
+                .as_ref()
+                .map(|attributes| attributes.iter().any(|attribute| attribute.name() == name))
         });
         match allowed {
             Some(None) => Ok(None),

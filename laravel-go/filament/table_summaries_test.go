@@ -876,12 +876,16 @@ func TestGroupSummariesQuoteReservedColumnsGroupDatesByDayAndCountEachJoinedLink
 	for table, rows := range map[string][]db.Values{
 		"summary_entries": {{"id": 1, "group": "a", "order": 2}, {"id": 2, "group": "a", "order": 3}, {"id": 3, "group": nil, "order": 7}},
 		"summary_dated_entries": {
-			{"id": 1, "placed_at": "2026-04-03 01:00:00", "amount": 5}, {"id": 2, "placed_at": "2026-04-03 22:00:00", "amount": 7},
-			{"id": 3, "placed_at": "2026-04-04 08:00:00", "amount": 1}, {"id": 4, "placed_at": nil, "amount": 2},
+			{"id": 1, "placed_at": "2026-04-03 01:00:00", "amount": 5},
+			{"id": 2, "placed_at": "2026-04-03 22:00:00", "amount": 7},
+			{"id": 3, "placed_at": "2026-04-04 08:00:00", "amount": 1},
+			{"id": 4, "placed_at": nil, "amount": 2},
 		},
 		"summary_memberships": {
-			{"id": 1, "project_id": 1, "role": "lead", "hours": 5}, {"id": 2, "project_id": 1, "role": "lead", "hours": 3},
-			{"id": 3, "project_id": 3, "role": "member", "hours": 2}, {"id": 4, "project_id": 2, "role": "lead", "hours": 100},
+			{"id": 1, "project_id": 1, "role": "lead", "hours": 5},
+			{"id": 2, "project_id": 1, "role": "lead", "hours": 3},
+			{"id": 3, "project_id": 3, "role": "member", "hours": 2},
+			{"id": 4, "project_id": 2, "role": "lead", "hours": 100},
 		},
 	} {
 		if err := db.Table(table).Insert(ctx, rows...); err != nil {

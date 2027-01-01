@@ -59,21 +59,27 @@
                                                                     "name": "isDate",
                                                                     "label": "Is date",
                                                                     "inverseLabel": "Is not date",
-                                                                    "defaults": { "date": null }
+                                                                    "defaults": {
+                                                                        "date": null
+                                                                    }
                                                                 },
                                                                 {
                                                                     "$etc": true,
                                                                     "name": "isMonth",
                                                                     "label": "Is month",
                                                                     "inverseLabel": "Is not month",
-                                                                    "defaults": { "month": null }
+                                                                    "defaults": {
+                                                                        "month": null
+                                                                    }
                                                                 },
                                                                 {
                                                                     "$etc": true,
                                                                     "name": "isYear",
                                                                     "label": "Is year",
                                                                     "inverseLabel": "Is not year",
-                                                                    "defaults": { "year": null }
+                                                                    "defaults": {
+                                                                        "year": null
+                                                                    }
                                                                 },
                                                                 {
                                                                     "name": "isFilled",
@@ -88,11 +94,26 @@
                                                             "$etc": true,
                                                             "name": "placed_at",
                                                             "operators": [
-                                                                { "$etc": true, "name": "isAfter" },
-                                                                { "$etc": true, "name": "isBefore" },
-                                                                { "$etc": true, "name": "isDate" },
-                                                                { "$etc": true, "name": "isMonth" },
-                                                                { "$etc": true, "name": "isYear" }
+                                                                {
+                                                                    "$etc": true,
+                                                                    "name": "isAfter"
+                                                                },
+                                                                {
+                                                                    "$etc": true,
+                                                                    "name": "isBefore"
+                                                                },
+                                                                {
+                                                                    "$etc": true,
+                                                                    "name": "isDate"
+                                                                },
+                                                                {
+                                                                    "$etc": true,
+                                                                    "name": "isMonth"
+                                                                },
+                                                                {
+                                                                    "$etc": true,
+                                                                    "name": "isYear"
+                                                                }
                                                             ]
                                                         }
                                                     ]
@@ -119,15 +140,48 @@
                             "queryBuilder": {
                                 "boolean": "or",
                                 "rules": [
-                                    { "constraint": "placed_at", "operator": "isDate", "settings": { "date": "2026-03-01" } },
-                                    { "constraint": "placed_on", "operator": "isBefore.inverse", "settings": { "mode": "absolute", "date": "2026-02-28" } },
-                                    { "constraint": "placed_on", "operator": "isMonth", "settings": { "month": "2" } },
-                                    { "constraint": "placed_at", "operator": "isBefore", "settings": { "mode": "absolute", "date": "2026-03-01T23:59:59" } },
+                                    {
+                                        "constraint": "placed_at",
+                                        "operator": "isDate",
+                                        "settings": { "date": "2026-03-01" }
+                                    },
+                                    {
+                                        "constraint": "placed_on",
+                                        "operator": "isBefore.inverse",
+                                        "settings": {
+                                            "mode": "absolute",
+                                            "date": "2026-02-28"
+                                        }
+                                    },
+                                    {
+                                        "constraint": "placed_on",
+                                        "operator": "isMonth",
+                                        "settings": { "month": "2" }
+                                    },
+                                    {
+                                        "constraint": "placed_at",
+                                        "operator": "isBefore",
+                                        "settings": {
+                                            "mode": "absolute",
+                                            "date": "2026-03-01T23:59:59"
+                                        }
+                                    },
                                     {
                                         "boolean": "and",
                                         "rules": [
-                                            { "constraint": "placed_on", "operator": "isYear.inverse", "settings": { "year": "2025" } },
-                                            { "constraint": "placed_at", "operator": "isAfter", "settings": { "mode": "absolute", "date": "2026-07-01T00:00:00" } }
+                                            {
+                                                "constraint": "placed_on",
+                                                "operator": "isYear.inverse",
+                                                "settings": { "year": "2025" }
+                                            },
+                                            {
+                                                "constraint": "placed_at",
+                                                "operator": "isAfter",
+                                                "settings": {
+                                                    "mode": "absolute",
+                                                    "date": "2026-07-01T00:00:00"
+                                                }
+                                            }
                                         ]
                                     }
                                 ]
@@ -142,12 +196,24 @@
                     "result": {
                         "$etc": true,
                         "records": [
-                            { "$etc": true, "key": "range|2026-02-28T22:00:00+00:00|2026-03-01T22:00:00+00:00" },
+                            {
+                                "$etc": true,
+                                "key": "range|2026-02-28T22:00:00+00:00|2026-03-01T22:00:00+00:00"
+                            },
                             { "$etc": true, "key": "range||2026-03-01" },
                             { "$etc": true, "key": "month|2" },
-                            { "$etc": true, "key": "range||2026-03-01T22:00:00+00:00" },
-                            { "$etc": true, "key": "range|2025-01-01|2026-01-01" },
-                            { "$etc": true, "key": "range|2026-06-30T21:00:00+00:00|" }
+                            {
+                                "$etc": true,
+                                "key": "range||2026-03-01T22:00:00+00:00"
+                            },
+                            {
+                                "$etc": true,
+                                "key": "range|2025-01-01|2026-01-01"
+                            },
+                            {
+                                "$etc": true,
+                                "key": "range|2026-06-30T21:00:00+00:00|"
+                            }
                         ],
                         "filterIndicators": [
                             {
@@ -170,7 +236,13 @@
                         "filters": {
                             "queryBuilder": {
                                 "boolean": "and",
-                                "rules": [{ "constraint": "placed_on", "operator": "isYear", "settings": { "year": "10000" } }]
+                                "rules": [
+                                    {
+                                        "constraint": "placed_on",
+                                        "operator": "isYear",
+                                        "settings": { "year": "10000" }
+                                    }
+                                ]
                             }
                         }
                     }
@@ -180,7 +252,9 @@
                 "status": 422,
                 "json": {
                     "$etc": true,
-                    "errors": { "arguments.filters.queryBuilder.rules.0.settings.year": "$any" }
+                    "errors": {
+                        "arguments.filters.queryBuilder.rules.0.settings.year": "$any"
+                    }
                 }
             }
         },
@@ -195,7 +269,16 @@
                         "filters": {
                             "queryBuilder": {
                                 "boolean": "and",
-                                "rules": [{ "constraint": "placed_on", "operator": "isAfter", "settings": { "mode": "relative", "preset": "past_hour" } }]
+                                "rules": [
+                                    {
+                                        "constraint": "placed_on",
+                                        "operator": "isAfter",
+                                        "settings": {
+                                            "mode": "relative",
+                                            "preset": "past_hour"
+                                        }
+                                    }
+                                ]
                             }
                         }
                     }
@@ -205,7 +288,9 @@
                 "status": 422,
                 "json": {
                     "$etc": true,
-                    "errors": { "arguments.filters.queryBuilder.rules.0.settings.preset": "$any" }
+                    "errors": {
+                        "arguments.filters.queryBuilder.rules.0.settings.preset": "$any"
+                    }
                 }
             }
         }

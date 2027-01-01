@@ -8,7 +8,8 @@ import { RatingField, type RatingFieldProps } from './filament/rating';
 import { StatusColumn } from './filament/status-column';
 
 registerMasks({
-    cardNumber: (input) => (input.startsWith('34') || input.startsWith('37') ? '9999 999999 99999' : '9999 9999 9999 9999'),
+    cardNumber: (input) =>
+        input.startsWith('34') || input.startsWith('37') ? '9999 999999 99999' : '9999 9999 9999 9999',
 });
 
 const pages = import.meta.glob<{ default: ResolvedComponent }>('./pages/**/*.tsx');

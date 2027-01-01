@@ -313,8 +313,12 @@ func TestDeleteBulkActionOnAQueryTableRequiresARecordCheckAndStopsOnlyWhenAnOutc
 	client.PostJSON(methodsURL, bulkRequest("table", "unchecked", selectProjects(client, "table", nil, nil))).AssertStatus(500)
 	client.PostJSON(methodsURL, bulkRequest("table", "delete", selectProjects(client, "table", nil, nil))).AssertOK().
 		AssertJSONPath("result.bulkResults", []filament.BulkActionResult{
-			{Key: "1", Status: "failed"}, {Key: "2", Status: "rejected"}, {Key: "3", Status: "completed"},
-			{Key: "4", Status: "unknown"}, {Key: "5", Status: "unattempted"}, {Key: "6", Status: "unattempted"},
+			{Key: "1", Status: "failed"},
+			{Key: "2", Status: "rejected"},
+			{Key: "3", Status: "completed"},
+			{Key: "4", Status: "unknown"},
+			{Key: "5", Status: "unattempted"},
+			{Key: "6", Status: "unattempted"},
 		}).AssertJSONMissingPath("result.message")
 	if diff := gocmp.Diff([]int64{1, 2, 4, 5, 6}, remainingProjects(t, client)); diff != "" {
 		t.Errorf("remaining (-want +got): %s", diff)
@@ -344,8 +348,11 @@ func TestDeleteBulkActionWithoutFetchingSelectedRecordsRequiresAReasonAndDeletes
 	}
 	client.PostJSON(methodsURL, bulkRequest("table", "delete", token)).AssertOK().
 		AssertJSONPath("result.bulkResults", []filament.BulkActionResult{
-			{Key: "1", Status: "completed"}, {Key: "2", Status: "completed"}, {Key: "4", Status: "completed"},
-			{Key: "5", Status: "completed"}, {Key: "6", Status: "rejected"},
+			{Key: "1", Status: "completed"},
+			{Key: "2", Status: "completed"},
+			{Key: "4", Status: "completed"},
+			{Key: "5", Status: "completed"},
+			{Key: "6", Status: "rejected"},
 		})
 	if diff := gocmp.Diff([]int64{3}, remainingProjects(t, client)); diff != "" {
 		t.Errorf("remaining (-want +got): %s", diff)
@@ -411,21 +418,33 @@ func TestBulkActionsAuthorizeEachRecordAndRunTheCallbackForEachChunk(t *testing.
 	seedBulkProjects(t, client)
 	client.PostJSON(methodsURL, bulkRequest("projects", "delete", selectProjects(client, "projects", nil, nil))).AssertOK().
 		AssertJSONPath("result.bulkResults", []filament.BulkActionResult{
-			{Key: "1", Status: "completed"}, {Key: "2", Status: "rejected"}, {Key: "3", Status: "completed"},
-			{Key: "4", Status: "completed"}, {Key: "5", Status: "rejected"}, {Key: "6", Status: "completed"},
+			{Key: "1", Status: "completed"},
+			{Key: "2", Status: "rejected"},
+			{Key: "3", Status: "completed"},
+			{Key: "4", Status: "completed"},
+			{Key: "5", Status: "rejected"},
+			{Key: "6", Status: "completed"},
 		})
 	// A failed chunk doesn't stop the run. A later chunk whose check fails keeps the earlier results.
 	client.PostJSON(methodsURL, bulkRequest("projects", "archive", selectProjects(client, "projects", nil, nil))).AssertOK().
 		AssertJSONPath("result.bulkResults", []filament.BulkActionResult{
-			{Key: "1", Status: "completed"}, {Key: "2", Status: "rejected"}, {Key: "3", Status: "failed"},
-			{Key: "4", Status: "failed"}, {Key: "5", Status: "unattempted"}, {Key: "6", Status: "unattempted"},
+			{Key: "1", Status: "completed"},
+			{Key: "2", Status: "rejected"},
+			{Key: "3", Status: "failed"},
+			{Key: "4", Status: "failed"},
+			{Key: "5", Status: "unattempted"},
+			{Key: "6", Status: "unattempted"},
 		}).AssertJSONMissingPath("result.message")
 	// An unknown outcome stops the run.
 	mode = "unknown"
 	client.PostJSON(methodsURL, bulkRequest("projects", "archive", selectProjects(client, "projects", nil, nil))).AssertOK().
 		AssertJSONPath("result.bulkResults", []filament.BulkActionResult{
-			{Key: "1", Status: "unknown"}, {Key: "2", Status: "rejected"}, {Key: "3", Status: "unattempted"},
-			{Key: "4", Status: "unattempted"}, {Key: "5", Status: "unattempted"}, {Key: "6", Status: "unattempted"},
+			{Key: "1", Status: "unknown"},
+			{Key: "2", Status: "rejected"},
+			{Key: "3", Status: "unattempted"},
+			{Key: "4", Status: "unattempted"},
+			{Key: "5", Status: "unattempted"},
+			{Key: "6", Status: "unattempted"},
 		})
 	if diff := gocmp.Diff([][]int64{{1}, {3, 4}, {6}}, deleted); diff != "" {
 		t.Errorf("deleted chunks (-want +got): %s", diff)

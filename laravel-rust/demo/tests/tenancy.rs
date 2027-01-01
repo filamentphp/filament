@@ -415,11 +415,7 @@ async fn membership_roles_stay_separate_from_workspace_access(
         .assert_ok()
         .json();
     let props = &opened["result"]["schema"][0]["props"];
-    assert_eq!(
-        props["state"],
-        json!({"pivot.role":"manager"}),
-        "{opened}"
-    );
+    assert_eq!(props["state"], json!({"pivot.role":"manager"}), "{opened}");
     let mut edit = submit(
         component,
         Some((table_key, &colleague_key)),

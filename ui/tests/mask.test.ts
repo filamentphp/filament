@@ -20,7 +20,10 @@ test('a pattern adds literals as the user reaches them and drops characters that
     assert.deepEqual(typed(phone, '5'), { value: '(5', caret: 2 })
     assert.deepEqual(typed(phone, '555'), { value: '(555', caret: 4 })
     assert.deepEqual(typed(phone, '5551'), { value: '(555) 1', caret: 7 })
-    assert.equal(formatMask(phone, '555.123.4567 ext 8').value, '(555) 123-4567')
+    assert.equal(
+        formatMask(phone, '555.123.4567 ext 8').value,
+        '(555) 123-4567',
+    )
     assert.equal(formatMask(phone, '(555) 123-4567').value, '(555) 123-4567')
     assert.equal(formatMask('aa-9999', 'éZ1234').value, 'éZ-1234')
     assert.equal(formatMask('****', '東京1x!').value, '東京1x')
@@ -41,7 +44,10 @@ test('a value formats without loss only when the mask keeps every character', ()
     assert.equal(formatWithoutLoss('99999', 'sw1 1aa'), 'sw1 1aa')
     assert.equal(formatWithoutLoss('999', '١٢٣'), '١٢٣')
     assert.equal(
-        formatWithoutLoss({ name: 'money', arguments: { precision: 2 } }, '1234.567'),
+        formatWithoutLoss(
+            { name: 'money', arguments: { precision: 2 } },
+            '1234.567',
+        ),
         '1234.567',
     )
 })
@@ -87,8 +93,10 @@ test('the caret counts surrogate pairs as single characters', () => {
 
 test('`money` groups whole digits and limits decimals to the precision', () => {
     const money = (input: string, args: Record<string, unknown> = {}) =>
-        applyMask({ name: 'money', arguments: { precision: 2, ...args } }, input)
-            .value
+        applyMask(
+            { name: 'money', arguments: { precision: 2, ...args } },
+            input,
+        ).value
 
     assert.equal(money('1234567.891'), '1,234,567.89')
     assert.equal(money('1,2345'), '12,345')

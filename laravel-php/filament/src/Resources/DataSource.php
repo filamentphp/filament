@@ -53,7 +53,7 @@ class DataSource
     {
         return array_all(
             array_filter([$this->records, $this->createUsing, $this->updateUsing, $this->deleteUsing]),
-            static fn (Closure $callback): bool => array_any((new ReflectionFunction($callback))->getParameters(), static fn (ReflectionParameter $candidate): bool => $candidate->getName() === $parameter),
+            static fn (Closure $callback): bool => array_any(new ReflectionFunction($callback)->getParameters(), static fn (ReflectionParameter $candidate): bool => $candidate->getName() === $parameter),
         );
     }
 

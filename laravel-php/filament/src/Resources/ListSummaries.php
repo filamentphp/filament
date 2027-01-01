@@ -22,7 +22,7 @@ class ListSummaries
     private array $columns = [];
 
     /** @var Builder<Model> */
-    private Builder $rows;
+    private readonly Builder $rows;
 
     /**
      * @param  Builder<Model>  $records  The matching records, after access restrictions, filters and searches.
@@ -33,8 +33,8 @@ class ListSummaries
         Builder $records,
         private array $summarizers,
         array $related = [],
-        private ?Group $grouping = null,
-        private bool $hasDuplicateLinks = false,
+        private readonly ?Group $grouping = null,
+        private readonly bool $hasDuplicateLinks = false,
     ) {
         $model = $records->getModel();
         $key = $model->getQualifiedKeyName();

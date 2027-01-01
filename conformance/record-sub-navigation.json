@@ -34,10 +34,6 @@
     "viewPosition": "end",
     "contactPosition": "top",
     "locked": "Locked",
-    "lockedLabels": [
-        "View",
-        "Edit",
-        "Website"
-    ],
+    "lockedLabels": ["View", "Edit", "Website"],
     "solo": "Solo"
 }

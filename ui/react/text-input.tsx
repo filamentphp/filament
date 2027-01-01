@@ -317,9 +317,7 @@ export function TextInput({
                     : undefined
             }
             onCompositionStart={
-                maxLength || mask
-                    ? () => setComposition(inputValue)
-                    : undefined
+                maxLength || mask ? () => setComposition(inputValue) : undefined
             }
             onCompositionEnd={(event) => {
                 if (composition === null) return
@@ -580,8 +578,7 @@ const isNumberType = (type: unknown) => type === 'numeric' || type === 'integer'
 /** A numeric input that cleans up or masks its text holds the text, which the server converts. */
 const holdsText = (
     props: Pick<TextInputFieldProps, 'hasStateCleanup' | 'mask'>,
-) =>
-    !!props.hasStateCleanup || !!props.mask
+) => !!props.hasStateCleanup || !!props.mask
 
 const decimalPattern = /^-?([0-9]+)(?:\.([0-9]+))?$/
 

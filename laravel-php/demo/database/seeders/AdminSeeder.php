@@ -83,6 +83,7 @@ class AdminSeeder extends Seeder
         }
 
         $user->forceFill(['manages_prices' => true])->save();
+
         foreach ([
             ['Oak desk lamp', '89.00', 24, '2026-03-02'],
             ['Felt desk mat', '29.50', 0, '2025-11-14'],

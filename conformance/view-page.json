@@ -1,5 +1,10 @@
 {
-    "project": { "id": 1, "name": "Atlas", "notes": "Ready for review", "cost": "private amount" },
+    "project": {
+        "id": 1,
+        "name": "Atlas",
+        "notes": "Ready for review",
+        "cost": "private amount"
+    },
     "title": "View Atlas",
     "breadcrumb": "View",
     "arabicTitle": "عرض Atlas",

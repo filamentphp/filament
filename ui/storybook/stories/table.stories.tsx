@@ -1635,7 +1635,8 @@ const dateOperators: RuleBuilderProps['constraints'][number]['operators'] = [
  * windows in days or weeks; the hosts resolve every preset and unit.
  */
 function datePoint(settings: Record<string, FormValue>): string {
-    if (settings.mode !== 'relative') return String((settings.date as string | undefined) ?? today)
+    if (settings.mode !== 'relative')
+        return String((settings.date as string | undefined) ?? today)
     const days =
         Number(settings.relative_value ?? 1) *
         (settings.relative_unit === 'week' ? 7 : 1) *
@@ -1762,7 +1763,8 @@ function projectQuery(rule: ProjectRule): {
                     isDate: updated === point,
                     isMonth:
                         Number(updated.slice(5, 7)) === Number(settings.month),
-                    isYear: updated.slice(0, 4) === String(settings.year as string),
+                    isYear:
+                        updated.slice(0, 4) === String(settings.year as string),
                 }[name]
                 return inverse ? !matches : !!matches
             },

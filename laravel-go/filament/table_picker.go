@@ -171,7 +171,8 @@ func (t *Table) pickerModels[T any](ctx *Context, query *model.Builder[T], list 
 	if err != nil {
 		return nil, 0, err
 	}
-	window := pickerWindow[T]{list: list, skip: (list.options.Page - 1) * list.options.PerPage, key: source.recordKey,
+	window := pickerWindow[T]{
+		list: list, skip: (list.options.Page - 1) * list.options.PerPage, key: source.recordKey,
 		allowed: func(ctx *Context, record T) (bool, error) {
 			allowed, err := resourceAllowed(source.authorizeView(ctx, &record))
 			if err != nil || !allowed || source.selectable == nil {
@@ -228,7 +229,8 @@ func (t *Table) eachPickerBatch(ctx *Context, list *resolvedList, options ListOp
 }
 
 func (t *Table) pickerRecords(ctx *Context, list *resolvedList, options ListOptions) (*RecordPage, error) {
-	window := pickerWindow[Record]{list: list, skip: (options.Page - 1) * options.PerPage, allowed: t.selectable,
+	window := pickerWindow[Record]{
+		list: list, skip: (options.Page - 1) * options.PerPage, allowed: t.selectable,
 		key: func(record *Record) (string, error) { return t.recordKey(record.Key) },
 	}
 	// A provider's page boundary may fall inside a page of eligible choices.

@@ -74,8 +74,14 @@
                                                 "$etc": true,
                                                 "required": false,
                                                 "options": [
-                                                    { "value": "1", "label": "Yes" },
-                                                    { "value": "0", "label": "No" }
+                                                    {
+                                                        "value": "1",
+                                                        "label": "Yes"
+                                                    },
+                                                    {
+                                                        "value": "0",
+                                                        "label": "No"
+                                                    }
                                                 ],
                                                 "colors": {
                                                     "1": "success",
@@ -96,8 +102,14 @@
                                             "props": {
                                                 "$etc": true,
                                                 "options": [
-                                                    { "value": "0", "label": "Normal" },
-                                                    { "value": "1", "label": "High" }
+                                                    {
+                                                        "value": "0",
+                                                        "label": "Normal"
+                                                    },
+                                                    {
+                                                        "value": "1",
+                                                        "label": "High"
+                                                    }
                                                 ],
                                                 "colors": {},
                                                 "icons": {
@@ -118,9 +130,18 @@
                                                 "required": true,
                                                 "multiple": true,
                                                 "options": [
-                                                    { "value": "tailwind", "label": "Tailwind CSS" },
-                                                    { "value": "alpine", "label": "Alpine.js" },
-                                                    { "value": "laravel", "label": "Laravel" }
+                                                    {
+                                                        "value": "tailwind",
+                                                        "label": "Tailwind CSS"
+                                                    },
+                                                    {
+                                                        "value": "alpine",
+                                                        "label": "Alpine.js"
+                                                    },
+                                                    {
+                                                        "value": "laravel",
+                                                        "label": "Laravel"
+                                                    }
                                                 ],
                                                 "columns": { "md": 2 },
                                                 "gridDirection": "row",
@@ -252,7 +273,10 @@
                                             "shipping": "pending",
                                             "liked": "1",
                                             "priority": "0",
-                                            "technologies": ["laravel", "tailwind"]
+                                            "technologies": [
+                                                "laravel",
+                                                "tailwind"
+                                            ]
                                         }
                                     }
                                 }

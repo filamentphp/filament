@@ -465,7 +465,7 @@ class CheckboxList extends Field implements Association
     public function toSubmitted(Context $context, mixed $value): mixed
     {
         // Validate a stale read-only draft against the current links, without submitting them for synchronization.
-        return $value === null ? $this->toList($this->getPersistedSelection($context) ?: []) : $value;
+        return $value ?? $this->toList($this->getPersistedSelection($context) ?: []);
     }
 
     /** Validation checks the text the browser holds, so each chosen value becomes its option's own value only afterwards. */

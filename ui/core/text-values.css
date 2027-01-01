@@ -3,7 +3,10 @@
     @apply relative min-w-0;
 
     /* Keep comma-separated values together and anchor feedback outside the clipping box. */
-    &:is(:not(.fi-wrapped), :is(.fi-in-text-line-clamped, .fi-ta-text-line-clamped))
+    &:is(
+            :not(.fi-wrapped),
+            :is(.fi-in-text-line-clamped, .fi-ta-text-line-clamped)
+        )
         > div:first-child
         :is(.fi-in-text-item, .fi-ta-text-item) {
         @apply static inline;
@@ -146,7 +149,11 @@
         @apply flex flex-wrap gap-1.5;
     }
 
-    &:is(.fi-in-text-has-badges, .fi-ta-text-has-badges):is(.fi-in-text-has-line-breaks, .fi-ta-text-has-line-breaks) ul {
+    &:is(.fi-in-text-has-badges, .fi-ta-text-has-badges):is(
+            .fi-in-text-has-line-breaks,
+            .fi-ta-text-has-line-breaks
+        )
+        ul {
         @apply flex-col items-start;
     }
 

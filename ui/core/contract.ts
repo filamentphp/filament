@@ -2484,8 +2484,7 @@ export interface TextInputFieldProps extends FieldProps, AffixProps {
  * `precision`.
  */
 export type TextInputMask =
-    | string
-    | { name: string; arguments?: Record<string, unknown> }
+    string | { name: string; arguments?: Record<string, unknown> }
 
 /** The `props` of a `checkbox` component. Its state is `true` or `false`. */
 export interface CheckboxFieldProps extends FieldProps {

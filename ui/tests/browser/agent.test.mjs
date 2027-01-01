@@ -203,9 +203,7 @@ test('live views recheck access and read only a page without prompting or refres
         .first()
         .click()
     await expect(rows).toHaveText(['Ash', 'Elm'])
-    await assistant
-        .getByRole('button', { name: /^Filters\b/ })
-        .click()
+    await assistant.getByRole('button', { name: /^Filters\b/ }).click()
     await page.getByRole('textbox', { name: 'Owner' }).fill('Sam')
     await page.getByRole('button', { name: 'Apply filters' }).click()
     await expect(rows).toHaveText(['Yew'])

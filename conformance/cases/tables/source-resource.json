@@ -5,7 +5,10 @@
             "request": {
                 "method": "POST",
                 "path": "/admin/source-table",
-                "json": { "component": "countries", "method": "filament:refresh" }
+                "json": {
+                    "component": "countries",
+                    "method": "filament:refresh"
+                }
             },
             "response": {
                 "status": 200,
@@ -16,8 +19,16 @@
                         "props": {
                             "$etc": true,
                             "columns": [
-                                { "$etc": true, "name": "name", "sortable": true },
-                                { "$etc": true, "name": "region", "sortable": false }
+                                {
+                                    "$etc": true,
+                                    "name": "name",
+                                    "sortable": true
+                                },
+                                {
+                                    "$etc": true,
+                                    "name": "region",
+                                    "sortable": false
+                                }
                             ],
                             "searchable": true,
                             "paginationPageOptions": [1, 2],
@@ -35,19 +46,35 @@
                 "json": {
                     "component": "countries",
                     "method": "getRecords",
-                    "arguments": { "sort": "name", "direction": "desc", "perPage": 2, "search": " Japan " }
+                    "arguments": {
+                        "sort": "name",
+                        "direction": "desc",
+                        "perPage": 2,
+                        "search": " Japan "
+                    }
                 }
             },
             "response": {
                 "status": 200,
-                "json": { "result": { "$etc": true, "total": 1, "search": "Japan", "records": [{ "$etc": true, "key": "0" }] } }
+                "json": {
+                    "result": {
+                        "$etc": true,
+                        "total": 1,
+                        "search": "Japan",
+                        "records": [{ "$etc": true, "key": "0" }]
+                    }
+                }
             }
         },
         {
             "request": {
                 "method": "POST",
                 "path": "/admin/source-table",
-                "json": { "component": "countries", "method": "getRecords", "arguments": { "sort": "region" } }
+                "json": {
+                    "component": "countries",
+                    "method": "getRecords",
+                    "arguments": { "sort": "region" }
+                }
             },
             "response": { "status": 422 }
         }

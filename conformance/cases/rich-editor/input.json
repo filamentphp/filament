@@ -12,7 +12,10 @@
                     "state": { "body": "<p>Raw HTML</p>" }
                 }
             },
-            "response": { "status": 422, "json": { "message": "$any", "errors": { "body": ["$any"] } } }
+            "response": {
+                "status": 422,
+                "json": { "message": "$any", "errors": { "body": ["$any"] } }
+            }
         },
         {
             "request": {
@@ -26,7 +29,10 @@
                     "state": { "body": null }
                 }
             },
-            "response": { "status": 422, "json": { "message": "$any", "errors": { "body": ["$any"] } } }
+            "response": {
+                "status": 422,
+                "json": { "message": "$any", "errors": { "body": ["$any"] } }
+            }
         },
         {
             "request": {
@@ -47,7 +53,11 @@
                 "json": {
                     "component": "post",
                     "method": "submit",
-                    "state": { "summary": { "document": "{\"type\":\"doc\",\"content\":{}}" } }
+                    "state": {
+                        "summary": {
+                            "document": "{\"type\":\"doc\",\"content\":{}}"
+                        }
+                    }
                 }
             },
             "response": { "status": 422 }
@@ -59,7 +69,12 @@
                 "json": {
                     "component": "post",
                     "method": "submit",
-                    "state": { "body": { "document": "{\"type\":\"doc\",\"content\":[]}", "extra": true } }
+                    "state": {
+                        "body": {
+                            "document": "{\"type\":\"doc\",\"content\":[]}",
+                            "extra": true
+                        }
+                    }
                 }
             },
             "response": { "status": 422 }
