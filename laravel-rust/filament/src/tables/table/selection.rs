@@ -870,6 +870,7 @@ impl<'a, M: Model + Serialize, A: Send + Sync + 'static> BulkSelection<'a, M, A>
                 continue;
             }
             let checked = async {
+                // tenantquery:allow load: Load selected keys through the scoped selection, not a model relationship.
                 let mut records = self.load(chunk).await?;
                 let mut passed = Vec::with_capacity(records.len());
                 let mut refused = 0;
