@@ -60,7 +60,7 @@ it('exports through separate serialized database worker processes', function ():
             $filesystem->deleteDirectory($directory);
         }
 
-        expect(is_dir($directory))->toBeFalse();
+        expect($directory)->not->toBeDirectory();
 
         return;
     }

@@ -1262,7 +1262,7 @@ describe('state hydration', function (): void {
             expect($items)->toHaveCount(2);
 
             foreach (array_keys($items) as $key) {
-                expect(is_numeric($key))->toBeFalse();
+                expect($key)->not->toBeNumeric();
                 expect($key)->toBeString();
             }
         });

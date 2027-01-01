@@ -25,17 +25,11 @@ it('can use `extractTableSearchWords()` for whitespace and quoted phrases', func
     assertCount(1, $trait->extractTableSearchWords('"phrase one"'));
     assertCount(3, $trait->extractTableSearchWords('"phrase one" test "number 2"'));
 
-    $this->assertSame(
-        ['test', 'phrase one'],
-        $trait->extractTableSearchWords('test   "phrase    one"'),
-    );
+    expect($trait->extractTableSearchWords('test   "phrase    one"'))->toBe(['test', 'phrase one']);
 
-    $this->assertSame(
-        ['phrase one', 'test', 'number 2'],
-        $trait->extractTableSearchWords('"phrase one"   test  "number   2"'),
-    );
+    expect($trait->extractTableSearchWords('"phrase one"   test  "number   2"'))->toBe(['phrase one', 'test', 'number 2']);
 
-    $this->assertSame([], $trait->extractTableSearchWords(''));
+    expect($trait->extractTableSearchWords(''))->toBe([]);
 });
 
 it('bounds `extractTableSearchWords()` before splitting without breaking multibyte characters', function (string $search, array $expectedWords): void {
@@ -68,29 +62,29 @@ it('can use `getTableSearch()` to trim whitespace and normalize blank searches',
     };
 
     $trait->tableSearch = 'test';
-    $this->assertSame('test', $trait->getTableSearch());
+    expect($trait->getTableSearch())->toBe('test');
 
     $trait->tableSearch = '  test  ';
-    $this->assertSame('test', $trait->getTableSearch());
+    expect($trait->getTableSearch())->toBe('test');
 
     $trait->tableSearch = '';
-    $this->assertSame(null, $trait->getTableSearch());
+    expect($trait->getTableSearch())->toBeNull();
 
     $trait->tableSearch = '      ';
-    $this->assertSame(null, $trait->getTableSearch());
+    expect($trait->getTableSearch())->toBeNull();
 
     $trait->tableSearch = null;
-    $this->assertNull($trait->getTableSearch());
+    expect($trait->getTableSearch())->toBeNull();
 
     $trait->tableSearch = '  testy "test phrase" ';
-    $this->assertSame('testy "test phrase"', $trait->getTableSearch());
+    expect($trait->getTableSearch())->toBe('testy "test phrase"');
 
     $trait->tableSearch = '　　　test　　　';
-    $this->assertSame('test', $trait->getTableSearch());
+    expect($trait->getTableSearch())->toBe('test');
 
     $trait->tableSearch = "\u{3164}\u{3164}test\u{3164}\u{3164}";
-    $this->assertSame('test', $trait->getTableSearch());
+    expect($trait->getTableSearch())->toBe('test');
 
     $trait->tableSearch = "\u{1160}\u{1160}test\u{1160}\u{1160}";
-    $this->assertSame('test', $trait->getTableSearch());
+    expect($trait->getTableSearch())->toBe('test');
 });

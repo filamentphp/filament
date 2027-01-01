@@ -622,7 +622,7 @@ describe('`afterStateUpdated()` hooks', function (): void {
             ->tap(fn (Schema $schema) => $schema->callAfterStateUpdated("data.{$statePath}.0"))
             ->tap(fn (Schema $schema) => $schema->callAfterStateUpdated("data.{$statePath}.1"));
 
-        expect($calls)->toEqual(1);
+        expect($calls)->toBe(1);
     });
 
     test('custom logic can be executed more than once after nested state is updated if the state changes', function (): void {

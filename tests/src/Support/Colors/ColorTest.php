@@ -169,7 +169,7 @@ it('calculates a contrast ratio greater than 1 via `calculateContrastRatio()`', 
 it('returns `1.0` contrast ratio for identical colors via `calculateContrastRatio()`', function (): void {
     $ratio = Color::calculateContrastRatio('#ffffff', '#ffffff');
 
-    expect($ratio)->toEqual(1.0);
+    expect($ratio)->toBe(1.0);
 });
 
 it('calculates the same contrast ratio for three-digit and equivalent six-digit HEX colors via `calculateContrastRatio()`', function (): void {

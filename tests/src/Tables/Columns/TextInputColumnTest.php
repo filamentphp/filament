@@ -633,7 +633,7 @@ class TestTableWithScalarTextInputColumn extends TestTableWithTextInputColumn
                     'max' => static fn (): string => 'Too long.',
                 ])
                 ->beforeStateUpdated(static function (mixed $state): void {
-                    expect(is_array($state))->toBeFalse();
+                    expect($state)->not->toBeArray();
                 }),
         ]);
     }
