@@ -258,25 +258,23 @@ test('`attachFiles` tracks edits while uploading, retries at the original caret,
 })
 
 async function selectText(body, anchor, head = anchor) {
-    await body.locator('p').evaluate(
-        ({ firstChild }, [start, end]) => {
-            const selection = getSelection()
-            if (
-                selection.anchorNode === firstChild &&
-                selection.focusNode === firstChild &&
-                selection.anchorOffset === start &&
-                selection.focusOffset === end
-            )
-                return
-            return new Promise((resolve) => {
-                document.addEventListener('selectionchange', () => resolve(), {
-                    once: true,
-                })
-                selection.setBaseAndExtent(firstChild, start, firstChild, end)
-            })
-        },
+    const [start, end] = await body.locator('p').evaluate(
+        ({ firstChild }, offsets) =>
+            offsets.map((offset) => {
+                const range = document.createRange()
+                range.setStart(firstChild, offset)
+                range.collapse(true)
+                const rectangle = range.getBoundingClientRect()
+                return { x: rectangle.x, y: rectangle.y + rectangle.height / 2 }
+            }),
         [anchor, head],
     )
+    const page = body.page()
+    await page.mouse.click(start.x, start.y)
+    if (head === anchor) return
+    await page.keyboard.down('Shift')
+    await page.mouse.click(end.x, end.y)
+    await page.keyboard.up('Shift')
 }
 
 test('a late upload never replaces text edited inside the selected word', async (context) => {
