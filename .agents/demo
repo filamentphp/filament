@@ -36,6 +36,53 @@ prepare_php() {
     fi
 }
 
+# Prints the memory this orb's processes may use, in MiB: the lowest cgroup limit or the machine's memory.
+memory_limit_mib() {
+    local cgroup
+    local limit
+    local lowest
+
+    lowest=$(($(awk '/^MemTotal:/ { print $2 }' /proc/meminfo) / 1024))
+    cgroup="/sys/fs/cgroup$(sed -n 's/^0:://p' /proc/self/cgroup)"
+
+    while [[ "$cgroup" == /sys/fs/cgroup* ]]; do
+        limit="$(cat "$cgroup/memory.max" 2>/dev/null || echo max)"
+
+        if [[ "$limit" =~ ^[0-9]+$ ]] && ((limit / 1048576 < lowest)); then
+            lowest=$((limit / 1048576))
+        fi
+
+        [[ "$cgroup" == /sys/fs/cgroup ]] && break
+        cgroup="$(dirname "$cgroup")"
+    done
+
+    echo "$lowest"
+}
+
+# Compiling the `filament-laravel` crate takes one rustc process of about 3 GB, so smaller orbs need swap to build the Laravel Rust demo.
+add_swap() {
+    local swap_file=/swapfile
+
+    if [[ -n "$(/usr/sbin/swapon --show --noheadings 2>/dev/null)" ]]; then
+        return
+    fi
+
+    # A caller's `!` turns off `set -e` here, so each step checks the one before. A failed
+    # swap file is removed so the next attempt starts over.
+    if ! { [[ -f "$swap_file" ]] || { sudo fallocate -l 6G "$swap_file" && sudo chmod 600 "$swap_file" && sudo /usr/sbin/mkswap "$swap_file" >/dev/null; }; } \
+        || ! sudo /usr/sbin/swapon "$swap_file"; then
+        sudo rm -f "$swap_file"
+        return 1
+    fi
+}
+
+# Preparing the Laravel Rust demo and starting its service both compile it.
+ensure_rust_memory() {
+    if (($(memory_limit_mib) < 6144)) && ! add_swap; then
+        echo 'Could not add swap: compiling the Laravel Rust demo may run out of memory on an orb with less than 6 GB.' >&2
+    fi
+}
+
 prepare_rust() {
     cd "$repository_root/laravel-rust/demo"
 
@@ -92,6 +139,7 @@ for demo in "$@"; do
     case "$action:$demo" in
         prepare:laravel-php | prepare:laravel-rust | prepare:laravel-go)
             "$repository_root/.agents/toolchain" "$demo"
+            [[ "$demo" == laravel-rust ]] && ensure_rust_memory
             ( "prepare_${demo#laravel-}" )
             ;;
         prepare:storybook)
@@ -110,6 +158,7 @@ for demo in "$@"; do
                 "$0" prepare "$demo"
             fi
 
+            [[ "$demo" == laravel-rust ]] && ensure_rust_memory
             amp orb service restart "$(service "$demo")"
             ;;
         stop:php | stop:laravel-php | stop:laravel-rust | stop:laravel-go | stop:storybook)
