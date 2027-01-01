@@ -145,6 +145,13 @@ var tenancyMigration = db.Migration{Name: "2026_12_17_000000_create_tenancy_tabl
 		return err
 	}
 
+	if err := schema.Create(ctx, "tenant_tasks", func(table *schema.Blueprint) {
+		table.ID()
+		table.Integer("project_id").Nullable()
+	}); err != nil {
+		return err
+	}
+
 	return schema.Create(ctx, "organization_tenant_project", func(table *schema.Blueprint) {
 		table.Integer("tenant_project_id")
 		table.Integer("organization_id")
@@ -1867,12 +1874,6 @@ func TestSelectFilterRelationshipMatchesOnlyTheTenantsRelatedRecords(t *testing.
 	client := newClient(t, panel).ActingAs(&tenantMember{ID: 7, Memberships: []int64{1, 2}})
 	seedTenants(t, client)
 	ctx := client.Context()
-	if err := schema.Create(ctx, "tenant_tasks", func(table *schema.Blueprint) {
-		table.ID()
-		table.Integer("project_id").Nullable()
-	}); err != nil {
-		t.Fatal(err)
-	}
 	if err := db.Table("tenant_projects").Insert(ctx,
 		db.Values{"id": 11, "name": "Oak", "organization_id": 1},
 		db.Values{"id": 12, "name": "Ash", "organization_id": 2},

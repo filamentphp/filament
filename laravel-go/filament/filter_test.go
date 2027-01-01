@@ -615,44 +615,48 @@ func TestSelectFilterRelationshipSearchesAndPagesAuthorizedOptionsThroughTheTabl
 			EmptyRelationshipOption(true).Searchable(true).OptionsLimit(2)
 	}
 	for _, test := range []struct {
+		name   string
 		filter *filters.SelectFilter
 		pages  []page
 	}{
-		{author().EmptyRelationshipOptionLabel("No author"), []page{
+		{"searched", author().EmptyRelationshipOptionLabel("No author"), []page{
 			{nil, 1, nil, false}, {"au", 1, []string{"No author"}, false}, {"o", 1, []string{"No author", "Globex"}, false}, {"ME", 1, []string{"Acme"}, false},
 		}},
-		{author().Preload(true).OptionsLimit(1), []page{
+		{"preloaded", author().Preload(true).OptionsLimit(1), []page{
 			{nil, 1, []string{"None"}, true}, {nil, 2, []string{"Acme"}, true}, {nil, 3, []string{"Globex"}, false},
 		}},
 	} {
-		table := tables.NewTable().Query[choicePost](model.Query[choicePost]()).Key("posts").Columns(tables.NewTextColumn("title")).
-			Filters([]filament.ListFilter{test.filter, filters.NewSelectFilter("title").Options([][2]string{{"Oak", "Oak"}})})
-		client := newPage(t, table).ActingAs(&projectUser{ID: 1})
-		seedChoicePosts(t, client)
-		search := func(filter string, search any, page int) *webtest.Response {
-			return client.PostJSON(methodsURL, call("posts", "searchTableFilterOptions", map[string]any{
-				"filter": filter, "method": "optionsPage", "arguments": map[string]any{"search": search, "page": page},
-			}, nil))
-		}
-		for _, want := range test.pages {
-			result := search("author", want.search, want.page).AssertOK().JSON[struct {
-				Result struct {
-					Options []struct {
-						Label string `json:"label"`
-					} `json:"options"`
-					HasMore bool `json:"hasMore"`
-				} `json:"result"`
-			}]()
-			var labels []string
-			for _, option := range result.Result.Options {
-				labels = append(labels, option.Label)
+		// Each case gets its own app and database transaction, so seeding the same rows doesn't wait on the other's locks.
+		t.Run(test.name, func(t *testing.T) {
+			table := tables.NewTable().Query[choicePost](model.Query[choicePost]()).Key("posts").Columns(tables.NewTextColumn("title")).
+				Filters([]filament.ListFilter{test.filter, filters.NewSelectFilter("title").Options([][2]string{{"Oak", "Oak"}})})
+			client := newPage(t, table).ActingAs(&projectUser{ID: 1})
+			seedChoicePosts(t, client)
+			search := func(filter string, search any, page int) *webtest.Response {
+				return client.PostJSON(methodsURL, call("posts", "searchTableFilterOptions", map[string]any{
+					"filter": filter, "method": "optionsPage", "arguments": map[string]any{"search": search, "page": page},
+				}, nil))
 			}
-			if diff := gocmp.Diff(want.labels, labels, cmpopts.EquateEmpty()); diff != "" || result.Result.HasMore != want.hasMore {
-				t.Errorf("search %v, page %d (-want +got):\n%s\ngot has more %v, want %v", want.search, want.page, diff, result.Result.HasMore, want.hasMore)
+			for _, want := range test.pages {
+				result := search("author", want.search, want.page).AssertOK().JSON[struct {
+					Result struct {
+						Options []struct {
+							Label string `json:"label"`
+						} `json:"options"`
+						HasMore bool `json:"hasMore"`
+					} `json:"result"`
+				}]()
+				var labels []string
+				for _, option := range result.Result.Options {
+					labels = append(labels, option.Label)
+				}
+				if diff := gocmp.Diff(want.labels, labels, cmpopts.EquateEmpty()); diff != "" || result.Result.HasMore != want.hasMore {
+					t.Errorf("search %v, page %d (-want +got):\n%s\ngot has more %v, want %v", want.search, want.page, diff, result.Result.HasMore, want.hasMore)
+				}
 			}
-		}
-		search("title", nil, 1).AssertNotFound()
-		search("missing", nil, 1).AssertNotFound()
+			search("title", nil, 1).AssertNotFound()
+			search("missing", nil, 1).AssertNotFound()
+		})
 	}
 }
 
