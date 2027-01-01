@@ -27,7 +27,7 @@ class Localization
         $replace = ['count' => Number::format($count), ...$replace];
         $line = Lang::has($key) ? trans_choice($key, $count, $replace) : trans_choice($key, $count, $replace, 'en');
 
-        return $line === $key ? $key : $line;
+        return $line;
     }
 
     /** @return array<string, string> */
