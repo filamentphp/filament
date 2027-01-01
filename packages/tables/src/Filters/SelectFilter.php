@@ -56,10 +56,14 @@ class SelectFilter extends BaseFilter
                 return [];
             }
 
-            $relationshipOptionLabels = null;
+            $selectOptionLabels = null;
 
-            if ($filter->hasRelationship()) {
-                $relationshipOptionLabels = $filter->getTable()->withAppliedFiltersFormState(static function () use ($filter): ?array {
+            $optionLabelsCallback = $filter->isMultiple()
+                ? $filter->getOptionLabelsUsingCallback()
+                : $filter->getOptionLabelUsingCallback();
+
+            if ($filter->hasRelationship() || ($optionLabelsCallback instanceof Closure)) {
+                $selectOptionLabels = $filter->getTable()->withAppliedFiltersFormState(static function () use ($filter): ?array {
                     $select = $filter->getTable()->getFiltersForm()->getComponentByStatePath(
                         $filter->getName() . '.' . ($filter->isMultiple() ? 'values' : 'value'),
                         withHidden: true,
@@ -76,8 +80,8 @@ class SelectFilter extends BaseFilter
             }
 
             if ($filter->isMultiple()) {
-                if ($relationshipOptionLabels !== null) {
-                    $labels = $relationshipOptionLabels;
+                if ($selectOptionLabels !== null) {
+                    $labels = $selectOptionLabels;
                 } elseif ($filter->hasRelationship()) {
                     $relationshipQuery = $filter->getRelationshipQuery();
 
@@ -128,8 +132,8 @@ class SelectFilter extends BaseFilter
                 return [$indicator];
             }
 
-            if ($relationshipOptionLabels !== null) {
-                $label = $relationshipOptionLabels[0] ?? null;
+            if ($selectOptionLabels !== null) {
+                $label = $selectOptionLabels[0] ?? null;
             } elseif ($filter->hasRelationship()) {
                 if (
                     $filter->hasEmptyRelationshipOption() &&
