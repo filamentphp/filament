@@ -201,6 +201,7 @@ Surfaces, text and controls use their own color tokens:
 | `--fi-surface-ring-color`, `--fi-control-ring-color`, `--fi-control-hover-ring-color` | Edges of surfaces and controls |
 | `--fi-divider-color`, `--fi-divider-subtle-color` | Separators, and the lighter separators in dropdowns |
 | `--fi-hover-fill`, `--fi-track-fill`, `--fi-selected-fill`, `--fi-selected-indicator-color` | Hovered items, tracks, selected items and their indicator |
+| `--fi-stripe-fill` | Every other row of a striped table |
 | `--fi-focus-ring-color`, `--fi-focus-halo-color` | Focus |
 | `--fi-danger-text-color`, `--fi-danger-ring-color`, `--fi-danger-halo-color` | Invalid fields |
 | `--fi-button-bg`, `--fi-button-hover-bg`, `--fi-button-color` | Solid button colors before Filament picks shades in the browser |

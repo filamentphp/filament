@@ -1012,6 +1012,21 @@ class ConformanceFixture
                     TextColumn::make('owner')->visibleFrom(static fn (?Record $record): ?string => $record?->key === 'p7' ? null : 'md'),
                 ])->records(static fn (): array => ['p7' => ['name' => 'Oak', 'owner' => 'Ada']]),
             ]),
+            Page::make('record-styles')->content([
+                Table::make()->key('tasks')
+                    ->columns([TextColumn::make('name')])
+                    ->records(static fn (): array => [
+                        't1' => ['name' => 'Oak', 'status' => 'overdue', 'archived' => true],
+                        't2' => ['name' => 'Ash', 'status' => 'open', 'archived' => false],
+                    ])
+                    ->recordColor(static fn (Record $record): ?Color => $record->attributes['status'] === 'overdue' ? Color::Danger : null)
+                    ->recordDescription(static fn (Record $record): ?string => $record->attributes['status'] === 'overdue' ? 'Overdue' : null)
+                    ->recordClasses(static fn (Record $record): array => ['task-row', 'task-archived' => $record->attributes['archived']])
+                    ->extraRecordAttributes(['data-replaced' => 'true'])
+                    ->extraRecordAttributes(static fn (Record $record): array => ['class' => 'row-' . $record->attributes['status'], 'data-status' => $record->attributes['status']])
+                    ->extraRecordAttributes(['title' => 'Task'], merge: true)
+                    ->striped(),
+            ]),
             Page::make('tables')->content([
                 Table::make()->key('recent')
                     ->columns([

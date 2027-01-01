@@ -428,6 +428,51 @@ pub(super) fn live_tasks() -> Page {
         })])
 }
 
+pub(super) fn record_styles() -> Page {
+    Page::new("record-styles").content([Table::new()
+        .key("tasks")
+        .columns([TextColumn::new("name")])
+        .records(|_, _| async {
+            Ok(
+                [("t1", "Oak", "overdue", true), ("t2", "Ash", "open", false)]
+                    .into_iter()
+                    .map(|(key, name, status, archived)| {
+                        Record::new(
+                            key.to_owned(),
+                            [
+                                ("name", json!(name)),
+                                ("status", json!(status)),
+                                ("archived", json!(archived)),
+                            ],
+                        )
+                    })
+                    .collect::<Vec<_>>(),
+            )
+        })
+        .record_color(|_, record: Record<String>| async move {
+            Ok((record.attributes["status"] == "overdue").then_some(Color::Danger))
+        })
+        .record_description(|_, record: Record<String>| async move {
+            Ok((record.attributes["status"] == "overdue").then(|| "Overdue".to_owned()))
+        })
+        .record_classes(|_, record: Record<String>| async move {
+            Ok([
+                ("task-row", true),
+                ("task-archived", record.attributes["archived"] == true),
+            ])
+        })
+        .extra_record_attributes([("data-replaced", "true")])
+        .extra_record_attributes(|_, record: Record<String>| async move {
+            let status = record.attributes["status"].as_str().unwrap_or_default();
+            Ok([
+                ("class".to_owned(), json!(format!("row-{status}"))),
+                ("data-status".to_owned(), json!(status)),
+            ])
+        })
+        .merge_extra_record_attributes([("title", "Task")])
+        .striped(true)])
+}
+
 pub(super) fn layout() -> Page {
     Page::new("table-layout").content((
         Table::new()

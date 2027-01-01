@@ -335,7 +335,7 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 		fields = map[string]resourceField{}
 		// A user preference must not change the inputs of a visibility,
 		// state or default callback. Requires still adds inputs only to its own column.
-		if table.hasColumnsLayout || slices.ContainsFunc(manager.visible, func(column Column) bool {
+		if table.hasColumnsLayout || table.stylesRecordsByRecord() || slices.ContainsFunc(manager.visible, func(column Column) bool {
 			layout := column.layoutBase()
 
 			return column.columnBase().stateCallback || column.columnBase().fallbackCallback || layout.hidden.hasCallback() ||

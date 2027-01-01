@@ -1193,6 +1193,113 @@ fn notes<A>() -> TextColumn<A> {
 
 Editable columns, such as the [checkbox column](checkbox-column), keep their own click and don't accept `url()`, `action()` or `disabled_click()`.
 
+## Styling table rows
+
+The callbacks in this section receive the record's table attributes, including those of hidden and [toggled-off](#toggling-column-visibility) columns.
+
+### Striped table rows
+
+To enable striped table rows, you can use the `striped()` method:
+
+```rust
+use filament::tables::Table;
+
+Table::new()
+    .striped(true)
+```
+
+<DynamicSetting language="rust" methods="striped()" expressions="none" />
+
+### Coloring rows
+
+You may tint a row with one of the panel's [colors](../../../ui/docs/09-colors.md) using the `record_color()` method. Return `None` to leave a row unstyled:
+
+```rust
+use filament::Color;
+use filament::resources::Record;
+use filament::tables::Table;
+use serde_json::Value;
+
+Table::new()
+    .record_color(|_, record: Record<String>| async move {
+        let status = record.attributes.get("status").and_then(Value::as_str);
+
+        Ok((status == Some("overdue")).then_some(Color::Danger))
+    })
+```
+
+Color alone doesn't tell every user why a row stands out, so pair it with visible text, such as a badge column, and a [description](#describing-highlighted-rows).
+
+<DynamicSetting language="rust" methods="record_color()" expressions="none" />
+
+Use `without_record_color()` on a page's table to remove a color inherited from the resource.
+
+### Describing highlighted rows
+
+Use `record_description()` to give a row a description that screen readers announce with it:
+
+```rust
+use filament::resources::Record;
+use filament::tables::Table;
+use serde_json::Value;
+
+Table::new()
+    .record_description(|_, record: Record<String>| async move {
+        let status = record.attributes.get("status").and_then(Value::as_str);
+
+        Ok((status == Some("overdue")).then(|| "Overdue".to_owned()))
+    })
+```
+
+<DynamicSetting language="rust" methods="record_description()" expressions="none" />
+
+Use `without_record_description()` on a page's table to remove descriptions inherited from the resource.
+
+### Custom row classes
+
+You may want to conditionally style rows based on the record data. This can be achieved by specifying a class, a list of classes, or classes paired with whether each applies, such as `[("task-row", true), ("task-archived", archived)]`, using the `record_classes()` method:
+
+```rust
+use filament::resources::Record;
+use filament::tables::Table;
+use serde_json::Value;
+
+Table::new()
+    .record_classes(|_, record: Record<String>| async move {
+        Ok(match record.attributes.get("status").and_then(Value::as_str) {
+            Some("draft") => Some("draft-post-table-row"),
+            Some("reviewing") => Some("reviewing-post-table-row"),
+            Some("published") => Some("published-post-table-row"),
+            _ => None,
+        })
+    })
+```
+
+<DynamicSetting language="rust" methods="record_classes()" expressions="none" />
+
+Use `without_record_classes()` on a page's table to remove classes inherited from the resource.
+
+### Adding extra HTML attributes to rows
+
+You may pass extra HTML attributes to each row using the `extra_record_attributes()` method. The row's own attributes win, except `class`, which joins them, and event handler attributes are ignored:
+
+```rust
+use filament::resources::Record;
+use filament::tables::Table;
+use serde_json::Value;
+
+Table::new()
+    .extra_record_attributes(|_, record: Record<String>| async move {
+        let status = record.attributes.get("status").cloned().unwrap_or(Value::Null);
+
+        Ok([("data-status".to_owned(), status)])
+    })
+```
+
+Calling `extra_record_attributes()` again replaces the previous attributes. Use `merge_extra_record_attributes()` to add to them instead.
+
+<DynamicSetting language="rust" methods="extra_record_attributes() merge_extra_record_attributes()" expressions="none" />
+
 ## Displaying records from a query
 
 With the `database` feature and a Laravel database driver, pass a model builder to `query()` to display records without registering a resource. Restrict the query to records the caller may see. Filament applies the table's searches, filters, sorting and pagination to that selection:

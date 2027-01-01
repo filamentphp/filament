@@ -379,6 +379,49 @@ func tableLayoutConformancePage() *filament.Page {
 	))
 }
 
+func recordStylesConformancePage() *filament.Page {
+	return filament.NewPage("record-styles").Content(filament.NewSchema(
+		tables.NewTable().Key("tasks").
+			Columns(tables.NewTextColumn("name")).
+			Records(func(*filament.Context, filament.ListOptions) ([]filament.Record, error) {
+				return []filament.Record{
+					{Key: "t1", Attributes: map[string]any{"name": "Oak", "status": "overdue", "archived": true}},
+					{Key: "t2", Attributes: map[string]any{"name": "Ash", "status": "open", "archived": false}},
+				}, nil
+			}).
+			RecordColor(func(_ *filament.Context, record filament.Record) (filament.Color, error) {
+				if record.Attributes["status"] == "overdue" {
+					return filament.ColorDanger, nil
+				}
+
+				return "", nil
+			}).
+			RecordDescription(func(_ *filament.Context, record filament.Record) (string, error) {
+				if record.Attributes["status"] == "overdue" {
+					return "Overdue", nil
+				}
+
+				return "", nil
+			}).
+			RecordClasses(func(_ *filament.Context, record filament.Record) ([]string, error) {
+				classes := []string{"task-row"}
+				if record.Attributes["archived"] == true {
+					classes = append(classes, "task-archived")
+				}
+
+				return classes, nil
+			}).
+			ExtraRecordAttributes(map[string]string{"data-replaced": "true"}).
+			ExtraRecordAttributes(func(_ *filament.Context, record filament.Record) (map[string]string, error) {
+				status := fmt.Sprint(record.Attributes["status"])
+
+				return map[string]string{"class": "row-" + status, "data-status": status}, nil
+			}).
+			MergeExtraRecordAttributes(map[string]string{"title": "Task"}).
+			Striped(true),
+	))
+}
+
 func tablesConformancePage() *filament.Page {
 	return filament.NewPage("tables").Content(filament.NewSchema(
 		tables.NewTable().Key("recent").

@@ -48,6 +48,12 @@ Each entry in `TableProps.columns` may set `alignment` for its heading and cells
 
 To show adjacent columns under one heading, list each group's `label`, and optionally its `alignment` and `wrapHeader`, in `TableProps.columnGroups`. Give each of its columns the group's index as `group`. Keep a group's columns adjacent. The heading spans the group's visible columns and disappears when none are shown.
 
+## Styling rows
+
+Set `TableProps.striped` to stripe every other table row. Stripes restart in each group and don't apply to a custom layout.
+
+A record's `color` tints its row with a named [color](09-colors.md), and its `description` gives the row visually hidden text for assistive technology. `record.extraAttributes` adds classes and HTML attributes to the row element. The row's own attributes win, except `class`, which joins them, and event handler attributes are ignored.
+
 ## Managing columns
 
 `TableProps.columnManager.columns` lists the columns users may arrange, including hidden ones. Send each column's `name`, `label`, `toggleable` and `visible` state. Send only visible columns in `TableProps.columns` and each record's `cells`, in the same order.

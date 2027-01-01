@@ -3303,3 +3303,80 @@ export const CellTargetsArabic: Story = {
         ),
     ],
 }
+
+/** Tints busy and paused projects and stripes the rows, as a backend would send them. */
+function withRecordStyles(result: TableProps): TableProps {
+    return {
+        ...result,
+        striped: true,
+        records: result.records.map((record) => {
+            const project = bulkProjects.find(({ key }) => key === record.key)
+            if (project && project.tasks >= 60)
+                return {
+                    ...record,
+                    color: 'danger',
+                    description: 'Over capacity',
+                }
+            if (project?.status === 'paused')
+                return { ...record, color: 'warning', description: 'On hold' }
+            return record
+        }),
+    }
+}
+
+function recordStylesStory(
+    result: (input: Record<string, unknown>) => TableProps,
+): Story {
+    const server: Server = (request) =>
+        request.method === 'getRecords'
+            ? { result: withRecordStyles(result(request.arguments)) }
+            : bulkServer(request)
+    return {
+        parameters: { server },
+        render: () => (
+            <SchemaStory
+                wide
+                schema={[
+                    table(withRecordStyles(result({ perPage: 10 })), [
+                        noResults,
+                        slot('toolbarActions', [
+                            confirmedButton(
+                                'Archive selected',
+                                'archive',
+                                { heading: 'Archive selected projects?' },
+                                { bulk: true },
+                            ),
+                        ]),
+                    ]),
+                ]}
+            />
+        ),
+    }
+}
+
+/** Colors, descriptions and stripes with selection, hover and focus. */
+export const RecordColors = recordStylesStory(bulkPage)
+export const RecordColorsGrouped = recordStylesStory((input) => ({
+    ...bulkPage({ ...input, grouping: 'status' }),
+    groups: [{ id: 'status', label: 'Status' }],
+    grouping: 'status',
+    groupingDirection: 'asc',
+}))
+/** Narrow the viewport below `sm` to see colored, striped and selected rows stacked. */
+export const RecordColorsStacked = recordStylesStory((input) =>
+    layoutPage(input, true),
+)
+export const RecordColorsLayout = recordStylesStory((input) =>
+    layoutPage(input, false),
+)
+export const RecordColorsArabic: Story = {
+    ...RecordColors,
+    globals: { direction: 'rtl' },
+    decorators: [
+        (Story) => (
+            <TranslationProvider locale="ar" direction="rtl" translations={{}}>
+                <Story />
+            </TranslationProvider>
+        ),
+    ],
+}

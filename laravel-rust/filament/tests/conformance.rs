@@ -523,6 +523,7 @@ fn fixture() -> Panel {
         tables::page(),
         tables::header(),
         tables::layout(),
+        tables::record_styles(),
         tables::record_actions(),
         tables::cell_targets(),
         tables::approvals(),

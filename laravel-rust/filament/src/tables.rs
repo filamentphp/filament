@@ -58,7 +58,7 @@ pub(crate) use table::{ActionTable, TableRequest};
 pub(crate) use table::{BulkSelection, InlineRun, RecordAuthorization};
 #[cfg(feature = "database")]
 pub(crate) use table::{Caller, Picker, PickerSource, Reordering, ResolveAccess};
-pub use table::{ListOptions, Records, Table};
+pub use table::{CssClasses, ListOptions, Records, Table};
 pub use text_column::TextColumn;
 
 /// Where a table displays its filter controls.

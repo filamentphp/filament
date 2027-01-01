@@ -982,6 +982,89 @@ TextColumn::make('notes')
 
 Editable columns, such as the [checkbox column](checkbox-column), keep their own click and don't accept `url()`, `action()` or `disabledClick()`.
 
+## Styling table rows
+
+The callbacks in this section receive the record's table attributes, including those of hidden and [toggled-off](#toggling-column-visibility) columns.
+
+### Striped table rows
+
+To enable striped table rows, you can use the `striped()` method:
+
+```php
+use Filament\Tables\Table;
+
+Table::make()
+    ->striped();
+```
+
+<DynamicSetting language="php" methods="striped()" expressions="none" />
+
+### Coloring rows
+
+You may tint a row with one of the panel's [colors](../../../ui/docs/09-colors.md) using the `recordColor()` method. Return `null` to leave a row unstyled:
+
+```php
+use Filament\Color;
+use Filament\Resources\Record;
+use Filament\Tables\Table;
+
+Table::make()
+    ->recordColor(static fn (Record $record): ?Color => $record->attributes['status'] === 'overdue' ? Color::Danger : null);
+```
+
+Color alone doesn't tell every user why a row stands out, so pair it with visible text, such as a badge column, and a [description](#describing-highlighted-rows).
+
+<DynamicSetting language="php" methods="recordColor()" expressions="none" />
+
+### Describing highlighted rows
+
+Use `recordDescription()` to give a row a description that screen readers announce with it:
+
+```php
+use Filament\Resources\Record;
+use Filament\Tables\Table;
+
+Table::make()
+    ->recordDescription(static fn (Record $record): ?string => $record->attributes['status'] === 'overdue' ? 'Overdue' : null);
+```
+
+<DynamicSetting language="php" methods="recordDescription()" expressions="none" />
+
+### Custom row classes
+
+You may want to conditionally style rows based on the record data. This can be achieved by specifying a string or array of CSS classes to be applied to the row using the `recordClasses()` method:
+
+```php
+use Filament\Resources\Record;
+use Filament\Tables\Table;
+
+Table::make()
+    ->recordClasses(static fn (Record $record): ?string => match ($record->attributes['status']) {
+        'draft' => 'draft-post-table-row',
+        'reviewing' => 'reviewing-post-table-row',
+        'published' => 'published-post-table-row',
+        default => null,
+    });
+```
+
+<DynamicSetting language="php" methods="recordClasses()" expressions="none" />
+
+### Adding extra HTML attributes to rows
+
+You may pass extra HTML attributes to each row using the `extraRecordAttributes()` method. The row's own attributes win, except `class`, which joins them, and event handler attributes are ignored:
+
+```php
+use Filament\Resources\Record;
+use Filament\Tables\Table;
+
+Table::make()
+    ->extraRecordAttributes(static fn (Record $record): array => ['data-status' => $record->attributes['status']]);
+```
+
+Calling `extraRecordAttributes()` again replaces the previous attributes. Pass `merge: true` to add to them instead.
+
+<DynamicSetting language="php" methods="extraRecordAttributes()" expressions="none" />
+
 ## Displaying records from a query
 
 Pass an Eloquent builder to `query()` to display records without registering a resource. Restrict the query to records the caller may see. Filament applies the table's filters, sorting and pagination to that selection:

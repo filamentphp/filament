@@ -6,6 +6,7 @@ use App\Models\Project;
 use App\Models\Task;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
+use Filament\Color;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Heroicon;
@@ -159,7 +160,10 @@ class Tables extends Page
                             ->successNotificationTitle('Project closed'),
                     ]),
                 ])
-                ->recordAction('edit'),
+                ->recordAction('edit')
+                ->recordColor(static fn (Record $record): ?Color => $record->attributes['status'] === 'closed' ? Color::Success : null)
+                ->recordDescription(static fn (Record $record): ?string => $record->attributes['status'] === 'closed' ? 'Closed project' : null)
+                ->striped(),
             Section::make('Invoices')->contained(false)->schema([
                 Table::make()->key('invoices')
                     ->columns([

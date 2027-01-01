@@ -111,6 +111,7 @@ import {
 } from './table-column-layout'
 import { TableGrouping, TableRecords } from './table-grouping'
 import { TableArea, type TableControls } from './table-layout'
+import { useRecordRowProps } from './table-record-row'
 import {
     ReorderableRows,
     ReorderRecordsTrigger,
@@ -1567,6 +1568,7 @@ function TableRow({
     layout,
     record,
     hidden,
+    striped,
     title,
     selection,
     selectionCell,
@@ -1583,6 +1585,7 @@ function TableRow({
     layout: ReturnType<typeof useTableColumnLayout>
     record: TableProps['records'][number]
     hidden: boolean
+    striped: boolean
     title?: string
     selection: Selection
     selectionCell: ReactNode
@@ -1706,12 +1709,23 @@ function TableRow({
               hasRecordUrl ? open() : trigger.current?.(element)
         : undefined
 
+    const description = record.description && (
+        // The row button reads a clickable row's description, so hide it from browsing there.
+        <span
+            id={`${id}-description`}
+            className="fi-sr-only"
+            hidden={clickable || undefined}
+        >
+            {record.description}
+        </span>
+    )
     const link = clickable && (
         <ButtonRoot
             className="fi-ta-col"
             aria-labelledby={[`${id}-open`, cellId, `${id}-key`]
                 .filter(Boolean)
                 .join(' ')}
+            aria-describedby={description ? `${id}-description` : undefined}
             disabled={loading}
             focusableWhenDisabled
             onClick={(event) => activateRow?.(event.currentTarget)}
@@ -1830,6 +1844,10 @@ function TableRow({
         )
     }
 
+    const withRowProps = useRecordRowProps(
+        record,
+        striped && !table.hasColumnsLayout,
+    )
     const rowProps = {
         hidden,
         'data-selected': record.selected ? '' : undefined,
@@ -1854,11 +1872,12 @@ function TableRow({
                 {table.recordActionsPosition === 'before_columns' &&
                     actionButtons}
                 {link}
+                {description}
             </RecordLayout>
         )
         if (reordering) return content
         return (
-            <li {...rowProps} className={className}>
+            <li {...withRowProps({ ...rowProps, className })}>
                 {content}
                 {afterContent && actionButtons}
             </li>
@@ -1886,6 +1905,7 @@ function TableRow({
                             return null
                         return <div key={name}>{renderCell(index)}</div>
                     })}
+                    {description}
                 </td>
             ) : (
                 layout.visibleColumns.map((column) => {
@@ -1896,6 +1916,7 @@ function TableRow({
                             {index === linkColumn && fallback}
                             {layout.visible(rowColumns[index]) &&
                                 renderCell(index)}
+                            {index === linkColumn && description}
                         </td>
                     )
                 })
@@ -1907,15 +1928,15 @@ function TableRow({
     if (reordering) return content
     return (
         <tr
-            {...rowProps}
-            role={layout.stacked ? 'listitem' : undefined}
-            className={
-                layout.stacked
+            {...withRowProps({
+                ...rowProps,
+                role: layout.stacked ? 'listitem' : undefined,
+                className: layout.stacked
                     ? className
                     : clickable
                       ? 'fi-ta-row fi-clickable'
-                      : 'fi-ta-row'
-            }
+                      : 'fi-ta-row',
+            })}
         >
             {content}
         </tr>
@@ -3663,6 +3684,7 @@ export function Table({
     const renderRow = (
         record: TableProps['records'][number],
         hidden = false,
+        striped = false,
     ) => (
         <TableRow
             key={record.key}
@@ -3671,6 +3693,7 @@ export function Table({
             layout={layout}
             record={record}
             hidden={hidden}
+            striped={striped}
             title={recordLabel(record)}
             loading={loading}
             selection={displayed}

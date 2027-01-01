@@ -112,7 +112,22 @@ func Tables(projectResource *filament.Resource[models.Project]) *filament.Page {
 			Records(loadProjects).
 			RecordURL(func(_ *filament.Context, record filament.Record) (string, error) {
 				return "/admin/tables?project=" + url.QueryEscape(record.Key.(string)), nil
-			}),
+			}).
+			RecordColor(func(_ *filament.Context, record filament.Record) (filament.Color, error) {
+				if record.Attributes["status"] == "closed" {
+					return filament.ColorSuccess, nil
+				}
+
+				return "", nil
+			}).
+			RecordDescription(func(_ *filament.Context, record filament.Record) (string, error) {
+				if record.Attributes["status"] == "closed" {
+					return "Closed project", nil
+				}
+
+				return "", nil
+			}).
+			Striped(true),
 		schemas.NewSection("Invoices").Contained(false).Schema([]filament.Component{
 			tables.NewTable().Key("invoices").
 				Columns(

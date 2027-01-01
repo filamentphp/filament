@@ -36,6 +36,7 @@ function suppliedAtRuntime(file, name) {
         return file === 'rich-editor.css'
     if (name === '--fi-callout-color')
         return ['callout.css', 'tokens.css'].includes(file)
+    if (name === '--fi-ta-record-color') return file === 'tokens.css'
     return /^--(anchor-width|available-height|available-width|transform-origin)$/.test(
         name,
     )

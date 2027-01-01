@@ -32,6 +32,7 @@ type Table struct {
 	selectionSettings
 	groupingSettings
 	reorderSettings
+	recordStyleSettings
 	picker           *fields.TablePicker
 	search           tableSearch
 	keySet           bool
@@ -1483,6 +1484,9 @@ func (t *Table) renderRecord(ctx, here *Context, selected *selectedTablePage, in
 	}
 	key := selected.identities[index]
 	record := map[string]any{"key": key, "cells": cells}
+	if err := t.recordStyleProps(layoutContext, record); err != nil {
+		return nil, err
+	}
 	if viewKey, err := selected.viewKey(here); err != nil {
 		return nil, err
 	} else if viewKey != "" || selected.relatedRecordURL && here != nil {
@@ -1575,6 +1579,11 @@ func (t *Table) props(ctx *Context, arguments tableArguments, selected *selected
 		return nil, err
 	} else if stacked {
 		props["stackedOnMobile"] = true
+	}
+	if striped, err := t.striped.Resolve(t.layoutContext(ctx)); err != nil {
+		return nil, err
+	} else if striped {
+		props["striped"] = true
 	}
 	visible := selected.visibleColumns()
 	records := make([]map[string]any, len(rows))

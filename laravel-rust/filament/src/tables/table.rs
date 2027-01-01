@@ -2,6 +2,7 @@ mod column_manager;
 mod grouping;
 #[cfg(feature = "database")]
 mod picker;
+mod record_styles;
 #[cfg(feature = "database")]
 mod relationship;
 mod reordering;
@@ -78,6 +79,8 @@ use column_manager::ColumnManager;
 use grouping::GroupingSettings;
 #[cfg(feature = "database")]
 pub(crate) use picker::{Picker, PickerSource};
+pub use record_styles::CssClasses;
+use record_styles::RecordStyles;
 #[cfg(feature = "database")]
 use relationship::Relationship;
 #[cfg(feature = "database")]
@@ -421,6 +424,7 @@ pub struct Table<A = Context> {
     pub(crate) access: Option<ResolveAccess<A>>,
     pub(super) records: Option<Load>,
     url: Option<RecordUrl>,
+    record_styles: RecordStyles,
     pub(super) header: Header,
     pub(super) record_actions: RecordActions,
     empty_state: EmptyStateSettings,
@@ -484,6 +488,7 @@ impl<A> Table<A> {
             access: None,
             records: None,
             url: None,
+            record_styles: RecordStyles::default(),
             header: Header::default(),
             record_actions: RecordActions::default(),
             empty_state: EmptyStateSettings::default(),
@@ -2403,6 +2408,7 @@ impl<A> Table<A> {
                 &Display::new(self, false).cells,
                 &manager.visible,
                 !self.layout.is_empty()
+                    || self.record_styles.reads_records()
                     || ((context.table_has_bulk_actions || arguments.picker.is_some())
                         && self.selection.check.is_some()),
             )
@@ -3461,6 +3467,20 @@ impl<A> Selection<A> {
         self.row_context(context, index, position, None)
     }
 
+    /// The context of the row's style settings, with the record that `record_url()` receives
+    /// unless cells have extra inputs, which belong only to the cell that requested them.
+    fn style_context(&self, context: &Context, index: usize, position: Option<RowLoop>) -> Context {
+        if !self.inputs.is_empty() {
+            return self.layout_context(context, index, position);
+        }
+        let mut here = context.clone();
+        here.layout_row = Some(Arc::new(LayoutRow {
+            record: Arc::new(self.records.rows[index].clone()),
+            position: position.map(Arc::new),
+        }));
+        here
+    }
+
     /// The layout context with the cell's own extra inputs, for its click settings.
     fn cell_context(&self, context: &Context, index: usize, cell: &Cell) -> Context {
         let inputs = self.inputs.get(cell.name.name).map(Vec::as_slice);
@@ -3724,6 +3744,11 @@ impl<'a, A> Display<'a, A> {
     ) -> laravel::Result<Value> {
         let record = &selection.records.rows[index];
         let mut cells = Vec::with_capacity(selection.manager.visible.len());
+        let style_context = self
+            .table
+            .record_styles
+            .reads_records()
+            .then(|| selection.style_context(context, index, position.clone()));
         let layout_context =
             (!self.layout.is_empty()).then(|| selection.layout_context(context, index, position));
         let layout_context = layout_context.as_ref().unwrap_or(context);
@@ -3758,6 +3783,10 @@ impl<'a, A> Display<'a, A> {
         }
         let key = selection.row_key(index);
         let mut result = json!({"key": key, "cells": cells});
+        self.table
+            .record_styles
+            .render(style_context.as_ref().unwrap_or(context), &mut result)
+            .await?;
         if selection.has_record_url(index) {
             result["hasRecordUrl"] = true.into();
         }
@@ -3904,6 +3933,9 @@ impl<'a, A> Display<'a, A> {
             result["hasColumnsLayout"] = true.into();
         } else if self.stacked_on_mobile.resolve(context).await? {
             result["stackedOnMobile"] = true.into();
+        }
+        if self.table.record_styles.is_striped(context).await? {
+            result["striped"] = true.into();
         }
         if !self.reordering {
             self.actions.props(context, &mut result).await?;

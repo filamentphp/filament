@@ -1,3 +1,15 @@
+@property --filament-ta-record-hover-fill {
+    syntax: '<color>';
+    inherits: false;
+    initial-value: transparent;
+}
+
+@property --filament-ta-record-selected-fill {
+    syntax: '<color>';
+    inherits: false;
+    initial-value: transparent;
+}
+
 .fi-ta {
     @apply min-w-0 sm:[--fi-viewport:sm] md:[--fi-viewport:md] lg:[--fi-viewport:lg] xl:[--fi-viewport:xl] 2xl:[--fi-viewport:2xl];
 
@@ -504,7 +516,8 @@
     @apply bg-fi-surface;
 
     &[data-moving] {
-        background-color: var(--fi-selected-fill);
+        --filament-ta-record-selected-fill: var(--fi-selected-fill);
+
         outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
         outline-offset: calc(-1 * var(--fi-focus-width));
     }
@@ -1129,16 +1142,63 @@ tr.fi-ta-record:not([hidden]) {
         }
     }
 
+    /* State fills layer over a record's color or stripe, so each stays visible. */
+    & .fi-ta-row,
+    & .fi-ta-record {
+        background-image:
+            linear-gradient(var(--filament-ta-record-hover-fill) 0 0),
+            linear-gradient(var(--filament-ta-record-selected-fill) 0 0),
+            linear-gradient(
+                var(--filament-ta-record-stripe-fill, transparent) 0 0
+            );
+    }
+
+    & .fi-ta-row.fi-color,
+    & .fi-ta-record.fi-color {
+        background-color: var(--fi-color-surface);
+    }
+
+    /* A record's color wins over the stripe, so each color shows in one shade. */
+    & .fi-striped:not(.fi-color) {
+        --filament-ta-record-stripe-fill: var(--fi-stripe-fill);
+    }
+
+    & .fi-ta-row[data-selected],
+    & .fi-ta-record[data-selected] {
+        --filament-ta-record-selected-fill: var(--fi-selected-fill);
+    }
+
+    /* Selection also shows as an accent bar at the start of the row. */
+    & .fi-ta-row[data-selected] > :nth-child(1 of :not([hidden])) {
+        box-shadow: inset 2px 0 0 var(--fi-selected-indicator-color);
+
+        &:dir(rtl) {
+            box-shadow: inset -2px 0 0 var(--fi-selected-indicator-color);
+        }
+    }
+
+    & .fi-ta-record[data-selected] {
+        @apply relative;
+
+        &::before {
+            @apply pointer-events-none absolute inset-y-0 start-0;
+
+            content: '';
+            width: 2px;
+            background-color: var(--fi-selected-indicator-color);
+        }
+    }
+
     & .fi-ta-row.fi-clickable,
     & .fi-ta-record.fi-clickable {
         @apply relative;
 
-        transition: background-color var(--fi-motion-duration)
+        transition: --filament-ta-record-hover-fill var(--fi-motion-duration)
             var(--fi-motion-easing);
 
         &:hover,
         &:focus-within {
-            @apply bg-fi-hover;
+            --filament-ta-record-hover-fill: var(--fi-hover-fill);
         }
 
         & button.fi-ta-col + .fi-ta-col {
@@ -1286,11 +1346,6 @@ button.fi-ta-cell-target {
     & .fi-checkbox-input {
         @apply relative z-1;
     }
-}
-
-.fi-ta-row[data-selected],
-.fi-ta-record[data-selected] {
-    background-color: var(--fi-selected-fill);
 }
 
 .fi-ta-selection-error:not(:empty) {

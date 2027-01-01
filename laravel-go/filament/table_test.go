@@ -18,6 +18,7 @@ import (
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/schemas"
 	"github.com/filamentphp/filament-laravel-go/tables"
+	gocmp "github.com/google/go-cmp/cmp"
 	"go.laravel.com/auth"
 	"go.laravel.com/db"
 	"go.laravel.com/db/sqlite"
@@ -967,6 +968,40 @@ func TestTableTextColumnDescriptionsReadAResourceAttributeTheColumnRequires(t *t
 	}
 	client.PostJSON(methodsURL, call("table", "getRecords", nil, nil)).AssertOK().
 		AssertJSONPath("result.records.0.cells.0.props", map[string]any{"state": "Travel", "descriptionBelow": "closed"})
+}
+
+func TestTableQueriesStyleARowFromTheAttributeOfAHiddenColumn(t *testing.T) {
+	table := tables.NewTable().Query[project](model.Query[project]()).
+		Columns(tables.NewTextColumn("name"), tables.NewTextColumn("status").Hidden(true)).
+		DefaultSort("name").
+		RecordColor(func(_ *filament.Context, record filament.Record) (filament.Color, error) {
+			if record.Attributes["status"] == "overdue" {
+				return filament.ColorDanger, nil
+			}
+
+			return "", nil
+		})
+	client := newPage(t, table)
+	for _, record := range []*project{{ID: 1, Name: "Oak", Status: "overdue"}, {ID: 2, Name: "Ash", Status: "open"}} {
+		if err := model.Create(client.Context(), record); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	records := client.PostJSON(methodsURL, call("table", "getRecords", nil, nil)).AssertOK().AssertDontSee("overdue").JSON[struct {
+		Result struct {
+			Records []map[string]any `json:"records"`
+		} `json:"result"`
+	}]().Result.Records
+	colors := map[string]any{}
+	for _, record := range records {
+		if color, ok := record["color"]; ok {
+			colors[fmt.Sprint(record["key"])] = color
+		}
+	}
+	if diff := gocmp.Diff(map[string]any{"1": "danger"}, colors); diff != "" {
+		t.Errorf("row colors (-want +got):\n%s", diff)
+	}
 }
 
 type referenceColumn struct {

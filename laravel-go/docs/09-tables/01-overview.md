@@ -1177,6 +1177,124 @@ tables.NewTextColumn("notes").
 
 Editable columns, such as the [checkbox column](checkbox-column), keep their own click and don't accept `URL()`, `Action()` or `DisabledClick()`.
 
+## Styling table rows
+
+The callbacks in this section receive the record's table attributes, including those of hidden and [toggled-off](#toggling-column-visibility) columns.
+
+### Striped table rows
+
+To enable striped table rows, you can use the `Striped()` method:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/tables"
+
+tables.NewTable().
+	Striped(true)
+```
+
+<DynamicSetting language="go" methods="Striped()" expressions="none" />
+
+### Coloring rows
+
+You may tint a row with one of the panel's [colors](../../../ui/docs/09-colors.md) using the `RecordColor()` method. Return an empty color to leave a row unstyled:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/tables"
+)
+
+tables.NewTable().
+	RecordColor(func(ctx *filament.Context, record filament.Record) (filament.Color, error) {
+		if record.Attributes["status"] == "overdue" {
+			return filament.ColorDanger, nil
+		}
+
+		return "", nil
+	})
+```
+
+Color alone doesn't tell every user why a row stands out, so pair it with visible text, such as a badge column, and a [description](#describing-highlighted-rows).
+
+<DynamicSetting language="go" methods="RecordColor()" expressions="none" />
+
+Use `WithoutRecordColor()` on a page's table to remove a color inherited from the resource.
+
+### Describing highlighted rows
+
+Use `RecordDescription()` to give a row a description that screen readers announce with it:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/tables"
+)
+
+tables.NewTable().
+	RecordDescription(func(ctx *filament.Context, record filament.Record) (string, error) {
+		if record.Attributes["status"] == "overdue" {
+			return "Overdue", nil
+		}
+
+		return "", nil
+	})
+```
+
+<DynamicSetting language="go" methods="RecordDescription()" expressions="none" />
+
+Use `WithoutRecordDescription()` on a page's table to remove descriptions inherited from the resource.
+
+### Custom row classes
+
+You may want to conditionally style rows based on the record data. This can be achieved by specifying a string or slice of CSS classes to be applied to the row using the `RecordClasses()` method:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/tables"
+)
+
+tables.NewTable().
+	RecordClasses(func(ctx *filament.Context, record filament.Record) (string, error) {
+		switch record.Attributes["status"] {
+		case "draft":
+			return "draft-post-table-row", nil
+		case "reviewing":
+			return "reviewing-post-table-row", nil
+		case "published":
+			return "published-post-table-row", nil
+		}
+
+		return "", nil
+	})
+```
+
+<DynamicSetting language="go" methods="RecordClasses()" expressions="none" />
+
+Use `WithoutRecordClasses()` on a page's table to remove classes inherited from the resource.
+
+### Adding extra HTML attributes to rows
+
+You may pass extra HTML attributes to each row using the `ExtraRecordAttributes()` method. The row's own attributes win, except `class`, which joins them, and event handler attributes are ignored:
+
+```go
+import (
+	"fmt"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/tables"
+)
+
+tables.NewTable().
+	ExtraRecordAttributes(func(ctx *filament.Context, record filament.Record) (map[string]string, error) {
+		return map[string]string{"data-status": fmt.Sprint(record.Attributes["status"])}, nil
+	})
+```
+
+Calling `ExtraRecordAttributes()` again replaces the previous attributes. Use `MergeExtraRecordAttributes()` to add to them instead.
+
+<DynamicSetting language="go" methods="ExtraRecordAttributes() MergeExtraRecordAttributes()" expressions="none" />
+
 ## Displaying records from a query
 
 Pass a Laravel model builder to `Query()` to display records without registering a resource. Restrict the query to records the caller may see. Filament applies the table's filters, searches, sorting and pagination to that selection:

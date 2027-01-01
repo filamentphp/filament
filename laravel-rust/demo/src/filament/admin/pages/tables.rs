@@ -15,7 +15,7 @@ use laravel::pagination::Paginator;
 use laravel::session::Session;
 use laravel::str::Str;
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::models::{Project, Task};
 
@@ -128,7 +128,14 @@ pub fn page(projects: &Resource<Project, Session>) -> Page {
             .records(load_projects)
             .record_url(|_, record: Record<String>| async move {
                 Ok(format!("/admin/tables?project={}", record.key))
-            }),
+            })
+            .record_color(|_, record: Record<String>| async move {
+                Ok(is_closed(&record).then_some(Color::Success))
+            })
+            .record_description(|_, record: Record<String>| async move {
+                Ok(is_closed(&record).then(|| "Closed project".to_owned()))
+            })
+            .striped(true),
         Section::new("Invoices")
             .contained(false)
             .schema([Table::new()
@@ -189,6 +196,10 @@ pub fn page(projects: &Resource<Project, Session>) -> Page {
                 .default_sort(Task::position)
                 .empty_state_heading("No tasks yet")]),
     ))
+}
+
+fn is_closed(record: &Record<String>) -> bool {
+    record.attributes.get("status").and_then(Value::as_str) == Some("closed")
 }
 
 fn change_status() -> Action {

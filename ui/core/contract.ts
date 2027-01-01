@@ -1834,6 +1834,8 @@ export type TableProps = Pagination & {
     }
     hasColumnsLayout?: true
     stackedOnMobile?: true
+    /** Stripe every other table row, restarting in each group. */
+    striped?: true
     columns: (TableColumnVisibility & {
         name: string
         label: string
@@ -1886,6 +1888,12 @@ export type TableProps = Pagination & {
         recordAction?: string
         /** What clicking a shown cell does instead of the row's URL or action, by column name. */
         cellTargets?: Record<string, TableCellTarget>
+        /** A named color that tints the row. */
+        color?: Color
+        /** Classes and HTML attributes for the row element. The row's own attributes win, except classes, which join. */
+        extraAttributes?: ExtraAttributes
+        /** Visually hidden text that describes the row to assistive technology. */
+        description?: string
     }[]
     maxSelectableRecords?: number
     selectsCurrentPageOnly?: true

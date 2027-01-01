@@ -12883,6 +12883,11 @@
                             "type": "boolean",
                             "const": true
                         },
+                        "striped": {
+                            "type": "boolean",
+                            "const": true,
+                            "description": "Stripe every other table row, restarting in each group."
+                        },
                         "columns": {
                             "type": "array",
                             "items": {
@@ -13062,6 +13067,18 @@
                                             "$ref": "#/definitions/TableCellTarget"
                                         },
                                         "description": "What clicking a shown cell does instead of the row's URL or action, by column name."
+                                    },
+                                    "color": {
+                                        "$ref": "#/definitions/Color",
+                                        "description": "A named color that tints the row."
+                                    },
+                                    "extraAttributes": {
+                                        "$ref": "#/definitions/ExtraAttributes",
+                                        "description": "Classes and HTML attributes for the row element. The row's own attributes win, except classes, which join."
+                                    },
+                                    "description": {
+                                        "type": "string",
+                                        "description": "Visually hidden text that describes the row to assistive technology."
                                     }
                                 },
                                 "required": [
@@ -13586,6 +13603,11 @@
                             "type": "boolean",
                             "const": true
                         },
+                        "striped": {
+                            "type": "boolean",
+                            "const": true,
+                            "description": "Stripe every other table row, restarting in each group."
+                        },
                         "columns": {
                             "type": "array",
                             "items": {
@@ -13765,6 +13787,18 @@
                                             "$ref": "#/definitions/TableCellTarget"
                                         },
                                         "description": "What clicking a shown cell does instead of the row's URL or action, by column name."
+                                    },
+                                    "color": {
+                                        "$ref": "#/definitions/Color",
+                                        "description": "A named color that tints the row."
+                                    },
+                                    "extraAttributes": {
+                                        "$ref": "#/definitions/ExtraAttributes",
+                                        "description": "Classes and HTML attributes for the row element. The row's own attributes win, except classes, which join."
+                                    },
+                                    "description": {
+                                        "type": "string",
+                                        "description": "Visually hidden text that describes the row to assistive technology."
                                     }
                                 },
                                 "required": [
@@ -14289,6 +14323,11 @@
                             "type": "boolean",
                             "const": true
                         },
+                        "striped": {
+                            "type": "boolean",
+                            "const": true,
+                            "description": "Stripe every other table row, restarting in each group."
+                        },
                         "columns": {
                             "type": "array",
                             "items": {
@@ -14468,6 +14507,18 @@
                                             "$ref": "#/definitions/TableCellTarget"
                                         },
                                         "description": "What clicking a shown cell does instead of the row's URL or action, by column name."
+                                    },
+                                    "color": {
+                                        "$ref": "#/definitions/Color",
+                                        "description": "A named color that tints the row."
+                                    },
+                                    "extraAttributes": {
+                                        "$ref": "#/definitions/ExtraAttributes",
+                                        "description": "Classes and HTML attributes for the row element. The row's own attributes win, except classes, which join."
+                                    },
+                                    "description": {
+                                        "type": "string",
+                                        "description": "Visually hidden text that describes the row to assistive technology."
                                     }
                                 },
                                 "required": [

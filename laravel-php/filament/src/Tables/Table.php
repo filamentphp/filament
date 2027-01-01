@@ -52,6 +52,7 @@ use Filament\Tables\Concerns\HasBulkActions;
 use Filament\Tables\Concerns\HasColumnLayout;
 use Filament\Tables\Concerns\HasHeader;
 use Filament\Tables\Concerns\HasRecordActions;
+use Filament\Tables\Concerns\HasRecordStyles;
 use Filament\Tables\Enums\FiltersLayout;
 use Filament\Tables\Enums\PaginationMode;
 use Illuminate\Contracts\Pagination\CursorPaginator;
@@ -76,6 +77,7 @@ class Table extends Component
     use HasColumnLayout;
     use HasHeader;
     use HasRecordActions;
+    use HasRecordStyles;
     use ReadsModels;
 
     protected const bool CAN_CONTAIN_CHILDREN = false;
@@ -1397,6 +1399,7 @@ class Table extends Component
             ...$controls,
             ...$manager->props === null ? [] : ['columnManager' => [...$manager->props, 'columns' => array_map(static fn (array $item): array => [...$item, ...$group($item['name'])], $manager->props['columns'])]],
             ...$this->hasColumnsLayout() ? ['hasColumnsLayout' => true] : ($context->evaluateBoolean($this->isStackedOnMobile, $this, parameters: ['table' => $this]) ? ['stackedOnMobile' => true] : []),
+            ...$this->isStriped($context) ? ['striped' => true] : [],
             'columns' => array_map(fn (Column $column): array => [
                 'name' => $column->getName(), 'label' => $manager->labels[$column->getName()], 'sortable' => in_array($column->getName(), $selection->sorts, true),
                 ...$this->hasColumnsLayout() ? [] : [...$column->getLayoutProps($context, $this), ...$column->getColumnProps($context, $this), ...$group($column->getName())],
@@ -1527,6 +1530,7 @@ class Table extends Component
         return [
             'key' => (string) $record->key,
             'cells' => $cells,
+            ...$this->getRecordStyleProps($context, $layoutRecord),
             ...($record->group === null ? [] : ['group' => $record->group]),
             ...$columnVisibility !== [] ? ['columnVisibility' => (object) $columnVisibility] : [],
             ...$targets !== [] ? ['cellTargets' => (object) $targets] : [],
@@ -1995,7 +1999,7 @@ class Table extends Component
 
             if ($manager !== null) {
                 $needed = $manager->visible;
-                $needsBoundAttributes = $this->hasColumnsLayout();
+                $needsBoundAttributes = $this->hasColumnsLayout() || $this->stylesRecordsByRecord();
                 $requested = [];
                 $aggregates = [];
 

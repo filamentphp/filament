@@ -56,7 +56,7 @@ use filament::resources::{
 use filament::schemas::{Component, EmptyState, Method, Modal, Section, Text};
 use filament::tables::{Column, Group, PaginationMode, Records, Table, TextColumn};
 use filament::testing::{acting_as, page};
-use filament::{Context, Page, Panel, Schema, Subject};
+use filament::{Color, Context, Page, Panel, Schema, Subject};
 use laravel::OrAbort;
 use laravel::auth;
 use laravel::config::database::ConnectionConfig;
@@ -3444,6 +3444,43 @@ async fn a_query_table_paginates_by_default_and_can_switch_to_custom_records() {
             "page.schema.2.props.paginationPageOptions",
             json!([5, 10, 25, 50]),
         );
+}
+
+#[laravel::test]
+async fn a_query_row_is_styled_from_the_attribute_of_a_toggled_off_column() -> laravel::Result<()> {
+    let table = Table::new()
+        .key("projects")
+        .query(Project::query())
+        .columns([
+            TextColumn::new(Project::name),
+            TextColumn::new(Project::status)
+                .toggleable(true)
+                .toggled_hidden_by_default(true),
+        ])
+        .record_color(|_, record: Record<String>| async move {
+            let status = record.attributes.get("status").and_then(Value::as_str);
+            Ok((status == Some("closed")).then_some(Color::Danger))
+        });
+    let app = table_app(Panel::new("admin").pages([Page::new("settings").content([table])]));
+    app.scope(seed).await?;
+
+    let response = app
+        .post(common::PAGE)
+        .json(common::call("projects", "getRecords", json!({}), json!({})))
+        .await
+        .assert_ok()
+        .json();
+
+    let records = &response["result"]["records"];
+    let colors: Vec<_> = records
+        .as_array()
+        .expect("records")
+        .iter()
+        .filter_map(|record| Some((record["key"].as_str()?, record.get("color")?.as_str()?)))
+        .collect();
+    assert_eq!(colors, [("4", "danger")]);
+    assert!(!records.to_string().contains("closed"));
+    Ok(())
 }
 
 #[test]

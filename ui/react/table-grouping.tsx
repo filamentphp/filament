@@ -230,6 +230,7 @@ export function TableRecords({
     renderRow: (
         record: TableProps['records'][number],
         hidden: boolean,
+        striped: boolean,
     ) => ReactNode
 }) {
     const [collapsed, setCollapsed] = useState(() => new Map<string, boolean>())
@@ -320,7 +321,10 @@ export function TableRecords({
                 }
             />
         )
-        const rows = records.map((record) => renderRow(record, hidden))
+        // Stripes restart in each group, as the first row of a group is never striped.
+        const rows = records.map((record, index) =>
+            renderRow(record, hidden, !!table.striped && index % 2 === 1),
+        )
         const key = grouped ? records[0].key : 'records'
         const name = group?.title || label
         const summary =

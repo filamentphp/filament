@@ -6149,3 +6149,58 @@ test('a column group heads its visible columns and the column manager moves it a
         ],
     })
 })
+
+test('a row shows its color, stripe, description and safe attributes, and stripes restart in each group', async (context) => {
+    const group = (key) => ({ id: 'status', key, title: key })
+    const records = [
+        {
+            ...record('a1', 'Oak', 'open'),
+            group: group('open'),
+            color: 'danger',
+            description: 'Overdue',
+            extraAttributes: {
+                class: 'task-row',
+                'data-status': 'overdue',
+                onclick: 'window.clicked = true',
+            },
+        },
+        { ...record('a2', 'Ash', 'open'), group: group('open') },
+        { ...record('a3', 'Elm', 'open'), group: group('open') },
+        { ...record('b1', 'Fir', 'closed'), group: group('closed') },
+        { ...record('b2', 'Yew', 'closed'), group: group('closed') },
+    ]
+    const props = { ...table.props, striped: true, records, perPage: 5 }
+    const page = await schemaPage(context, [{ ...table, props }], () => ({
+        result: props,
+    }))
+    const row = (name) => page.locator('tr.fi-ta-row', { hasText: name })
+
+    await expect(row('Oak')).toHaveAttribute('data-status', 'overdue')
+    await expect(row('Oak')).toHaveClass(/\btask-row\b/)
+    await expect(row('Oak')).toHaveClass(/\bfi-color\b/)
+    await expect(row('Oak')).not.toHaveAttribute('onclick')
+    await expect(
+        row('Oak').locator('button.fi-ta-col'),
+    ).toHaveAccessibleDescription('Overdue')
+    await expect
+        .poll(() =>
+            row('Oak').evaluate((element) =>
+                element.style.getPropertyValue('--fi-ta-record-color'),
+            ),
+        )
+        .not.toBe('')
+    const surface = (name) =>
+        row(name).evaluate(
+            (element) => getComputedStyle(element).backgroundColor,
+        )
+    expect(await surface('Oak')).not.toBe(await surface('Elm'))
+
+    const striped = []
+    for (const name of ['Oak', 'Ash', 'Elm', 'Fir', 'Yew'])
+        striped.push(
+            await row(name).evaluate((element) =>
+                element.classList.contains('fi-striped'),
+            ),
+        )
+    expect(striped).toEqual([false, true, false, false, true])
+})

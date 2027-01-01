@@ -6,7 +6,14 @@ import {
     MenuTrigger,
 } from '@ui-sdk/react/menu'
 import { createParts, usePart, usePrimitive } from '@ui-sdk/react/primitive'
-import { type ReactNode, useLayoutEffect, useRef, useState } from 'react'
+import {
+    type ComponentProps,
+    type ReactNode,
+    useCallback,
+    useLayoutEffect,
+    useRef,
+    useState,
+} from 'react'
 
 import type { SchemaComponent, TableProps } from '../core/contract'
 import { reorderList } from '../core/reorder-list'
@@ -16,6 +23,7 @@ import { Icon } from './icon'
 import { LoadingIndicator } from './loading-indicator'
 import { ReorderAnimation, reorderHandle } from './reorder-list'
 import { Schema } from './schema'
+import { useRecordRowProps } from './table-record-row'
 import { useTranslations } from './translations'
 
 export function ReorderRecordsTrigger({
@@ -76,6 +84,35 @@ const { Item: SortableRow } = createParts(reorderList, {
     root: 'tbody',
     item: 'tr',
 })
+
+function RecordSortableRow({
+    record,
+    striped,
+    elements,
+    ...props
+}: ComponentProps<typeof SortableRow> & {
+    record: TableProps['records'][number]
+    striped: boolean
+    elements: Map<string, HTMLElement>
+    className: string
+    value: string
+}) {
+    const { value } = props
+    // A stable ref keeps the row's color subscription across reorder renders.
+    const ref = useCallback(
+        (element: HTMLElement | null) => {
+            if (!element) return
+            elements.set(value, element)
+            return () => {
+                elements.delete(value)
+            }
+        },
+        [elements, value],
+    )
+    const withRowProps = useRecordRowProps(record, striped, ref)
+
+    return <SortableRow {...withRowProps(props)} />
+}
 
 function ReorderHandle({
     recordKey,
@@ -249,8 +286,14 @@ export function ReorderableRows({
                         }
 
                         return (
-                            <SortableRow
+                            <RecordSortableRow
                                 key={key}
+                                record={record}
+                                striped={
+                                    !!table.striped &&
+                                    !table.hasColumnsLayout &&
+                                    index % 2 === 1
+                                }
                                 value={key}
                                 render={
                                     table.hasColumnsLayout ? <li /> : undefined
@@ -259,13 +302,7 @@ export function ReorderableRows({
                                 className={
                                     isList ? 'fi-ta-record' : 'fi-ta-row'
                                 }
-                                ref={(element) => {
-                                    if (!element) return
-                                    elements.set(key, element)
-                                    return () => {
-                                        elements.delete(key)
-                                    }
-                                }}
+                                elements={elements}
                             >
                                 <Cell
                                     role={stacked ? 'presentation' : undefined}
@@ -283,7 +320,7 @@ export function ReorderableRows({
                                     />
                                 </Cell>
                                 {renderRow(record)}
-                            </SortableRow>
+                            </RecordSortableRow>
                         )
                     })}
                     <ReorderAnimation elements={elements} order={order} />

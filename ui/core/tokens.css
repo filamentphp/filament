@@ -208,6 +208,7 @@
     --fi-muted-color: var(--gray-500);
     --fi-placeholder-color: var(--gray-500);
     --fi-selected-fill: oklch(0 0 0 / 0.035);
+    --fi-stripe-fill: oklch(0 0 0 / 0.02);
     --fi-sc-text-color: var(--fi-text-color);
 }
 
@@ -261,6 +262,14 @@
         > .fi-section-content-ctn
 ) {
     --fi-color-surface: var(--fi-surface-bg);
+}
+
+:where(.fi-ta-row.fi-color, .fi-ta-record.fi-color) {
+    --fi-color-surface: color-mix(
+        in oklab,
+        var(--fi-surface-bg) 90%,
+        var(--fi-ta-record-color, var(--fi-surface-bg))
+    );
 }
 
 :where(.fi-callout.fi-color) {
@@ -452,6 +461,7 @@
     --fi-muted-color: var(--gray-400);
     --fi-placeholder-color: var(--gray-400);
     --fi-selected-fill: oklch(1 0 0 / 0.05);
+    --fi-stripe-fill: oklch(1 0 0 / 0.025);
     /* Controls already have a ring; an inset highlight inside it doubles their top edge. */
     --fi-control-shadow: 0 0 0 0 transparent;
     --fi-surface-shadow: inset 0 1px 0 oklch(1 0 0 / 0.04);

@@ -191,7 +191,7 @@ func layoutProp[T any](value any) Prop[T] {
 	switch setting := value.(type) {
 	case func(*Context, Record) (T, error):
 		if setting == nil {
-			panic("filament: a column layout setting takes a callback, not nil")
+			panic("filament: a record setting takes a callback, not nil")
 		}
 
 		return NewProp[T](func(ctx *Context) (T, error) {
@@ -206,7 +206,7 @@ func layoutProp[T any](value any) Prop[T] {
 		})
 	case func(*Context, *Record) (T, error):
 		if setting == nil {
-			panic("filament: a column layout setting takes a callback, not nil")
+			panic("filament: a record setting takes a callback, not nil")
 		}
 
 		return NewProp[T](func(ctx *Context) (T, error) {

@@ -29,10 +29,12 @@ use Filament\Tables\Enums\FiltersLayout;
 use Filament\Tables\Enums\PaginationMode;
 use Filament\Tables\Table;
 use Illuminate\Auth\GenericUser;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Pagination\Cursor;
 use Illuminate\Pagination\CursorPaginator;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 
 use function Filament\Testing\page;
 
@@ -500,4 +502,27 @@ it('lists the columns of a group without its heading in a columns layout', funct
         ->assertJsonPath('result.columns.1', ['name' => 'total', 'label' => 'Total', 'sortable' => false])
         ->assertJsonMissingPath('result.columnGroups')
         ->assertJsonPath('result.records.0.layout.1', ['name' => 'total']);
+});
+
+class StyledTask extends Model
+{
+    protected $table = 'styled_tasks';
+
+    public $timestamps = false;
+}
+
+it('styles a query row from the attribute of a hidden column', function (): void {
+    DB::statement('create table styled_tasks (id integer primary key, name text, status text)');
+    DB::table('styled_tasks')->insert([['id' => 1, 'name' => 'Oak', 'status' => 'overdue'], ['id' => 2, 'name' => 'Ash', 'status' => 'open']]);
+    $table = Table::make()->key('tasks')
+        ->query(static fn () => StyledTask::query())
+        ->columns([TextColumn::make('name'), TextColumn::make('status')->hidden()])
+        ->defaultSort('name')
+        ->recordColor(static fn (Record $record): ?string => $record->attributes['status'] === 'overdue' ? 'danger' : null);
+    Panel::make('admin')->pages([Page::make('overview')->content([$table])])->register();
+
+    $records = $this->postJson('/admin/overview', ['component' => 'tasks', 'method' => 'getRecords'])->assertOk()->json('result.records');
+
+    expect(array_column($records, 'color', 'key'))->toBe(['1' => 'danger'])
+        ->and(json_encode($records))->not->toContain('overdue');
 });

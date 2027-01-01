@@ -1,0 +1,47 @@
+{
+    "description": "Each row's color, description, classes and attributes come from its record on the server. A row without them stays unstyled, and stripes are a table setting.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/record-styles",
+                "json": {
+                    "component": "tasks",
+                    "method": "getRecords",
+                    "arguments": {}
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "$etc": true,
+                        "striped": true,
+                        "records": [
+                            {
+                                "key": "t1",
+                                "cells": "$any",
+                                "color": "danger",
+                                "description": "Overdue",
+                                "extraAttributes": {
+                                    "class": "task-row task-archived row-overdue",
+                                    "data-status": "overdue",
+                                    "title": "Task"
+                                }
+                            },
+                            {
+                                "key": "t2",
+                                "cells": "$any",
+                                "extraAttributes": {
+                                    "class": "task-row row-open",
+                                    "data-status": "open",
+                                    "title": "Task"
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        }
+    ]
+}
