@@ -67,15 +67,17 @@ trait CanUseDatabaseTransactions
     {
         $this->hasLostDatabaseTransaction = false;
 
-        if (! DB::transactionLevel()) {
+        $transactionLevel = DB::transactionLevel();
+
+        if (! $transactionLevel) {
             return $callback();
         }
 
         try {
             return DB::transaction($callback);
         } catch (Throwable $exception) {
-            // MySQL rolls back the entire transaction on a deadlock, and a lost connection ends it.
-            $this->hasLostDatabaseTransaction = ($exception instanceof DeadlockException) || (! DB::transactionLevel());
+            // MySQL rolls back the entire transaction on a deadlock, and a lost connection or a failed savepoint rollback ends it.
+            $this->hasLostDatabaseTransaction = ($exception instanceof DeadlockException) || (DB::transactionLevel() !== $transactionLevel);
 
             throw $exception;
         }
@@ -83,7 +85,7 @@ trait CanUseDatabaseTransactions
 
     /**
      * Once the transaction is lost, the action must not continue with the other records,
-     * since they would be saved without it, and the previous records are already rolled back.
+     * since they would be saved without it, and the previous records may already be rolled back or committed.
      *
      * @internal Never call or override this method. It is not part of the public API and may change in minor and patch releases.
      */
