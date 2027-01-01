@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 
 use super::{RichContent, TextColor};
 use crate::expression::state;
-use crate::forms::{Form, Select, TextInput, Toggle};
+use crate::forms::{ColorPicker, Form, Select, TextInput, Toggle};
 use crate::localization;
 use crate::props::Prop;
 use crate::schemas::Modal;
@@ -182,7 +182,7 @@ pub(super) fn text_color(
                 };
                 let options: Vec<_> = colors
                     .into_iter()
-                    .map(|(name, color)| (name, color.into_label()))
+                    .map(|(name, color)| color.into_option(&name))
                     .collect();
                 let mut fill = json!({});
                 if let Some(color) = context
@@ -191,7 +191,7 @@ pub(super) fn text_color(
                     .and_then(Value::as_str)
                     .filter(|color| !color.trim().is_empty())
                 {
-                    if options.iter().any(|(name, _)| name == color) {
+                    if options.iter().any(|option| option.value() == color) {
                         fill["color"] = color.into();
                     } else if custom {
                         fill["customColor"] = color.into();
@@ -211,7 +211,7 @@ pub(super) fn text_color(
                             .visible(!options.is_empty())
                             .options(options)
                             .native(false),
-                        TextInput::new("customColor")
+                        ColorPicker::new("customColor")
                             .label(form_text("text_color", "custom_color.label"))
                             .placeholder("#0ea5e9")
                             .trim(true)

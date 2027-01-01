@@ -538,3 +538,20 @@
         }
     }
 }
+
+/* A text color option shows its swatch before its name, in the color the editor applies. */
+.fi-fo-rich-editor-text-color-select-option {
+    @apply inline-flex items-center gap-2;
+
+    & > span.color[data-color] {
+        @apply size-4 shrink-0 rounded-full;
+
+        background-color: var(--color);
+        box-shadow: inset 0 0 0 var(--fi-border-width)
+            var(--fi-surface-ring-color);
+
+        .dark & {
+            background-color: var(--dark-color);
+        }
+    }
+}

@@ -130,6 +130,8 @@ export type {
     CheckboxFieldProps,
     CheckboxListFieldProps,
     ToggleButtonsFieldProps,
+    ColorPickerFieldProps,
+    ColorPickerPreset,
     ToggleFieldProps,
     TextProps,
     TimelineEntry,
@@ -282,6 +284,7 @@ export { ToggleField } from './toggle'
 export { RadioField } from './radio'
 export { CheckboxListField } from './checkbox-list'
 export { ToggleButtonsField } from './toggle-buttons'
+export { ColorPickerField } from './color-picker'
 export {
     FieldWrapper,
     type FieldWrapperProps,

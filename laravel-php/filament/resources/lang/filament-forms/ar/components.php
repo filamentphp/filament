@@ -94,6 +94,31 @@ return [
         ],
         'relationship_limit_message' => 'تحتوي هذه القائمة على أكثر من :limit خيار، لذا لا يمكنك تغييرها هنا. حفظ التغييرات الأخرى يترك روابطها دون تغيير.',
     ],
+    'color_picker' => [
+        'actions' => [
+            'eye_dropper' => [
+                'label' => 'اختيار لون من الشاشة',
+            ],
+            'open' => [
+                'label' => 'فتح أداة اختيار اللون لـ :label',
+            ],
+        ],
+        'alpha' => [
+            'label' => 'العتامة',
+        ],
+        'area' => [
+            'label' => 'التشبع والسطوع',
+            'value' => 'التشبع :saturation%، السطوع :brightness%',
+        ],
+        'hue' => [
+            'label' => 'درجة اللون',
+            'value' => ':count درجة|درجة واحدة|درجتان|:count درجات|:count درجة|:count درجة',
+        ],
+        'panel_label' => 'أداة اختيار اللون',
+        'preset_colors' => [
+            'label' => 'الألوان المحددة مسبقًا',
+        ],
+    ],
     'date_range_picker' => [
         'placeholder' => 'اختر نطاقًا زمنيًا',
         'validation' => [

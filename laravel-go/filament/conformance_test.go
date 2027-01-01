@@ -772,6 +772,7 @@ func conformanceFixture() *filament.Panel {
 		conformanceCheckboxList(),
 		conformanceMemberRoles(),
 		conformanceToggleButtons(),
+		conformanceColorPicker(),
 		conformanceSelects(),
 		conformanceSelectActions(),
 		conformanceSelectLabels(),
@@ -2684,6 +2685,25 @@ func conformanceCheckboxList() *filament.Page {
 			SelectAllAction(func(action *filament.Action) *filament.Action { return action.Label("Select every status") }),
 		forms.NewCheckboxList("priorities").Options([]forms.SelectOption{forms.NewSelectOption(1, "Low"), forms.NewSelectOption(2, "High")}),
 		forms.NewCheckboxList("plain").Options([][2]string{{"a", "A"}, {"b", "B"}}).Required(true),
+	)})
+}
+
+func conformanceColorPicker() *filament.Page {
+	return filament.NewPage("color-picker").Content([]filament.Component{recordingConformanceFormWithFill("colors",
+		map[string]any{"brand": "#3b82f6", "accent": nil, "overlay": "rgba(0, 0, 0, 0.5)", "border": "rgb(229, 231, 235)", "palette": []any{"#ffffff"}},
+		forms.NewColorPicker("brand").
+			PresetColors([][2]string{{"#ef4444", "Red"}, {"#3b82f6", "Blue"}, {"#111827", ""}}).
+			EyeDropper(true).
+			Copyable(true).
+			CopyMessage("Copied!").
+			Regex(`^#([a-fA-F0-9]{6}|[a-fA-F0-9]{3})$`).
+			Required(true),
+		forms.NewColorPicker("accent").HSL().Placeholder("hsl(210, 80%, 50%)"),
+		forms.NewColorPicker("overlay").
+			RGBA().
+			Regex(`^rgba\((\d{1,3}),\s*(\d{1,3}),\s*(\d{1,3}),\s*(\d*(?:\.\d+)?)\)$`),
+		forms.NewColorPicker("border").RGB().ReadOnly(true),
+		forms.NewRepeater("palette").Simple(forms.NewColorPicker("color").HexColor()),
 	)})
 }
 

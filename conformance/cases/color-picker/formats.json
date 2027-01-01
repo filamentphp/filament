@@ -1,0 +1,276 @@
+{
+    "description": "A color picker sends its format, placeholder, read-only state, preset colors labeled by their color when the developer gives no label, and its eye dropper and copy settings. Its state is the color as text. An empty value is `null`, so an optional picker accepts it and `required()` rejects it, while badly formed text stays as typed and fails the field's own format rules, including inside a repeater. The handler receives the text exactly as submitted, which fills the picker again.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/color-picker",
+                "headers": {
+                    "X-Inertia": "true"
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "type": "form",
+                                    "key": "colors",
+                                    "props": {
+                                        "$etc": true,
+                                        "state": {
+                                            "brand": "#3b82f6",
+                                            "accent": null,
+                                            "overlay": "rgba(0, 0, 0, 0.5)",
+                                            "border": "rgb(229, 231, 235)",
+                                            "palette": ["0"],
+                                            "palette.0.color": "#ffffff"
+                                        }
+                                    },
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "type": "color-picker",
+                                            "key": "colors.brand",
+                                            "props": {
+                                                "$etc": true,
+                                                "name": "brand",
+                                                "required": true,
+                                                "format": "hex",
+                                                "placeholder": null,
+                                                "readOnly": false,
+                                                "presetColors": [
+                                                    {
+                                                        "color": "#ef4444",
+                                                        "label": "Red"
+                                                    },
+                                                    {
+                                                        "color": "#3b82f6",
+                                                        "label": "Blue"
+                                                    },
+                                                    {
+                                                        "color": "#111827",
+                                                        "label": "#111827"
+                                                    }
+                                                ],
+                                                "eyeDropper": true,
+                                                "copyable": true,
+                                                "copyMessage": "Copied!",
+                                                "loadingPlaceholder": null
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "type": "color-picker",
+                                            "key": "colors.accent",
+                                            "props": {
+                                                "$etc": true,
+                                                "name": "accent",
+                                                "required": false,
+                                                "format": "hsl",
+                                                "placeholder": "hsl(210, 80%, 50%)",
+                                                "presetColors": [],
+                                                "eyeDropper": false,
+                                                "copyable": false,
+                                                "copyMessage": "Copied"
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "type": "color-picker",
+                                            "key": "colors.overlay",
+                                            "props": {
+                                                "$etc": true,
+                                                "name": "overlay",
+                                                "format": "rgba"
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "type": "color-picker",
+                                            "key": "colors.border",
+                                            "props": {
+                                                "$etc": true,
+                                                "name": "border",
+                                                "format": "rgb",
+                                                "readOnly": true
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "type": "repeater",
+                                            "schema": [
+                                                {
+                                                    "$etc": true,
+                                                    "type": "repeater-item",
+                                                    "schema": [
+                                                        {
+                                                            "$etc": true,
+                                                            "type": "color-picker",
+                                                            "key": "colors.palette.0.color",
+                                                            "props": {
+                                                                "$etc": true,
+                                                                "name": "palette.0.color",
+                                                                "format": "hex"
+                                                            }
+                                                        }
+                                                    ]
+                                                }
+                                            ]
+                                        },
+                                        "$any"
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/color-picker",
+                "json": {
+                    "component": "colors",
+                    "method": "submit",
+                    "state": {
+                        "accent": "",
+                        "overlay": "rgba(0, 0, 0, 0.5)",
+                        "border": "rgb(229, 231, 235)",
+                        "palette": ["0", "1"],
+                        "palette.0.color": "#ffffff",
+                        "palette.1.color": "",
+                        "brand": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "errors": {
+                        "brand": "The brand field is required."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/color-picker",
+                "json": {
+                    "component": "colors",
+                    "method": "submit",
+                    "state": {
+                        "accent": "",
+                        "overlay": "rgba(0, 0, 0",
+                        "border": "rgb(229, 231, 235)",
+                        "palette": ["0", "1"],
+                        "palette.0.color": "#ggg",
+                        "palette.1.color": "",
+                        "brand": "blue"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "errors": {
+                        "brand": "The brand field format is invalid.",
+                        "overlay": "The overlay field format is invalid.",
+                        "palette.0.color": "The color field must be a valid hexadecimal color."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/color-picker",
+                "json": {
+                    "component": "colors",
+                    "method": "submit",
+                    "state": {
+                        "accent": "hsl(210, 80%, 50%)",
+                        "overlay": "rgba(255, 0, 0, 0.25)",
+                        "border": "rgb(229, 231, 235)",
+                        "palette": ["0", "1"],
+                        "palette.0.color": "#000000",
+                        "palette.1.color": "",
+                        "brand": "#ef4444"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": null,
+                    "submitted": {
+                        "state": "$any",
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "$etc": true,
+                                "props": {
+                                    "$etc": true,
+                                    "content": "accent: \"hsl(210, 80%, 50%)\", border: \"rgb(229, 231, 235)\", brand: \"#ef4444\", overlay: \"rgba(255, 0, 0, 0.25)\", palette.0: \"#000000\", palette.1: null"
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/color-picker",
+                "headers": {
+                    "X-Inertia": "true"
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "props": {
+                                        "$etc": true,
+                                        "state": {
+                                            "brand": "#ef4444",
+                                            "accent": "hsl(210, 80%, 50%)",
+                                            "overlay": "rgba(255, 0, 0, 0.25)",
+                                            "border": "rgb(229, 231, 235)",
+                                            "palette": ["0", "1"],
+                                            "palette.0.color": "#000000",
+                                            "palette.1.color": null
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        }
+    ]
+}

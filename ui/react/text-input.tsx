@@ -96,7 +96,7 @@ export interface TextInputProps extends Partial<AffixProps> {
     extraAttributes?: FieldProps['extraAttributes']
 }
 
-function useInputClipboard({
+export function useInputClipboard({
     label,
     disabled,
     copyable,

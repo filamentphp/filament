@@ -904,7 +904,8 @@ fn tel_rule(regex: &str) -> Result<Rule, String> {
 }
 
 /// The message shown after copying unless [`TextInput::copy_message`] sets another.
-const DEFAULT_COPY_MESSAGE: &str = "filament-forms::components.text_input.actions.copy.message";
+pub(super) const DEFAULT_COPY_MESSAGE: &str =
+    "filament-forms::components.text_input.actions.copy.message";
 
 /// A whole number as a JSON integer, so a bound of `1.0` is described as `1`.
 fn json_number(number: f64) -> Value {

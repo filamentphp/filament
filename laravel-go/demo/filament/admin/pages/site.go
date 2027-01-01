@@ -20,7 +20,7 @@ func Site() *filament.Page {
 					SubmitActionLabel("Save settings").
 					FillUsing(fillFromSession("site-settings", map[string]any{
 						"site_name": "Acme Studio", "slug": "acme-studio",
-						"support_email": "hello@example.com", "support_phone": "",
+						"support_email": "hello@example.com", "support_phone": "", "brand_color": "#2563eb",
 					})).
 					SubmitUsing(func(ctx *filament.Context, submitted map[string]any) error {
 						if submitted["site_name"] == "admin" {
@@ -61,6 +61,11 @@ func Site() *filament.Page {
 							)),
 						forms.NewTextInput("support_phone").Tel().Label("Support phone").Required(true).
 							Visible(filament.State("support_email").IsBlank()),
+						forms.NewColorPicker("brand_color").Label("Brand color").
+							PresetColors([][2]string{{"#2563eb", "Blue"}, {"#16a34a", "Green"}, {"#d97706", "Amber"}, {"#dc2626", "Red"}}).
+							EyeDropper(true).
+							Copyable(true).
+							HexColor(),
 					).FromState(true)),
 			}),
 		schemas.NewSection("Brand colors").

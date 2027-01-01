@@ -65,6 +65,7 @@ Filament provides these fields:
 - [Toggle buttons](toggle-buttons)
 - [Date-time picker](date-time-picker)
 - [Date range picker](date-range-picker)
+- [Color picker](color-picker)
 - [File upload](file-upload)
 - [Repeater](repeater)
 - [Builder](builder)

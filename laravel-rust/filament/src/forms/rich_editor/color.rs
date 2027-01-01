@@ -2,7 +2,11 @@ use std::sync::LazyLock;
 
 use serde_json::{Map, Value, json};
 
+use laravel_core::html::escape;
+
 use super::actions;
+use crate::HtmlString;
+use crate::forms::SelectOption;
 use crate::props::Prop;
 
 // Tailwind's 600 and 400 shades also work outside a panel.
@@ -85,6 +89,25 @@ impl TextColor {
     #[must_use]
     pub fn defaults() -> Vec<(String, Self)> {
         DEFAULTS.clone()
+    }
+
+    /// The option of the color dialog's select for the color `name`: a swatch of both shades
+    /// beside its label.
+    pub(super) fn into_option(self, name: &str) -> SelectOption {
+        let color = self.color.clone().unwrap_or_default();
+        let dark = self.dark_color.clone().unwrap_or_else(|| color.clone());
+        let label = self.into_label();
+
+        SelectOption::new(
+            name,
+            HtmlString::new(format!(
+                r#"<span class="fi-fo-rich-editor-text-color-select-option"><span class="color" data-color="{}" style="--color: {}; --dark-color: {}"></span><span>{}</span></span>"#,
+                escape(name),
+                escape(&color),
+                escape(&dark),
+                escape(&label),
+            )),
+        )
     }
 
     pub(super) fn into_label(self) -> String {

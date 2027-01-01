@@ -265,7 +265,7 @@ func TestRichEditorRechecksDynamicPluginsWhenApplyingModalActions(t *testing.T) 
 }
 
 func TestRichEditorUsesTheOwnersPaletteAndRequiresOptInForCustomColors(t *testing.T) {
-	content := forms.NewRichContent().TextColors([]forms.TextColor{{Name: "brand", Color: "#123456", DarkColor: "#abcdef"}}).CustomTextColors(true)
+	content := forms.NewRichContent().TextColors([]forms.TextColor{{Name: "brand", Label: `Brand & "Co"`, Color: "#123456", DarkColor: "#abcdef"}}).CustomTextColors(true)
 	client := newPage(t, forms.NewForm("form").Schema(filament.NewSchema(
 		forms.NewTextInput("format").Default("essay"),
 		forms.NewRichEditor("body").RichContent(content).TextColors([][2]string{{"#fff", "White"}}).WithoutTextColors().
@@ -279,7 +279,12 @@ func TestRichEditorUsesTheOwnersPaletteAndRequiresOptInForCustomColors(t *testin
 	state := map[string]any{"format": "essay", "body": nil}
 	for _, test := range []struct{ color, field string }{{"brand", "color"}, {"#abc", "customColor"}} {
 		mount := map[string]any{"surface": "textColor", "mount": map[string]any{"color": test.color}}
-		client.PostJSON(methodsURL, call("form.body", "prepareSurface", mount, state)).AssertOK().AssertJSONPath("result.schema.0.props.state."+test.field, test.color)
+		client.PostJSON(methodsURL, call("form.body", "prepareSurface", mount, state)).AssertOK().AssertJSONPath("result.schema.0.props.state."+test.field, test.color).
+			AssertJSONPath("result.schema.0.schema.0.props.options.0.label", map[string]any{
+				"html":  `<span class="fi-fo-rich-editor-text-color-select-option"><span class="color" data-color="brand" style="--color: #123456; --dark-color: #abcdef"></span><span>Brand &amp; &quot;Co&quot;</span></span>`,
+				"plain": `Brand & "Co"`,
+			}).
+			AssertJSONPath("result.schema.0.schema.1.type", "color-picker")
 		arguments := map[string]any{"surface": "textColor", "key": "textColor", "request": call("textColor", "submit", map[string]any{}, map[string]any{test.field: test.color})}
 		client.PostJSON(methodsURL, call("form.body", "applySurface", arguments, state)).AssertOK().AssertJSONPath("result.result.color", test.color)
 	}

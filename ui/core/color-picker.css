@@ -1,0 +1,197 @@
+.fi-fo-color-picker {
+    & .fi-fo-color-picker-ctn {
+        @apply flex w-full min-w-0 items-center;
+    }
+
+    & .fi-fo-color-picker-ctn > .fi-input,
+    & .fi-fo-color-picker-loading {
+        @apply min-w-0 grow;
+    }
+
+    /* A color reads left to right, so `#cca3a3` keeps its `#` in front in a right-to-left panel. */
+    & .fi-fo-color-picker-ctn > .fi-input {
+        unicode-bidi: plaintext;
+
+        /* Plaintext would align by the value's direction, so typing would move it away from the panel's edge. */
+        [dir='rtl'] & {
+            @apply text-right;
+        }
+    }
+
+    & .fi-fo-color-picker-loading {
+        @apply flex items-center justify-between gap-2;
+
+        & [data-placeholder] {
+            color: var(--fi-muted-color);
+        }
+    }
+
+    & .fi-fo-color-picker-preview-btn {
+        @apply me-2 flex shrink-0 items-center justify-center self-center border-0 bg-transparent p-0;
+
+        width: var(--fi-inset-button-size);
+        height: var(--fi-inset-button-size);
+        border-radius: var(--fi-inset-button-radius);
+
+        &:not(:disabled) {
+            @apply cursor-pointer;
+        }
+        &:hover:not(:disabled) {
+            background-color: var(--fi-hover-fill);
+        }
+        &:focus-visible {
+            outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+            outline-offset: calc(-1 * var(--fi-focus-width));
+        }
+    }
+}
+
+/* A swatch paints its color over a checkerboard, so transparency shows. */
+.fi-fo-color-picker-preview,
+.fi-fo-color-picker-preset-color,
+.fi-fo-color-picker-alpha-slider {
+    --fi-color-picker-checkerboard: repeating-conic-gradient(
+            oklch(0.87 0 0) 0 25%,
+            oklch(1 0 0) 0 50%
+        )
+        0 0 / 0.5rem 0.5rem;
+}
+
+.fi-fo-color-picker-preview {
+    @apply block size-5 rounded-full select-none;
+
+    background:
+        linear-gradient(var(--color-picker-color), var(--color-picker-color)),
+        var(--fi-color-picker-checkerboard);
+    box-shadow: inset 0 0 0 var(--fi-border-width) var(--fi-surface-ring-color);
+
+    &[data-empty] {
+        background: transparent;
+    }
+
+    /* Text that isn't a color shows a struck-out swatch instead of a stale one. */
+    &[data-invalid] {
+        background: linear-gradient(
+            to top right,
+            transparent calc(50% - 0.75px),
+            var(--fi-muted-color) calc(50% - 0.75px) calc(50% + 0.75px),
+            transparent calc(50% + 0.75px)
+        );
+    }
+}
+
+.fi-fo-color-picker-panel {
+    @apply rounded-fi-overlay bg-fi-surface text-fi-text m-0 flex-col gap-3 border-0 p-3;
+
+    width: min(15rem, var(--available-width));
+    outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
+    box-shadow: var(--fi-overlay-shadow);
+
+    &:popover-open {
+        @apply flex;
+    }
+
+    & .fi-fo-color-picker-area {
+        @apply rounded-fi relative h-36 touch-none;
+
+        background: var(--color-area-background);
+    }
+
+    & .fi-fo-color-picker-slider {
+        @apply relative h-3 touch-none rounded-full;
+
+        background: var(--color-slider-background);
+    }
+
+    & .fi-fo-color-picker-alpha-slider {
+        background:
+            var(--color-slider-background), var(--fi-color-picker-checkerboard);
+    }
+
+    & .fi-fo-color-picker-thumb {
+        @apply size-4 rounded-full;
+
+        translate: -50% -50%;
+        top: 50%;
+        background: var(--color-picker-color);
+        box-shadow:
+            0 0 0 2px oklch(1 0 0),
+            0 0 0 3px oklch(0 0 0 / 0.2),
+            var(--fi-control-shadow);
+
+        &:focus-visible {
+            outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+            outline-offset: 3px;
+        }
+
+        &:dir(rtl) {
+            translate: 50% -50%;
+        }
+    }
+
+    & .fi-fo-color-picker-area .fi-fo-color-picker-thumb {
+        top: auto;
+    }
+
+    & .fi-fo-color-picker-controls {
+        @apply flex flex-wrap items-center gap-1;
+
+        /* An unsupported eye dropper alone leaves nothing to show. */
+        &:not(:has(> :not([data-unsupported]))) {
+            @apply hidden;
+        }
+    }
+
+    & .fi-fo-color-picker-preset-colors {
+        @apply contents;
+    }
+
+    & .fi-fo-color-picker-preset-color {
+        @apply rounded-fi size-6 cursor-pointer border-0 p-0;
+
+        background:
+            linear-gradient(
+                var(--color-picker-color),
+                var(--color-picker-color)
+            ),
+            var(--fi-color-picker-checkerboard);
+        outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
+
+        &[data-selected] {
+            outline: 2px solid var(--fi-text-color);
+            outline-offset: 2px;
+        }
+
+        /* Focus comes after selection, so the selected preset still shows where focus is. */
+        &:focus-visible {
+            outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+            outline-offset: var(--fi-focus-offset);
+        }
+
+        &[data-disabled] {
+            @apply cursor-default;
+        }
+    }
+
+    & .fi-fo-color-picker-eye-dropper-btn {
+        @apply flex cursor-pointer items-center justify-center border-0 bg-transparent p-0;
+
+        width: var(--fi-inset-button-size);
+        height: var(--fi-inset-button-size);
+        border-radius: var(--fi-inset-button-radius);
+        color: var(--fi-muted-color);
+
+        &:hover {
+            background-color: var(--fi-hover-fill);
+            color: var(--fi-text-color);
+        }
+        &:focus-visible {
+            outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+            outline-offset: calc(-1 * var(--fi-focus-width));
+        }
+        /* Picking from the screen needs the browser's EyeDropper API. */
+        &[data-unsupported] {
+            @apply hidden;
+        }
+    }
+}

@@ -71,14 +71,19 @@ it('runs live hooks, displays native validation errors and reloads session-backe
 
     $this->postJson('/admin/site', [
         'component' => 'settings', 'method' => 'submit',
+        'state' => ['site_name' => 'North Studio', 'slug' => 'north-studio', 'support_email' => 'hello@example.com', 'brand_color' => 'blue'],
+    ])->assertOk()->assertJsonStructure(['errors' => ['brand_color']])->assertSessionMissing('site-settings');
+
+    $this->postJson('/admin/site', [
+        'component' => 'settings', 'method' => 'submit',
         'state' => ['site_name' => 'North Studio', 'slug' => 'North Studio', 'support_email' => 'hello@example.com'],
     ])->assertOk()->assertJsonPath('errors.slug', 'Use lowercase letters, numbers and single dashes.')->assertSessionMissing('site-settings');
 
     $this->postJson('/admin/site', [
         'component' => 'settings', 'method' => 'submit',
-        'state' => ['site_name' => 'North Studio', 'slug' => 'north-studio', 'support_email' => 'team@example.com'],
+        'state' => ['site_name' => 'North Studio', 'slug' => 'north-studio', 'support_email' => 'team@example.com', 'brand_color' => '#16a34a'],
     ])->assertOk()->assertJsonPath('submitted.state.site_name', 'North Studio')->assertSessionHas('site-settings', [
-        'site_name' => 'North Studio', 'slug' => 'north-studio', 'support_email' => 'team@example.com',
+        'site_name' => 'North Studio', 'slug' => 'north-studio', 'support_email' => 'team@example.com', 'brand_color' => '#16a34a',
     ]);
 
     $this->postJson('/admin/site', [

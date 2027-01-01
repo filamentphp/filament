@@ -59,12 +59,12 @@ use filament::collaboration::Discussion;
 use filament::expression::{all, any, case, state, switch, value, when};
 use filament::forms::builder::Block;
 use filament::forms::{
-    BoxFuture, Builder, Checkbox, CheckboxList, DatePicker, DateRangePicker, DateRangePreset,
-    DateTimePicker, Field, FieldBase, FileUpload, FileUploadPanelLayout, Form, Hidden, InputType,
-    KeyValue, Mask, MentionProvider, Radio, Repeater, ResolvedField, RichContent,
-    RichContentCustomBlock, RichEditor, RichEditorTool, Select, SelectOption, SelectOptionPage,
-    SelectOptions, TagsInput, TextColor, TextInput, Textarea, TimePicker, Toggle, ToggleButtons,
-    ToolbarButtonGroup,
+    BoxFuture, Builder, Checkbox, CheckboxList, ColorPicker, ColorPickerPreset, DatePicker,
+    DateRangePicker, DateRangePreset, DateTimePicker, Field, FieldBase, FileUpload,
+    FileUploadPanelLayout, Form, Hidden, InputType, KeyValue, Mask, MentionProvider, Radio,
+    Repeater, ResolvedField, RichContent, RichContentCustomBlock, RichEditor, RichEditorTool,
+    Select, SelectOption, SelectOptionPage, SelectOptions, TagsInput, TextColor, TextInput,
+    Textarea, TimePicker, Toggle, ToggleButtons, ToolbarButtonGroup,
 };
 use filament::infolists::{RepeatableEntry, TextEntry};
 use filament::navigation::{NavigationGroup, NavigationItem};
@@ -560,6 +560,7 @@ fn fixture() -> Panel {
         typed_radios(),
         checkbox_list(),
         toggle_buttons(),
+        color_picker(),
         checkboxes(),
         toggles(),
         selects(),
@@ -1431,6 +1432,58 @@ fn toggle_buttons() -> Page {
                     "liked": false,
                     "priority": 0,
                     "technologies": ["laravel"],
+                })
+            }))
+        }
+    })])
+}
+
+/// Color pickers in each format, with preset colors, the eye dropper, copying, read-only state
+/// and format rules, including inside a simple repeater, refilling with their last submission.
+fn color_picker() -> Page {
+    let received: Arc<Mutex<Option<Value>>> = Arc::default();
+    let filled = Arc::clone(&received);
+
+    Page::new("color-picker").content([recording_into(
+        "colors",
+        vec![
+            ColorPicker::new("brand")
+                .preset_colors([
+                    ColorPickerPreset::new("#ef4444").label("Red"),
+                    ColorPickerPreset::new("#3b82f6").label("Blue"),
+                    ColorPickerPreset::new("#111827"),
+                ])
+                .eye_dropper(true)
+                .copyable(true)
+                .copy_message("Copied!")
+                .regex("^#([a-fA-F0-9]{6}|[a-fA-F0-9]{3})$")
+                .required(true)
+                .into(),
+            ColorPicker::new("accent")
+                .hsl()
+                .placeholder("hsl(210, 80%, 50%)")
+                .into(),
+            ColorPicker::new("overlay")
+                .rgba()
+                .regex(r"^rgba\((\d{1,3}),\s*(\d{1,3}),\s*(\d{1,3}),\s*(\d*(?:\.\d+)?)\)$")
+                .into(),
+            ColorPicker::new("border").rgb().read_only(true).into(),
+            Repeater::new("palette")
+                .simple(ColorPicker::new("color").hex_color())
+                .into(),
+        ],
+        received,
+    )
+    .fill_using(move |_| {
+        let values = filled.lock().expect("lock").clone();
+        async move {
+            Ok(values.unwrap_or_else(|| {
+                json!({
+                    "brand": "#3b82f6",
+                    "accent": null,
+                    "overlay": "rgba(0, 0, 0, 0.5)",
+                    "border": "rgb(229, 231, 235)",
+                    "palette": ["#ffffff"],
                 })
             }))
         }

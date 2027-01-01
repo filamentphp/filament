@@ -166,12 +166,12 @@ async fn shared_editors_translate_defaults_per_request_without_relabeling_applic
             .await
             .assert_ok()
             .assert_json_path("result.schema.0.props.state.color", "blue")
+            .assert_json_path("result.schema.0.schema.0.props.options.0.value", "blue")
+            .assert_json_path("result.schema.0.schema.0.props.options.0.label.plain", blue)
+            .assert_json_path("result.schema.0.schema.0.props.options.1.value", "red")
             .assert_json_path(
-                "result.schema.0.schema.0.props.options",
-                json!([
-                    {"value": "blue", "label": blue},
-                    {"value": "red", "label": "Red"},
-                ]),
+                "result.schema.0.schema.0.props.options.1.label.plain",
+                "Red",
             );
     }
 }

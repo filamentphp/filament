@@ -235,7 +235,8 @@ export function sanitizeRichContent(
               : blockTags,
         ALLOWED_ATTR:
             application && inline
-                ? ['href', 'class', 'title', 'datetime']
+                ? // Only the editor's validated colors and highlights keep their `style`.
+                  ['href', 'class', 'title', 'datetime', 'style', 'data-color']
                 : formatted
                   ? editorAttributes
                   : markdown

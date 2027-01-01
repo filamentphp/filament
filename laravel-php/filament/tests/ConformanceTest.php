@@ -24,6 +24,7 @@ use Filament\Forms\Components\Builder;
 use Filament\Forms\Components\Builder\Block;
 use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\CheckboxList;
+use Filament\Forms\Components\ColorPicker;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\DateRangePicker;
 use Filament\Forms\Components\DateTimePicker;
@@ -1061,7 +1062,7 @@ class ConformanceFixture
                     ->cards()->required(),
                 Radio::make('notify')->boolean()->inline(),
             ])]),
-            static::typedRadiosPage(), static::checkboxListPage(), static::memberRolesPage(), static::toggleButtonsPage(),
+            static::typedRadiosPage(), static::checkboxListPage(), static::memberRolesPage(), static::toggleButtonsPage(), static::colorPickerPage(),
             static::checkboxesPage(), static::togglesPage(), static::selectsPage(), static::selectActionsPage(), static::selectLabelsPage(), static::selectGroupsPage(), static::selectSiblingsPage(), static::selectCountsPage(), static::repeaterCountsPage(), static::selectDefaultsPage(), static::typedChoicesPage(), static::optionPredicatesPage(), static::fillCallbacksPage(),
             Page::make('file-upload')->content([Form::make('files')->schema([
                 FileUpload::make('cover')->upload($documents)->required(),
@@ -2907,6 +2908,24 @@ class ConformanceFixture
         DB::table('conformance_roles')->insert(array_map(static fn (int $id): array => ['id' => $id, 'name' => "Role {$id}", 'department' => 'sales', 'allowed' => true, 'active' => true], range(6, 103)));
         DB::table('conformance_members')->insert(['id' => 1, 'name' => 'Original', 'department' => 'support']);
         DB::table('conformance_member_role')->insert(array_map(static fn (int $role): array => ['member_id' => 1, 'role_id' => $role, 'source' => 'import'], [1, 4, 5]));
+    }
+
+    protected static function colorPickerPage(): Page
+    {
+        return Page::make('color-picker')->content([static::recordingForm('colors', [
+            ColorPicker::make('brand')
+                ->presetColors(['#ef4444' => 'Red', '#3b82f6' => 'Blue', '#111827'])
+                ->eyeDropper()
+                ->copyable(copyMessage: 'Copied!')
+                ->regex('/^#([a-fA-F0-9]{6}|[a-fA-F0-9]{3})$/')
+                ->required(),
+            ColorPicker::make('accent')->hsl()->placeholder('hsl(210, 80%, 50%)'),
+            ColorPicker::make('overlay')
+                ->rgba()
+                ->regex('/^rgba\\((\\d{1,3}),\\s*(\\d{1,3}),\\s*(\\d{1,3}),\\s*(\\d*(?:\\.\\d+)?)\\)$/'),
+            ColorPicker::make('border')->rgb()->readOnly(),
+            Repeater::make('palette')->simple(ColorPicker::make('color')->hexColor()),
+        ], ['brand' => '#3b82f6', 'accent' => null, 'overlay' => 'rgba(0, 0, 0, 0.5)', 'border' => 'rgb(229, 231, 235)', 'palette' => ['#ffffff']])]);
     }
 
     protected static function toggleButtonsPage(): Page

@@ -1,5 +1,5 @@
 {
-    "description": "Toolbar changes apply to the resolved groups. The editor and saved post share a palette, and color and grid dialogs return validated settings.",
+    "description": "Toolbar changes apply to the resolved groups. The editor and saved post share a palette. The color dialog lists the palette with a swatch beside each name and picks custom colors with a color picker, and color and grid dialogs return validated settings.",
     "steps": [
         {
             "request": {
@@ -89,6 +89,79 @@
                                 }
                             ]
                         }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/rich-editor-formatting",
+                "json": {
+                    "component": "post.body",
+                    "method": "prepareSurface",
+                    "state": {
+                        "body": null
+                    },
+                    "arguments": {
+                        "surface": "textColor",
+                        "mount": {
+                            "color": "#0ea5e9"
+                        }
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": {
+                        "$etc": true,
+                        "schema": [
+                            {
+                                "$etc": true,
+                                "type": "form",
+                                "key": "textColor",
+                                "props": {
+                                    "$etc": true,
+                                    "state": {
+                                        "color": null,
+                                        "customColor": "#0ea5e9"
+                                    }
+                                },
+                                "schema": [
+                                    {
+                                        "$etc": true,
+                                        "type": "select",
+                                        "key": "textColor.color",
+                                        "props": {
+                                            "$etc": true,
+                                            "options": [
+                                                {
+                                                    "value": "brand",
+                                                    "label": {
+                                                        "html": "<span class=\"fi-fo-rich-editor-text-color-select-option\"><span class=\"color\" data-color=\"brand\" style=\"--color: #123456; --dark-color: #abcdef\"></span><span>Brand</span></span>",
+                                                        "plain": "Brand"
+                                                    }
+                                                }
+                                            ]
+                                        }
+                                    },
+                                    {
+                                        "$etc": true,
+                                        "type": "color-picker",
+                                        "key": "textColor.customColor",
+                                        "props": {
+                                            "$etc": true,
+                                            "name": "customColor",
+                                            "format": "hex",
+                                            "placeholder": "#0ea5e9"
+                                        }
+                                    }
+                                ]
+                            },
+                            "$any"
+                        ]
                     }
                 }
             }

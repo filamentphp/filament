@@ -54,15 +54,20 @@ func (r *RichEditor) textColorAction() filament.Surface {
 			if err != nil {
 				return nil, err
 			}
-			options := make([][2]string, len(content.colors))
+			options := make([]SelectOption, len(content.colors))
 			for index, preset := range content.colors {
 				label := cmp.Or(preset.Label, preset.Name)
 				if defaultTextColor[preset] {
 					label = localization.Get(ctx, formKey+"color.options."+preset.Name)
 				}
-				options[index] = [2]string{preset.Name, label}
+				color := cmp.Or(preset.Color, preset.Name)
+				options[index] = NewSelectOption(preset.Name, filament.HTMLString(
+					`<span class="fi-fo-rich-editor-text-color-select-option"><span class="color" data-color="`+richEscape.Replace(preset.Name)+
+						`" style="--color: `+richEscape.Replace(color)+`; --dark-color: `+richEscape.Replace(cmp.Or(preset.DarkColor, color))+
+						`"></span><span>`+richEscape.Replace(label)+`</span></span>`,
+				))
 			}
-			custom := NewTextInput("customColor").Label(localization.Get(ctx, formKey+"custom_color.label")).Placeholder("#0ea5e9").Trim(true).HexColor().Visible(false)
+			custom := NewColorPicker("customColor").Label(localization.Get(ctx, formKey+"custom_color.label")).Placeholder("#0ea5e9").Trim(true).HexColor().Visible(false)
 			if content.customColors {
 				custom.Visible(filament.State("color").IsBlank())
 			}
@@ -72,7 +77,7 @@ func (r *RichEditor) textColorAction() filament.Surface {
 					color, _ := ctx.MountArguments()["color"].(string)
 					if strings.TrimSpace(color) != "" {
 						for _, option := range options {
-							if option[0] == color {
+							if option.Value == color {
 								return map[string]any{"color": color}, nil
 							}
 						}

@@ -129,14 +129,14 @@ it('resolves preconfigured default color labels per request without translating 
     app()->setLocale('ar');
     $this->postJson('/admin/dashboard', $request)->assertOk()
         ->assertJsonPath('result.schema.0.schema.0.props.options.0.value', 'red')
-        ->assertJsonPath('result.schema.0.schema.0.props.options.0.label', 'أحمر')
-        ->assertJsonPath('result.schema.0.schema.0.props.options.1.label', 'Brand');
+        ->assertJsonPath('result.schema.0.schema.0.props.options.0.label.plain', 'أحمر')
+        ->assertJsonPath('result.schema.0.schema.0.props.options.1.label.plain', 'Brand');
 
     Lang::addLines(['components.rich_editor.actions.text_color.modal.form.color.options.red' => 'قرمزي'], 'ar', 'filament-forms');
-    $this->postJson('/admin/dashboard', $request)->assertOk()->assertJsonPath('result.schema.0.schema.0.props.options.0.label', 'قرمزي');
+    $this->postJson('/admin/dashboard', $request)->assertOk()->assertJsonPath('result.schema.0.schema.0.props.options.0.label.plain', 'قرمزي');
 
     app()->setLocale('en');
-    $this->postJson('/admin/dashboard', $request)->assertOk()->assertJsonPath('result.schema.0.schema.0.props.options.0.label', 'Red');
+    $this->postJson('/admin/dashboard', $request)->assertOk()->assertJsonPath('result.schema.0.schema.0.props.options.0.label.plain', 'Red');
 });
 
 it('applies plugin changes before ordered editor changes without mutating shared dropdowns', function (): void {

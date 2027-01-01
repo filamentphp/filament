@@ -94,6 +94,31 @@ return [
         ],
         'relationship_limit_message' => 'This list has more than :limit options, so you can’t change it here. Saving other changes leaves its links unchanged.',
     ],
+    'color_picker' => [
+        'actions' => [
+            'eye_dropper' => [
+                'label' => 'Pick a color from the screen',
+            ],
+            'open' => [
+                'label' => 'Open the color picker for :label',
+            ],
+        ],
+        'alpha' => [
+            'label' => 'Opacity',
+        ],
+        'area' => [
+            'label' => 'Saturation and brightness',
+            'value' => 'Saturation :saturation%, brightness :brightness%',
+        ],
+        'hue' => [
+            'label' => 'Hue',
+            'value' => ':count degree|:count degrees',
+        ],
+        'panel_label' => 'Color picker',
+        'preset_colors' => [
+            'label' => 'Preset colors',
+        ],
+    ],
     'date_range_picker' => [
         'placeholder' => 'Select a date range',
         'validation' => [

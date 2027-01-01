@@ -145,15 +145,21 @@ func TestSiteSettingsValidateTheAddressNameAndFallbackPhone(t *testing.T) {
 	state["slug"], state["support_phone"] = "studio", "0123456789"
 	client.PostJSON("/admin/site", submission).AssertOK().AssertJSONPath("errors.site_name", "Choose a name other than admin.")
 	client.Get("/admin/site").AssertProp("page.schema.0.schema.0.props.state.site_name", "Acme Studio").
+		AssertProp("page.schema.0.schema.0.props.state.brand_color", "#2563eb").
+		AssertProp("page.schema.0.schema.0.schema.6.props.presetColors.0", map[string]string{"color": "#2563eb", "label": "Blue"}).
 		AssertProp("page.schema.0.schema.0.schema.4.props.hiddenLabel", true).
 		AssertProp("page.schema.0.schema.0.schema.4.props.state", "Customers can contact you by email.").
 		AssertProp("page.schema.0.schema.0.schema.4.props.placeholder", "Add a phone number so customers can reach you.").
 		AssertProp("page.schema.0.schema.0.schema.4.expressions.state.entryState.0.if.0.filled.state", "support_email").
 		AssertProp("page.schema.0.schema.0.schema.4.expressions.placeholder.if.0.filled.state", "support_phone")
 
-	state["site_name"] = "Studio"
+	state["site_name"], state["brand_color"] = "Studio", "blue"
+	client.PostJSON("/admin/site", submission).AssertOK().AssertJSONStructure(map[string]any{"errors": []string{"brand_color"}})
+
+	state["brand_color"] = "#16a34a"
 	client.PostJSON("/admin/site", submission).AssertOK().AssertJSONMissingPath("errors")
 	client.Get("/admin/site").AssertProp("page.schema.0.schema.0.props.state.support_phone", "0123456789").
+		AssertProp("page.schema.0.schema.0.props.state.brand_color", "#16a34a").
 		AssertProp("page.schema.0.schema.0.props.state.support_email", nil).
 		AssertProp("page.schema.0.schema.0.schema.4.props.state", nil).
 		AssertProp("page.schema.0.schema.0.schema.4.props.placeholder", "Customers can contact you by phone.")

@@ -347,6 +347,35 @@ export const checkboxList = (
     extra: Extra = {},
 ) => component('checkbox-list', checkboxListProps(name, label, props), extra)
 
+export function colorPickerProps(
+    name: string,
+    label: string,
+    props: Partial<Props<'color-picker'>> = {},
+): Props<'color-picker'> {
+    return {
+        ...fieldDefaults,
+        ...affixDefaults,
+        name,
+        label,
+        format: 'hex',
+        placeholder: null,
+        readOnly: false,
+        presetColors: [],
+        eyeDropper: false,
+        copyable: false,
+        copyMessage: 'Copied',
+        loadingPlaceholder: null,
+        ...props,
+    }
+}
+
+export const colorPicker = (
+    name: string,
+    label: string,
+    props: Partial<Props<'color-picker'>> = {},
+    extra: Extra = {},
+) => component('color-picker', colorPickerProps(name, label, props), extra)
+
 export function toggleButtonsProps(
     name: string,
     label: string,

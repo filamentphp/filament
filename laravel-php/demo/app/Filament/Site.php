@@ -3,6 +3,7 @@
 namespace App\Filament;
 
 use Filament\Expression;
+use Filament\Forms\Components\ColorPicker;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Get;
@@ -36,6 +37,7 @@ class Site extends Page
                             'slug' => $request->session()->get('site-settings.slug', 'acme-studio'),
                             'support_email' => $request->session()->get('site-settings.support_email', 'hello@example.com'),
                             'support_phone' => $request->session()->get('site-settings.support_phone', ''),
+                            'brand_color' => $request->session()->get('site-settings.brand_color', '#2563eb'),
                         ])
                         ->submitUsing(static function (array $data, Request $request): void {
                             if ($data['site_name'] === 'admin') {
@@ -87,6 +89,12 @@ class Site extends Page
                                 ->label('Support phone')
                                 ->required()
                                 ->visible(Expression::state('support_email')->isBlank()),
+                            ColorPicker::make('brand_color')
+                                ->label('Brand color')
+                                ->presetColors(['#2563eb' => 'Blue', '#16a34a' => 'Green', '#d97706' => 'Amber', '#dc2626' => 'Red'])
+                                ->eyeDropper()
+                                ->copyable()
+                                ->hexColor(),
                         ])),
                 ]),
             Section::make('Brand colors')

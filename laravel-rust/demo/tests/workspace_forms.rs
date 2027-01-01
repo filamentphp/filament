@@ -230,11 +230,17 @@ async fn site_settings_validate_the_name_and_address_and_allow_phone_only_suppor
             "Use lowercase letters, numbers and single dashes.",
         )
         .assert_session_missing("site-settings");
-    let saved = app
-        .post("/admin/site")
-        .json(settings("Studio", "studio"))
-        .await;
-    saved.assert_ok().assert_json_missing_path("errors");
+    let mut colored = settings("Studio", "studio");
+    colored["state"]["brand_color"] = json!("blue");
+    let invalid = app.post("/admin/site").json(colored.clone()).await;
+    invalid.assert_ok().assert_session_missing("site-settings");
+    assert!(invalid.json()["errors"]["brand_color"].is_string());
+    colored["state"]["brand_color"] = json!("#16a34a");
+    let saved = app.post("/admin/site").json(colored).await;
+    saved
+        .assert_ok()
+        .assert_json_missing_path("errors")
+        .assert_session_has("site-settings.brand_color", "#16a34a");
     app.get("/admin/site")
         .with_cookies_from(&saved)
         .await
@@ -247,6 +253,7 @@ async fn site_settings_validate_the_name_and_address_and_allow_phone_only_suppor
             "page.schema.0.schema.0.props.state.support_phone",
             "1234567890",
         )
+        .equals("page.schema.0.schema.0.props.state.brand_color", "#16a34a")
         .equals("page.schema.0.schema.0.schema.4.props.state", json!(null))
         .equals(
             "page.schema.0.schema.0.schema.4.props.placeholder",

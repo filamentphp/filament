@@ -11,6 +11,7 @@ import office from './support/office.svg?no-inline'
 import {
     button,
     checkbox,
+    colorPicker,
     component,
     form,
     SchemaStory,
@@ -44,13 +45,28 @@ const linkFields = [
     checkbox('shouldOpenInNewTab', 'Open in a new tab'),
 ]
 
+const palette = {
+    ocean: { label: 'Ocean', color: '#0369a1', darkColor: '#7dd3fc' },
+    berry: { label: 'Berry', color: '#9d174d', darkColor: '#f9a8d4' },
+}
+
+/** The dialog the hosts send: palette names with swatches, and a custom color while none is chosen. */
 const colorFields = [
     select('color', 'Color', {
-        options: [
-            { value: 'ocean', label: 'Ocean' },
-            { value: 'berry', label: 'Berry' },
-        ],
+        options: Object.entries(palette).map(([value, swatch]) => ({
+            value,
+            label: {
+                html: `<span class="fi-fo-rich-editor-text-color-select-option"><span class="color" data-color="${value}" style="--color: ${swatch.color}; --dark-color: ${swatch.darkColor}"></span><span>${swatch.label}</span></span>`,
+                plain: swatch.label,
+            },
+        })),
     }),
+    colorPicker(
+        'customColor',
+        'Custom color',
+        { placeholder: '#0ea5e9' },
+        { hiddenWhen: { filled: { state: 'color' } } },
+    ),
 ]
 
 const dialogs = {
@@ -170,7 +186,11 @@ const server: Server = ({ method, arguments: parameters }) => {
                         fields,
                         isBlock
                             ? (mount.config as MethodRequest['state'])
-                            : mount,
+                            : key === 'textColor' &&
+                                typeof mount.color === 'string' &&
+                                !(mount.color in palette)
+                              ? { color: null, customColor: mount.color }
+                              : mount,
                         {
                             key,
                             submitActionLabel: null,
@@ -187,7 +207,10 @@ const server: Server = ({ method, arguments: parameters }) => {
         const { state } = parameters.request as MethodRequest
         return {
             result: {
-                result: state,
+                result:
+                    key === 'textColor'
+                        ? { color: state.color || state.customColor || null }
+                        : state,
                 submitted: { state, schema: fields },
                 completion: { close: true },
             },
@@ -508,10 +531,7 @@ export const Formatting: Story = {
             ...meta.args.floatingToolbars,
             { node: 'paragraph', buttons: ['bold', 'italic', 'link'] },
         ],
-        textColors: {
-            ocean: { color: '#0369a1', darkColor: '#7dd3fc' },
-            berry: { color: '#9d174d', darkColor: '#f9a8d4' },
-        },
+        textColors: palette,
         stickyToolbar: true,
         minHeight: '12rem',
         maxHeight: '24rem',

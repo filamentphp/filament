@@ -4,13 +4,14 @@ namespace Filament\Forms\Components\RichEditor\Actions;
 
 use Filament\Context;
 use Filament\Expression;
+use Filament\Forms\Components\ColorPicker;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\RichEditor;
 use Filament\Forms\Components\Select;
-use Filament\Forms\Components\TextInput;
 use Filament\Localization;
 use Filament\Schemas\Components\Modal;
 use Filament\Width;
+use Illuminate\Support\HtmlString;
 
 class TextColorAction
 {
@@ -25,7 +26,13 @@ class TextColorAction
                 $options = [];
 
                 foreach ($component->getTextColors($context) as $name => $color) {
-                    $options[$name] = $color->getLabel() ?? $name;
+                    $options[$name] = new HtmlString(sprintf(
+                        '<span class="fi-fo-rich-editor-text-color-select-option"><span class="color" data-color="%s" style="--color: %s; --dark-color: %s"></span><span>%s</span></span>',
+                        e($name),
+                        e($color->getColor()),
+                        e($color->getDarkColor()),
+                        e($color->getLabel() ?? $name),
+                    ));
                 }
 
                 $custom = $component->hasCustomTextColors($context);
@@ -47,7 +54,7 @@ class TextColorAction
                     ->schema([
                         Select::make('color')->label(Localization::get('filament-forms::components.rich_editor.actions.text_color.modal.form.color.label'))
                             ->options($options)->native(false)->visible($options !== []),
-                        TextInput::make('customColor')->label(Localization::get('filament-forms::components.rich_editor.actions.text_color.modal.form.custom_color.label'))
+                        ColorPicker::make('customColor')->label(Localization::get('filament-forms::components.rich_editor.actions.text_color.modal.form.custom_color.label'))
                             ->placeholder('#0ea5e9')->trim()->hexColor()
                             ->visible($custom ? Expression::state('color')->isBlank() : false),
                     ])];

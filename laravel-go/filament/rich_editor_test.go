@@ -550,9 +550,9 @@ func TestRichEditorLocalizesSharedDialogsAndBrowserStateErrorsPerRequest(t *test
 	prepare := call("form.body", "prepareSurface", map[string]any{"surface": "textColor", "mount": map[string]any{"color": "slate"}}, state)
 	const options = "result.schema.0.schema.0.props.options."
 	arabic.PostJSON(methodsURL, prepare).AssertOK().AssertJSONPath("result.schema.0.props.state.color", "slate").
-		AssertJSONPath(options+"0.label", "إردوازي").AssertJSONPath(options+"0.value", "slate").
-		AssertJSONPath(options+"1.label", "Graphite").AssertJSONPath(options+"2.label", "Red")
-	english.PostJSON(methodsURL, prepare).AssertOK().AssertJSONPath(options+"0.label", "Slate")
+		AssertJSONPath(options+"0.label.plain", "إردوازي").AssertJSONPath(options+"0.value", "slate").
+		AssertJSONPath(options+"1.label.plain", "Graphite").AssertJSONPath(options+"2.label.plain", "Red")
+	english.PostJSON(methodsURL, prepare).AssertOK().AssertJSONPath(options+"0.label.plain", "Slate")
 	arabic.PostJSON(methodsURL, call("form.body", "prepareSurface", map[string]any{"surface": "grid"}, state)).AssertOK().
 		AssertJSONPath(options+"0.label", "عمودان").AssertJSONPath(options+"0.value", "two").
 		AssertJSONPath("result.schema.0.props.state.fromBreakpoint", "lg")

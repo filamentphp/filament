@@ -1,5 +1,5 @@
 use filament::expression::{state, when};
-use filament::forms::{Form, TextInput};
+use filament::forms::{ColorPicker, Form, TextInput};
 use filament::infolists::{ColorEntry, TextEntry};
 use filament::schemas::Section;
 use filament::{Context, Page, Schema};
@@ -21,6 +21,7 @@ pub fn page() -> Page {
                 "slug": setting("site-settings.slug", "acme-studio"),
                 "support_email": setting("site-settings.support_email", "hello@example.com"),
                 "support_phone": setting("site-settings.support_phone", ""),
+                "brand_color": setting("site-settings.brand_color", "#2563eb"),
             }))
         })
         .submit_using(|context, data: Value| async move {
@@ -87,6 +88,17 @@ pub fn page() -> Page {
                     .label("Support phone")
                     .required(true)
                     .visible(state("support_email").is_blank()),
+                ColorPicker::new("brand_color")
+                    .label("Brand color")
+                    .preset_colors([
+                        ("#2563eb", "Blue"),
+                        ("#16a34a", "Green"),
+                        ("#d97706", "Amber"),
+                        ("#dc2626", "Red"),
+                    ])
+                    .eye_dropper(true)
+                    .copyable(true)
+                    .hex_color(),
             ))
             .from_state(true),
         );

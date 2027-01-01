@@ -645,6 +645,7 @@ export interface SchemaComponentProps {
     'text-input': TextInputFieldProps
     'date-time-picker': DateTimePickerFieldProps
     'date-range-picker': DateRangePickerFieldProps
+    'color-picker': ColorPickerFieldProps
     textarea: TextareaFieldProps
     'tags-input': TagsInputFieldProps
     'rich-editor': RichEditorFieldProps
@@ -2420,6 +2421,32 @@ export type DateTimePickerFieldProps =
           step: number | string | null
       })
     | (CustomPickerProps & { displayValue: string | null })
+
+/** A color users can choose in a color picker, saved exactly as written. */
+export interface ColorPickerPreset {
+    color: string
+    /** The name shown on hover and read by screen readers. */
+    label: string
+}
+
+/**
+ * The `props` of a `color-picker` component. Its state is the color as text,
+ * written in `format`, or `null`. The server doesn't check the format unless
+ * the application adds a rule.
+ */
+export interface ColorPickerFieldProps extends FieldProps, AffixProps {
+    format: 'hex' | 'hsl' | 'rgb' | 'rgba'
+    placeholder: string | null
+    readOnly: boolean
+    hasStateCleanup?: boolean
+    presetColors: ColorPickerPreset[]
+    /** Whether the panel can pick a color from the screen, in browsers that support it. */
+    eyeDropper: boolean
+    copyable: boolean
+    copyMessage: string
+    /** Trusted HTML shown while the picker loads. */
+    loadingPlaceholder: string | null
+}
 
 export interface ToolbarButtonGroup {
     label: string

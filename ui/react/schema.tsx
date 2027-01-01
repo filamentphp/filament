@@ -89,6 +89,7 @@ import { nextRefreshSequence, poll } from './poll'
 import { RadioField } from './radio'
 import { CheckboxListField } from './checkbox-list'
 import { ToggleButtonsField } from './toggle-buttons'
+import { ColorPickerField } from './color-picker'
 import { denied, subscribeToSubject } from './realtime'
 import { RepeatableItem } from './repeatable-table'
 import { KeyValueField, KeyValueInputField } from './key-value'
@@ -436,6 +437,9 @@ export const builtInRenderers: {
     'checkbox-list': ((props, { key, slots }) => (
         <CheckboxListField {...props} componentKey={key} slots={slots} />
     )) satisfies ComponentRenderer<SchemaComponentProps['checkbox-list']>,
+    'color-picker': ((props, { key, slots }) => (
+        <ColorPickerField {...props} componentKey={key} slots={slots} />
+    )) satisfies ComponentRenderer<SchemaComponentProps['color-picker']>,
     'toggle-buttons': ((props, { slots }) => (
         <ToggleButtonsField {...props} slots={slots} />
     )) satisfies ComponentRenderer<SchemaComponentProps['toggle-buttons']>,
