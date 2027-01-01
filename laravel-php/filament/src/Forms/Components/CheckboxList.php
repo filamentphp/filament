@@ -26,6 +26,7 @@ use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use LogicException;
+use Traversable;
 use UnitEnum;
 use WeakMap;
 
@@ -439,10 +440,11 @@ class CheckboxList extends Field implements Association
             return [];
         }
 
+        $values = $value instanceof Traversable || (is_array($value) && array_is_list($value)) ? $value : [$value];
         $result = [];
         $seen = [];
 
-        foreach (is_array($value) && array_is_list($value) ? $value : [$value] as $item) {
+        foreach ($values as $item) {
             $item = match (true) {
                 is_bool($item) => $item ? 'true' : 'false',
                 is_scalar($item) => (string) $item,

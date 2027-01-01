@@ -27,6 +27,7 @@ use Illuminate\Validation\ValidationException;
 use LogicException;
 use ReflectionFunction;
 use stdClass;
+use Traversable;
 use UnitEnum;
 use WeakMap;
 
@@ -686,7 +687,7 @@ class Select extends Field implements Association
             return [];
         }
 
-        $values = is_array($value) && array_is_list($value) ? $value : [$value];
+        $values = $value instanceof Traversable || (is_array($value) && array_is_list($value)) ? $value : [$value];
         $seen = [];
         $result = [];
 
