@@ -480,7 +480,7 @@ class Conversations
                 $key = array_search($tool, $tools, true);
                 abort_if($key === false, 409);
 
-                if ($tool === $suggest || $tool === $edit || $tool === $read || $tool === $show) {
+                if (in_array($tool, [$suggest, $edit, $read, $show], true)) {
                     return;
                 }
 

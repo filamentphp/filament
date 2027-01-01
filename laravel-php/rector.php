@@ -1,6 +1,7 @@
 <?php
 
 use Rector\CodeQuality\Rector\BooleanNot\SimplifyDeMorganBinaryRector;
+use Rector\CodeQuality\Rector\BooleanOr\RepeatedOrEqualToInArrayRector;
 use Rector\CodeQuality\Rector\If_\ArrayExplicitBoolCompareRector;
 use Rector\CodingStyle\Rector\String_\SimplifyQuoteEscapeRector;
 use Rector\Config\RectorConfig;
@@ -16,6 +17,7 @@ return RectorConfig::configure()
     ->withRules([
         ArrayExplicitBoolCompareRector::class,
         SimplifyDeMorganBinaryRector::class,
+        RepeatedOrEqualToInArrayRector::class,
         SimplifyQuoteEscapeRector::class,
     ])
     ->withSkip([
