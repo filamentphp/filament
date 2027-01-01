@@ -302,6 +302,6 @@ class DataRequest
             return false;
         }
 
-        return array_all($names, fn ($name): bool => ! (! is_string($name) || ! preg_match('/\A[a-zA-Z_][a-zA-Z0-9_]*(?:\.[a-zA-Z_][a-zA-Z0-9_]*)?\z/', $name)));
+        return array_all($names, fn ($name): bool => is_string($name) && preg_match('/\A[a-zA-Z_][a-zA-Z0-9_]*(?:\.[a-zA-Z_][a-zA-Z0-9_]*)?\z/', $name));
     }
 }

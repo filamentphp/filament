@@ -21,7 +21,7 @@ trait HasBrandName
     {
         $name = app(Context::class)->evaluate($this->brandName);
 
-        if (! ($name === null || is_string($name))) {
+        if ($name !== null && ! is_string($name)) {
             throw new LogicException('The brand name must be a string.');
         }
 

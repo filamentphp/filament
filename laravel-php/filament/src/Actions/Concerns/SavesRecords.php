@@ -265,7 +265,7 @@ trait SavesRecords
         if ($this->successNotification !== null) {
             $notification = $this->evaluate($this->successNotification, $saved, [...$parameters, 'notification' => Notification::make()->success()->title(Localization::get(static::SUCCESS_TITLE_KEY))]);
 
-            if (! ($notification === null || $notification instanceof Notification)) {
+            if ($notification !== null && ! $notification instanceof Notification) {
                 throw new LogicException('A success notification callback must return a notification or `null`.');
             }
         }

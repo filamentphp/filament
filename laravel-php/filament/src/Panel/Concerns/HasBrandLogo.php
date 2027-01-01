@@ -30,7 +30,7 @@ trait HasBrandLogo
     {
         $logo = app(Context::class)->evaluate($this->brandLogo);
 
-        if (! ($logo === null || is_string($logo))) {
+        if ($logo !== null && ! is_string($logo)) {
             throw new LogicException('The brand logo must be a URL.');
         }
 
@@ -41,7 +41,7 @@ trait HasBrandLogo
     {
         $logo = app(Context::class)->evaluate($this->darkModeBrandLogo);
 
-        if (! ($logo === null || is_string($logo))) {
+        if ($logo !== null && ! is_string($logo)) {
             throw new LogicException('The dark mode brand logo must be a URL.');
         }
 
