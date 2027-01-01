@@ -62,7 +62,7 @@ it('accepts fixed and dynamic `subject()` classes and ordinary objects without i
 
     $this->get('/admin/subject', ['X-Inertia' => 'true'])->assertOk()
         ->assertJsonPath('props.page.schema.0.props.state.title', '')
-        ->assertJsonPath('props.page.schema.0.schema.1.props.content', BoundArticle::class . ':' . (in_array($source, ['class', 'dynamic class']) ? 'No object' : 'Service-backed'));
+        ->assertJsonPath('props.page.schema.0.schema.1.props.content', BoundArticle::class . ':' . (in_array($source, ['class', 'dynamic class'], true) ? 'No object' : 'Service-backed'));
 })->with(['class', 'object', 'dynamic class', 'dynamic object']);
 
 it('resolves schema subjects per request and isolates typed and cleared child scopes', function (): void {

@@ -3,6 +3,7 @@
 use Rector\CodeQuality\Rector\BooleanNot\SimplifyDeMorganBinaryRector;
 use Rector\CodeQuality\Rector\BooleanOr\RepeatedOrEqualToInArrayRector;
 use Rector\CodeQuality\Rector\If_\ArrayExplicitBoolCompareRector;
+use Rector\CodingStyle\Rector\FuncCall\StrictInArrayRector;
 use Rector\CodingStyle\Rector\String_\SimplifyQuoteEscapeRector;
 use Rector\Config\RectorConfig;
 use Rector\DeadCode\Rector\Concat\RemoveConcatAutocastRector;
@@ -21,6 +22,7 @@ return RectorConfig::configure()
         RepeatedOrEqualToInArrayRector::class,
         RemoveConcatAutocastRector::class,
         SimplifyQuoteEscapeRector::class,
+        StrictInArrayRector::class,
     ])
     ->withSkip([
         // Laravel macros accept parameters on their returned closures.
