@@ -648,6 +648,7 @@ export interface SchemaComponentProps {
     'text-column': TextColumnProps
     'checkbox-column': CheckboxColumnProps
     'icon-column': IconColumnProps
+    'color-column': ColorColumnProps
     'unordered-list': UnorderedListProps
     form: FormProps
     'text-input': TextInputFieldProps
@@ -2031,6 +2032,31 @@ export interface TextColumnProps extends TextColumnItem {
     descriptionAbove?: TextContent
     /** Smaller text below the value. */
     descriptionBelow?: TextContent
+}
+
+/** A cell's color, or with a `null` state, its list of `items`. */
+export interface ColorColumnProps extends ColorColumnItem {
+    items?: ColorColumnItem[]
+    /** Shown while the cell has no value. */
+    placeholder?: string
+    /** Shown over the placeholder. */
+    emptyTooltip?: string
+    /** Lets the swatches wrap onto more lines. Defaults to `false`. */
+    wrap?: boolean
+}
+
+/**
+ * One swatch of a `color-column`. The value is plain text, which the browser
+ * paints only when it is a literal CSS color.
+ */
+export interface ColorColumnItem {
+    state: string | null
+    tooltip?: string
+    copyable?: boolean
+    /** Sent while copying is on. */
+    copyMessage?: string
+    /** Copied instead of the value. */
+    copyableState?: string
 }
 
 /**

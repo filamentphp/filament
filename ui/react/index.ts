@@ -131,6 +131,8 @@ export type {
     ToolbarButtonGroup,
     CheckboxColumnProps,
     IconColumnProps,
+    ColorColumnItem,
+    ColorColumnProps,
     CheckboxFieldProps,
     CheckboxListFieldProps,
     ToggleButtonsFieldProps,
@@ -246,6 +248,7 @@ export { EmptyState } from './empty-state'
 export { sanitizeRichContent } from './rich-content'
 export { TextColumn } from './table'
 export { IconColumn } from './icon-column'
+export { ColorColumn } from './color-column'
 export { Text } from './text'
 export { SchemaIcon } from './schema-icon'
 export { Entry, EntryLayout } from './infolists/entry'

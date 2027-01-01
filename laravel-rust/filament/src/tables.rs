@@ -2,6 +2,7 @@
 
 mod aggregate;
 mod checkbox_column;
+mod color_column;
 mod column;
 mod column_group;
 mod controls;
@@ -26,6 +27,7 @@ pub use crate::support::text::FormattedState;
 #[cfg(feature = "database")]
 pub use aggregate::{IntoNumericColumn, IntoOrderedColumn};
 pub use checkbox_column::CheckboxColumn;
+pub use color_column::ColorColumn;
 #[cfg(feature = "database")]
 pub(crate) use column::Cell;
 #[doc(hidden)]

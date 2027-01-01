@@ -160,8 +160,15 @@ impl<'a> Table<'a> {
             .unwrap_or_else(|| panic!("table column [{name}] not found"));
         let cell = &self.record(key)["cells"][index];
         let props = &cell["props"];
+        let items = props["items"].as_array();
+        // A color list keeps its blank swatches in place.
+        if cell["type"] == "color-column"
+            && let Some(items) = items
+        {
+            return items.iter().map(|item| item["state"].clone()).collect();
+        }
         if cell["type"] == "text-column"
-            && let Some(items) = props["items"].as_array()
+            && let Some(items) = items
         {
             return items
                 .iter()

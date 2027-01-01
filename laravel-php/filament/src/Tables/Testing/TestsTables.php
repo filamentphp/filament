@@ -314,6 +314,11 @@ trait TestsTables
             if ($row['key'] === $key) {
                 $cell = $row['cells'][$index];
 
+                // A color list keeps its blank swatches in place.
+                if (($cell['type'] === 'color-column') && is_array($cell['props']['items'] ?? null)) {
+                    return array_column($cell['props']['items'], 'state');
+                }
+
                 if (($cell['type'] === 'text-column') && is_array($cell['props']['items'] ?? null)) {
                     return array_values(array_filter(array_column($cell['props']['items'], 'state'), static fn (mixed $value): bool => ($value !== null) && ($value !== '')));
                 }

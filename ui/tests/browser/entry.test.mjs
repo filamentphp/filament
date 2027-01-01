@@ -75,6 +75,7 @@ test('`ColorEntry` paints literal colors and names swatches without exposing uns
             items: [
                 { state: '#036' },
                 { state: 'hsl(120 100% 50%)', tooltip: 'Grass' },
+                { state: 'var(--fi-primary)', tooltip: 'Primary' },
                 { state: 'rgb(1, 2, 3)' },
                 { state: 'rgba(4, 5, 6, 0.5)' },
                 { state: null, copyable: true },
@@ -96,7 +97,7 @@ test('`ColorEntry` paints literal colors and names swatches without exposing uns
     ])
     for (const [name, background] of [
         ['#036', 'rgb(0, 51, 102)'],
-        ['Grass', 'rgb(0, 255, 0)'],
+        ['hsl(120 100% 50%)', 'rgb(0, 255, 0)'],
         ['rgb(1, 2, 3)', 'rgb(1, 2, 3)'],
         ['rgba(4, 5, 6, 0.5)', 'rgba(4, 5, 6, 0.5)'],
     ]) {
@@ -109,8 +110,18 @@ test('`ColorEntry` paints literal colors and names swatches without exposing uns
     await expect(unsafe.locator('.fi-in-color-item')).toHaveCount(4)
     await expect(unsafe.locator('[style], [role="img"]')).toHaveCount(0)
     await expect(page.getByRole('button')).toHaveCount(0)
+    // The tooltip describes a painted swatch, and names one it can't paint.
+    await expect(page.getByRole('img', { name: 'Grass' })).toHaveCount(0)
+    await expect(
+        page.getByRole('img', { name: 'Primary' }),
+    ).not.toHaveAttribute('style')
     await page.keyboard.press('Tab')
     await expect(page.getByRole('tooltip')).toHaveText('Grass')
+    await expect(
+        page.getByRole('img', { name: 'hsl(120 100% 50%)' }),
+    ).toHaveAccessibleDescription('Grass')
+    await page.keyboard.press('Tab')
+    await expect(page.getByRole('tooltip')).toHaveText('Primary')
     await page.keyboard.press('Tab')
     await expect(page.getByRole('tooltip')).toHaveText('Not configured')
 })
@@ -153,7 +164,7 @@ test('`ColorEntry` copies each value with keyboard feedback and keeps linked swa
     await expect(page.getByRole('status').first()).toBeEmpty()
     await page.getByRole('button', { name: 'Copy #def' }).press('Space')
     await expect.poll(clipboard).toBe('#def')
-    const link = page.getByRole('link', { name: 'Website color' })
+    const link = page.getByRole('link', { name: 'Website', exact: true })
     await expect(link.getByRole('button')).toHaveCount(0)
     await link.locator('.fi-in-color-item').click()
     await expect.poll(clipboard).toBe('red;position:fixed')

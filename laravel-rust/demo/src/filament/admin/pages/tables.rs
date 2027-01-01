@@ -7,7 +7,7 @@ use filament::resources::filters::{QueryBuilder, SelectFilter};
 use filament::resources::{AttributeName, Record, Resource};
 use filament::schemas::{Method, Section, Text};
 use filament::tables::{
-    Column, ColumnGroup, Direction, IconColumn, ListOptions, Table, TextColumn,
+    ColorColumn, Column, ColumnGroup, Direction, IconColumn, ListOptions, Table, TextColumn,
 };
 use filament::{Color, Context, Heroicon, Page};
 use laravel::OrAbort;
@@ -22,14 +22,70 @@ use crate::models::{Project, Task};
 /// The session key of the statuses changed from the table, by project key.
 const STATUSES: &str = "project-statuses";
 
-const PROJECTS: [(&str, &str, &str, &str, &str, bool); 11] = [
-    ("p1", "Account migration", "open", "Platform", "high", true),
-    ("p2", "Brand guidelines", "closed", "Design", "low", false),
-    ("p3", "Customer portal", "open", "Product", "high", true),
-    ("p4", "Design system", "open", "Design", "normal", false),
-    ("p5", "Email templates", "closed", "Marketing", "low", false),
-    ("p6", "Help centre", "open", "Support", "normal", false),
-    ("p7", "Mobile checkout", "open", "Product", "high", true),
+const PROJECTS: [(&str, &str, &str, &str, &str, bool, &str); 11] = [
+    (
+        "p1",
+        "Account migration",
+        "open",
+        "Platform",
+        "high",
+        true,
+        "#6366f1",
+    ),
+    (
+        "p2",
+        "Brand guidelines",
+        "closed",
+        "Design",
+        "low",
+        false,
+        "#ec4899",
+    ),
+    (
+        "p3",
+        "Customer portal",
+        "open",
+        "Product",
+        "high",
+        true,
+        "#0ea5e9",
+    ),
+    (
+        "p4",
+        "Design system",
+        "open",
+        "Design",
+        "normal",
+        false,
+        "#ec4899",
+    ),
+    (
+        "p5",
+        "Email templates",
+        "closed",
+        "Marketing",
+        "low",
+        false,
+        "rgb(245 158 11)",
+    ),
+    (
+        "p6",
+        "Help centre",
+        "open",
+        "Support",
+        "normal",
+        false,
+        "#10b981",
+    ),
+    (
+        "p7",
+        "Mobile checkout",
+        "open",
+        "Product",
+        "high",
+        true,
+        "#0ea5e9",
+    ),
     (
         "p8",
         "Partner directory",
@@ -37,10 +93,35 @@ const PROJECTS: [(&str, &str, &str, &str, &str, bool); 11] = [
         "Marketing",
         "low",
         false,
+        "rgb(245 158 11)",
     ),
-    ("p9", "Mobile checkout", "open", "Platform", "normal", false),
-    ("p10", "Usage reports", "closed", "Platform", "low", false),
-    ("p11", "Website refresh", "open", "Design", "normal", false),
+    (
+        "p9",
+        "Mobile checkout",
+        "open",
+        "Platform",
+        "normal",
+        false,
+        "#6366f1",
+    ),
+    (
+        "p10",
+        "Usage reports",
+        "closed",
+        "Platform",
+        "low",
+        false,
+        "hsl(239 84% 67%)",
+    ),
+    (
+        "p11",
+        "Website refresh",
+        "open",
+        "Design",
+        "normal",
+        false,
+        "#ec4899",
+    ),
 ];
 
 #[laravel::query]
@@ -115,6 +196,10 @@ pub fn page(projects: &Resource<Project, Session>) -> Page {
                 IconColumn::new("pinned")
                     .false_color(Color::Gray)
                     .toggleable(true),
+                ColorColumn::new("color")
+                    .toggleable(true)
+                    .copyable(true)
+                    .copy_message("Color copied"),
             ))
             .reorderable_columns(true)
             .search_placeholder("Search projects and teams")
@@ -237,9 +322,9 @@ async fn load_projects(
         .unwrap_or_default();
     let mut projects = PROJECTS
         .into_iter()
-        .map(|(key, name, status, team, priority, pinned)| {
+        .map(|(key, name, status, team, priority, pinned, color)| {
             let status = statuses.get(key).map_or(status, String::as_str);
-            (key, name, status, team, priority, pinned)
+            (key, name, status, team, priority, pinned, color)
         })
         .filter(|(_, name, _, team, ..)| {
             let name = name.to_lowercase();
@@ -274,7 +359,7 @@ async fn load_projects(
         .into_iter()
         .skip(((options.page - 1) * options.per_page) as usize)
         .take(options.per_page as usize)
-        .map(|(key, name, status, team, priority, pinned)| {
+        .map(|(key, name, status, team, priority, pinned, color)| {
             Record::new(
                 key.to_owned(),
                 [
@@ -283,6 +368,7 @@ async fn load_projects(
                     ("team", team.into()),
                     ("priority", priority.into()),
                     ("pinned", pinned.into()),
+                    ("color", color.into()),
                 ],
             )
         })

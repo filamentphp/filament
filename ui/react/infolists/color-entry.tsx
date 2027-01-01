@@ -1,8 +1,7 @@
-import { useSyncExternalStore } from 'react'
-
 import type { ColorEntryItem, ColorEntryProps } from '../../core/contract'
 import { navigationUrl } from '../action-effects'
 import { useClipboard, useFeedbackTooltip } from '../clipboard'
+import { useCssColor } from '../css-color'
 import { withTooltip } from '../tooltip'
 import { useTranslations } from '../translations'
 import {
@@ -11,12 +10,6 @@ import {
     EntryValue,
     type EntryComponentProps,
 } from './entry'
-
-// Allow only literal colors. `CSS.supports()` alone also accepts `var()` and nested functions.
-const colorPattern =
-    /^(?:#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})|[a-z]+|(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\([^();:"']*\))$/i
-
-const subscribe = () => () => {}
 
 function ColorSwatch({
     state,
@@ -36,16 +29,10 @@ function ColorSwatch({
         copyMessage,
     })
     const [open, setOpen] = useFeedbackTooltip(feedback)
-    // Keep the server and first browser render identical until CSS can validate the color.
-    const color = useSyncExternalStore(
-        subscribe,
-        () =>
-            colorPattern.test(value) && CSS.supports('color', value)
-                ? value
-                : undefined,
-        () => undefined,
-    )
-    const name = tooltip?.trim() || color || (linked ? label : undefined)
+    const color = useCssColor(value)
+    // The color names the swatch and the tooltip describes it. Without a valid
+    // color, the tooltip names it, and inside a link, the label does.
+    const name = color ?? (linked ? label : undefined)
     const message = feedback || tooltip
     const attributes = {
         className: `fi-in-color-item${copyable ? ' fi-copyable' : ''}`,
@@ -66,7 +53,7 @@ function ColorSwatch({
         ) : (
             <span
                 {...attributes}
-                role={name ? 'img' : undefined}
+                role={name || tooltip?.trim() ? 'img' : undefined}
                 aria-label={name}
                 tabIndex={!linked && tooltip?.trim() ? 0 : undefined}
             />
@@ -75,7 +62,7 @@ function ColorSwatch({
     return (
         <>
             {withTooltip(swatch, message, {
-                type: copyable ? 'description' : 'label',
+                type: copyable || name ? 'description' : 'label',
                 closeOnPress: !copyable,
                 open: copyable ? !!message && open : undefined,
                 onOpenChange: setOpen,

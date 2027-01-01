@@ -17,6 +17,7 @@ use laravel::{db::Builder, model::Model};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
+use super::color_column::ColorSettings;
 use super::editable_column::EditableColumn;
 use super::icon_column::IconSettings;
 use super::layout::{IntoLayoutSetting, Layout, Placement};
@@ -154,6 +155,7 @@ impl<A> Column<A> {
                 props: None,
                 text: None,
                 icon: None,
+                color: None,
                 editable: None,
                 click: None,
                 attribute_case: None,
@@ -425,6 +427,7 @@ pub(crate) struct Cell {
     pub(crate) pivot_visible: bool,
     pub(super) text: Option<Box<TextSettings>>,
     pub(super) icon: Option<Box<IconSettings>>,
+    pub(super) color: Option<Box<ColorSettings>>,
     pub(super) editable: Option<Box<EditableColumn>>,
     pub(super) click: Option<Box<CellClick>>,
     pub(super) placement: Option<Box<Placement>>,
@@ -506,11 +509,15 @@ impl Cell {
             || self.reads_record()
     }
 
-    /// Whether the text or icon settings or the placeholder have callbacks that may read the
-    /// record.
+    /// Whether the text, icon or color settings or the placeholder have callbacks that may
+    /// read the record. A color column's `format_state_using()` may read it too.
     fn reads_record(&self) -> bool {
         self.text.as_ref().is_some_and(|text| text.uses_callbacks())
             || self.icon.as_ref().is_some_and(|icon| icon.uses_callbacks())
+            || self
+                .color
+                .as_ref()
+                .is_some_and(|color| self.format.is_some() || color.uses_callbacks())
             || self
                 .placeholder
                 .as_ref()
@@ -629,6 +636,11 @@ impl Cell {
                     self.normalize_timestamp(&mut state);
                 }
                 text.render(context, state, options).await?
+            } else if let Some(color) = &self.color {
+                if let Some(format) = &self.format {
+                    state = format(column_context(context, &state), state).await?;
+                }
+                color.render(context, state).await?
             } else if self.kind == "text-column"
                 && let Value::Array(values) = state
             {
@@ -645,7 +657,7 @@ impl Cell {
             };
             // A text cell whose format empties a filled value shows no placeholder.
             let missing = !props.contains_key("items")
-                && if self.text.is_some() {
+                && if self.text.is_some() || self.color.is_some() {
                     props.get("state").is_none_or(Value::is_null)
                 } else {
                     props.get("state").is_none_or(blank)

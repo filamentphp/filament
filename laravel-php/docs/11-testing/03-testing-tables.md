@@ -42,7 +42,7 @@ page($this, '/admin/projects')
 
 ## Testing columns
 
-Use `assertTableColumnStateSet()` and `assertTableColumnStateNotSet()` to check the value the table displays after formatting. For a list, pass the displayed values in order.
+Use `assertTableColumnStateSet()` and `assertTableColumnStateNotSet()` to check the value the table displays after formatting. For a list, pass the displayed values in order. A [color column](../tables/color-column) keeps `null` in place of each blank swatch.
 
 ```php
 use function Filament\Testing\page;

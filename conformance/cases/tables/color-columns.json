@@ -1,0 +1,139 @@
+{
+    "description": "Color columns send each row's color, or list of colors, as trimmed plain text for the browser to check and paint. A list keeps its blank items as empty swatches, each swatch has its own tooltip and copy settings, and an empty cell, including a list of only blank items, sends its placeholder and empty tooltip. The server never drops a value that isn't a color.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/color-columns",
+                "headers": {
+                    "X-Inertia": "true"
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "type": "table",
+                                    "props": {
+                                        "$etc": true,
+                                        "records": [
+                                            {
+                                                "key": "bug",
+                                                "cells": [
+                                                    {
+                                                        "type": "color-column",
+                                                        "props": {
+                                                            "state": "#ef4444",
+                                                            "copyable": true,
+                                                            "copyMessage": "Color copied",
+                                                            "copyableState": "#EF4444"
+                                                        }
+                                                    },
+                                                    {
+                                                        "type": "color-column",
+                                                        "props": {
+                                                            "state": null,
+                                                            "items": [
+                                                                {
+                                                                    "state": "#ef4444",
+                                                                    "tooltip": "Swatch #ef4444",
+                                                                    "copyable": true,
+                                                                    "copyMessage": "Copied"
+                                                                },
+                                                                {
+                                                                    "state": "rgb(0 0 0)",
+                                                                    "tooltip": "Swatch rgb(0 0 0)"
+                                                                },
+                                                                {
+                                                                    "state": null
+                                                                },
+                                                                {
+                                                                    "state": "hsl(0 0% 100%)",
+                                                                    "tooltip": "Swatch hsl(0 0% 100%)"
+                                                                }
+                                                            ],
+                                                            "wrap": true
+                                                        }
+                                                    },
+                                                    {
+                                                        "type": "color-column",
+                                                        "props": {
+                                                            "state": null,
+                                                            "placeholder": "No accent",
+                                                            "emptyTooltip": "Pick an accent"
+                                                        }
+                                                    }
+                                                ],
+                                                "$etc": true
+                                            },
+                                            {
+                                                "key": "feature",
+                                                "cells": [
+                                                    {
+                                                        "type": "color-column",
+                                                        "props": {
+                                                            "state": "not a color",
+                                                            "copyable": true,
+                                                            "copyMessage": "Color copied",
+                                                            "copyableState": "NOT A COLOR"
+                                                        }
+                                                    },
+                                                    {
+                                                        "type": "color-column",
+                                                        "props": {
+                                                            "state": null
+                                                        }
+                                                    },
+                                                    {
+                                                        "type": "color-column",
+                                                        "props": {
+                                                            "state": "oklch(70% 0.1 200)"
+                                                        }
+                                                    }
+                                                ],
+                                                "$etc": true
+                                            },
+                                            {
+                                                "key": "chore",
+                                                "cells": [
+                                                    {
+                                                        "type": "color-column",
+                                                        "props": {
+                                                            "state": null
+                                                        }
+                                                    },
+                                                    {
+                                                        "type": "color-column",
+                                                        "props": {
+                                                            "state": null
+                                                        }
+                                                    },
+                                                    {
+                                                        "type": "color-column",
+                                                        "props": {
+                                                            "state": null,
+                                                            "placeholder": "No accent",
+                                                            "emptyTooltip": "Pick an accent"
+                                                        }
+                                                    }
+                                                ],
+                                                "$etc": true
+                                            }
+                                        ]
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        }
+    ]
+}

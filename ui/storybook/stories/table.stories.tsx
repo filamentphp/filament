@@ -3380,3 +3380,136 @@ export const RecordColorsArabic: Story = {
         ),
     ],
 }
+
+const labelRows = [
+    {
+        key: 'bug',
+        name: 'Bug',
+        color: '#ef4444',
+        palette: ['#ef4444', '#f97316', '#facc15', 'rgb(34 197 94)', null],
+        accent: null,
+    },
+    {
+        key: 'feature',
+        name: 'Feature',
+        color: 'hsl(221 83% 53%)',
+        palette: [
+            'oklch(70% 0.1 200)',
+            '#0ea5e9',
+            '#6366f1',
+            '#a855f7',
+            '#ec4899',
+            '#ffffff',
+            '#000000',
+        ],
+        accent: '#14b8a6',
+    },
+    {
+        key: 'legacy',
+        name: 'Legacy',
+        color: 'not a color',
+        palette: [],
+        accent: null,
+    },
+] as const
+
+/** Labels open their record, the palette wraps, and the last palette links to the brand guide. */
+function labels(arabic = false): TableProps {
+    const records = labelRows.map((label) => ({
+        key: label.key,
+        cells: [
+            component('text-column', { state: label.name }),
+            component('color-column', {
+                state: label.color,
+                copyable: true,
+                copyMessage: arabic ? 'تم نسخ اللون' : 'Color copied',
+            }),
+            component('color-column', {
+                state: null,
+                wrap: true,
+                ...(label.palette.length
+                    ? {
+                          items: label.palette.map((color) => ({
+                              state: color,
+                              ...(color && {
+                                  tooltip: arabic
+                                      ? `لون العلامة ${color}`
+                                      : `Brand color ${color}`,
+                              }),
+                          })),
+                      }
+                    : { placeholder: arabic ? 'لا توجد لوحة' : 'No palette' }),
+            }),
+            component('color-column', {
+                state: label.accent,
+                placeholder: arabic ? 'بدون لون مميز' : 'No accent',
+                emptyTooltip: arabic
+                    ? 'اختر لوناً مميزاً من صفحة التعديل'
+                    : 'Choose an accent on the edit page',
+            }),
+        ],
+        ...(label.key === 'feature' && {
+            cellTargets: { palette: { url: true as const } },
+        }),
+    }))
+
+    return {
+        ...firstPage,
+        columns: [
+            { name: 'name', label: arabic ? 'الاسم' : 'Name', sortable: true },
+            {
+                name: 'color',
+                label: arabic ? 'اللون' : 'Color',
+                sortable: false,
+            },
+            {
+                name: 'palette',
+                label: arabic ? 'اللوحة' : 'Palette',
+                sortable: false,
+            },
+            {
+                name: 'accent',
+                label: arabic ? 'اللون المميز' : 'Accent',
+                sortable: false,
+            },
+        ],
+        records,
+        filters: [],
+        paginationPageOptions: [],
+        hasRecordUrl: true,
+        total: records.length,
+    }
+}
+
+const labelsServer: Server = ({ method, arguments: selection }) =>
+    method === 'openRecord'
+        ? {
+              result: selection.column
+                  ? '#brand-guide'
+                  : `#label-${String(selection.key)}`,
+          }
+        : { result: null }
+
+export const Colors: Story = {
+    parameters: { server: labelsServer },
+    render: () => <SchemaStory wide schema={[table(labels())]} />,
+}
+
+export const ColorsArabic: Story = {
+    parameters: { server: labelsServer },
+    globals: { direction: 'rtl' },
+    render: () => (
+        <TranslationProvider
+            locale="ar"
+            direction="rtl"
+            translations={{
+                'filament::components/copyable.label': 'نسخ :label',
+                'filament::components/copyable.messages.copied': 'تم النسخ',
+                'filament::components/copyable.messages.failed':
+                    'تعذّر النسخ. حدّد النص وانسخه يدويًا.',
+            }}
+        >
+            <SchemaStory wide schema={[table(labels(true))]} />
+        </TranslationProvider>
+    ),
+}

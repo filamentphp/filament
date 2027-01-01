@@ -5895,6 +5895,215 @@ test('an icon column names each icon, tells false from empty and keeps row and c
     await expect.poll(() => calls).toContainEqual(['openRecord', 'priority'])
 })
 
+test('a color column paints only literal colors, copies without opening the row and leaves other clicks to the row or the cell', async (context) => {
+    const calls = []
+    const labels = {
+        ...table,
+        props: {
+            ...table.props,
+            columns: [
+                { name: 'name', label: 'Name', sortable: false },
+                { name: 'color', label: 'Color', sortable: false },
+                { name: 'palette', label: 'Palette', sortable: false },
+                { name: 'accent', label: 'Accent', sortable: false },
+            ],
+            records: [
+                {
+                    key: 'bug',
+                    cells: [
+                        { type: 'text-column', props: { state: 'Bug' } },
+                        {
+                            type: 'color-column',
+                            props: {
+                                state: '#ef4444',
+                                copyable: true,
+                                copyMessage: 'Color copied',
+                                copyableState: '#EF4444',
+                            },
+                        },
+                        {
+                            type: 'color-column',
+                            props: {
+                                state: null,
+                                wrap: true,
+                                items: [
+                                    { state: 'rgb(0 0 0)', tooltip: 'Ink' },
+                                    { state: null },
+                                    { state: 'red;position:fixed' },
+                                    { state: 'notacolor' },
+                                    { state: 'hsl(0 0% 100%)' },
+                                ],
+                            },
+                        },
+                        {
+                            type: 'color-column',
+                            props: {
+                                state: null,
+                                placeholder: 'No accent',
+                                emptyTooltip: 'Choose an accent',
+                            },
+                        },
+                    ],
+                },
+                {
+                    key: 'idea',
+                    cells: [
+                        { type: 'text-column', props: { state: 'Idea' } },
+                        {
+                            type: 'color-column',
+                            props: {
+                                state: '#0ea5e9',
+                                copyable: true,
+                                copyMessage: 'Color copied',
+                                tooltip: 'Sky',
+                            },
+                        },
+                        {
+                            type: 'color-column',
+                            props: { state: 'oklch(70% 0.1 200)' },
+                        },
+                        { type: 'color-column', props: { state: null } },
+                    ],
+                    cellTargets: { color: { url: true } },
+                },
+            ],
+            total: 2,
+        },
+    }
+    const page = await schemaPage(
+        context,
+        [labels],
+        (request) => {
+            calls.push([request.method, request.arguments?.column ?? null])
+            if (request.method === 'openRecord') return { result: '#label' }
+            return { result: labels.props }
+        },
+        // The page isn't a secure context, so a stand-in clipboard records the copied text.
+        (page) =>
+            page.addInitScript(() => {
+                Object.defineProperty(window, 'isSecureContext', {
+                    value: true,
+                })
+                Object.defineProperty(navigator, 'clipboard', {
+                    value: {
+                        writeText: async (text) => {
+                            window.copiedText = text
+                        },
+                    },
+                })
+            }),
+    )
+    const bug = page.getByRole('row', { name: /Bug/ })
+    const palette = bug.getByRole('cell').nth(2)
+
+    // Only literal colors are painted and named. A blank item keeps its place.
+    await expect(palette.getByRole('img')).toHaveCount(2)
+    await expect(palette.getByRole('img', { name: 'rgb(0 0 0)' })).toBeVisible()
+    const swatches = palette.locator('.fi-ta-color-item')
+    await expect(swatches).toHaveCount(5)
+    expect(
+        await swatches.evaluateAll((elements) =>
+            elements.map((element) => element.style.backgroundColor),
+        ),
+    ).toEqual(['rgb(0, 0, 0)', '', '', '', 'rgb(255, 255, 255)'])
+
+    await bug.getByRole('button', { name: 'Copy #ef4444' }).click()
+    await expect(bug.getByRole('status')).toHaveText('Color copied')
+    expect(await page.evaluate(() => window.copiedText)).toBe('#EF4444')
+    await palette.getByRole('img', { name: 'rgb(0 0 0)' }).hover()
+    await expect(page.getByRole('tooltip')).toHaveText('Ink')
+    await bug.getByText('No accent').hover()
+    await expect(page.getByRole('tooltip')).toHaveText('Choose an accent')
+    expect(calls.map(([method]) => method)).not.toContain('openRecord')
+    // Audit the resting row. The muted placeholder on a row's hover fill is a shared token question.
+    await page.mouse.move(0, 0)
+    await page.evaluate(() => document.activeElement?.blur())
+    await checkAccessibility(page)
+
+    // A swatch with a tooltip sits above the row's link and opens the row itself.
+    await palette.getByRole('img', { name: 'rgb(0 0 0)' }).click()
+    await expect.poll(() => calls).toContainEqual(['openRecord', null])
+
+    // A plain swatch stays under the row's link.
+    calls.length = 0
+    const white = await swatches.nth(4).boundingBox()
+    await page.mouse.click(
+        white.x + white.width / 2,
+        white.y + white.height / 2,
+    )
+    await expect.poll(() => calls).toContainEqual(['openRecord', null])
+
+    // Inside the cell's own link, the swatch names the link and doesn't copy.
+    calls.length = 0
+    const idea = page.getByRole('row', { name: /Idea/ })
+    await expect(idea.getByRole('button', { name: /Copy/ })).toHaveCount(0)
+    await idea.getByRole('button', { name: '#0ea5e9' }).click()
+    await expect.poll(() => calls).toContainEqual(['openRecord', 'color'])
+    expect(await page.evaluate(() => window.copiedText)).toBe('#EF4444')
+})
+
+test('a color column first names its row by its colors, and a cell link keeps a name without a valid color', async (context) => {
+    const swatches = {
+        ...table,
+        props: {
+            ...table.props,
+            columns: [
+                { name: 'color', label: 'Color', sortable: false },
+                { name: 'name', label: 'Name', sortable: false },
+            ],
+            records: [
+                {
+                    key: 'bug',
+                    cells: [
+                        {
+                            type: 'color-column',
+                            props: {
+                                state: null,
+                                items: [
+                                    {
+                                        state: '#ef4444',
+                                        copyable: true,
+                                        copyMessage: 'Copied',
+                                    },
+                                    { state: null },
+                                    { state: 'rgb(0 0 0)' },
+                                ],
+                            },
+                        },
+                        { type: 'text-column', props: { state: 'Bug' } },
+                    ],
+                },
+                {
+                    key: 'legacy',
+                    cells: [
+                        {
+                            type: 'color-column',
+                            props: { state: 'brand-red' },
+                        },
+                        { type: 'text-column', props: { state: 'Legacy' } },
+                    ],
+                    cellTargets: { color: { url: true } },
+                },
+            ],
+            total: 2,
+        },
+    }
+    const page = await schemaPage(context, [swatches], () => ({
+        result: swatches.props,
+    }))
+
+    await expect(
+        page.getByRole('button', {
+            name: 'Open record: #ef4444, rgb(0 0 0) (bug)',
+            exact: true,
+        }),
+    ).toBeVisible()
+    await expect(
+        page.getByRole('button', { name: 'brand-red', exact: true }),
+    ).toBeVisible()
+    await checkAccessibility(page)
+})
+
 test('a stat follows the applied query of the page table and its refresh keeps the sort and filter drafts', async (context) => {
     const stat = (value) => ({
         type: 'stat',

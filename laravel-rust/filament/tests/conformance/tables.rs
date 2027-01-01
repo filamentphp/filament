@@ -10,8 +10,8 @@ use filament::resources::{
 };
 use filament::schemas::{Breakpoint, HeadingLevel, Method, Modal, Span, Text};
 use filament::tables::{
-    CheckboxColumn, Column, ColumnGroup, Direction, Filters, FiltersLayout, Grid, Group,
-    HeaderActions, HeaderActionsPosition, Heading, IconColumn, Pagination, Panel,
+    CheckboxColumn, ColorColumn, Column, ColumnGroup, Direction, Filters, FiltersLayout, Grid,
+    Group, HeaderActions, HeaderActionsPosition, Heading, IconColumn, Pagination, Panel,
     RecordActionsPosition, Split, Stack, Table, TextColumn, Toolbar, ToolbarActions,
 };
 use filament::{
@@ -761,6 +761,69 @@ pub(super) fn page() -> Page {
         .record_url(
             |_, record: Record<String>| async move { Ok(format!("/projects/{}", record.key)) },
         )])
+}
+
+pub(super) fn color_columns() -> Page {
+    Page::new("color-columns").content([Table::new()
+        .key("labels")
+        .columns([
+            ColorColumn::new("color")
+                .copyable(true)
+                .copy_message("Color copied")
+                .copyable_state(|context: Context| async move {
+                    Ok(context
+                        .column_state()
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_uppercase())
+                }),
+            ColorColumn::new("palette")
+                .separator(",")
+                .wrap(true)
+                .tooltip(|context: Context| async move {
+                    Ok(format!(
+                        "Swatch {}",
+                        context.column_state().as_str().unwrap_or_default()
+                    ))
+                })
+                .copyable(|context: Context| async move {
+                    Ok(context
+                        .column_state()
+                        .as_str()
+                        .is_some_and(|color| color.starts_with('#')))
+                }),
+            ColorColumn::new("accent")
+                .placeholder("No accent")
+                .empty_tooltip("Pick an accent"),
+        ])
+        .records(|_, _| async {
+            Ok(vec![
+                Record::new(
+                    "bug".to_owned(),
+                    [
+                        ("color", json!(" #ef4444 ")),
+                        ("palette", json!("#ef4444,rgb(0 0 0),,hsl(0 0% 100%)")),
+                        ("accent", Value::Null),
+                    ],
+                ),
+                Record::new(
+                    "feature".to_owned(),
+                    [
+                        ("color", json!("not a color")),
+                        ("palette", Value::Null),
+                        ("accent", json!("oklch(70% 0.1 200)")),
+                    ],
+                ),
+                Record::new(
+                    "chore".to_owned(),
+                    [
+                        ("color", json!(" ")),
+                        ("palette", json!(" , ")),
+                        ("accent", json!(false)),
+                    ],
+                ),
+            ])
+        })])
 }
 
 pub(super) fn text_columns() -> Page {

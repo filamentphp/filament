@@ -18,6 +18,7 @@ use Filament\Resources\Record;
 use Filament\Schema;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
+use Filament\Tables\Columns\ColorColumn;
 use Filament\Tables\Columns\ColumnGroup;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
@@ -28,17 +29,17 @@ use Illuminate\Pagination\LengthAwarePaginator;
 class Tables extends Page
 {
     private const array PROJECTS = [
-        'p1' => ['name' => 'Account migration', 'status' => 'open', 'team' => 'Platform', 'priority' => 'high', 'pinned' => true],
-        'p2' => ['name' => 'Brand guidelines', 'status' => 'closed', 'team' => 'Design', 'priority' => 'low', 'pinned' => false],
-        'p3' => ['name' => 'Customer portal', 'status' => 'open', 'team' => 'Product', 'priority' => 'high', 'pinned' => true],
-        'p4' => ['name' => 'Design system', 'status' => 'open', 'team' => 'Design', 'priority' => 'normal', 'pinned' => false],
-        'p5' => ['name' => 'Email templates', 'status' => 'closed', 'team' => 'Marketing', 'priority' => 'low', 'pinned' => false],
-        'p6' => ['name' => 'Help centre', 'status' => 'open', 'team' => 'Support', 'priority' => 'normal', 'pinned' => false],
-        'p7' => ['name' => 'Mobile checkout', 'status' => 'open', 'team' => 'Product', 'priority' => 'high', 'pinned' => true],
-        'p8' => ['name' => 'Partner directory', 'status' => 'closed', 'team' => 'Marketing', 'priority' => 'low', 'pinned' => false],
-        'p9' => ['name' => 'Mobile checkout', 'status' => 'open', 'team' => 'Platform', 'priority' => 'normal', 'pinned' => false],
-        'p10' => ['name' => 'Usage reports', 'status' => 'closed', 'team' => 'Platform', 'priority' => 'low', 'pinned' => false],
-        'p11' => ['name' => 'Website refresh', 'status' => 'open', 'team' => 'Design', 'priority' => 'normal', 'pinned' => false],
+        'p1' => ['name' => 'Account migration', 'status' => 'open', 'team' => 'Platform', 'priority' => 'high', 'pinned' => true, 'color' => '#6366f1'],
+        'p2' => ['name' => 'Brand guidelines', 'status' => 'closed', 'team' => 'Design', 'priority' => 'low', 'pinned' => false, 'color' => '#ec4899'],
+        'p3' => ['name' => 'Customer portal', 'status' => 'open', 'team' => 'Product', 'priority' => 'high', 'pinned' => true, 'color' => '#0ea5e9'],
+        'p4' => ['name' => 'Design system', 'status' => 'open', 'team' => 'Design', 'priority' => 'normal', 'pinned' => false, 'color' => '#ec4899'],
+        'p5' => ['name' => 'Email templates', 'status' => 'closed', 'team' => 'Marketing', 'priority' => 'low', 'pinned' => false, 'color' => 'rgb(245 158 11)'],
+        'p6' => ['name' => 'Help centre', 'status' => 'open', 'team' => 'Support', 'priority' => 'normal', 'pinned' => false, 'color' => '#10b981'],
+        'p7' => ['name' => 'Mobile checkout', 'status' => 'open', 'team' => 'Product', 'priority' => 'high', 'pinned' => true, 'color' => '#0ea5e9'],
+        'p8' => ['name' => 'Partner directory', 'status' => 'closed', 'team' => 'Marketing', 'priority' => 'low', 'pinned' => false, 'color' => 'rgb(245 158 11)'],
+        'p9' => ['name' => 'Mobile checkout', 'status' => 'open', 'team' => 'Platform', 'priority' => 'normal', 'pinned' => false, 'color' => '#6366f1'],
+        'p10' => ['name' => 'Usage reports', 'status' => 'closed', 'team' => 'Platform', 'priority' => 'low', 'pinned' => false, 'color' => 'hsl(239 84% 67%)'],
+        'p11' => ['name' => 'Website refresh', 'status' => 'open', 'team' => 'Design', 'priority' => 'normal', 'pinned' => false, 'color' => '#ec4899'],
     ];
 
     public function getTitle(): string
@@ -46,7 +47,7 @@ class Tables extends Page
         return 'Project tables';
     }
 
-    /** @return array<string, array{name: string, status: string, team: string, priority: string, pinned: bool}> */
+    /** @return array<string, array{name: string, status: string, team: string, priority: string, pinned: bool, color: string}> */
     private static function projects(Request $request): array
     {
         $projects = self::PROJECTS;
@@ -71,7 +72,7 @@ class Tables extends Page
      * @param  array<string, mixed>  $filters
      * @param  list<string>  $searchWords
      * @param  array<string, list<string>>  $columnSearchWords
-     * @return LengthAwarePaginator<string, array{name: string, status: string, team: string, priority: string, pinned: bool}>
+     * @return LengthAwarePaginator<string, array{name: string, status: string, team: string, priority: string, pinned: bool, color: string}>
      */
     private static function projectRecords(Request $request, array $filters, array $searchWords, array $columnSearchWords, string $sortColumn, string $sortDirection, int $page, int $recordsPerPage): LengthAwarePaginator
     {
@@ -131,6 +132,7 @@ class Tables extends Page
                         ->tooltip(static fn (string $state): string => ucfirst($state) . ' priority')
                         ->toggleable(),
                     IconColumn::make('pinned')->falseColor('gray')->toggleable(),
+                    ColorColumn::make('color')->toggleable()->copyable()->copyMessage('Color copied'),
                 ])
                 ->reorderableColumns()
                 ->searchPlaceholder('Search projects and teams')

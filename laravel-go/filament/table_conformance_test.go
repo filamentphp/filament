@@ -152,6 +152,27 @@ func iconColumnsConformancePage() *filament.Page {
 	))
 }
 
+func colorColumnsConformancePage() *filament.Page {
+	state := func(ctx *filament.Context) string { return fmt.Sprint(ctx.ColumnState()) }
+
+	return filament.NewPage("color-columns").Content(filament.NewSchema(
+		tables.NewTable().Key("labels").Columns(
+			tables.NewColorColumn("color").Copyable(true).CopyMessage("Color copied").
+				CopyableState(func(ctx *filament.Context) (string, error) { return strings.ToUpper(state(ctx)), nil }),
+			tables.NewColorColumn("palette").Separator(",").Wrap(true).
+				Tooltip(func(ctx *filament.Context) (string, error) { return "Swatch " + state(ctx), nil }).
+				Copyable(func(ctx *filament.Context) (bool, error) { return strings.HasPrefix(state(ctx), "#"), nil }),
+			tables.NewColorColumn("accent").Placeholder("No accent").EmptyTooltip("Pick an accent"),
+		).Records(func(*filament.Context, filament.ListOptions) ([]filament.Record, error) {
+			return []filament.Record{
+				{Key: "bug", Attributes: map[string]any{"color": " #ef4444 ", "palette": "#ef4444,rgb(0 0 0),,hsl(0 0% 100%)", "accent": nil}},
+				{Key: "feature", Attributes: map[string]any{"color": "not a color", "palette": nil, "accent": "oklch(70% 0.1 200)"}},
+				{Key: "chore", Attributes: map[string]any{"color": " ", "palette": " , ", "accent": false}},
+			}, nil
+		}),
+	))
+}
+
 func liveTasksConformancePage() *filament.Page {
 	return filament.NewPage("live-tasks").Content(filament.NewSchema(
 		tables.NewTable().Key("tasks").SubjectKey("tasks.7").Realtime(true).

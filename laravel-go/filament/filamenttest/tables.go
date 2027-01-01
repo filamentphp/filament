@@ -611,10 +611,11 @@ func (p *TestPage) tableColumnState(name string, record any) any {
 	row := p.tableRecord(table, p.tableRecordKey(record))
 	cell := row["cells"].([]any)[index].(map[string]any)
 	props := cell["props"].(map[string]any)
-	if items, list := props["items"].([]any); cell["type"] == "text-column" && list {
+	if items, list := props["items"].([]any); list && (cell["type"] == "text-column" || cell["type"] == "color-column") {
 		values := make([]any, 0, len(items))
 		for _, item := range items {
-			if value := item.(map[string]any)["state"]; value != nil && value != "" {
+			// A color list keeps its blank swatches in place.
+			if value := item.(map[string]any)["state"]; cell["type"] == "color-column" || (value != nil && value != "") {
 				values = append(values, value)
 			}
 		}

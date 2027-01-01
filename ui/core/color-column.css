@@ -1,0 +1,38 @@
+.fi-ta-color {
+    @apply inline-flex max-w-full gap-1.5 align-middle;
+
+    &.fi-wrapped {
+        @apply flex-wrap;
+    }
+
+    /* The cell's alignment places the swatches like text; spreading them needs the full width. */
+    .fi-ta-cell:is(.fi-align-justify, .fi-align-between) & {
+        @apply flex justify-between;
+    }
+
+    & > .fi-ta-color-item {
+        @apply rounded-fi size-6 shrink-0 p-0;
+
+        border: 0;
+        outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
+        background: transparent;
+
+        &:focus-visible {
+            outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+            outline-offset: var(--fi-focus-offset);
+        }
+    }
+
+    /* Swatches with a tooltip or copy button sit above the row's link, so pressing them never opens the row. */
+    & > :is(button, [tabindex]) {
+        @apply relative z-1;
+    }
+
+    & > .fi-copyable {
+        cursor: pointer;
+    }
+
+    & > .fi-clipboard-feedback {
+        @apply sr-only;
+    }
+}

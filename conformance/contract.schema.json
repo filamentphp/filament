@@ -6141,6 +6141,92 @@
                     "properties": {
                         "type": {
                             "type": "string",
+                            "const": "color-column"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "realtime": {
+                            "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
+                        },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
+                        "props": {
+                            "$ref": "#/definitions/ColorColumnProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
                             "const": "unordered-list"
                         },
                         "key": {
@@ -15728,6 +15814,84 @@
             "additionalProperties": false,
             "description": "One icon. A boolean item's `state` is its truth, and the browser supplies the check or cross, `success` or `danger` color and \"Yes\" or \"No\" it leaves out. Other items send their text, which names the icon unless it has a tooltip."
         },
+        "ColorColumnProps": {
+            "type": "object",
+            "properties": {
+                "state": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "tooltip": {
+                    "type": "string"
+                },
+                "copyable": {
+                    "type": "boolean"
+                },
+                "copyMessage": {
+                    "type": "string",
+                    "description": "Sent while copying is on."
+                },
+                "copyableState": {
+                    "type": "string",
+                    "description": "Copied instead of the value."
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ColorColumnItem"
+                    }
+                },
+                "placeholder": {
+                    "type": "string",
+                    "description": "Shown while the cell has no value."
+                },
+                "emptyTooltip": {
+                    "type": "string",
+                    "description": "Shown over the placeholder."
+                },
+                "wrap": {
+                    "type": "boolean",
+                    "description": "Lets the swatches wrap onto more lines. Defaults to `false`."
+                }
+            },
+            "additionalProperties": false,
+            "required": [
+                "state"
+            ],
+            "description": "A cell's color, or with a `null` state, its list of `items`."
+        },
+        "ColorColumnItem": {
+            "type": "object",
+            "properties": {
+                "state": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "tooltip": {
+                    "type": "string"
+                },
+                "copyable": {
+                    "type": "boolean"
+                },
+                "copyMessage": {
+                    "type": "string",
+                    "description": "Sent while copying is on."
+                },
+                "copyableState": {
+                    "type": "string",
+                    "description": "Copied instead of the value."
+                }
+            },
+            "required": [
+                "state"
+            ],
+            "additionalProperties": false,
+            "description": "One swatch of a `color-column`. The value is plain text, which the browser paints only when it is a literal CSS color."
+        },
         "UnorderedListProps": {
             "type": "object",
             "properties": {
@@ -21371,6 +21535,7 @@
                             "text-column",
                             "checkbox-column",
                             "icon-column",
+                            "color-column",
                             "unordered-list",
                             "form",
                             "text-input",
@@ -22814,6 +22979,9 @@
                 "icon-column": {
                     "$ref": "#/definitions/IconColumnProps"
                 },
+                "color-column": {
+                    "$ref": "#/definitions/ColorColumnProps"
+                },
                 "unordered-list": {
                     "$ref": "#/definitions/UnorderedListProps"
                 },
@@ -22949,6 +23117,7 @@
                 "text-column",
                 "checkbox-column",
                 "icon-column",
+                "color-column",
                 "unordered-list",
                 "form",
                 "text-input",

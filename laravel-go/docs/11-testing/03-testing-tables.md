@@ -48,7 +48,7 @@ func checkProjectPages(page *filamenttest.TestPage) {
 
 ## Testing columns
 
-Use `AssertTableColumnStateSet()` and `AssertTableColumnStateNotSet()` to check the value the table displays after formatting. For a list, pass a slice of the displayed values in order.
+Use `AssertTableColumnStateSet()` and `AssertTableColumnStateNotSet()` to check the value the table displays after formatting. For a list, pass a slice of the displayed values in order. A [color column](../tables/color-column) keeps `nil` in place of each blank swatch, so pass an `[]any`.
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/filamenttest"

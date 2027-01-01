@@ -14,7 +14,7 @@ ColorEntry::new("brand_color")
     .default("#6366f1")
 ```
 
-Screen readers use the swatch's `tooltip()` if you set one, or the color value itself. Filament checks the color before painting the swatch. An unsafe value leaves the swatch unpainted. Use `placeholder()` for a missing value when you don't want a default color.
+Filament checks the color before painting the swatch. Screen readers announce the color, with the swatch's `tooltip()` as its description. An unsafe value leaves the swatch unpainted, and the tooltip names it instead. Use `placeholder()` for a missing value when you don't want a default color.
 
 Use `ColorEntry::from_attribute(BrandAttribute::Color)` to build an entry from a [record attribute](../resources/attributes#building-components-from-attributes).
 

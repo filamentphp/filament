@@ -36,6 +36,7 @@ import { Center } from './center'
 import { Chart, ChartPlot } from './chart'
 import { CheckboxField } from './checkbox'
 import { CheckboxColumn } from './checkbox-column'
+import { ColorColumn } from './color-column'
 import { CollaborationCenter } from './collaboration-center'
 import { useComponentTransport } from './component-methods'
 import {
@@ -353,6 +354,7 @@ export const builtInRenderers: {
     'text-column': (props) => <TextColumn {...props} />,
     'checkbox-column': (props) => <CheckboxColumn {...props} />,
     'icon-column': (props) => <IconColumn {...props} />,
+    'color-column': (props) => <ColorColumn {...props} />,
     inbox: (props, { schema, layout }) => (
         <Inbox {...props} schema={schema} layout={layout} />
     ),

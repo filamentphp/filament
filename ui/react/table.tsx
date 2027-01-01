@@ -31,6 +31,7 @@ import type {
     ActionProps,
     AgentTableChange,
     BulkActionResult,
+    ColorColumnProps,
     FieldProps,
     FormValue,
     HeadingLevel,
@@ -66,6 +67,7 @@ import {
 import { CheckboxMark } from './checkbox'
 import { ColumnManager, columnState, type ColumnState } from './column-manager'
 import { useComponentMethod } from './component-methods'
+import { colorColumnLabel } from './color-column'
 import { CellContext, useEditableRow } from './editable-column'
 import { EmptyState } from './empty-state'
 import {
@@ -1801,15 +1803,14 @@ function TableRow({
         ) : (
             content
         )
+        const names = index === first && cellId && isVisible(cell)
         const text =
-            index === first &&
-            cellId &&
-            cell.type === 'text-column' &&
-            isVisible(cell)
+            names && cell.type === 'text-column'
                 ? (componentProps(cell, values) as unknown as TextColumnProps)
                 : null
-        // A text cell with a copy button, list toggle or description names its
-        // row by its plain text alone, without the names of those extras.
+        // A text cell with a copy button, list toggle or description, or a
+        // color cell, names its row by its values alone, without the names
+        // of those extras.
         const rowLabel =
             text &&
             (text.copyable ||
@@ -1817,7 +1818,11 @@ function TableRow({
                 text.descriptionAbove ||
                 text.descriptionBelow)
                 ? textColumnLabel(text)
-                : ''
+                : names && cell.type === 'color-column'
+                  ? colorColumnLabel(
+                        componentProps(cell, values) as unknown as ColorColumnProps,
+                    )
+                  : ''
         return (
             <>
                 {layout.isList && heading && (

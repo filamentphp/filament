@@ -125,6 +125,7 @@ use Filament\Support\Exceptions\Halt;
 use Filament\Support\State\LazyLoadedStateGroup;
 use Filament\Tables\Actions\HeaderActionsPosition;
 use Filament\Tables\Columns\CheckboxColumn;
+use Filament\Tables\Columns\ColorColumn;
 use Filament\Tables\Columns\Column;
 use Filament\Tables\Columns\ColumnGroup;
 use Filament\Tables\Columns\IconColumn;
@@ -1566,6 +1567,7 @@ class ConformanceFixture
             static::textColumnsPage(),
             static::columnLayoutPage(),
             static::iconColumnsPage(),
+            static::colorColumnsPage(),
             Page::make('date-entries')->content(Schema::make()->subject(['at' => '2026-03-01T01:30:45Z'])->components([
                 TextEntry::make('at')->key('date')->timezone('America/New_York')->date()->dateTimeTooltip('F Y H:i'),
                 TextEntry::make('at')->key('time')->timezone('America/New_York')->time()->dateTooltip('l j F Y'),
@@ -2184,6 +2186,24 @@ class ConformanceFixture
                     't-1' => ['is_done' => true, 'is_paid' => 1, 'priority' => 'high', 'checks' => [true, false, null], 'is_archived' => false],
                     't-2' => ['is_done' => false, 'is_paid' => '0', 'priority' => 'low', 'checks' => [], 'is_archived' => true],
                     't-3' => ['is_done' => null, 'is_paid' => null, 'priority' => null, 'checks' => null, 'is_archived' => null],
+                ]),
+        ]);
+    }
+
+    protected static function colorColumnsPage(): Page
+    {
+        return Page::make('color-columns')->content([
+            Table::make()->key('labels')
+                ->columns([
+                    ColorColumn::make('color')->copyable()->copyMessage('Color copied')->copyableState(static fn (string $state): string => strtoupper($state)),
+                    ColorColumn::make('palette')->separator()->wrap()->tooltip(static fn (string $state): string => "Swatch {$state}")
+                        ->copyable(static fn (string $state): bool => str_starts_with($state, '#')),
+                    ColorColumn::make('accent')->placeholder('No accent')->emptyTooltip('Pick an accent'),
+                ])
+                ->records(static fn (): array => [
+                    'bug' => ['color' => ' #ef4444 ', 'palette' => '#ef4444,rgb(0 0 0),,hsl(0 0% 100%)', 'accent' => null],
+                    'feature' => ['color' => 'not a color', 'palette' => null, 'accent' => 'oklch(70% 0.1 200)'],
+                    'chore' => ['color' => ' ', 'palette' => ' , ', 'accent' => false],
                 ]),
         ]);
     }

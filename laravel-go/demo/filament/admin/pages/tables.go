@@ -35,23 +35,24 @@ func newStatusColumn(name string) *statusColumn {
 type tableProject struct {
 	key, name, status, team, priority string
 	pinned                            bool
+	color                             string
 }
 
 // projectEditsKey stores the statuses changed in the table, by project key.
 const projectEditsKey = "project-edits"
 
 var projects = []tableProject{
-	{"p1", "Account migration", "open", "Platform", "high", true},
-	{"p2", "Brand guidelines", "closed", "Design", "low", false},
-	{"p3", "Customer portal", "open", "Product", "high", true},
-	{"p4", "Design system", "open", "Design", "normal", false},
-	{"p5", "Email templates", "closed", "Marketing", "low", false},
-	{"p6", "Help centre", "open", "Support", "normal", false},
-	{"p7", "Mobile checkout", "open", "Product", "high", true},
-	{"p8", "Partner directory", "closed", "Marketing", "low", false},
-	{"p9", "Mobile checkout", "open", "Platform", "normal", false},
-	{"p10", "Usage reports", "closed", "Platform", "low", false},
-	{"p11", "Website refresh", "open", "Design", "normal", false},
+	{"p1", "Account migration", "open", "Platform", "high", true, "#6366f1"},
+	{"p2", "Brand guidelines", "closed", "Design", "low", false, "#ec4899"},
+	{"p3", "Customer portal", "open", "Product", "high", true, "#0ea5e9"},
+	{"p4", "Design system", "open", "Design", "normal", false, "#ec4899"},
+	{"p5", "Email templates", "closed", "Marketing", "low", false, "rgb(245 158 11)"},
+	{"p6", "Help centre", "open", "Support", "normal", false, "#10b981"},
+	{"p7", "Mobile checkout", "open", "Product", "high", true, "#0ea5e9"},
+	{"p8", "Partner directory", "closed", "Marketing", "low", false, "rgb(245 158 11)"},
+	{"p9", "Mobile checkout", "open", "Platform", "normal", false, "#6366f1"},
+	{"p10", "Usage reports", "closed", "Platform", "low", false, "hsl(239 84% 67%)"},
+	{"p11", "Website refresh", "open", "Design", "normal", false, "#ec4899"},
 }
 
 func Tables(projectResource *filament.Resource[models.Project]) *filament.Page {
@@ -99,6 +100,7 @@ func Tables(projectResource *filament.Resource[models.Project]) *filament.Page {
 					}).
 					Toggleable(true),
 				tables.NewIconColumn("pinned").FalseColor(filament.ColorGray).Toggleable(true),
+				tables.NewColorColumn("color").Toggleable(true).Copyable(true).CopyMessage("Color copied"),
 			).
 			ReorderableColumns(true).
 			SearchPlaceholder("Search projects and teams").
@@ -243,7 +245,7 @@ func loadProjects(ctx *filament.Context, options filament.ListOptions) (*paginat
 	var rows []filament.Record
 	for _, project := range matches[start:end] {
 		rows = append(rows, filament.Record{Key: project.key, Attributes: map[string]any{
-			"name": project.name, "status": project.status, "team": project.team, "priority": project.priority, "pinned": project.pinned,
+			"name": project.name, "status": project.status, "team": project.team, "priority": project.priority, "pinned": project.pinned, "color": project.color,
 		}})
 	}
 

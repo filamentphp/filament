@@ -535,6 +535,7 @@ fn fixture() -> Panel {
         tables::text_columns(),
         tables::column_layout(),
         tables::icon_columns(),
+        tables::color_columns(),
         timeline::page(),
         Page::new("discussions").content((
             Timeline::new().sources([

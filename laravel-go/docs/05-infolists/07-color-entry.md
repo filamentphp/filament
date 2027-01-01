@@ -14,7 +14,7 @@ infolists.NewColorEntry("brand_color").
 	Default("#6366f1")
 ```
 
-Screen readers use the swatch's `Tooltip()` if you set one, or the color value itself. Filament checks the color before painting the swatch. An unsafe value leaves the swatch unpainted. Use `Placeholder()` for a missing value when you don't want a default color.
+Filament checks the color before painting the swatch. Screen readers announce the color, with the swatch's `Tooltip()` as its description. An unsafe value leaves the swatch unpainted, and the tooltip names it instead. Use `Placeholder()` for a missing value when you don't want a default color.
 
 Use `infolists.NewColorEntryFromAttribute(models.BrandColor)` to build an entry from a [record attribute](../resources/attributes#building-components-from-attributes).
 

@@ -17,11 +17,12 @@ use filament::resources::Record;
 use filament::resources::filters::{Filter, Indicator, QueryBuilder, SelectFilter, TextFilter};
 use filament::schemas::{Breakpoint, EmptyState, HeadingLevel, Method, Modal, Section, Span, Text};
 use filament::tables::{
-    CheckboxColumn, Column, ColumnGroup, ColumnManager, Direction, FilterIndicators, Filters,
-    FiltersLayout, Grid, Grouping, HeaderActionsPosition, IconColumn, IntoColumns, Layout,
+    CheckboxColumn, ColorColumn, Column, ColumnGroup, ColumnManager, Direction, FilterIndicators,
+    Filters, FiltersLayout, Grid, Grouping, HeaderActionsPosition, IconColumn, IntoColumns, Layout,
     RecordActionsPosition, Search, SelectionIndicator, Sorting, Split, Stack, Table, TextColumn,
     Toolbar,
 };
+use filament::testing::page;
 use filament::{
     Alignment, Attribute, Attributes, Color, Context, HasLabel, HtmlString, Page, Panel, Schema,
     Subject, VerticalAlignment,
@@ -2353,6 +2354,25 @@ impl Attributes for PaymentAttribute {
     }
 }
 
+#[derive(Clone, Copy, Serialize)]
+enum Brand {
+    #[serde(rename = "#ef4444")]
+    Red,
+    #[serde(rename = "oklch(70% 0.1 200)")]
+    Teal,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, Enum)]
+enum LabelAttribute {
+    Color,
+}
+
+impl Attributes for LabelAttribute {
+    fn attribute(self) -> Attribute {
+        Attribute::new("color").label("Label color").sortable(true)
+    }
+}
+
 #[laravel::test]
 async fn icon_columns_show_enum_icons_and_the_check_or_cross_only_for_boolean_values() {
     let table = Table::new()
@@ -2405,6 +2425,90 @@ async fn icon_columns_show_enum_icons_and_the_check_or_cross_only_for_boolean_va
             &json!({"items": []}),
         ]
     );
+}
+
+#[laravel::test]
+async fn color_columns_take_an_attributes_label_and_sorting_and_read_enum_colors_lists_and_the_row()
+{
+    let table = Table::new()
+        .key("labels")
+        .columns((
+            TextColumn::new("name"),
+            ColorColumn::from_attribute(LabelAttribute::Color)
+                .copyable(true)
+                .tooltip(|context: Context| async move {
+                    let record = context.column_record().expect("the row");
+                    Ok(format!(
+                        "{}: {}",
+                        record.attributes["name"].as_str().unwrap_or_default(),
+                        context.column_state().as_str().unwrap_or_default()
+                    ))
+                }),
+            ColorColumn::new("palette").placeholder("No palette"),
+        ))
+        .records(|_, options| async move {
+            let mut labels = vec![
+                Record::new(
+                    "1".to_owned(),
+                    [
+                        ("name", json!("Bug")),
+                        ("color", json!(Brand::Red)),
+                        (
+                            "palette",
+                            json!([json!(Brand::Red), json!(" "), json!(Brand::Teal)]),
+                        ),
+                    ],
+                ),
+                Record::new(
+                    "2".to_owned(),
+                    [
+                        ("name", json!("Idea")),
+                        ("color", json!(Brand::Teal)),
+                        ("palette", json!([])),
+                    ],
+                ),
+            ];
+            if options.sort.as_deref() == Some("color")
+                && matches!(options.direction, Direction::Desc)
+            {
+                labels.reverse();
+            }
+            Ok(labels)
+        });
+    let app = common::app([Panel::new("admin").pages([Page::new("settings").content([table])])]);
+
+    let response = app
+        .post(common::PAGE)
+        .json(common::call(
+            "labels",
+            "getRecords",
+            json!({"sort": "color", "direction": "desc"}),
+            json!({}),
+        ))
+        .await
+        .assert_ok()
+        .json();
+    let result = &response["result"];
+    assert_eq!(result["columns"][1]["label"], "Label color");
+    assert_eq!(result["records"][0]["key"], "2");
+    assert_eq!(
+        result["records"][1]["cells"][1]["props"],
+        json!({"state": "#ef4444", "tooltip": "Bug: #ef4444", "copyable": true, "copyMessage": "Copied"})
+    );
+    assert_eq!(
+        result["records"][1]["cells"][2]["props"],
+        json!({"state": null, "items": [{"state": "#ef4444"}, {"state": null}, {"state": "oklch(70% 0.1 200)"}]})
+    );
+    assert_eq!(
+        result["records"][0]["cells"][2]["props"],
+        json!({"state": null, "placeholder": "No palette"})
+    );
+
+    page(&app, common::PAGE)
+        .await
+        .table("labels")
+        .assert_table_column_state_set("palette", json!(["#ef4444", null, "oklch(70% 0.1 200)"]), 1)
+        .assert_table_column_state_set("color", "oklch(70% 0.1 200)", 2);
 }
 
 #[laravel::test]

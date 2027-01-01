@@ -1220,7 +1220,8 @@ impl Context {
     /// whole cell, such as `badge()` and `description()`, receive the list, while `color()`,
     /// `icon()`, `tooltip()`, affixes and `format_state_using()` receive each item.
     /// An icon column's callbacks receive each item, except `wrap()` and
-    /// `list_with_line_breaks()`, which receive the whole list.
+    /// `list_with_line_breaks()`, which receive the whole list. A color column's
+    /// `tooltip()` and copy settings receive each color.
     /// An editable column's `disabled()`, `authorize()`, tooltip and HTML attribute callbacks
     /// receive its current displayed state, not the submitted value.
     /// Elsewhere this is `null`.
@@ -1229,7 +1230,7 @@ impl Context {
         self.column_state.as_deref().unwrap_or(&Value::Null)
     }
 
-    /// The row in a text or icon column's callbacks and a column's
+    /// The row in a text, icon or color column's callbacks and a column's
     /// [`placeholder()`](crate::tables::Column::placeholder) callback. Like a
     /// [`ColumnState`](crate::tables::ColumnState) calculation, it holds the table's column
     /// values and the fields the column [`requires()`](crate::tables::Column::requires).

@@ -51,7 +51,7 @@ async fn change_pages(admin: &impl MakesHttpRequests) {
 
 ## Testing columns
 
-Use `assert_table_column_state_set()` and `assert_table_column_state_not_set()` to check the value the table displays after formatting. For a text column that displays a list, pass the displayed values in order.
+Use `assert_table_column_state_set()` and `assert_table_column_state_not_set()` to check the value the table displays after formatting. For a text column that displays a list, pass the displayed values in order. A [color column](../tables/color-column) keeps `null` in place of each blank swatch.
 
 ```rust
 use filament::testing::page;
