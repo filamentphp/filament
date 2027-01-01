@@ -17,7 +17,6 @@ use super::{
     attribute_value, invalid_selection, project, request_extension_access, request_user_access,
 };
 use crate::actions::exports::ExportColumn;
-use crate::expression::blank;
 use crate::forms::{Association, BoxFuture, get_path, set_path};
 use crate::infolists::{DisplaySubject, OptionFilter, ReadDisplay, RelatedProjection};
 use crate::persistence::model::{ColumnBinding, RelationshipSubject};
@@ -282,10 +281,10 @@ fn related_value(related: &Value, column: &str) -> Option<Value> {
     let Some(rows) = related.as_array() else {
         return related.get(column).cloned();
     };
+    // One value per related row, even a blank one, so a calculation can pair fields of the same row.
     let values: Vec<_> = rows
         .iter()
         .filter_map(|row| row.get(column))
-        .filter(|value| !blank(value))
         .cloned()
         .collect();
     (!values.is_empty()).then_some(Value::Array(values))

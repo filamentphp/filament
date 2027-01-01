@@ -115,6 +115,8 @@ tables.NewTable().
 
 Scope each direct relationship to the records the caller may see, including [tenant ownership](../panels/tenancy) for tenant-specific models.
 
+A list holds one value per related record, including blank ones, so a [`State()` callback](#loading-attributes-for-a-calculation) can pair fields of the same record. Text columns leave blank items out.
+
 On a resource table, declare the relationships on the resource instead. Other related columns stay blank:
 
 ```go

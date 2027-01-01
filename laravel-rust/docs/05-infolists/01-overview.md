@@ -103,7 +103,7 @@ fn details(projects: &Resource<Project, User>, id: u64) -> Schema {
 
 Register the resource on the page's panel. A missing or unauthorized record returns a 404. For [verified middleware access](../resources/overview#reading-records-with-a-verified-membership), use `get_record_subject_from_extension()` instead.
 
-The first rendered entry that needs the record loads it. `tasks.title` lists the titles of the project's tasks in one lookup.
+The first rendered entry that needs the record loads it. `tasks.title` lists the titles of the project's tasks in one lookup. A list holds one value per related record, including blank ones, so a [`state()` callback](#loading-attributes-for-a-calculation) can pair fields of the same record. `TextEntry` leaves blank items out.
 
 Fixed values and entries reading form state don't load the record unless you request attributes with `requires()`. Entries inside a lazy schema wait until that schema loads.
 

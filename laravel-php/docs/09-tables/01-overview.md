@@ -82,7 +82,7 @@ On a resource instance, `table()` supplies the table that `configureTable()` rec
 
 ### Displaying data from relationships
 
-Use dot notation to display a single value from a `BelongsTo` or `HasOne` relationship, or a list of values from a `HasMany` or `BelongsToMany` relationship. On a [query table](#displaying-records-from-a-query), define the columns directly:
+Use dot notation to display a single value from a `BelongsTo` or `HasOne` relationship, or a list of values from a `HasMany`, `BelongsToMany` or `MorphToMany` relationship. On a [query table](#displaying-records-from-a-query), define the columns directly:
 
 ```php
 use App\Models\Project;
@@ -99,6 +99,8 @@ Table::make()
 ```
 
 Declare each relationship's return type and scope it to the records the caller may see.
+
+A list holds one value per related record, including blank ones, so a [`state()` callback](#loading-attributes-for-a-calculation) can pair fields of the same record. Text columns leave blank items out.
 
 On a resource table, also list the direct relationships the caller may read using `relationships()`. Other related columns stay blank:
 

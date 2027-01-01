@@ -732,6 +732,53 @@ async fn related_values_are_searched_and_sorted_before_pagination() -> laravel::
 }
 
 #[laravel::test]
+async fn related_lists_hold_one_value_per_row_so_a_calculation_can_pair_fields()
+-> laravel::Result<()> {
+    let projects = Resource::<_, User>::new(Work::query)
+        .relationships([Work::tasks])
+        .table(|table| {
+            table.columns([
+                TextColumn::new("tasks.project_code"),
+                TextColumn::new("uncoded")
+                    .requires(["tasks.title", "tasks.project_code"])
+                    .state(|_, record: Record<String>| async move {
+                        let list = |path: &str| {
+                            record
+                                .attributes
+                                .get(path)
+                                .and_then(Value::as_array)
+                                .cloned()
+                        };
+                        let (titles, codes) = (list("tasks.title"), list("tasks.project_code"));
+                        Ok(titles
+                            .unwrap_or_default()
+                            .into_iter()
+                            .zip(codes.unwrap_or_default())
+                            .filter_map(|(title, code)| code.is_null().then_some(title))
+                            .collect::<Value>())
+                    }),
+            ])
+        });
+    let settings = Page::new("settings").content([projects.get_table()]);
+    let app = table_app(Panel::new("admin").resources([projects]).pages([settings]));
+    app.scope(async || {
+        seed_related().await?;
+        db::table("tasks")
+            .filter(db::col("id").eq(1))
+            .update(values! { project_code: None::<String> })
+            .await
+    })
+    .await?;
+    let user = member(1, 7);
+    page(&acting_as(&app, &user), common::PAGE)
+        .await
+        .assert_table_column_state_set("tasks.project_code", json!(["P2"]), 1)
+        .assert_table_column_state_set("uncoded", json!(["Design 50%"]), 1)
+        .assert_table_column_state_set("uncoded", Value::Null, 2);
+    Ok(())
+}
+
+#[laravel::test]
 async fn related_mappings_stay_relative_and_preserve_explicit_search_paths_and_orders()
 -> laravel::Result<()> {
     let projects = Resource::<_, User>::new(Work::query)

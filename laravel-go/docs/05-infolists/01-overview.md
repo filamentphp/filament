@@ -201,7 +201,7 @@ func Details(id int64) *filament.Schema {
 
 The entries share one owner lookup. A lazy-loaded section waits until you request it before reading the record. To resolve the key per request, pass a `func(*filament.Context) (any, error)` to `GetRecordSubject()`.
 
-For a `has_many` or `belongs_to_many` relationship, use the same dot notation to display a list. For example, allow `tasks` in `Relationships()` and `tasks.title` in `Attributes()`, then use `infolists.NewTextEntry("tasks.title")`.
+For a `has_many` or `belongs_to_many` relationship, use the same dot notation to display a list. For example, allow `tasks` in `Relationships()` and `tasks.title` in `Attributes()`, then use `infolists.NewTextEntry("tasks.title")`. A list holds one value per related record, including blank ones, so a [`State()` callback](#loading-attributes-for-a-calculation) can pair fields of the same record. Text entries leave blank items out.
 
 ### Loading attributes for a calculation
 

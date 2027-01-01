@@ -24,6 +24,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
+use Illuminate\Database\Eloquent\Relations\MorphToMany;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Illuminate\Database\Query\Grammars\PostgresGrammar;
@@ -601,6 +602,12 @@ trait ReadsModels
                 $relation->getQualifiedForeignPivotKeyName() . ' as filament_parent_key',
                 $scope->qualifyColumn($column === '*' ? $relation->getRelatedKeyName() : $column),
             ]);
+
+            // Without the parent's constraints, only the morph type keeps out the links of other models with the same key.
+            if ($relation instanceof MorphToMany) {
+                $links->where($relation->qualifyPivotColumn($relation->getMorphType()), $relation->getMorphClass());
+            }
+
             $model = (clone $scope->getModel())->setTable('filament_links');
             // @phpstan-ignore filament.directQuery (The derived table is the fully scoped relationship, including the pivot restrictions.)
             $related = $model->newModelQuery();
@@ -726,8 +733,8 @@ trait ReadsModels
         $type = $method?->getReturnType();
 
         if (! $method?->isPublic() || $method->isStatic() || $method->getNumberOfRequiredParameters()
-            || ! $type instanceof ReflectionNamedType || ! in_array($type->getName(), [BelongsTo::class, HasOne::class, HasMany::class, BelongsToMany::class], true)) {
-            throw new LogicException("Expected a public relationship [{$name}] returning BelongsTo, HasOne, HasMany or BelongsToMany.");
+            || ! $type instanceof ReflectionNamedType || ! in_array($type->getName(), [BelongsTo::class, HasOne::class, HasMany::class, BelongsToMany::class, MorphToMany::class], true)) {
+            throw new LogicException("Expected a public relationship [{$name}] returning BelongsTo, HasOne, HasMany, BelongsToMany or MorphToMany.");
         }
     }
 
@@ -892,9 +899,8 @@ trait ReadsModels
                 return [$path => $value];
             }
 
-            if (filled($value)) {
-                $values[] = $value;
-            }
+            // One value per related row, even a blank one, so a calculation can pair fields of the same row.
+            $values[] = $value;
         }
 
         return $values !== [] ? [$path => $values] : [];

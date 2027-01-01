@@ -330,9 +330,10 @@ func (r *relatedRead) load(ctx *Context, keys []any, fields map[string]db.Field)
 			value := field.Value(record)
 			if !r.many {
 				rows[key][column] = value.Interface()
-			} else if item := displayValue(value); !blank(item) {
+			} else {
+				// One value per related row, even a blank one, so a calculation can pair fields of the same row.
 				items, _ := rows[key][column].([]any)
-				rows[key][column] = append(items, item)
+				rows[key][column] = append(items, displayValue(value))
 			}
 		}
 	}

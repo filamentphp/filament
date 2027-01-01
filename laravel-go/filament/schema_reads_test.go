@@ -249,6 +249,38 @@ func TestResourceTableBatchesRelatedListsAndCountsForFiftyRows(t *testing.T) {
 	client.PostJSON(editPage, call("titles", "filament:load", nil, nil)).AssertOK().AssertSee("Design").AssertSee("Build")
 }
 
+func TestResourceTableListsOneRelatedValuePerRowIncludingBlankOnes(t *testing.T) {
+	cases := schemaReadCases(t)
+	cases.Tasks = []db.Values{
+		{"id": 1, "project_id": 1, "title": "Design", "amount": nil},
+		{"id": 2, "project_id": 1, "title": "Build", "amount": 5},
+		{"id": 3, "project_id": 1, "title": "Review", "amount": nil},
+	}
+	projects := displayProjects().Table(tables.NewTable().Columns(
+		tables.NewTextColumn("tasks.amount"),
+		tables.NewTextColumn("unpriced").Requires("tasks.title", "tasks.amount").State(func(_ *filament.Context, record filament.Record) (any, error) {
+			titles, _ := record.Attributes["tasks.title"].([]any)
+			amounts, _ := record.Attributes["tasks.amount"].([]any)
+			var unpriced []any
+			for index, title := range titles {
+				if index < len(amounts) && amounts[index] == nil {
+					unpriced = append(unpriced, title)
+				}
+			}
+
+			return unpriced, nil
+		}),
+	))
+	var queries []string
+	cases.client(t, &queries, projects, projects.GetTable()).Get(editPage).AssertOK().
+		AssertPropCount("page.schema.0.props.records.0.cells.0.props.items", 1).
+		AssertProp("page.schema.0.props.records.0.cells.0.props.items.0.state", 5).
+		AssertPropCount("page.schema.0.props.records.0.cells.1.props.items", 2).
+		AssertProp("page.schema.0.props.records.0.cells.1.props.items.0.state", "Design").
+		AssertProp("page.schema.0.props.records.0.cells.1.props.items.1.state", "Review").
+		AssertProp("page.schema.0.props.records.1.cells.0.props.state", nil)
+}
+
 func TestResourceTableSearchesAndOrdersRelatedValuesBeforePagination(t *testing.T) {
 	cases := schemaReadCases(t)
 	cases.Tasks = cases.Related.Tasks

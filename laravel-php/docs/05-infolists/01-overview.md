@@ -157,7 +157,7 @@ Schema::make()
     ]);
 ```
 
-The first two entries share one owner lookup. The last entry lists the titles of the project's tasks in a single lookup.
+The first two entries share one owner lookup. The last entry lists the titles of the project's tasks in a single lookup. A list holds one value per related record, including blank ones, so a [`state()` callback](#loading-attributes-for-a-calculation) can pair fields of the same record. `TextEntry` leaves blank items out.
 
 A lazy-loaded section waits until you request it before reading the record.
 

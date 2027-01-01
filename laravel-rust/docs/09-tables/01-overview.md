@@ -111,6 +111,8 @@ fn projects() -> Resource<Project, User> {
 }
 ```
 
+A list holds one value per related record, including blank ones, so a [`state()` callback](#loading-attributes-for-a-calculation) can pair fields of the same record. `TextColumn` leaves blank items out.
+
 Restrict each relationship to records the caller may read. Filament applies the panel's tenant scope for each related model, not the policies of another resource.
 
 Only direct relationships are supported. For tenant-scoped related models, use a direct relationship without `of_many`, `latest_of_many` or `oldest_of_many`, since Laravel picks the record before applying the tenant filter.
