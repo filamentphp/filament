@@ -6489,6 +6489,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
