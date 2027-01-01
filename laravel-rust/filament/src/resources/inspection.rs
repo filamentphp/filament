@@ -518,6 +518,14 @@ impl<M: Model, A: 'static> Resource<M, A> {
                 )
                 .await
             }
+            ResourceAbility::Replicate => {
+                decided(
+                    "authorize_replicate_using() callback",
+                    self.replicate.is_some(),
+                    None,
+                )
+                .await
+            }
         }
     }
 }

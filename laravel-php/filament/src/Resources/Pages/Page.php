@@ -8,6 +8,7 @@ use Filament\Actions\CreateAction;
 use Filament\Actions\DeleteOrRestoreAction;
 use Filament\Actions\EditAction;
 use Filament\Actions\RecordAction;
+use Filament\Actions\ReplicateAction;
 use Filament\Actions\RestoreAction;
 use Filament\Actions\ViewAction;
 use Filament\Context;
@@ -174,6 +175,15 @@ class Page extends BasePage
         }
 
         if ($action->getParentRelationship() !== null) {
+            return;
+        }
+
+        if ($isHeader && $action instanceof ReplicateAction && str_contains($this->getSlug(), '{record}')) {
+            // Staying on the original would invite editing it by mistake.
+            $action->defaultSuccessRedirectUrl(static fn (Model $replica): ?string => $resource->hasPage('edit') && $resource->canAccessRecordPage('edit', $replica)
+                ? $resource->getUrl('edit', ['record' => $replica])
+                : null);
+
             return;
         }
 

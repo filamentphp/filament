@@ -125,6 +125,7 @@ type Resource[T any] struct {
 	authorizeRecord     func(context.Context, *T) error
 	authorizeEdit       func(context.Context, *T) error
 	authorizeDelete     func(context.Context, *T) error
+	authorizeReplicate  func(context.Context, *T) error
 	participants        map[string]*participantAuthorization
 	version             func(context.Context, *T) (string, error)
 	attributes          func(context.Context) ([]ResourceAttribute, error)

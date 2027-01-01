@@ -241,6 +241,20 @@ Resource::make(Project::class)
 
 For a record already in scope, call `canRestore()` or `canForceDelete()` with the record. Use `authorizeRestore()` or `authorizeForceDelete()` to throw on denial, or `getRestoreAuthorizationResponse()` or `getForceDeleteAuthorizationResponse()` to inspect the decision.
 
+### Checking replicate access
+
+For a record already in scope, `canReplicate($record)` checks the model policy's `replicate()` method. A missing policy or method allows the copy unless `Gate::before()` denies it. The [replicate action](../actions/replicate) also requires view access to the record and create access. Use `authorizeReplicate($record)` to throw on denial or `getReplicateAuthorizationResponse($record)` to inspect the decision.
+
+Use `authorizeReplicateUsing()` to restrict copies further. The callback can't override a policy denial.
+
+```php
+use App\Models\Project;
+use Filament\Resources\Resource;
+
+Resource::make(Project::class)
+    ->authorizeReplicateUsing(static fn (Project $record): bool => $record->getAttribute('status') !== 'archived');
+```
+
 ### Opening deleted records
 
 By default, Eloquent excludes deleted records from queries, searches and relationships. To offer [restore and force delete actions](../actions/delete#handling-soft-deletes) on a record page, remove `SoftDeletingScope` from the record route query only:

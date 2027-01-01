@@ -75,6 +75,11 @@ impl<M: Model> CreateAction<M> {
     parent_methods!();
     save_action_methods!(CreateData);
 
+    pub(crate) fn inline(mut self) -> Self {
+        Arc::make_mut(&mut self.action).source = Source::Resource;
+        self
+    }
+
     /// Requires a request ID and stores a receipt for API creates.
     #[must_use]
     pub fn retryable(mut self, enabled: bool) -> Self {

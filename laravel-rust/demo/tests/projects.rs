@@ -536,3 +536,84 @@ async fn foreign_tasks_and_revoked_project_ownership_are_rejected(app: Applicati
         "Mine"
     );
 }
+
+#[laravel::test]
+async fn replicates_a_workspace_project_with_a_renamed_copy_of_its_brief(
+    app: Application,
+) -> laravel::Result<()> {
+    let user = User::factory().admin().create().await?;
+    let north = create!(Organization {
+        user_id: user.id,
+        slug: "north"
+    })
+    .await?;
+    let project = create!(Project {
+        organization_id: Some(north.id),
+        owner: user.id.to_string(),
+        name: "Harbour"
+    })
+    .await?;
+    create!(ProjectBrief {
+        project_id: project.id,
+        summary: "Open the pier"
+    })
+    .await?;
+    let edit = format!("/workspace/north/projects/{}/edit", project.id);
+    let page = app
+        .get(&edit)
+        .acting_as(&user)
+        .await
+        .assert_ok()
+        .assert_inertia();
+    let url = page.prop("page.methodsUrl").unwrap().as_str().unwrap().to_owned();
+    let button = page.prop("page.headerActions.0").unwrap().clone();
+    assert_eq!(button["props"]["label"], "Replicate");
+    let key = button["key"].as_str().unwrap();
+    let opened = app
+        .post(&url)
+        .acting_as(&user)
+        .json(json!({"component": key, "method": "prepareSurface", "arguments": {"surface": "modal"}}))
+        .await
+        .assert_ok()
+        .json();
+    let mut state = opened["result"]["schema"][0]["props"]["state"].clone();
+    assert_eq!(state["name"], "Harbour (copy)", "{state}");
+    assert_eq!(state["brief.summary"], "Open the pier", "{state}");
+    assert_eq!(opened["result"]["schema"][1]["schema"][0]["props"]["color"], "primary");
+
+    state["brief.summary"] = "Open the marina".into();
+    let response = app
+        .post(&url)
+        .acting_as(&user)
+        .json(json!({"component": key, "method": "applySurface", "arguments": {
+            "surface": "modal", "key": "modal",
+            "request": {"component": "form", "method": "submit", "state": state, "arguments": {}}
+        }}))
+        .await;
+    response
+        .assert_ok()
+        .assert_json_path("notifications.0.title", "Replicated");
+    let copy = Project::query()
+        .filter(Project::name.eq("Harbour (copy)"))
+        .first_or_fail()
+        .await?;
+    let redirect = response.json()["result"]["actionSuccess"]["redirectUrl"].clone();
+    assert!(
+        redirect
+            .as_str()
+            .unwrap_or_default()
+            .ends_with(&format!("/workspace/north/projects/{}/edit", copy.id)),
+        "{redirect}"
+    );
+    assert_eq!(copy.organization_id, project.organization_id);
+    let summary = async |project: u64| {
+        ProjectBrief::query()
+            .filter(ProjectBrief::project_id.eq(project))
+            .first_or_fail()
+            .await
+            .map(|brief| brief.summary)
+    };
+    assert_eq!(summary(copy.id).await?, "Open the marina");
+    assert_eq!(summary(project.id).await?, "Open the pier");
+    Ok(())
+}

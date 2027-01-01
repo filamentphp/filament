@@ -279,6 +279,15 @@ class Modal extends Surface
     }
 
     /** @internal */
+    public function withDefaultDescription(string | Closure $description): static
+    {
+        $modal = clone $this;
+        $modal->description ??= $description;
+
+        return $modal;
+    }
+
+    /** @internal */
     public function withDefaultSubmitActionColor(string $color): static
     {
         $modal = clone $this;

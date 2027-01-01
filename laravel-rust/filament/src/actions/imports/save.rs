@@ -203,7 +203,7 @@ async fn update<M: Model>(
     Ok(stored)
 }
 
-fn expression(value: &Value) -> db::Expr {
+pub(crate) fn expression(value: &Value) -> db::Expr {
     match value {
         Value::Null => expr(None::<String>),
         Value::String(value) => expr(value.clone()),

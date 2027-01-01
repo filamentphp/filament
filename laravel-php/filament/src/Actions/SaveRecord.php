@@ -34,8 +34,10 @@ class SaveRecord
     /**
      * @param  array<string, mixed>  $data
      * @param  HasMany<Model, Model> | BelongsToMany<Model, Model> | null  $relationship
+     * @param  (Closure(Model): Model) | null  $prepare  Seeds a new model before form values are mapped.
+     * @param  (Closure(Model): void) | null  $beforeCreate
      */
-    public function __invoke(ActionRecords $records, Model $prototype, Context $context, ?Schema $schema, array $data, ?Model $record, ?Closure $using, HasMany | BelongsToMany | null $relationship = null): Model
+    public function __invoke(ActionRecords $records, Model $prototype, Context $context, ?Schema $schema, array $data, ?Model $record, ?Closure $using, HasMany | BelongsToMany | null $relationship = null, ?Closure $prepare = null, ?Closure $beforeCreate = null): Model
     {
         if ($relationship !== null && ($relationship->getRelated()->getConnection() !== $prototype->getConnection() || $relationship->getRelated()->getTable() !== $prototype->getTable())) {
             throw new LogicException('The relationship must use the action model table and connection.');
@@ -43,6 +45,10 @@ class SaveRecord
 
         $model = $records->getModel();
         $mapping = ModelPersistence::make()->withModel($prototype)->withSchema($schema ?? Schema::make());
+
+        if ($record === null && $prepare !== null) {
+            $mapping->withNewRecord($prepare($prototype->newInstance()));
+        }
 
         if ($record === null) {
             $mapping->authorizeUsing(static fn () => $records->authorization('create'));
@@ -72,8 +78,13 @@ class SaveRecord
                 $mapping->value($column, $value);
             }
 
-            if ($relationship instanceof HasMany && $record === null) {
-                $mapping->createUsing(static fn (Model $subject) => $relationship->save($subject) ?: throw new SaveRejectedException('The model rejected the insert.'));
+            if ($record === null && ($relationship instanceof HasMany || $beforeCreate !== null)) {
+                $mapping->createUsing(static function (Model $subject) use ($relationship, $beforeCreate): Model {
+                    $beforeCreate?->__invoke($subject);
+                    $saved = $relationship instanceof HasMany ? $relationship->save($subject) : $subject->save();
+
+                    return $saved ? $subject : throw new SaveRejectedException('The model rejected the insert.');
+                });
             }
         }
 

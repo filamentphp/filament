@@ -576,6 +576,7 @@ pub(crate) enum ResourceAbility {
     View,
     Delete,
     Relationship,
+    Replicate,
 }
 
 #[derive(Clone, Default)]
@@ -2624,11 +2625,21 @@ impl Action {
         if self.lifecycle.validate_parent || self.lifecycle.transaction {
             return Err("a form action owns its validation and database transaction");
         }
-        if self.requires_confirmation.is_some() {
+        let replicate = matches!(self.resource_ability(), Some(ResourceAbility::Replicate));
+        // A replicate dialog opens even without a form, so a confirmation only describes it.
+        let confirmation = if replicate {
+            self.requires_confirmation.take()
+        } else if self.requires_confirmation.is_some() {
             return Err("a form action always opens its form, so it cannot require confirmation");
-        }
+        } else {
+            None
+        };
         self.apply_save_settings(&mut form);
+        let gray = self.color.as_ref().and_then(Prop::value) == Some(&Color::Gray);
         let modal = self.component.surfaces.modal();
+        if replicate && gray {
+            modal.default_submit_color = Some(Color::Primary);
+        }
         if self.schema.is_some()
             || modal.surface.has_body()
             || modal.surface.apply.is_some()
@@ -2636,13 +2647,31 @@ impl Action {
         {
             return Err(if form.protects_against_conflicts {
                 "configure the form, fill and handler on EditAction before registration"
+            } else if replicate {
+                "configure the form, fill and handler on ReplicateAction before registration"
             } else {
                 "configure the form, fill and handler on CreateAction before registration"
             });
         }
         Fill::apply_to_form(self.fill.take(), &mut form, Some(modal));
         modal.surface.apply = Some(("form".to_owned(), method));
-        let label = if form.protects_against_conflicts {
+        if let Some(required) = confirmation {
+            modal.with_default_description(Prop::from(move |context: Context| {
+                let required = required.clone();
+                async move {
+                    Ok(if required.resolve(&context).await? {
+                        crate::localization::get("filament-actions::modal.confirmation")
+                    } else {
+                        String::new()
+                    })
+                }
+            }));
+        }
+        let label = if replicate {
+            // The copy's draft comes from the source record at open, not page render.
+            modal.surface.lazy = Some(true);
+            "filament-actions::replicate.single.modal.actions.replicate.label"
+        } else if form.protects_against_conflicts {
             // The draft and baseline must come from the record at open, not page render.
             modal.surface.lazy = Some(true);
             "filament-actions::edit.single.modal.actions.save.label"
@@ -2896,7 +2925,12 @@ impl ActionHost {
                 && definition.parent_relationship.is_none()
                 && matches!(
                     definition.resource_ability(),
-                    Some(ResourceAbility::Create | ResourceAbility::Edit | ResourceAbility::Delete)
+                    Some(
+                        ResourceAbility::Create
+                            | ResourceAbility::Edit
+                            | ResourceAbility::Delete
+                            | ResourceAbility::Replicate
+                    )
                 )
             {
                 let mut action = definition.clone();
@@ -2947,6 +2981,16 @@ impl ActionHost {
         let identity = Arc::clone(&resource.identity);
         Self(Arc::new(move |definition| {
             let mut action = if let Some(inline) = &definition.inline {
+                // Otherwise the copy would bind as a standalone action and stay hidden.
+                if matches!(
+                    definition.resource_ability(),
+                    Some(ResourceAbility::Replicate)
+                ) {
+                    return Err(laravel::Error::msg(format!(
+                        "action [{}] requires a model-backed resource",
+                        definition.name()
+                    )));
+                }
                 if inline.standalone.is_some() {
                     return Ok(None);
                 }
@@ -3021,6 +3065,12 @@ impl ActionHost {
                 }
                 Self::configure_destination(&mut action, resource, page);
             }
+        }
+        if header && matches!(action.resource_ability(), Some(ResourceAbility::Replicate)) {
+            action
+                .settings
+                .success_redirect_url
+                .get_or_insert_with(|| super::replicate_action::header_redirect(resource));
         }
         if list_header && action.destination.is_none() && action.submit_form.is_some() {
             Self::refresh_list(&mut action);

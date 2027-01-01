@@ -106,7 +106,7 @@ abstract class RecordAction extends Action
     {
         $this->resource = $records->resource;
 
-        if ($this instanceof CreateAction || $this instanceof EditAction || $this instanceof DeleteAction) {
+        if ($this instanceof CreateAction || $this instanceof EditAction || $this instanceof DeleteAction || $this instanceof ReplicateAction) {
             if ($records->parent !== null && $this->parentRelationship !== null) {
                 throw new LogicException('A nested action already has a parent relationship.');
             }
@@ -164,7 +164,7 @@ abstract class RecordAction extends Action
         }
 
         if ($relationship !== null && $this->parentRelationship === null &&
-            ($this instanceof CreateAction || $this instanceof EditAction || $this instanceof DeleteAction) &&
+            ($this instanceof CreateAction || $this instanceof EditAction || $this instanceof DeleteAction || $this instanceof ReplicateAction) &&
             $this->records?->getRecordType() === $relationship->getRelated()::class) {
             if (! $relationship instanceof HasMany && ! $relationship instanceof BelongsToMany) {
                 throw new LogicException('Use a has-many or many-to-many relationship for related record actions.');

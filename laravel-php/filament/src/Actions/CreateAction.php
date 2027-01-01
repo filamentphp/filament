@@ -123,19 +123,6 @@ class CreateAction extends RecordAction
         return $this->preservedValues(...);
     }
 
-    /** @return array<string, Operand> | Closure(mixed ...): array<string, mixed> | null */
-    private function fillCreateForm(Form $form): array | Closure | null
-    {
-        if (! is_array($this->fillForm)) {
-            return $this->fillForm;
-        }
-
-        [$values, $bindings] = $this->splitFormFill($this->fillForm);
-        $form->fillUsing(static fn (): array => $values);
-
-        return $bindings;
-    }
-
     protected function resolveSurfaces(): array
     {
         if (! $this->hasModal()) {
@@ -149,7 +136,7 @@ class CreateAction extends RecordAction
         $resource = $this->records();
         $form = $this->makeForm('form')->submitAction(false);
         $modal = $this->configuredModal()->withDefaultHeading(Localization::get('filament-actions::create.single.modal.heading', ['label' => $resource->getTitleCaseModelLabel()]));
-        $fill = $this->fillCreateForm($form);
+        $fill = $this->applyFormFill($form);
 
         return [...$this->surfaces, 'modal' => $modal->withSubmitForm($form, $this->getCreateAnotherAction(), Localization::get('filament-actions::create.single.modal.actions.create.label'), $fill)];
     }
@@ -203,7 +190,7 @@ class CreateAction extends RecordAction
     {
         $form = $this->makeForm($this->key ?? static::getDefaultName())->submitActionLabel(static fn (): string => Localization::get($submitLabelKey));
 
-        $fill = $this->fillCreateForm($form);
+        $fill = $this->applyFormFill($form);
 
         if ($fill instanceof Closure) {
             $form->fillUsing(fn (Context $context): array => $this->evaluate($fill, $context));

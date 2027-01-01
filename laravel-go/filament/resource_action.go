@@ -54,10 +54,11 @@ const (
 	abilityDelete
 	abilityView
 	abilityRelationship
+	abilityReplicate
 )
 
 func (a *resourceAction) usesParent() bool {
-	return a.ability == abilityCreate || a.ability == abilityEdit || a.ability == abilityDelete
+	return a.ability == abilityCreate || a.ability == abilityEdit || a.ability == abilityDelete || a.ability == abilityReplicate
 }
 
 // Using replaces a built-in operation without replacing its policy or hooks.
@@ -430,7 +431,7 @@ func (r *modelRecords[T]) bindResourceAction(template *Action, policy func(conte
 
 				return record, err
 			}
-			if action.local || action.parent != nil || action.ability == abilityEdit || action.ability == abilityRelationship || template.isView() {
+			if action.local || action.parent != nil || action.ability == abilityEdit || action.ability == abilityReplicate || action.ability == abilityRelationship || template.isView() {
 				if template.isView() && !action.local && (memoOf(ctx).panel.resources[host.slug] != host || !registered.isRegistered(ctx)) {
 					return nil, nil
 				}
@@ -498,6 +499,9 @@ func (r *modelRecords[T]) bindResourceAction(template *Action, policy func(conte
 		}
 		if _, err := r.actionSubjectKey(ctx); err != nil {
 			return auth.Allow(false)
+		}
+		if template.replicate != nil {
+			rememberReplicaSource(ctx)
 		}
 
 		return policy(ctx, ctx.subjectInstance().(*T))
@@ -589,6 +593,9 @@ func (r *modelRecords[T]) bindResourceAction(template *Action, policy func(conte
 		ctx.subject = recordContext(ctx, &record).subject
 		if action.parent != nil {
 			action.parent.bindScope(ctx, parent)
+		}
+		if template.replicate != nil {
+			rememberReplicaSource(ctx)
 		}
 		if (apiWrite || action.source != nil) && template.authorize != nil {
 			if err := template.authorize(ctx); err != nil {

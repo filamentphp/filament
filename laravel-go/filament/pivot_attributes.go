@@ -404,7 +404,7 @@ func (a *Action) pivotData(ctx *Context, state any, supplied bool) (db.Values, e
 		paths = input.paths
 	}
 
-	return validatedPivotData(ctx, owner, reflect.New(parent.pivot.join).Interface(), attributes, values, relatedPivotPath, paths, a.create == nil)
+	return validatedPivotData(ctx, owner, reflect.New(parent.pivot.join).Interface(), attributes, values, relatedPivotPath, paths, a.create == nil && a.replicate == nil)
 }
 
 // fillPivot adds the allowed pivot values the caller may view to an edit

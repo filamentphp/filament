@@ -32,10 +32,10 @@ func NewEditAction() *Action {
 	return action
 }
 
-// MutateRecordDataUsing changes the values shown by an edit or view action.
+// MutateRecordDataUsing changes the values shown by an edit, view or replicate action.
 func (a *Action) MutateRecordDataUsing(mutate func(*Context, map[string]any) (map[string]any, error)) *Action {
-	if a.resourceAction == nil || a.resourceAction.ability != abilityEdit && !a.isView() {
-		panic("filament: MutateRecordDataUsing requires an edit or view action")
+	if a.resourceAction == nil || a.resourceAction.ability != abilityEdit && a.resourceAction.ability != abilityReplicate && !a.isView() {
+		panic("filament: MutateRecordDataUsing requires an edit, view or replicate action")
 	}
 	a.mutateRecordDataUsing = mutate
 
@@ -282,7 +282,7 @@ func (r *modelRecords[T]) canReadFormAttribute(ctx *Context, column string) (boo
 
 func (a *ActionBase[Self]) bindActionSubject(ctx *Context, address string) (*Context, error) {
 	action := a.resourceAction
-	refresh := action != nil && (action.local || action.parent != nil || action.ability == abilityEdit || action.ability == abilityRelationship || a.isView() || action.source != nil && a.requiresRecordLock)
+	refresh := action != nil && (action.local || action.parent != nil || action.ability == abilityEdit || action.ability == abilityReplicate || action.ability == abilityRelationship || a.isView() || action.source != nil && a.requiresRecordLock)
 	if ctx.subject == nil && a.subject.set || ctx.subject != nil && (!refresh || ctx.subject.explicitConnection) {
 		return ctx, nil
 	}

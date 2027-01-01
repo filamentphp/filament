@@ -286,7 +286,8 @@ async fn the_project_list_creates_a_private_project_and_its_brief() -> laravel::
         assert_eq!(brief.summary, "Build a pier");
         app.get(&edit).acting_as(&user).await.assert_ok().assert_inertia()
             .equals("page.title", "Edit Harbour")
-            .equals("page.headerActions.0.props.label", "Refresh")
+            .equals("page.headerActions.0.props.label", "Replicate")
+            .equals("page.headerActions.1.props.label", "Refresh")
             .equals("page.schema.0.props.state", json!({"name":"Harbour", "brief.summary":"Build a pier", "labels":[], "templates":[]}));
         let list = app.get(path).acting_as(&user).await.assert_ok().assert_inertia();
         app.post(list.prop("page.methodsUrl").unwrap().as_str().unwrap()).acting_as(&user)

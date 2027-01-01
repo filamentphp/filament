@@ -332,6 +332,16 @@ func (f *formSettings) bindSubject(ctx context.Context, key string) (*Context, e
 		if err != nil {
 			return nil, err
 		}
+		if f.saveAction != nil && f.saveAction.replicate != nil {
+			if parent := f.saveAction.resourceAction.parent; parent != nil {
+				owner, err := parent.resolve(bound, false)
+				if err != nil {
+					return nil, err
+				}
+				parent.bindScope(bound, owner)
+			}
+			rememberReplicaSource(bound)
+		}
 
 		return bound, f.bindPivotOwner(bound)
 	}

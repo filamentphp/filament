@@ -2,7 +2,7 @@ mod follow_up_calls;
 pub mod project_views;
 mod projects;
 
-use filament::actions::{Action, CreateAction, EditAction, ViewAction};
+use filament::actions::{Action, CreateAction, EditAction, ReplicateAction, ViewAction};
 use filament::auth::AppAuthentication;
 use filament::forms::TextInput;
 use filament::infolists::TextEntry;
@@ -51,6 +51,13 @@ pub fn panel() -> Panel<User, Organization> {
             Ok(data)
         })
         .preserve_form_data_when_creating_another(["brief.summary"]);
+    let replicate = ReplicateAction::new()
+        .schema(projects::schema())
+        .mutate_record_data_using(|_, mut data| async move {
+            let name = format!("{} (copy)", data["name"].as_str().unwrap_or_default());
+            data.insert("name".to_owned(), name.into());
+            Ok(data)
+        });
     let templates = shared_templates();
     let projects = Resource::<_, User>::new(Project::query)
         .authorize_create_using(|user: &User| user.is_admin)
@@ -62,8 +69,12 @@ pub fn panel() -> Panel<User, Organization> {
             ])
             .columns(2)])
         .form(projects::schema())
-        .actions([&create, &EditAction::new()]);
+        .actions([&create, &EditAction::new(), &replicate]);
     let create = projects.action("create").expect("registered create action");
+    let replicate = projects
+        .action("replicate")
+        .expect("registered replicate action")
+        .color(Color::Gray);
     // Tasks reach the workspace through their project. The project's tasks page lists them, and
     // each task opens under its project.
     let project_tasks = Resource::<_, User>::new(Task::query)
@@ -164,6 +175,7 @@ pub fn panel() -> Panel<User, Organization> {
                 (
                     "edit",
                     EditRecord::route("/{record}/edit").header_actions([
+                        replicate,
                         Action::new("refresh")
                             .label("Refresh")
                             .color(Color::Gray)

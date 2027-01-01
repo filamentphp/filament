@@ -231,13 +231,33 @@ trait SavesRecords
     }
 
     /**
+     * Returns a callback that seeds a new model before form values are mapped.
+     *
+     * @param  array<string, mixed>  $parameters
+     * @return (Closure(Model): Model) | null
+     */
+    protected function newRecordUsing(Context $context, array $parameters): ?Closure
+    {
+        return null;
+    }
+
+    /** @param array<string, mixed> $parameters */
+    protected function beforeRecordCreated(Context $context, array $parameters, Model $record): void {}
+
+    /** @return array<string, mixed> */
+    protected function savedRecordParameters(Context $context, Model | Record $record): array
+    {
+        return ['record' => $record];
+    }
+
+    /**
      * @param  (Closure(Context, Context, array<string, mixed>, FormState, Tree): ?object) | null  $another
      * @return array{redirectUrl?: string, preserve?: object}
      */
     private function successEffects(Context $context, Model | Record $record, FormState $source, Tree $tree, ?Closure $another): array
     {
         $saved = $context->withSubjectScope(new SubjectScope($record::class, $record));
-        $parameters = ['record' => $record, 'action' => $this, 'data' => $source->all()];
+        $parameters = [...$this->savedRecordParameters($context, $record), 'action' => $this, 'data' => $source->all()];
         $success = [];
         $title = $this->evaluate($this->successNotificationTitle, $saved, $parameters);
         $notification = (is_string($title) && filled($title)) ? Notification::make()->success()->title($title) : null;
@@ -320,6 +340,19 @@ trait SavesRecords
         }
 
         return $record;
+    }
+
+    /** @return array<string, Operand> | Closure(mixed ...): array<string, mixed> | null */
+    private function applyFormFill(Form $form): array | Closure | null
+    {
+        if (! is_array($this->fillForm)) {
+            return $this->fillForm;
+        }
+
+        [$values, $bindings] = $this->splitFormFill($this->fillForm);
+        $form->fillUsing(static fn (): array => $values);
+
+        return $bindings;
     }
 
     /**
@@ -458,11 +491,12 @@ trait SavesRecords
         $prototype = $records->scopedQuery()->getModel();
         $connection = $prototype->getConnection();
         $this->evaluate($this->before, $context, $parameters);
+        $prepare = $this->using === null && $this->checkedRecord === null ? $this->newRecordUsing($context, $parameters) : null;
         $pivotData = $this->parentRelationship === null ? [] : $this->pivotDataForSave($context, $records, $submission, $pivotInput, $inputPaths);
         $started = true;
 
         try {
-            $result = $this->runInTransaction(function () use ($submission, $records, $prototype, $context, $parameters, $pivotData, $connection, $key): Model {
+            $result = $this->runInTransaction(function () use ($submission, $records, $prototype, $context, $parameters, $pivotData, $connection, $key, $prepare): Model {
                 if ($this->formReceipt !== null) {
                     // Laravel runs nested `afterCommit()` callbacks first. Mark the upload as saved
                     // before a failing model callback can trigger the form's upload cleanup.
@@ -491,6 +525,8 @@ trait SavesRecords
                     $this->checkedRecord instanceof Model ? $this->checkedRecord : null,
                     $this->using === null ? null : fn (): mixed => $this->evaluate($this->using, $context, $parameters),
                     $relationship,
+                    $prepare,
+                    $prepare === null ? null : fn (Model $record) => $this->beforeRecordCreated($context, $parameters, $record),
                 );
 
                 // An inverse field or `using()` callback may already have created the link.
@@ -501,7 +537,7 @@ trait SavesRecords
                 }
 
                 $savedKey = $record->getKey();
-                $this->evaluate($this->after, $context->withSubjectScope(new SubjectScope($record::class, $record)), [...$parameters, 'record' => $record, 'result' => $record]);
+                $this->evaluate($this->after, $context->withSubjectScope(new SubjectScope($record::class, $record)), [...$parameters, ...$this->savedRecordParameters($context, $record), 'result' => $record]);
 
                 if ($this->parentRelationship !== null) {
                     ParentRelationship::refreshMember($context, $records, $savedKey, $this->parentRelationship->resolve($records, lock: true));

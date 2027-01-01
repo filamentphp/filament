@@ -6,6 +6,7 @@ use Filament\Actions\Action;
 use Filament\Actions\CreateAction;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
+use Filament\Actions\ReplicateAction;
 use Filament\Agents\ResourceTools;
 use Filament\Attribute;
 use Filament\Contracts\HasAttribute;
@@ -637,4 +638,20 @@ it('manages a nested simple resource on one page under its parent', function ():
 
     $this->postJson($case['path'], ['component' => $page['schema'][0]['key'], 'method' => 'getRecord', 'arguments' => ['key' => $case['otherCourse'], 'linked' => true]])
         ->assertOk()->assertJsonPath('result.record', null);
+});
+
+it('keeps a replicated lesson in its course', function (): void {
+    $this->lessons->table(Table::make()->columns([TextColumn::make('title')])->recordActions([ReplicateAction::make()]));
+    registerPanel($this->courses, $this->lessons);
+    $table = $this->get('/admin/courses/1/lessons', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0');
+    $row = $table['props']['records'][0];
+    $submit = fn (string $course) => $this->postJson("/admin/courses/{$course}/lessons", [
+        'component' => $row['recordActions'][0]['key'], 'method' => 'applySurface', 'table' => ['component' => $table['key'], 'key' => $row['key']],
+        'arguments' => ['surface' => 'modal', 'key' => 'modal', 'request' => ['component' => 'form', 'method' => 'submit', 'state' => (object) [], 'arguments' => (object) []]],
+    ]);
+
+    $submit('1')->assertOk()->assertJsonPath('notifications.0.title', 'Replicated');
+    expect(Lesson::where('title', 'Syntax')->pluck('course_id')->all())->toBe([1, 1]);
+    $submit('2')->assertNotFound();
+    expect(Lesson::where('title', 'Syntax')->count())->toBe(2);
 });

@@ -31,7 +31,7 @@ trait CanBeInspected
      * Describes a policy ability together with its `authorize*Using()` callback, resolved for the caller
      * when it doesn't need a record.
      *
-     * @param  'viewAny' | 'create' | 'view' | 'update' | 'delete' | 'restore' | 'forceDelete'  $ability
+     * @param  'viewAny' | 'create' | 'view' | 'update' | 'delete' | 'restore' | 'forceDelete' | 'replicate'  $ability
      * @return array<string, mixed>
      *
      * @internal
@@ -46,6 +46,7 @@ trait CanBeInspected
             'delete' => $this->authorizeDeleteUsing,
             'restore' => $this->authorizeRestoreUsing,
             'forceDelete' => $this->authorizeForceDeleteUsing,
+            'replicate' => $this->authorizeReplicateUsing,
         };
         $policy = Gate::getPolicyFor($this->source === null ? $this->getModel() : Record::class);
         $sources = array_filter([

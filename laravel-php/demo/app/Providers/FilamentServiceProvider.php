@@ -43,6 +43,7 @@ use Filament\Actions\AttachAction;
 use Filament\Actions\CreateAction;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
+use Filament\Actions\ReplicateAction;
 use Filament\Actions\ViewAction;
 use Filament\Auth\MultiFactor\App\AppAuthentication;
 use Filament\Facades\FilamentHistory;
@@ -267,6 +268,12 @@ class FilamentServiceProvider extends ServiceProvider
             ->filters([TextFilter::make('name')])
             ->persistFiltersInSession();
 
+        $projectFields = static fn (): array => [
+            TextInput::make('name')->label('Project name')->required()->maxLength(100),
+            Section::make()->relationship('brief')->contained(false)->schema([
+                TextInput::make('summary')->label('Brief summary')->required()->maxLength(255),
+            ]),
+        ];
         $projects = Resource::make(Project::class)
             ->authorizeCreateUsing(static fn (User $user): bool => $user->is_admin)
             ->authorizeEditUsing(static fn (User $user): bool => $user->is_admin)
@@ -288,10 +295,7 @@ class FilamentServiceProvider extends ServiceProvider
                 ])->columns(2),
             ]))
             ->form(Schema::make()->components([
-                TextInput::make('name')->label('Project name')->required()->maxLength(100),
-                Section::make()->relationship('brief')->contained(false)->schema([
-                    TextInput::make('summary')->label('Brief summary')->required()->maxLength(255),
-                ]),
+                ...$projectFields(),
                 CheckboxList::fromAttribute(ProjectAttribute::Labels)
                     ->helperText(static fn (): string => Lang::string('Urgent is set by the on-call team.'))
                     ->disableOptionWhen(static fn (string $value): bool => $value === 'urgent')
@@ -364,6 +368,9 @@ class FilamentServiceProvider extends ServiceProvider
                             ]),
                         'create' => CreateRecord::route('/create'),
                         'edit' => EditRecord::route('/{record}/edit')->headerActions([
+                            ReplicateAction::make()->color('gray')
+                                ->schema($projectFields())
+                                ->mutateRecordDataUsing(static fn (array $data): array => [...$data, 'name' => "{$data['name']} (copy)"]),
                             Action::make('refresh')->label('Refresh')->color('gray')->refreshForm('edit'),
                             Action::make('summary')->label('Summary')->color('gray')
                                 ->url(static fn (Project $record): string => $projects->getUrl('summary', ['record' => $record])),

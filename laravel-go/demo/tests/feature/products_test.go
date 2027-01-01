@@ -106,7 +106,7 @@ func TestProductCorrectionsApplyADecimalPriceAndWholeStock(t *testing.T) {
 	client.Post("/admin/logout", nil).AssertGuest()
 	client.Post("/admin/login", url.Values{"email": {"admin@example.com"}, "password": {"password"}}).AssertAuthenticated()
 	timeline := client.Get(page).AssertOK()
-	const source = "page.schema.1.schema.3.props.sources.0."
+	const source = "page.schema.2.schema.3.props.sources.0."
 	correct("product.timeline", "applyApproval", "approval", map[string]any{
 		"id": timeline.Prop[string](source + "entries.0.id"),
 	}, nil)

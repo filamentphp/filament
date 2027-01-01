@@ -197,7 +197,7 @@ func (r *modelRecords[T]) bindSave(template *Action) registeredAction {
 				return err
 			}
 			action.parent.bindScope(ctx, parent)
-			if template.create == nil {
+			if template.create == nil && template.replicate == nil {
 				return custom(ctx, record)
 			}
 			// A callback returning an existing model must never turn create into attach.
@@ -220,7 +220,8 @@ func (r *modelRecords[T]) bindSave(template *Action) registeredAction {
 	}
 	settings := template.saveSettings()
 	settings.schema = func() *Schema {
-		if r.host == nil {
+		// A replicate action has no default form.
+		if r.host == nil || template.replicate != nil {
 			return NewSchema()
 		}
 
@@ -228,6 +229,9 @@ func (r *modelRecords[T]) bindSave(template *Action) registeredAction {
 	}
 	settings.persistence = func(form *formSettings, extra map[string]any) *persistentForm {
 		mapping := NewModelPersistence[T]().AuthorizeUsing(func(ctx *Context, operation PersistenceOperation) error {
+			if template.replicate != nil {
+				return r.authorizeReplicaWrite(ctx, operation, action)
+			}
 			if (operation == PersistenceOperationCreate) != (template.create != nil) {
 				return auth.Allow(false)
 			}
@@ -259,7 +263,9 @@ func (r *modelRecords[T]) bindSave(template *Action) registeredAction {
 			}
 			mapping.GenerationUsing(func(ctx *Context, _ *T) (string, error) { return parent.identity(ctx) })
 		}
-		if template.create == nil {
+		if template.replicate != nil {
+			r.replicateWith(mapping, template, form, using)
+		} else if template.create == nil {
 			mapping.editResource = r
 			mapping.update = using
 			if form != nil {
@@ -307,6 +313,13 @@ func (r *modelRecords[T]) bindSave(template *Action) registeredAction {
 		if err := r.host.AuthorizeView(ctx, record); err != nil {
 			return err
 		}
+		if template.replicate != nil {
+			if err := r.host.AuthorizeCreate(ctx); err != nil {
+				return err
+			}
+
+			return r.host.AuthorizeReplicate(ctx, record)
+		}
 
 		return r.host.AuthorizeEdit(ctx, record)
 	}, Method{writes: true, call: func(*Context, map[string]any) (any, error) {
@@ -338,6 +351,10 @@ func (a *ActionBase[Self]) saveModal(modal *modalSettings) error {
 		// Recheck the record and its permissions every time the editor opens.
 		modal.lazy = new(true)
 		modal.defaultSubmitActionLabel = "filament-actions::edit.single.modal.actions.save.label"
+		if a.resourceAction.ability == abilityReplicate {
+			replicateModal(modal, a.requiresConfirmation)
+			modal.primarySubmitForGrayTrigger(a.color)
+		}
 
 		return nil
 	}
@@ -387,6 +404,10 @@ func (a *Action) saveForm(key string, owner *Context, schema *Prop[*Schema]) *Fo
 	form.beforeFill, form.afterFill = a.save.beforeFill, a.save.afterFill
 	if a.resourceAction.source == nil {
 		form.persistence = a.save.persistence(&form.formSettings, nil)
+	}
+	if a.replicate != nil {
+		// The copy is new, so there is no saved version to protect.
+		return form.Subject(a.editSubject(owner))
 	}
 	if a.create == nil {
 		return form.Subject(a.editSubject(owner)).ProtectAgainstConflicts(a.resourceAction.source == nil)
@@ -499,23 +520,24 @@ func (a *Action) prepareSave(ctx *Context, form *formSettings, declared []Compon
 		// Keep the saved instance local to the action, not the next draft.
 		instance := *writing.subject
 		instance.instance = writing.subjectInstance()
+		owner := instance.parent
 		writing.subject = &instance
 		saved(writing)
 
 		if parent := a.resourceAction.parent; parent != nil {
 			key := parent.childKey(instance.instance)
 			switch {
-			case a.create != nil && parent.read.linked && len(a.resourceAction.pivotAttributes) != 0:
+			case (a.create != nil || a.replicate != nil) && parent.read.linked && len(a.resourceAction.pivotAttributes) != 0:
 				// Insert the link with its values, or update the link a custom write made.
-				if err := parent.savePivot(writing, instance.parent.instance, instance.instance, pivot, true); err != nil {
+				if err := parent.savePivot(writing, owner.instance, instance.instance, pivot, true); err != nil {
 					return nil, err
 				}
-			case a.create != nil && parent.read.linked:
-				if err := parent.attach(writing, instance.parent.instance, key); err != nil {
+			case (a.create != nil || a.replicate != nil) && parent.read.linked:
+				if err := parent.attach(writing, owner.instance, key); err != nil {
 					return nil, err
 				}
 			case len(pivot) != 0:
-				if err := parent.savePivot(writing, instance.parent.instance, instance.instance, pivot, false); err != nil {
+				if err := parent.savePivot(writing, owner.instance, instance.instance, pivot, false); err != nil {
 					return nil, err
 				}
 			}

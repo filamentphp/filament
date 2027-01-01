@@ -183,9 +183,10 @@ impl Action {
         child: &'a Resource<M, impl Sized>,
     ) -> Option<&'a ParentRelationship<M>> {
         match self.resource_ability()? {
-            ResourceAbility::Create | ResourceAbility::Edit | ResourceAbility::Delete => {
-                child.action_parent()
-            }
+            ResourceAbility::Create
+            | ResourceAbility::Edit
+            | ResourceAbility::Delete
+            | ResourceAbility::Replicate => child.action_parent(),
             ResourceAbility::View | ResourceAbility::Relationship => None,
         }
     }

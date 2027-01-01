@@ -273,6 +273,31 @@ filament.NewResource[Project]().
 
 For a record already in scope, use `projects.AuthorizeDelete(ctx, record)` for the original decision or `projects.CanDelete(ctx, record)` for a `(bool, error)` result.
 
+### Checking replicate access
+
+For a record already in scope, use `projects.CanReplicate(ctx, record)` for a `(bool, error)` result or `projects.AuthorizeReplicate(ctx, record)` for the original decision. The [replicate action](../actions/replicate) also requires view access to the record and create access.
+
+Use `AuthorizeReplicateUsing()` to restrict copies. Without it, any signed-in caller with that access can copy records in the resource query.
+
+```go
+import (
+	"context"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"go.laravel.com/auth"
+)
+
+type Project struct {
+	ID     int64
+	Status string
+}
+
+filament.NewResource[Project]().
+	AuthorizeReplicateUsing(func(ctx context.Context, record *Project) error {
+		return auth.Allow(record.Status != "archived")
+	})
+```
+
 ## Restricting attributes
 
 Use `Readable()` on an attribute or on a group of attributes that share a rule. For example, add `Attributes(ProjectAttributes(CanViewBudgets))` to `Projects()` to restrict financial information to managers:

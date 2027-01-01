@@ -81,6 +81,11 @@ impl<M: Model + Serialize> EditAction<M> {
     parent_methods!();
     save_action_methods!(EditData);
 
+    pub(crate) fn inline(mut self) -> Self {
+        Arc::make_mut(&mut self.action).source = Source::Resource;
+        self
+    }
+
     /// Edits this saved record instead of inheriting one from the host.
     #[must_use]
     pub fn record<Kind>(mut self, record: impl Into<ActionRecord<M, Kind>>) -> Self {

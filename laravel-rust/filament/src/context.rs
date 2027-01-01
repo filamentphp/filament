@@ -284,6 +284,8 @@ pub struct Context {
     /// Pivot values a direct call passed without a form field.
     #[cfg(feature = "database")]
     pub(crate) direct_pivot: Option<Arc<Value>>,
+    #[cfg(feature = "database")]
+    pub(crate) replica_source: Option<Instance>,
     pub(crate) surface_owner_key: Option<Arc<str>>,
     pub(crate) surface_path: Arc<[(String, String)]>,
     pub(crate) from_dynamic_schema: bool,
@@ -447,6 +449,8 @@ impl Context {
             pivot_link: None,
             #[cfg(feature = "database")]
             direct_pivot: None,
+            #[cfg(feature = "database")]
+            replica_source: None,
             surface_owner_key: None,
             surface_path: Arc::default(),
             from_dynamic_schema: false,
@@ -597,6 +601,24 @@ impl Context {
         self.parent_data.as_deref()
     }
 
+    /// The original record during replication, including callbacks after the copy is saved.
+    ///
+    /// # Errors
+    /// Returns an error when `M` differs from the original record's type.
+    #[cfg(feature = "database")]
+    pub fn replica_source<M: Send + Sync + 'static>(&self) -> laravel::Result<Option<Arc<M>>> {
+        self.replica_source
+            .clone()
+            .map(|source| {
+                source.downcast::<M>().map_err(|_| {
+                    laravel::Error::msg(
+                        "the requested instance type does not match the replica source type",
+                    )
+                })
+            })
+            .transpose()
+    }
+
     /// Validated, applied filters for a header or toolbar action that opted in with `access_table_filters(true)`.
     #[must_use]
     pub fn table_filters(&self) -> Option<&Map<String, Value>> {
@@ -699,6 +721,20 @@ impl Context {
     /// browser's arguments or the owner's draft.
     pub(crate) fn is_mounted(&self) -> bool {
         !self.surface_path.is_empty()
+    }
+
+    /// A direct run's context owned by `owner`, as an action's dialog is, without a surface.
+    #[cfg(feature = "database")]
+    pub(crate) fn owned_by(&self, owner: &Context) -> Self {
+        Self {
+            mount_owner: Some(Arc::new(owner.clone())),
+            ..self.clone()
+        }
+    }
+
+    #[cfg(feature = "database")]
+    pub(crate) fn has_mount_owner(&self) -> bool {
+        self.mount_owner.is_some()
     }
 
     pub(crate) fn mount_owner(&self) -> Self {

@@ -14,7 +14,7 @@ use std::future::ready;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Mutex};
 
-use filament::actions::{Action, CreateAction, DeleteAction, EditAction};
+use filament::actions::{Action, CreateAction, DeleteAction, EditAction, ReplicateAction};
 use filament::forms::TextInput;
 use filament::resources::pages::{
     CreateRecord, EditRecord, ListRecords, ManageRecords, ManageRelatedRecords, ViewRecord,
@@ -481,6 +481,91 @@ async fn writes_cannot_target_or_move_a_record_to_another_parent() -> laravel::R
     patch("Escaped").await.assert_not_found();
     let lesson = app.scope(async || Lesson::find_or_fail(11).await).await?;
     assert_eq!((lesson.course_id, lesson.title.as_str()), (1, "Moved"));
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_replicated_nested_record_stays_under_its_parent() -> laravel::Result<()> {
+    let courses = courses();
+    let lessons = lessons(&courses)
+        .table(|table| {
+            table
+                .columns([TextColumn::new(Lesson::title)])
+                .record_actions([ReplicateAction::<Lesson>::new()
+                    .mutate_record_data_using(|context, data| async move {
+                        assert_eq!(context.subject::<Lesson>()?.unwrap().id, 11);
+                        assert_eq!(context.replica_source::<Lesson>()?.unwrap().id, 11);
+                        assert_eq!(context.parent_subject::<Course>()?.unwrap().id, 1);
+                        Ok(data)
+                    })
+                    .mutate_data_using(|context, data| async move {
+                        assert_eq!(context.subject::<Lesson>()?.unwrap().id, 11);
+                        assert_eq!(context.parent_subject::<Course>()?.unwrap().id, 1);
+                        Ok(data)
+                    })
+                    .before(|context| async move {
+                        assert_eq!(context.subject::<Lesson>()?.unwrap().id, 11);
+                        assert_eq!(context.parent_subject::<Course>()?.unwrap().id, 1);
+                        Ok(())
+                    })
+                    .before_replica_saved(|context, replica| async move {
+                        assert_eq!(context.subject::<Lesson>()?.unwrap().id, 11);
+                        assert_eq!(context.replica_source::<Lesson>()?.unwrap().id, 11);
+                        assert_eq!(context.parent_subject::<Course>()?.unwrap().id, 1);
+                        Ok(replica)
+                    })
+                    .after(|context, replica| async move {
+                        assert_eq!(context.subject::<Lesson>()?.unwrap().id, replica.id);
+                        assert_eq!(context.replica_source::<Lesson>()?.unwrap().id, 11);
+                        assert_eq!(context.parent_subject::<Course>()?.unwrap().id, 1);
+                        assert_ne!(replica.id, 11);
+                        Ok(())
+                    })
+                    .success_notification_title(|context: Context| async move {
+                        let source = context.replica_source::<Lesson>()?.unwrap();
+                        let copy = context.subject::<Lesson>()?.unwrap();
+                        let owner = context.parent_subject::<Course>()?.unwrap();
+                        assert_ne!(source.id, copy.id);
+                        Ok(format!("Copied {} in course {}", source.title, owner.id))
+                    })])
+        })
+        .pages([("index", ListRecords::route("/"))]);
+    let app = app(Panel::new("admin")
+        .resources([courses])
+        .resources([lessons]))
+    .await?;
+    let row = |course: u64| {
+        let request = common::call("form", "submit", json!({}), json!({}));
+        let mut request = common::call(
+            &common::record_action_component("lessons", "11", "replicate"),
+            "applySurface",
+            json!({"surface": "modal", "key": "modal", "request": request}),
+            json!({}),
+        );
+        request["table"] = json!({"component": "lessons", "key": "11"});
+        app.post(format!("/admin/courses/{course}/lessons"))
+            .acting_as(&viewer())
+            .json(request)
+    };
+    // Under another course, the lesson isn't there to copy.
+    row(2).await.assert_not_found();
+    row(1)
+        .await
+        .assert_ok()
+        .assert_json_path("notifications.0.title", "Copied Syntax in course 1");
+    let copies = app
+        .scope(async || {
+            Lesson::query()
+                .filter(Lesson::title.eq("Syntax"))
+                .order_by(Lesson::id.asc())
+                .get()
+                .await
+        })
+        .await?
+        .into_iter()
+        .map(|lesson| (lesson.id, lesson.course_id))
+        .collect::<Vec<_>>();
+    assert_eq!(copies, [(11, 1), (22, 1)]);
     Ok(())
 }
 
