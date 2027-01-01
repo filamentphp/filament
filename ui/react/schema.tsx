@@ -71,6 +71,7 @@ import { FormTargets, FormTargetsContext } from './form-targets'
 import { HiddenField } from './hidden'
 import { Icon } from './icon'
 import { IconColumn } from './icon-column'
+import { ImageColumn } from './image-column'
 import { withAttributes } from './input-attributes'
 import { ColorEntry } from './infolists/color-entry'
 import { IconEntry } from './infolists/icon-entry'
@@ -356,6 +357,7 @@ export const builtInRenderers: {
     'checkbox-column': (props) => <CheckboxColumn {...props} />,
     'icon-column': (props) => <IconColumn {...props} />,
     'color-column': (props) => <ColorColumn {...props} />,
+    'image-column': (props) => <ImageColumn {...props} />,
     'select-column': (props) => <SelectColumn {...props} />,
     inbox: (props, { schema, layout }) => (
         <Inbox {...props} schema={schema} layout={layout} />

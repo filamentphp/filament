@@ -164,7 +164,7 @@ Reduced motion sets the durations and press offset to zero. Keep that override w
 | --- | --- |
 | `--fi-image-stack-overlap` | How far each stacked image overlaps the one before it |
 | `--fi-image-stack-ring-width` | The ring that separates stacked images, in the color of the surface beneath |
-| `--fi-image-remaining-count-font-size` | The text size of an image entry's `+N` count of images its limit hides |
+| `--fi-image-remaining-count-font-size` | The text size of an image entry's or image column's `+N` count of images its limit hides |
 
 ## Changing colors
 

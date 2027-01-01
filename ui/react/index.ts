@@ -133,6 +133,8 @@ export type {
     IconColumnProps,
     ColorColumnItem,
     ColorColumnProps,
+    ImageColumnItem,
+    ImageColumnProps,
     SelectColumnProps,
     CheckboxFieldProps,
     CheckboxListFieldProps,
@@ -250,6 +252,7 @@ export { sanitizeRichContent } from './rich-content'
 export { TextColumn } from './table'
 export { IconColumn } from './icon-column'
 export { ColorColumn } from './color-column'
+export { ImageColumn } from './image-column'
 export { Text } from './text'
 export { SchemaIcon } from './schema-icon'
 export { Entry, EntryLayout } from './infolists/entry'

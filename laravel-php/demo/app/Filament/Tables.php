@@ -21,6 +21,7 @@ use Filament\Schemas\Components\Text;
 use Filament\Tables\Columns\ColorColumn;
 use Filament\Tables\Columns\ColumnGroup;
 use Filament\Tables\Columns\IconColumn;
+use Filament\Tables\Columns\ImageColumn;
 use Filament\Tables\Columns\SelectColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
@@ -30,25 +31,32 @@ use Illuminate\Pagination\LengthAwarePaginator;
 class Tables extends Page
 {
     private const array PROJECTS = [
-        'p1' => ['name' => 'Account migration', 'status' => 'open', 'team' => 'Platform', 'priority' => 'high', 'pinned' => true, 'color' => '#6366f1'],
-        'p2' => ['name' => 'Brand guidelines', 'status' => 'closed', 'team' => 'Design', 'priority' => 'low', 'pinned' => false, 'color' => '#ec4899'],
-        'p3' => ['name' => 'Customer portal', 'status' => 'open', 'team' => 'Product', 'priority' => 'high', 'pinned' => true, 'color' => '#0ea5e9'],
-        'p4' => ['name' => 'Design system', 'status' => 'open', 'team' => 'Design', 'priority' => 'normal', 'pinned' => false, 'color' => '#ec4899'],
-        'p5' => ['name' => 'Email templates', 'status' => 'closed', 'team' => 'Marketing', 'priority' => 'low', 'pinned' => false, 'color' => 'rgb(245 158 11)'],
-        'p6' => ['name' => 'Help centre', 'status' => 'open', 'team' => 'Support', 'priority' => 'normal', 'pinned' => false, 'color' => '#10b981'],
-        'p7' => ['name' => 'Mobile checkout', 'status' => 'open', 'team' => 'Product', 'priority' => 'high', 'pinned' => true, 'color' => '#0ea5e9'],
-        'p8' => ['name' => 'Partner directory', 'status' => 'closed', 'team' => 'Marketing', 'priority' => 'low', 'pinned' => false, 'color' => 'rgb(245 158 11)'],
-        'p9' => ['name' => 'Mobile checkout', 'status' => 'open', 'team' => 'Platform', 'priority' => 'normal', 'pinned' => false, 'color' => '#6366f1'],
-        'p10' => ['name' => 'Usage reports', 'status' => 'closed', 'team' => 'Platform', 'priority' => 'low', 'pinned' => false, 'color' => 'hsl(239 84% 67%)'],
-        'p11' => ['name' => 'Website refresh', 'status' => 'open', 'team' => 'Design', 'priority' => 'normal', 'pinned' => false, 'color' => '#ec4899'],
+        'p1' => ['name' => 'Account migration', 'status' => 'open', 'team' => 'Platform', 'priority' => 'high', 'pinned' => true, 'color' => '#6366f1', 'lead' => 'team/ada.svg', 'contributors' => ['team/lin.svg', 'team/sam.svg', 'team/noor.svg', 'team/eli.svg', 'team/mia.svg']],
+        'p2' => ['name' => 'Brand guidelines', 'status' => 'closed', 'team' => 'Design', 'priority' => 'low', 'pinned' => false, 'color' => '#ec4899', 'lead' => 'team/lin.svg', 'contributors' => ['team/mia.svg']],
+        'p3' => ['name' => 'Customer portal', 'status' => 'open', 'team' => 'Product', 'priority' => 'high', 'pinned' => true, 'color' => '#0ea5e9', 'lead' => 'team/sam.svg', 'contributors' => ['team/ada.svg', 'team/noor.svg', 'team/eli.svg']],
+        'p4' => ['name' => 'Design system', 'status' => 'open', 'team' => 'Design', 'priority' => 'normal', 'pinned' => false, 'color' => '#ec4899', 'lead' => 'team/noor.svg', 'contributors' => ['team/lin.svg', 'team/mia.svg', 'team/sam.svg', 'team/ada.svg']],
+        'p5' => ['name' => 'Email templates', 'status' => 'closed', 'team' => 'Marketing', 'priority' => 'low', 'pinned' => false, 'color' => 'rgb(245 158 11)', 'lead' => 'team/eli.svg', 'contributors' => []],
+        'p6' => ['name' => 'Help centre', 'status' => 'open', 'team' => 'Support', 'priority' => 'normal', 'pinned' => false, 'color' => '#10b981', 'lead' => 'team/mia.svg', 'contributors' => ['team/sam.svg', 'team/ada.svg']],
+        'p7' => ['name' => 'Mobile checkout', 'status' => 'open', 'team' => 'Product', 'priority' => 'high', 'pinned' => true, 'color' => '#0ea5e9', 'lead' => 'team/ada.svg', 'contributors' => ['team/eli.svg', 'team/noor.svg', 'team/lin.svg', 'team/sam.svg']],
+        'p8' => ['name' => 'Partner directory', 'status' => 'closed', 'team' => 'Marketing', 'priority' => 'low', 'pinned' => false, 'color' => 'rgb(245 158 11)', 'lead' => 'team/lin.svg', 'contributors' => ['team/eli.svg']],
+        'p9' => ['name' => 'Mobile checkout', 'status' => 'open', 'team' => 'Platform', 'priority' => 'normal', 'pinned' => false, 'color' => '#6366f1', 'lead' => 'team/sam.svg', 'contributors' => ['team/mia.svg', 'team/ada.svg', 'team/lin.svg', 'team/noor.svg', 'team/eli.svg']],
+        'p10' => ['name' => 'Usage reports', 'status' => 'closed', 'team' => 'Platform', 'priority' => 'low', 'pinned' => false, 'color' => 'hsl(239 84% 67%)', 'lead' => 'team/noor.svg', 'contributors' => []],
+        'p11' => ['name' => 'Website refresh', 'status' => 'open', 'team' => 'Design', 'priority' => 'normal', 'pinned' => false, 'color' => '#ec4899', 'lead' => 'team/eli.svg', 'contributors' => ['team/ada.svg', 'team/mia.svg']],
     ];
+
+    private const array PEOPLE = ['ada' => 'Ada Brooks', 'lin' => 'Lin Chen', 'sam' => 'Sam Rivera', 'noor' => 'Noor Haddad', 'eli' => 'Eli Kovacs', 'mia' => 'Mia Okafor'];
 
     public function getTitle(): string
     {
         return 'Project tables';
     }
 
-    /** @return array<string, array{name: string, status: string, team: string, priority: string, pinned: bool, color: string}> */
+    private static function person(mixed $state): string
+    {
+        return is_string($state) ? (self::PEOPLE[basename($state, '.svg')] ?? 'Colleague') : 'Colleague';
+    }
+
+    /** @return array<string, array{name: string, status: string, team: string, priority: string, pinned: bool, color: string, lead: string, contributors: list<string>}> */
     private static function projects(Request $request): array
     {
         $projects = self::PROJECTS;
@@ -73,7 +81,7 @@ class Tables extends Page
      * @param  array<string, mixed>  $filters
      * @param  list<string>  $searchWords
      * @param  array<string, list<string>>  $columnSearchWords
-     * @return LengthAwarePaginator<string, array{name: string, status: string, team: string, priority: string, pinned: bool, color: string}>
+     * @return LengthAwarePaginator<string, array{name: string, status: string, team: string, priority: string, pinned: bool, color: string, lead: string, contributors: list<string>}>
      */
     private static function projectRecords(Request $request, array $filters, array $searchWords, array $columnSearchWords, string $sortColumn, string $sortDirection, int $page, int $recordsPerPage): LengthAwarePaginator
     {
@@ -129,6 +137,25 @@ class Tables extends Page
                         ->toggleable(),
                     IconColumn::make('pinned')->falseColor('gray')->toggleable(),
                     ColorColumn::make('color')->toggleable()->copyable()->copyMessage('Color copied'),
+                    // The avatars are private files on the demo's `images` disk, shown through temporary URLs.
+                    ImageColumn::make('lead')
+                        ->disk('images')
+                        ->circular()
+                        ->alt(self::person(...))
+                        ->tooltip(self::person(...))
+                        ->toggleable(),
+                    ImageColumn::make('contributors')
+                        ->disk('images')
+                        ->circular()
+                        ->stacked()
+                        ->limit(3)
+                        ->limitedRemainingText()
+                        // The tooltip names the contributors the limit hides.
+                        ->limitedRemainingTextTooltip(static fn (array $state): string => implode(', ', array_map(self::person(...), array_slice($state, 3))))
+                        ->alt(self::person(...))
+                        ->tooltip(self::person(...))
+                        ->placeholder('No contributors')
+                        ->toggleable(),
                 ])
                 ->reorderableColumns()
                 ->searchPlaceholder('Search projects and teams')

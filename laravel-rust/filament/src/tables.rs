@@ -11,6 +11,7 @@ mod filters;
 mod group;
 mod header;
 mod icon_column;
+mod image_column;
 mod layout;
 mod record_actions;
 mod search;
@@ -45,6 +46,7 @@ pub use filters::Filters;
 pub use group::{Group, RecordGroup};
 pub use header::HeaderActionsPosition;
 pub use icon_column::IconColumn;
+pub use image_column::ImageColumn;
 #[cfg(feature = "database")]
 pub use laravel::db::Direction;
 pub(crate) use layout::LayoutRow;

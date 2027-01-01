@@ -17,7 +17,11 @@ pub struct ImageEntry {
 }
 
 crate::entry_builders!(ImageEntry);
-image_builders!(ImageEntry, images);
+image_builders!(
+    ImageEntry,
+    images,
+    "[`Context::entry_state`](crate::Context::entry_state)"
+);
 
 impl ImageEntry {
     /// Selects a path or typed model column.

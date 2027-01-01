@@ -1,0 +1,157 @@
+{
+    "description": "Image columns resolve each row's images on the server. Absolute and `data:` image URLs pass through. Alt text and tooltips run for each shown image with its path as the state, the limit hides the rest behind a count whose tooltip sees every image, a default image replaces an empty value, blank items are dropped, and a cell without images shows its placeholder. Settings left at their defaults are not sent.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/image-columns",
+                "headers": {
+                    "X-Inertia": "true"
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "type": "table",
+                                    "props": {
+                                        "$etc": true,
+                                        "records": [
+                                            {
+                                                "key": "p-1",
+                                                "cells": [
+                                                    {
+                                                        "type": "image-column",
+                                                        "props": {
+                                                            "items": [
+                                                                {
+                                                                    "src": "https://example.com/ada.jpg",
+                                                                    "alt": "Photo of Ada",
+                                                                    "tooltip": "Profile photo"
+                                                                }
+                                                            ],
+                                                            "circular": true
+                                                        }
+                                                    },
+                                                    {
+                                                        "type": "image-column",
+                                                        "props": {
+                                                            "items": [
+                                                                {
+                                                                    "src": "https://example.com/ada.jpg",
+                                                                    "alt": "ada",
+                                                                    "extraImgAttributes": {
+                                                                        "loading": "eager"
+                                                                    }
+                                                                },
+                                                                {
+                                                                    "src": "https://example.com/ben.jpg",
+                                                                    "alt": "ben",
+                                                                    "extraImgAttributes": {
+                                                                        "loading": "eager"
+                                                                    }
+                                                                }
+                                                            ],
+                                                            "imageWidth": 32,
+                                                            "imageHeight": 32,
+                                                            "circular": true,
+                                                            "stacked": true,
+                                                            "limitedRemainingCount": 2,
+                                                            "limitedRemainingTextTooltip": "4 people"
+                                                        }
+                                                    },
+                                                    {
+                                                        "type": "image-column",
+                                                        "props": {
+                                                            "items": [
+                                                                {
+                                                                    "src": "/images/default-logo.svg",
+                                                                    "alt": "Default logo"
+                                                                }
+                                                            ],
+                                                            "square": true,
+                                                            "wrap": true
+                                                        }
+                                                    },
+                                                    {
+                                                        "type": "image-column",
+                                                        "props": {
+                                                            "items": [],
+                                                            "imageHeight": "3rem",
+                                                            "placeholder": "No banner",
+                                                            "emptyTooltip": "Upload a banner"
+                                                        }
+                                                    }
+                                                ]
+                                            },
+                                            {
+                                                "key": "p-2",
+                                                "cells": [
+                                                    {
+                                                        "type": "image-column",
+                                                        "props": {
+                                                            "items": [
+                                                                {
+                                                                    "src": "data:image/png;base64,AA==",
+                                                                    "alt": "Photo of Ben",
+                                                                    "tooltip": "Profile photo"
+                                                                }
+                                                            ],
+                                                            "circular": true
+                                                        }
+                                                    },
+                                                    {
+                                                        "type": "image-column",
+                                                        "props": {
+                                                            "items": [],
+                                                            "imageWidth": 32,
+                                                            "imageHeight": 32,
+                                                            "circular": true,
+                                                            "stacked": true
+                                                        }
+                                                    },
+                                                    {
+                                                        "type": "image-column",
+                                                        "props": {
+                                                            "items": [
+                                                                {
+                                                                    "src": "https://example.com/logo.png",
+                                                                    "alt": "Default logo"
+                                                                }
+                                                            ],
+                                                            "square": true,
+                                                            "wrap": true
+                                                        }
+                                                    },
+                                                    {
+                                                        "type": "image-column",
+                                                        "props": {
+                                                            "items": [
+                                                                {
+                                                                    "src": "https://example.com/a.jpg",
+                                                                    "alt": ""
+                                                                }
+                                                            ],
+                                                            "imageHeight": "3rem"
+                                                        }
+                                                    }
+                                                ]
+                                            }
+                                        ]
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        }
+    ]
+}

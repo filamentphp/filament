@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"path"
 	"slices"
 	"strings"
 
@@ -147,6 +148,44 @@ func iconColumnsConformancePage() *filament.Page {
 				{Key: "t-1", Attributes: map[string]any{"is_done": true, "is_paid": 1, "priority": "high", "checks": []any{true, false, nil}, "is_archived": false}},
 				{Key: "t-2", Attributes: map[string]any{"is_done": false, "is_paid": "0", "priority": "low", "checks": []any{}, "is_archived": true}},
 				{Key: "t-3", Attributes: map[string]any{"is_done": nil, "is_paid": nil, "priority": nil, "checks": nil, "is_archived": nil}},
+			}, nil
+		}),
+	))
+}
+
+func imageColumnsConformancePage() *filament.Page {
+	var team []string
+	for _, name := range []string{"ada", "ben", "cy", "di"} {
+		team = append(team, "https://example.com/"+name+".jpg")
+	}
+
+	return filament.NewPage("image-columns").Content(filament.NewSchema(
+		tables.NewTable().Key("people").Columns(
+			tables.NewImageColumn("avatar").
+				Circular(true).
+				Alt(func(ctx *filament.Context) (string, error) {
+					return fmt.Sprintf("Photo of %s", ctx.ColumnRecord().Attributes["name"]), nil
+				}).
+				Tooltip("Profile photo"),
+			tables.NewImageColumn("team").
+				Circular(true).
+				Stacked(true).
+				ImageSize(32).
+				Limit(2).
+				LimitedRemainingText(true).
+				LimitedRemainingTextTooltip(func(ctx *filament.Context) (string, error) {
+					return fmt.Sprintf("%d people", len(ctx.ColumnState().([]string))), nil
+				}).
+				Alt(func(ctx *filament.Context) (string, error) {
+					return strings.TrimSuffix(path.Base(ctx.ColumnState().(string)), ".jpg"), nil
+				}).
+				ExtraImgAttributes(map[string]string{"loading": "eager"}),
+			tables.NewImageColumn("logo").Square(true).Wrap(true).DefaultImageURL("/images/default-logo.svg").Alt("Default logo"),
+			tables.NewImageColumn("banner").ImageHeight("3rem").Placeholder("No banner").EmptyTooltip("Upload a banner"),
+		).Records(func(*filament.Context, filament.ListOptions) ([]filament.Record, error) {
+			return []filament.Record{
+				{Key: "p-1", Attributes: map[string]any{"name": "Ada", "avatar": "https://example.com/ada.jpg", "team": team, "logo": nil, "banner": nil}},
+				{Key: "p-2", Attributes: map[string]any{"name": "Ben", "avatar": "data:image/png;base64,AA==", "team": []string{}, "logo": "https://example.com/logo.png", "banner": []string{"https://example.com/a.jpg", ""}}},
 			}, nil
 		}),
 	))

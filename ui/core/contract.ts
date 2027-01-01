@@ -649,6 +649,7 @@ export interface SchemaComponentProps {
     'checkbox-column': CheckboxColumnProps
     'icon-column': IconColumnProps
     'color-column': ColorColumnProps
+    'image-column': ImageColumnProps
     'select-column': SelectColumnProps
     'unordered-list': UnorderedListProps
     form: FormProps
@@ -2137,6 +2138,41 @@ export interface IconColumnItem {
     color?: Color
     size?: IconSize
     tooltip?: string
+}
+
+/**
+ * Images the server resolved for one cell. With no items, the cell displays
+ * its placeholder, or only the count of images a limit hides.
+ */
+export interface ImageColumnProps {
+    items: ImageColumnItem[]
+    /** Shown while the cell has no image. */
+    placeholder?: string
+    /** Shown over the placeholder. */
+    emptyTooltip?: string
+    imageWidth?: number | string
+    /** Defaults to `2.5rem`, or `2rem` when stacked. */
+    imageHeight?: number | string
+    circular?: boolean
+    square?: boolean
+    stacked?: boolean
+    /** Defaults to `false`. */
+    wrap?: boolean
+    /**
+     * The number of images the limit hides, shown after the images.
+     * @minimum 1
+     */
+    limitedRemainingCount?: number
+    limitedRemainingTextTooltip?: string
+}
+
+export interface ImageColumnItem {
+    /** The image source, which may be a short-lived signed URL. */
+    src: string
+    /** Meaningful alternative text, or empty text for a decorative image. */
+    alt: string
+    tooltip?: string
+    extraImgAttributes?: ExtraAttributes
 }
 
 export interface InboxProps {

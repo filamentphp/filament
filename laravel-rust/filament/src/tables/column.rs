@@ -20,6 +20,7 @@ use serde_json::{Map, Value};
 use super::color_column::ColorSettings;
 use super::editable_column::EditableColumn;
 use super::icon_column::IconSettings;
+use super::image_column::ImageColumnSettings;
 use super::layout::{IntoLayoutSetting, Layout, Placement};
 use super::search::ColumnSearch;
 use super::text_column::TextSettings;
@@ -156,6 +157,7 @@ impl<A> Column<A> {
                 text: None,
                 icon: None,
                 color: None,
+                image: None,
                 editable: None,
                 click: None,
                 attribute_case: None,
@@ -428,6 +430,7 @@ pub(crate) struct Cell {
     pub(super) text: Option<Box<TextSettings>>,
     pub(super) icon: Option<Box<IconSettings>>,
     pub(super) color: Option<Box<ColorSettings>>,
+    pub(super) image: Option<Box<ImageColumnSettings>>,
     pub(super) editable: Option<Box<EditableColumn>>,
     pub(super) click: Option<Box<CellClick>>,
     pub(super) placement: Option<Box<Placement>>,
@@ -509,8 +512,8 @@ impl Cell {
             || self.reads_record()
     }
 
-    /// Whether the text, icon or color settings or the placeholder have callbacks that may
-    /// read the record. A color column's `format_state_using()` may read it too.
+    /// Whether the text, icon, color or image settings or the placeholder have callbacks that
+    /// may read the record. A color column's `format_state_using()` may read it too.
     fn reads_record(&self) -> bool {
         self.text.as_ref().is_some_and(|text| text.uses_callbacks())
             || self.icon.as_ref().is_some_and(|icon| icon.uses_callbacks())
@@ -518,6 +521,10 @@ impl Cell {
                 .color
                 .as_ref()
                 .is_some_and(|color| self.format.is_some() || color.uses_callbacks())
+            || self
+                .image
+                .as_ref()
+                .is_some_and(|image| image.uses_callbacks())
             || self
                 .placeholder
                 .as_ref()
@@ -630,6 +637,9 @@ impl Cell {
                     true,
                 ),
             }
+        } else if let Some(image) = &self.image {
+            // Boxed, since resolving each image makes a large future that every cell would carry.
+            Box::pin(image.render(context, state)).await?
         } else {
             let props = if let Some(text) = &self.text {
                 if text.formatting.format.is_none() {

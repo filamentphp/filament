@@ -8,6 +8,7 @@ import (
 	"errors"
 	"reflect"
 	"strconv"
+	"strings"
 	"unicode/utf8"
 
 	"go.laravel.com/validation"
@@ -16,6 +17,12 @@ import (
 
 // MaxSafeInteger is the largest integer the browser holds exactly, 2^53 - 1.
 const MaxSafeInteger = 9007199254740991.0
+
+// JSONColumn reports whether t is a model's go.laravel.com/db JSON column
+// type, which holds its value in V.
+func JSONColumn(t reflect.Type) bool {
+	return t.Kind() == reflect.Struct && t.PkgPath() == "go.laravel.com/db" && strings.HasPrefix(t.Name(), "JSON[")
+}
 
 // TextOrNull sends unset text props as null.
 func TextOrNull(text string) any {

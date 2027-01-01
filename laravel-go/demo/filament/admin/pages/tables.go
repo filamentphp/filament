@@ -3,6 +3,7 @@ package pages
 import (
 	"cmp"
 	"net/url"
+	"path"
 	"slices"
 	"strings"
 
@@ -35,23 +36,44 @@ type tableProject struct {
 	key, name, status, team, priority string
 	pinned                            bool
 	color                             string
+	lead                              string
+	contributors                      []string
 }
 
 // projectEditsKey stores the values changed in the table, by project key and field.
 const projectEditsKey = "project-edits"
 
 var projects = []tableProject{
-	{"p1", "Account migration", "open", "Platform", "high", true, "#6366f1"},
-	{"p2", "Brand guidelines", "closed", "Design", "low", false, "#ec4899"},
-	{"p3", "Customer portal", "open", "Product", "high", true, "#0ea5e9"},
-	{"p4", "Design system", "open", "Design", "normal", false, "#ec4899"},
-	{"p5", "Email templates", "closed", "Marketing", "low", false, "rgb(245 158 11)"},
-	{"p6", "Help centre", "open", "Support", "normal", false, "#10b981"},
-	{"p7", "Mobile checkout", "open", "Product", "high", true, "#0ea5e9"},
-	{"p8", "Partner directory", "closed", "Marketing", "low", false, "rgb(245 158 11)"},
-	{"p9", "Mobile checkout", "open", "Platform", "normal", false, "#6366f1"},
-	{"p10", "Usage reports", "closed", "Platform", "low", false, "hsl(239 84% 67%)"},
-	{"p11", "Website refresh", "open", "Design", "normal", false, "#ec4899"},
+	{"p1", "Account migration", "open", "Platform", "high", true, "#6366f1", "ada", []string{"lin", "sam", "noor", "eli", "mia"}},
+	{"p2", "Brand guidelines", "closed", "Design", "low", false, "#ec4899", "lin", []string{"mia"}},
+	{"p3", "Customer portal", "open", "Product", "high", true, "#0ea5e9", "sam", []string{"ada", "noor", "eli"}},
+	{"p4", "Design system", "open", "Design", "normal", false, "#ec4899", "noor", []string{"lin", "mia", "sam", "ada"}},
+	{"p5", "Email templates", "closed", "Marketing", "low", false, "rgb(245 158 11)", "eli", nil},
+	{"p6", "Help centre", "open", "Support", "normal", false, "#10b981", "mia", []string{"sam", "ada"}},
+	{"p7", "Mobile checkout", "open", "Product", "high", true, "#0ea5e9", "ada", []string{"eli", "noor", "lin", "sam"}},
+	{"p8", "Partner directory", "closed", "Marketing", "low", false, "rgb(245 158 11)", "lin", []string{"eli"}},
+	{"p9", "Mobile checkout", "open", "Platform", "normal", false, "#6366f1", "sam", []string{"mia", "ada", "lin", "noor", "eli"}},
+	{"p10", "Usage reports", "closed", "Platform", "low", false, "hsl(239 84% 67%)", "noor", nil},
+	{"p11", "Website refresh", "open", "Design", "normal", false, "#ec4899", "eli", []string{"ada", "mia"}},
+}
+
+var projectPeople = map[string]string{"ada": "Ada Brooks", "lin": "Lin Chen", "sam": "Sam Rivera", "noor": "Noor Haddad", "eli": "Eli Kovacs", "mia": "Mia Okafor"}
+
+// avatar is a private file on the demo's images disk, which the table shows through temporary URLs.
+func avatar(member string) string { return "team/" + member + ".svg" }
+
+func person(image string) string {
+	if name, ok := projectPeople[strings.TrimSuffix(path.Base(image), ".svg")]; ok {
+		return name
+	}
+
+	return "Colleague"
+}
+
+func colleague(ctx *filament.Context) (string, error) {
+	image, _ := ctx.ColumnState().(string)
+
+	return person(image), nil
 }
 
 func Tables(projectResource *filament.Resource[models.Project]) *filament.Page {
@@ -88,6 +110,31 @@ func Tables(projectResource *filament.Resource[models.Project]) *filament.Page {
 					Toggleable(true),
 				tables.NewIconColumn("pinned").FalseColor(filament.ColorGray).Toggleable(true),
 				tables.NewColorColumn("color").Toggleable(true).Copyable(true).CopyMessage("Color copied"),
+				tables.NewImageColumn("lead").
+					Disk("images").
+					Circular(true).
+					Alt(colleague).
+					Tooltip(colleague).
+					Toggleable(true),
+				tables.NewImageColumn("contributors").
+					Disk("images").
+					Circular(true).
+					Stacked(true).
+					Limit(3).
+					LimitedRemainingText(true).
+					LimitedRemainingTextTooltip(func(ctx *filament.Context) (string, error) {
+						images, _ := ctx.ColumnState().([]string)
+						var hidden []string
+						for _, image := range images[min(3, len(images)):] {
+							hidden = append(hidden, person(image))
+						}
+
+						return strings.Join(hidden, ", "), nil
+					}).
+					Alt(colleague).
+					Tooltip(colleague).
+					Placeholder("No contributors").
+					Toggleable(true),
 			).
 			ReorderableColumns(true).
 			SearchPlaceholder("Search projects and teams").
@@ -239,8 +286,13 @@ func loadProjects(ctx *filament.Context, options filament.ListOptions) (*paginat
 	end := min(len(matches), start+options.PerPage)
 	var rows []filament.Record
 	for _, project := range matches[start:end] {
+		var contributors []string
+		for _, contributor := range project.contributors {
+			contributors = append(contributors, avatar(contributor))
+		}
 		rows = append(rows, filament.Record{Key: project.key, Attributes: map[string]any{
 			"name": project.name, "status": project.status, "team": project.team, "priority": project.priority, "pinned": project.pinned, "color": project.color,
+			"lead": avatar(project.lead), "contributors": contributors,
 		}})
 	}
 

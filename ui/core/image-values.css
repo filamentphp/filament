@@ -1,0 +1,145 @@
+/* Images shared by image entries and image columns, under each one's hook classes. */
+:is(.fi-in-image, .fi-ta-image) {
+    @apply flex items-center gap-1.5;
+
+    & img {
+        @apply rounded-fi block max-w-full object-cover object-center;
+    }
+
+    &.fi-wrapped {
+        @apply flex-wrap;
+    }
+
+    &.fi-square img,
+    &.fi-circular img,
+    &.fi-square
+        :is(
+            .fi-in-image-limited-remaining-text,
+            .fi-ta-image-limited-remaining-text
+        ),
+    &.fi-circular
+        :is(
+            .fi-in-image-limited-remaining-text,
+            .fi-ta-image-limited-remaining-text
+        ) {
+        aspect-ratio: 1;
+    }
+
+    /* A square or circular count takes the image's size, widening only for a longer count such as `+123`. */
+    &:is(.fi-square, .fi-circular)
+        span:is(
+            .fi-in-image-limited-remaining-text,
+            .fi-ta-image-limited-remaining-text
+        ) {
+        @apply px-1;
+        min-width: auto;
+    }
+
+    &.fi-circular img,
+    &.fi-circular
+        :is(
+            .fi-in-image-limited-remaining-text,
+            .fi-ta-image-limited-remaining-text
+        ) {
+        @apply rounded-full;
+    }
+
+    /* A `span`, to keep the entry's dotted underline for tooltip triggers off the count. */
+    &
+        span:is(
+            .fi-in-image-limited-remaining-text,
+            .fi-ta-image-limited-remaining-text
+        ) {
+        @apply rounded-fi flex shrink-0 items-center justify-center px-2 font-medium whitespace-nowrap tabular-nums no-underline;
+        min-width: 2.5rem;
+        /* Opaque, so a stacked image it overlaps doesn't show through, and lighter than a dark surface. */
+        background-color: color-mix(
+            in oklab,
+            var(--fi-label-color) 8%,
+            var(--fi-color-surface)
+        );
+        color: var(--fi-label-color);
+        font-size: var(--fi-image-remaining-count-font-size);
+    }
+
+    &.fi-stacked {
+        @apply gap-x-0;
+
+        & img,
+        &
+            :is(
+                .fi-in-image-limited-remaining-text,
+                .fi-ta-image-limited-remaining-text
+            ) {
+            /* A highlighted row sets the surface to its tint, so the ring matches it. */
+            box-shadow: 0 0 0 var(--fi-image-stack-ring-width)
+                var(--fi-color-surface);
+        }
+
+        & > :not(:first-child, .fi-tooltip) {
+            margin-inline-start: calc(-1 * var(--fi-image-stack-overlap));
+        }
+    }
+}
+
+.fi-in-image {
+    & img,
+    & .fi-in-image-limited-remaining-text {
+        @apply h-32;
+    }
+
+    &.fi-stacked :is(img, .fi-in-image-limited-remaining-text) {
+        @apply h-10;
+    }
+
+    .fi-align-center > & {
+        @apply justify-center;
+    }
+
+    .fi-align-end > &,
+    .fi-align-right:dir(ltr) > &,
+    .fi-align-left:dir(rtl) > & {
+        @apply justify-end;
+    }
+
+    .fi-align-justify > &,
+    .fi-align-between > & {
+        @apply justify-between;
+    }
+}
+
+.fi-ta-image {
+    & img,
+    & .fi-ta-image-limited-remaining-text {
+        @apply h-10;
+    }
+
+    &.fi-stacked :is(img, .fi-ta-image-limited-remaining-text) {
+        @apply h-8;
+    }
+
+    /* Images stay under the row's link, so clicking them opens the row. */
+    &,
+    & .fi-ta-image-item {
+        position: static;
+    }
+
+    /* An image or count with a tooltip sits above the row's link, so it can show the tooltip. */
+    & [tabindex] {
+        @apply relative z-1;
+    }
+
+    .fi-ta-cell.fi-align-center & {
+        @apply justify-center;
+    }
+
+    .fi-ta-cell.fi-align-end &,
+    .fi-ta-cell.fi-align-right:dir(ltr) &,
+    .fi-ta-cell.fi-align-left:dir(rtl) & {
+        @apply justify-end;
+    }
+
+    .fi-ta-cell:is(.fi-align-justify, .fi-align-between) & {
+        @apply justify-between;
+    }
+}

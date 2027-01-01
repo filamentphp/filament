@@ -642,8 +642,14 @@ func (c *columnSettings) cell(ctx *Context, column Column, record Record, option
 	missing := (props["state"] == nil || !presents && blank(props["state"])) && !isList
 	if _, hasState := props["state"]; presents && !hasState {
 		// A cell of items without a state, such as an icon column's, is
-		// missing only when its value is, not when it leaves out every item.
+		// missing only when its value is, not when it leaves out every item,
+		// unless the column shows its placeholder whenever it has no items,
+		// as an image column does when none of its files can be shown.
 		missing = blankCell(state)
+		if column, ok := column.(interface{ PlaceholderWithoutItems() bool }); ok && column.PlaceholderWithoutItems() {
+			items, _ := props["items"].([]map[string]any)
+			missing = len(items) == 0
+		}
 	}
 	if missing {
 		placeholder, err := c.placeholder.Resolve(here.Clone())
@@ -658,10 +664,14 @@ func (c *columnSettings) cell(ctx *Context, column Column, record Record, option
 	return wireNode{Type: c.kind, Props: props}, nil
 }
 
-// checkCellStates checks the state of a cell and of each of its items. HTML
-// is the only text that isn't a scalar.
+// checkCellStates checks the state of a cell and of each of its items that
+// has one, as an image column's items don't. HTML is the only text that isn't
+// a scalar.
 func checkCellStates(column Column, props map[string]any) error {
 	check := func(item map[string]any) error {
+		if _, hasState := item["state"]; !hasState {
+			return nil
+		}
 		if _, isHTML := item["state"].(HTMLString); isHTML {
 			return nil
 		}

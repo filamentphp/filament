@@ -1,6 +1,7 @@
 import { type MouseEvent, useContext } from 'react'
 
 import type { ColorColumnItem, ColorColumnProps } from '../core/contract'
+import { CellPlaceholder } from './cell-placeholder'
 import { useClipboard, useFeedbackTooltip } from './clipboard'
 import { useCssColor } from './css-color'
 import { CellContext } from './editable-column'
@@ -28,27 +29,12 @@ export function ColorColumn({
     const activateRow = phrasing ? undefined : cell?.activateRow
 
     if (!items && !props.state?.trim()) {
-        if (!placeholder?.trim()) return null
-        const tooltip = phrasing ? null : emptyTooltip
-
         return (
-            <span className="fi-ta-color">
-                {withTooltip(
-                    <span
-                        className="fi-ta-placeholder"
-                        tabIndex={tooltip?.trim() ? 0 : undefined}
-                        onClick={
-                            tooltip?.trim() && activateRow
-                                ? (event: MouseEvent<HTMLElement>) =>
-                                      activateRow(event.currentTarget)
-                                : undefined
-                        }
-                    >
-                        {placeholder}
-                    </span>,
-                    tooltip,
-                )}
-            </span>
+            <CellPlaceholder
+                className="fi-ta-color"
+                placeholder={placeholder}
+                emptyTooltip={emptyTooltip}
+            />
         )
     }
 

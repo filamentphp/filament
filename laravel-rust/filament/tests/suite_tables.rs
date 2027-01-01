@@ -16,6 +16,7 @@ mod boolean_constraints;
 #[cfg(feature = "database")]
 mod date_constraints;
 mod exports;
+mod image_columns;
 mod imports;
 #[cfg(feature = "database")]
 mod number_constraints;

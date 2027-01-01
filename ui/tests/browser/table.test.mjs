@@ -6105,6 +6105,123 @@ test('a color column first names its row by its colors, and a cell link keeps a 
     await checkAccessibility(page)
 })
 
+test('an image column loads images lazily, names each image and its remaining count, and keeps row and cell clicks apart', async (context) => {
+    const calls = []
+    const avatar = (name, extra = {}) => ({
+        src: `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80"><rect width="80" height="80" fill="#0e7490"/></svg>')}`,
+        alt: name,
+        ...extra,
+    })
+    const images = (items, props = {}) => ({
+        type: 'image-column',
+        props: { items, ...props },
+    })
+    const projects = {
+        ...table,
+        props: {
+            ...table.props,
+            columns: [
+                { name: 'lead', label: 'Lead', sortable: false },
+                { name: 'team', label: 'Team', sortable: false },
+                { name: 'logo', label: 'Logo', sortable: false },
+                { name: 'banner', label: 'Banner', sortable: false },
+            ],
+            records: [
+                {
+                    key: '7',
+                    cellTargets: { logo: { url: true } },
+                    cells: [
+                        images([avatar('Ada', { tooltip: 'Ada Brooks' })], {
+                            circular: true,
+                        }),
+                        images(
+                            [
+                                avatar('Ben'),
+                                avatar('Cy', {
+                                    extraImgAttributes: { loading: 'eager' },
+                                }),
+                            ],
+                            {
+                                circular: true,
+                                stacked: true,
+                                limitedRemainingCount: 2,
+                                limitedRemainingTextTooltip: 'Dee, Eve',
+                            },
+                        ),
+                        // A linked image can't show its tooltip, so the tooltip names it.
+                        images([avatar('', { tooltip: 'Acme logo' })], {
+                            square: true,
+                        }),
+                        images([], { placeholder: 'No banner' }),
+                    ],
+                },
+                {
+                    key: '8',
+                    cellTargets: { logo: { url: true } },
+                    cells: [
+                        // None of the shown images could load, but the count of hidden ones stays.
+                        images([], { limitedRemainingCount: 2 }),
+                        images([], {
+                            placeholder: 'No team',
+                            emptyTooltip: 'Invite a team',
+                        }),
+                        // Without alt text or a tooltip, the column names the link.
+                        images([avatar('')]),
+                        images([]),
+                    ],
+                },
+            ],
+            total: 2,
+        },
+    }
+    const page = await schemaPage(context, [projects], (request) => {
+        calls.push([request.method, request.arguments?.column ?? null])
+        if (request.method === 'openRecord') return { result: '#project' }
+        return { result: projects.props }
+    })
+    // The first image's alt text names the row.
+    const row = page.getByRole('row').nth(1)
+    await expect(row).toHaveAccessibleName(/^Open record: Ada \(7\)/)
+    const cells = row.getByRole('cell')
+    const lead = cells.nth(0).getByRole('img', { name: 'Ada' })
+    await expect(lead).toHaveAttribute('loading', 'lazy')
+    await expect(cells.nth(1).getByRole('img', { name: 'Cy' })).toHaveAttribute(
+        'loading',
+        'eager',
+    )
+    const remaining = cells
+        .nth(1)
+        .getByRole('img', { name: '2 more images', exact: true })
+    await expect(remaining).toHaveText('+2')
+    await expect(cells.nth(3)).toHaveText('No banner')
+
+    const link = cells.nth(2).getByRole('button')
+    await expect(link).toHaveAccessibleName('Acme logo')
+    await checkAccessibility(page)
+
+    await remaining.hover()
+    await expect(page.getByRole('tooltip')).toHaveText('Dee, Eve')
+    await lead.hover()
+    await expect(page.getByRole('tooltip')).toHaveText('Ada Brooks')
+    expect(calls).toEqual([])
+
+    // An image with a tooltip sits above the row's link and opens the row itself.
+    await lead.click()
+    await expect.poll(() => calls).toContainEqual(['openRecord', null])
+
+    calls.length = 0
+    await link.click()
+    await expect.poll(() => calls).toContainEqual(['openRecord', 'logo'])
+
+    const other = page.getByRole('row').nth(2).getByRole('cell')
+    await expect(
+        other.nth(0).getByRole('img', { name: '2 more images', exact: true }),
+    ).toHaveText('+2')
+    await expect(other.nth(2).getByRole('button')).toHaveAccessibleName(/^Logo/)
+    await other.nth(1).getByText('No team').hover()
+    await expect(page.getByRole('tooltip')).toHaveText('Invite a team')
+})
+
 test('a stat follows the applied query of the page table and its refresh keeps the sort and filter drafts', async (context) => {
     const stat = (value) => ({
         type: 'stat',

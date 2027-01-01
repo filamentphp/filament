@@ -7,8 +7,8 @@ use filament::resources::filters::{QueryBuilder, SelectFilter};
 use filament::resources::{AttributeName, Record, Resource};
 use filament::schemas::{Method, Section, Text};
 use filament::tables::{
-    ColorColumn, Column, ColumnGroup, Direction, IconColumn, ListOptions, SelectColumn, Table,
-    TextColumn,
+    ColorColumn, Column, ColumnGroup, Direction, IconColumn, ImageColumn, ListOptions,
+    SelectColumn, Table, TextColumn,
 };
 use filament::{Color, Context, Page};
 use laravel::OrAbort;
@@ -17,6 +17,7 @@ use laravel::session::Session;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use super::images::name;
 use crate::models::{Project, Task};
 
 /// The session key of the statuses changed from the table, by project key.
@@ -127,6 +128,22 @@ const PROJECTS: [(&str, &str, &str, &str, &str, bool, &str); 11] = [
     ),
 ];
 
+/// Each project's lead and contributors, whose avatars are private files on the demo's `images`
+/// disk.
+const PEOPLE: [(&str, &str, &[&str]); 11] = [
+    ("p1", "ada", &["lin", "sam", "noor", "eli", "mia"]),
+    ("p2", "lin", &["mia"]),
+    ("p3", "sam", &["ada", "noor", "eli"]),
+    ("p4", "noor", &["lin", "mia", "sam", "ada"]),
+    ("p5", "eli", &[]),
+    ("p6", "mia", &["sam", "ada"]),
+    ("p7", "ada", &["eli", "noor", "lin", "sam"]),
+    ("p8", "lin", &["eli"]),
+    ("p9", "sam", &["mia", "ada", "lin", "noor", "eli"]),
+    ("p10", "noor", &[]),
+    ("p11", "eli", &["ada", "mia"]),
+];
+
 #[laravel::query]
 struct Selection {
     project: Option<String>,
@@ -197,6 +214,31 @@ pub fn page(projects: &Resource<Project, Session>) -> Page {
                     .toggleable(true)
                     .copyable(true)
                     .copy_message("Color copied"),
+                ImageColumn::new("lead")
+                    .disk("images")
+                    .circular(true)
+                    .alt(colleague)
+                    .tooltip(colleague)
+                    .toggleable(true),
+                ImageColumn::new("contributors")
+                    .disk("images")
+                    .circular(true)
+                    .stacked(true)
+                    .limit(3)
+                    .limited_remaining_text(true)
+                    .limited_remaining_text_tooltip(|context: Context| async move {
+                        let hidden = context
+                            .column_state()
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .skip(3);
+                        Ok(hidden.map(name).collect::<Vec<_>>().join(", "))
+                    })
+                    .alt(colleague)
+                    .tooltip(colleague)
+                    .placeholder("No contributors")
+                    .toggleable(true),
             ))
             .reorderable_columns(true)
             .search_placeholder("Search projects and teams")
@@ -360,6 +402,11 @@ async fn load_projects(
         .skip(((options.page - 1) * options.per_page) as usize)
         .take(options.per_page as usize)
         .map(|(key, name, status, team, priority, pinned, color)| {
+            let (_, lead, contributors) = PEOPLE
+                .into_iter()
+                .find(|(project, ..)| *project == key)
+                .unwrap_or_default();
+            let contributors: Vec<_> = contributors.iter().copied().map(avatar).collect();
             Record::new(
                 key.to_owned(),
                 [
@@ -369,9 +416,21 @@ async fn load_projects(
                     ("priority", priority.into()),
                     ("pinned", pinned.into()),
                     ("color", color.into()),
+                    ("lead", avatar(lead).into()),
+                    ("contributors", json!(contributors)),
                 ],
             )
         })
         .collect();
     Ok(Paginator::new(rows, total, options.per_page, options.page))
+}
+
+/// The path of the person's avatar on the demo's private `images` disk.
+fn avatar(person: &str) -> String {
+    format!("team/{person}.svg")
+}
+
+/// The name of the person in the current avatar, for its alt text and tooltip.
+async fn colleague(context: Context) -> laravel::Result<String> {
+    Ok(name(context.column_state()))
 }

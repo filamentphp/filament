@@ -6227,6 +6227,92 @@
                     "properties": {
                         "type": {
                             "type": "string",
+                            "const": "image-column"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "realtime": {
+                            "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
+                        },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
+                        "props": {
+                            "$ref": "#/definitions/ImageColumnProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
                             "const": "select-column"
                         },
                         "key": {
@@ -15978,6 +16064,88 @@
             "additionalProperties": false,
             "description": "One swatch of a `color-column`. The value is plain text, which the browser paints only when it is a literal CSS color."
         },
+        "ImageColumnProps": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ImageColumnItem"
+                    }
+                },
+                "placeholder": {
+                    "type": "string",
+                    "description": "Shown while the cell has no image."
+                },
+                "emptyTooltip": {
+                    "type": "string",
+                    "description": "Shown over the placeholder."
+                },
+                "imageWidth": {
+                    "type": [
+                        "number",
+                        "string"
+                    ]
+                },
+                "imageHeight": {
+                    "type": [
+                        "number",
+                        "string"
+                    ],
+                    "description": "Defaults to `2.5rem`, or `2rem` when stacked."
+                },
+                "circular": {
+                    "type": "boolean"
+                },
+                "square": {
+                    "type": "boolean"
+                },
+                "stacked": {
+                    "type": "boolean"
+                },
+                "wrap": {
+                    "type": "boolean",
+                    "description": "Defaults to `false`."
+                },
+                "limitedRemainingCount": {
+                    "type": "number",
+                    "description": "The number of images the limit hides, shown after the images.",
+                    "minimum": 1
+                },
+                "limitedRemainingTextTooltip": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "items"
+            ],
+            "additionalProperties": false,
+            "description": "Images the server resolved for one cell. With no items, the cell displays its placeholder, or only the count of images a limit hides."
+        },
+        "ImageColumnItem": {
+            "type": "object",
+            "properties": {
+                "src": {
+                    "type": "string",
+                    "description": "The image source, which may be a short-lived signed URL."
+                },
+                "alt": {
+                    "type": "string",
+                    "description": "Meaningful alternative text, or empty text for a decorative image."
+                },
+                "tooltip": {
+                    "type": "string"
+                },
+                "extraImgAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes"
+                }
+            },
+            "required": [
+                "src",
+                "alt"
+            ],
+            "additionalProperties": false
+        },
         "SelectColumnProps": {
             "type": "object",
             "properties": {
@@ -21770,6 +21938,7 @@
                             "checkbox-column",
                             "icon-column",
                             "color-column",
+                            "image-column",
                             "select-column",
                             "unordered-list",
                             "form",
@@ -23217,6 +23386,9 @@
                 "color-column": {
                     "$ref": "#/definitions/ColorColumnProps"
                 },
+                "image-column": {
+                    "$ref": "#/definitions/ImageColumnProps"
+                },
                 "select-column": {
                     "$ref": "#/definitions/SelectColumnProps"
                 },
@@ -23356,6 +23528,7 @@
                 "checkbox-column",
                 "icon-column",
                 "color-column",
+                "image-column",
                 "select-column",
                 "unordered-list",
                 "form",

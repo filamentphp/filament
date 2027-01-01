@@ -1,5 +1,5 @@
 // Package images shares the image settings and storage access of components
-// that display stored images, such as image entries.
+// that display stored images, such as image entries and image columns.
 package images
 
 import (
@@ -23,7 +23,8 @@ import (
 var passesThrough = regexp.MustCompile(`(?i)\A(?:https?://|data:image/)`)
 
 // Settings are the image settings of the component owner. Callbacks for
-// one image, such as Alt, read it as [filament.Context.EntryState].
+// one image, such as Alt, read it as [filament.Context.EntryState] in an
+// entry, or [filament.Context.ColumnState] in a column.
 type Settings[Self any] struct {
 	owner Self
 
@@ -163,7 +164,8 @@ func (s *Settings[Self]) LimitedRemainingText[V bool | func(ctx *filament.Contex
 }
 
 // LimitedRemainingTextTooltip sets the tooltip of the count of hidden images.
-// A callback reads every image as [filament.Context.EntryState].
+// A callback reads every image as [filament.Context.EntryState] in an entry,
+// or [filament.Context.ColumnState] in a column.
 func (s *Settings[Self]) LimitedRemainingTextTooltip[V string | func(ctx *filament.Context) (string, error)](tooltip V) Self {
 	s.limitedRemainingTextTooltip = filament.NewProp[string](tooltip)
 
@@ -191,9 +193,16 @@ func (s *Settings[Self]) MergeExtraImgAttributes[V map[string]string | func(ctx 
 // Normalize returns the path or URL of each image in state, a string or a
 // list, skipping blank ones, or nil without any.
 func Normalize(state any) ([]string, error) {
-	list := reflect.ValueOf(state)
+	list := reflect.Indirect(reflect.ValueOf(state))
+	// A model's db.JSON column holds its value in V.
+	if list.IsValid() && wire.JSONColumn(list.Type()) {
+		list = reflect.Indirect(list.FieldByName("V"))
+	}
+	if !list.IsValid() {
+		return nil, nil
+	}
 	if list.Kind() != reflect.Slice && list.Kind() != reflect.Array {
-		list = reflect.ValueOf([]any{state})
+		list = reflect.ValueOf([]any{list.Interface()})
 	}
 
 	var images []string
@@ -219,8 +228,8 @@ func Normalize(state any) ([]string, error) {
 	return images, nil
 }
 
-// Props resolves the images up to the limit, in ctx, whose
-// [filament.Context.EntryState] is every image.
+// Props resolves the images up to the limit, in ctx, whose entry or column
+// state is every image.
 func Props[Self any](ctx *filament.Context, settings *Settings[Self], images []string, display Display) (map[string]any, error) {
 	props := map[string]any{
 		"imageWidth": settings.imageWidth, "imageHeight": settings.imageHeight,

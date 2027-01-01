@@ -130,6 +130,7 @@ use Filament\Tables\Columns\ColorColumn;
 use Filament\Tables\Columns\Column;
 use Filament\Tables\Columns\ColumnGroup;
 use Filament\Tables\Columns\IconColumn;
+use Filament\Tables\Columns\ImageColumn;
 use Filament\Tables\Columns\Layout;
 use Filament\Tables\Columns\SelectColumn;
 use Filament\Tables\Columns\TextColumn;
@@ -1581,6 +1582,7 @@ class ConformanceFixture
             static::columnLayoutPage(),
             static::iconColumnsPage(),
             static::colorColumnsPage(),
+            static::imageColumnsPage(),
             Page::make('date-entries')->content(Schema::make()->subject(['at' => '2026-03-01T01:30:45Z'])->components([
                 TextEntry::make('at')->key('date')->timezone('America/New_York')->date()->dateTimeTooltip('F Y H:i'),
                 TextEntry::make('at')->key('time')->timezone('America/New_York')->time()->dateTooltip('l j F Y'),
@@ -2249,6 +2251,36 @@ class ConformanceFixture
                     'bug' => ['color' => ' #ef4444 ', 'palette' => '#ef4444,rgb(0 0 0),,hsl(0 0% 100%)', 'accent' => null],
                     'feature' => ['color' => 'not a color', 'palette' => null, 'accent' => 'oklch(70% 0.1 200)'],
                     'chore' => ['color' => ' ', 'palette' => ' , ', 'accent' => false],
+                ]),
+        ]);
+    }
+
+    protected static function imageColumnsPage(): Page
+    {
+        $team = array_map(static fn (string $name): string => "https://example.com/{$name}.jpg", ['ada', 'ben', 'cy', 'di']);
+
+        return Page::make('image-columns')->content([
+            Table::make()->key('people')
+                ->columns([
+                    ImageColumn::make('avatar')
+                        ->circular()
+                        ->alt(static fn (Record $record): string => "Photo of {$record->attributes['name']}")
+                        ->tooltip('Profile photo'),
+                    ImageColumn::make('team')
+                        ->circular()
+                        ->stacked()
+                        ->imageSize(32)
+                        ->limit(2)
+                        ->limitedRemainingText()
+                        ->limitedRemainingTextTooltip(static fn (array $state): string => count($state) . ' people')
+                        ->alt(static fn (string $state): string => basename($state, '.jpg'))
+                        ->extraImgAttributes(['loading' => 'eager']),
+                    ImageColumn::make('logo')->square()->wrap()->defaultImageUrl('/images/default-logo.svg')->alt('Default logo'),
+                    ImageColumn::make('banner')->imageHeight('3rem')->placeholder('No banner')->emptyTooltip('Upload a banner'),
+                ])
+                ->records(static fn (): array => [
+                    'p-1' => ['name' => 'Ada', 'avatar' => 'https://example.com/ada.jpg', 'team' => $team, 'logo' => null, 'banner' => null],
+                    'p-2' => ['name' => 'Ben', 'avatar' => 'data:image/png;base64,AA==', 'team' => [], 'logo' => 'https://example.com/logo.png', 'banner' => ['https://example.com/a.jpg', '']],
                 ]),
         ]);
     }

@@ -7,6 +7,7 @@ import (
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"github.com/filamentphp/filament-laravel-go/internal/numbers"
+	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
 
 // ColorColumn shows a swatch for a CSS color, or a row of swatches for a
@@ -188,8 +189,8 @@ func (c *ColorColumn) colors(ctx *filament.Context, state any) ([]string, bool, 
 	}
 
 	list := reflect.ValueOf(state)
-	// A db.JSON column holds its value in V, the check resource writes use for list columns.
-	if list.Kind() == reflect.Struct && list.Type().PkgPath() == "go.laravel.com/db" && strings.HasPrefix(list.Type().Name(), "JSON[") {
+	// A model's db.JSON list column holds its value in V.
+	if list.IsValid() && wire.JSONColumn(list.Type()) {
 		list = reflect.Indirect(list.FieldByName("V"))
 	}
 	if list.Kind() != reflect.Slice && list.Kind() != reflect.Array {

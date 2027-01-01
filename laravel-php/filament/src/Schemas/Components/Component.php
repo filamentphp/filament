@@ -9,6 +9,7 @@ use Filament\Expression;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Submission;
+use Filament\Html;
 use Filament\Persistence\ModelPersistence;
 use Filament\Resources;
 use Filament\Schema;
@@ -987,24 +988,6 @@ abstract class Component
      */
     protected function evaluateAttributes(array $registrations, Context $context, array $parameters = []): array
     {
-        $attributes = [];
-
-        foreach ($registrations as $registration) {
-            foreach ($this->evaluate($registration, $context, $parameters) as $name => $value) {
-                if ($name === 'class' && is_string($value) && isset($attributes['class']) && is_string($attributes['class'])) {
-                    $value = "{$attributes['class']} {$value}";
-                }
-
-                if ($value === null || $value === false) {
-                    unset($attributes[$name]);
-
-                    continue;
-                }
-
-                $attributes[$name] = $value === true ? true : (string) $value;
-            }
-        }
-
-        return $attributes;
+        return Html::mergeAttributes(array_map(fn (array | Closure $registration): array => $this->evaluate($registration, $context, $parameters), $registrations));
     }
 }

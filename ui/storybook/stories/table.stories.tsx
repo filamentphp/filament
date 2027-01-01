@@ -1230,6 +1230,123 @@ export const IconColumnsArabic: Story = {
     ),
 }
 
+function avatarImage(name: string, hue: number) {
+    const initials = name
+        .split(' ')
+        .map((part) => part[0])
+        .join('')
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80"><rect width="80" height="80" fill="oklch(0.62 0.13 ${hue})"/><text x="40" y="50" font-family="sans-serif" font-size="28" font-weight="600" fill="white" text-anchor="middle">${initials}</text></svg>`
+
+    return `data:image/svg+xml,${encodeURIComponent(svg)}`
+}
+
+const memberRows = [
+    { key: 'ada', name: 'Ada Brooks', hue: 25, team: 5 },
+    { key: 'lin', name: 'Lin Chen', hue: 160, team: 2 },
+    { key: 'sam', name: 'Sam Rivera', hue: 260, team: 0 },
+] as const
+
+const contributors = [
+    ['Ada Brooks', 25],
+    ['Lin Chen', 160],
+    ['Sam Rivera', 260],
+    ['Noor Haddad', 320],
+    ['Eli Stone', 90],
+] as const
+
+function members(placeholder: string, remaining: string): TableProps {
+    const records = memberRows.map((member, index) => ({
+        key: member.key,
+        cells: [
+            component('image-column', {
+                items: [
+                    {
+                        src: avatarImage(member.name, member.hue),
+                        alt: member.name,
+                    },
+                ],
+                circular: true,
+            }),
+            component('text-column', { state: member.name }),
+            component('image-column', {
+                items: contributors
+                    .slice(0, Math.min(member.team, 3))
+                    .map(([name, hue]) => ({
+                        src: avatarImage(name, hue),
+                        alt: name,
+                        tooltip: name,
+                    })),
+                circular: true,
+                stacked: true,
+                ...(member.team > 3
+                    ? {
+                          limitedRemainingCount: member.team - 3,
+                          limitedRemainingTextTooltip: remaining,
+                      }
+                    : {}),
+                ...(member.team === 0 ? { placeholder } : {}),
+            }),
+            component('image-column', {
+                items: [
+                    {
+                        src: avatarImage(`P ${index + 1}`, member.hue + 40),
+                        alt: '',
+                    },
+                ],
+                square: true,
+                imageHeight: 48,
+            }),
+        ],
+    }))
+
+    return {
+        ...firstPage,
+        columns: [
+            { name: 'avatar', label: 'Avatar', sortable: false },
+            { name: 'name', label: 'Name', sortable: true },
+            { name: 'contributors', label: 'Contributors', sortable: false },
+            {
+                name: 'thumbnail',
+                label: 'Thumbnail',
+                sortable: false,
+                alignment: 'end',
+            },
+        ],
+        records,
+        filters: [],
+        paginationPageOptions: [],
+        hasRecordUrl: true,
+        total: records.length,
+    }
+}
+
+export const ImageColumns: Story = {
+    render: () => (
+        <SchemaStory
+            wide
+            schema={[table(members('No contributors', 'More contributors'))]}
+        />
+    ),
+}
+
+export const ImageColumnsArabic: Story = {
+    globals: { direction: 'rtl' },
+    render: () => (
+        <TranslationProvider
+            locale="ar"
+            translations={{
+                'filament-tables::table.columns.image.remaining_images':
+                    '{1} صورة أخرى|{2} صورتان أخريان|[3,10] :count صور أخرى|[11,*] :count صورة أخرى',
+            }}
+        >
+            <SchemaStory
+                wide
+                schema={[table(members('لا يوجد مساهمون', 'مساهمون آخرون'))]}
+            />
+        </TranslationProvider>
+    ),
+}
+
 export const ActionsBeforeColumns: Story = {
     parameters: {
         server: ((request) => ({

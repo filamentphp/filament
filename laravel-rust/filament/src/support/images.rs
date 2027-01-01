@@ -15,13 +15,15 @@ use crate::{Context, Visibility};
 /// The disk images are read from without `disk()`, as file uploads store them.
 const DEFAULT_DISK: &str = "local";
 
-/// Adds the image setters to `$owner`, whose `$settings()` method returns its [`ImageSettings`].
+/// Adds the image setters to `$owner`, with its generic parameters first when it has any, whose
+/// `$settings()` method returns its [`ImageSettings`]. `$state` links to the [`Context`] method
+/// that each image's callbacks read the image from.
 macro_rules! image_builders {
-    ($owner:ty, $settings:ident) => {
-        impl $owner {
+    (<$($generic:ident),*> $owner:ty, $settings:ident, $state:literal) => {
+        impl<$($generic),*> $owner {
             /// Sets the disk that stores the images, `local` by default: a name or a closure,
             /// not an expression. A callback reads the image with
-            /// [`Context::entry_state`](crate::Context::entry_state).
+            #[doc = concat!(" ", $state, ".")]
             #[must_use]
             pub fn disk(mut self, disk: impl Into<$crate::props::Prop<String>>) -> Self {
                 self.$settings().disk = Some(disk.into());
@@ -104,7 +106,7 @@ macro_rules! image_builders {
             }
 
             /// Sets the alternative text of each image: text or a closure that reads the image
-            /// with [`Context::entry_state`](crate::Context::entry_state). Without it, images
+            #[doc = concat!(" with ", $state, ". Without it, images")]
             /// are decorative.
             #[must_use]
             pub fn alt(mut self, alt: impl Into<$crate::props::Prop<String>>) -> Self {
@@ -114,7 +116,7 @@ macro_rules! image_builders {
 
             /// Sets the URL shown for an empty state and for each image whose file is missing
             /// or can't be signed: text or a closure that reads the image with
-            /// [`Context::entry_state`](crate::Context::entry_state).
+            #[doc = concat!(" ", $state, ".")]
             #[must_use]
             pub fn default_image_url(
                 mut self,
@@ -125,7 +127,7 @@ macro_rules! image_builders {
             }
 
             /// Shows at most `limit` images, a number or a closure that reads every image with
-            /// [`Context::entry_state`](crate::Context::entry_state). Hidden images get no URL.
+            #[doc = concat!(" ", $state, ". Hidden images get no URL.")]
             #[must_use]
             pub fn limit(mut self, limit: impl Into<$crate::props::Prop<usize>>) -> Self {
                 self.$settings().limit = Some(limit.into());
@@ -144,7 +146,7 @@ macro_rules! image_builders {
             }
 
             /// Sets the tooltip of the number of hidden images: text or a closure that reads
-            /// every image with [`Context::entry_state`](crate::Context::entry_state).
+            #[doc = concat!(" every image with ", $state, ".")]
             #[must_use]
             pub fn limited_remaining_text_tooltip(
                 mut self,
@@ -156,7 +158,7 @@ macro_rules! image_builders {
 
             /// Sets HTML attributes for each `<img>` element, replacing those set before: fixed
             /// attributes or a closure that reads the image with
-            /// [`Context::entry_state`](crate::Context::entry_state). Event handlers and the
+            #[doc = concat!(" ", $state, ". Event handlers and the")]
             /// attributes the image sets itself, such as `src` and `alt`, are ignored.
             #[must_use]
             pub fn extra_img_attributes(
@@ -184,6 +186,9 @@ macro_rules! image_builders {
                 self
             }
         }
+    };
+    ($owner:ty, $settings:ident, $state:literal) => {
+        $crate::support::images::image_builders!(<> $owner, $settings, $state);
     };
 }
 pub(crate) use image_builders;
@@ -231,6 +236,39 @@ pub(crate) struct ImageSettings {
 }
 
 impl ImageSettings {
+    /// Whether any setting is an application callback, which may read the record.
+    pub(crate) fn uses_callbacks(&self) -> bool {
+        fn callback<T: Clone + Send + 'static>(setting: Option<&Prop<T>>) -> bool {
+            setting.is_some_and(|setting| !setting.is_local())
+        }
+
+        [
+            &self.disk,
+            &self.alt,
+            &self.default_image_url,
+            &self.limited_remaining_text_tooltip,
+        ]
+        .into_iter()
+        .any(|setting| callback(setting.as_ref()))
+            || callback(self.visibility.as_ref())
+            || callback(self.image_width.as_ref())
+            || callback(self.image_height.as_ref())
+            || callback(self.limit.as_ref())
+            || [
+                &self.check_file_existence,
+                &self.circular,
+                &self.square,
+                &self.stacked,
+                &self.limited_remaining_text,
+            ]
+            .into_iter()
+            .any(|setting| !setting.is_local())
+            || self
+                .extra_img_attributes
+                .iter()
+                .any(|setting| !setting.is_local())
+    }
+
     /// Each image is resolved on the server, so only the display settings may be expressions.
     pub(crate) fn expression_problem(&self) -> Option<&'static str> {
         let expression = |setting: Option<&Prop<String>>| setting.is_some_and(Prop::is_expression);

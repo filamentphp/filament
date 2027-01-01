@@ -496,7 +496,7 @@ func listColumn(field reflect.Type) bool {
 		return true
 	}
 
-	return field.PkgPath() == "go.laravel.com/db" && strings.HasPrefix(field.Name(), "JSON[")
+	return wire.JSONColumn(field)
 }
 
 func enabledAttributeOption(options []SelectOption, value string) bool {

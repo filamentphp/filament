@@ -108,6 +108,9 @@ return [
                 'true' => 'Yes',
             ],
         ],
+        'image' => [
+            'remaining_images' => ':count more image|:count more images',
+        ],
         'text' => [
             'actions' => [
                 'collapse_list' => 'Show :count less',

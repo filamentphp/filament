@@ -32,4 +32,36 @@ class Html
             'plain' => Str::squish($document->body->textContent ?? ''),
         ];
     }
+
+    /**
+     * @internal
+     *
+     * Merges attribute arrays in order: a later value replaces an earlier one, `class` joins, and `null` or
+     * `false` removes the attribute.
+     *
+     * @param  iterable<array<string, scalar | null>>  $attributeSets
+     * @return array<string, string | true>
+     */
+    public static function mergeAttributes(iterable $attributeSets): array
+    {
+        $attributes = [];
+
+        foreach ($attributeSets as $set) {
+            foreach ($set as $name => $value) {
+                if ($name === 'class' && is_string($value) && isset($attributes['class']) && is_string($attributes['class'])) {
+                    $value = "{$attributes['class']} {$value}";
+                }
+
+                if ($value === null || $value === false) {
+                    unset($attributes[$name]);
+
+                    continue;
+                }
+
+                $attributes[$name] = $value === true ? true : (string) $value;
+            }
+        }
+
+        return $attributes;
+    }
 }

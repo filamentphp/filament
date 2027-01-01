@@ -68,7 +68,7 @@
 @import './entry.css' layer(filament.components);
 @import './icon-values.css' layer(filament.components);
 @import './color-entry.css' layer(filament.components);
-@import './image-entry.css' layer(filament.components);
+@import './image-values.css' layer(filament.components);
 @import './prose.css' layer(filament.components);
 @import './repeatable-table.css' layer(filament.components);
 @import './key-value-entry.css' layer(filament.components);

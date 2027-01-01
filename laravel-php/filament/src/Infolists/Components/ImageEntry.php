@@ -90,6 +90,11 @@ class ImageEntry extends Entry
         return $props;
     }
 
+    protected function resolveImageProp(string $prop, mixed $setting, Context $context, array $parameters): mixed
+    {
+        return $context->prop($prop, $setting, $this, $parameters);
+    }
+
     protected function getImageItemProps(Context $context, array $parameters): array
     {
         return [

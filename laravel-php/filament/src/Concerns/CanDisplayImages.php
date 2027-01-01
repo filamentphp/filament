@@ -16,7 +16,8 @@ use Traversable;
  * @internal
  *
  * The image settings and storage access that image entries and image columns share. The component provides
- * `evaluate()`, `evaluateBoolean()` and `evaluateAttributes()`, and adds each image's own props in `getImageItemProps()`.
+ * `evaluate()`, `evaluateBoolean()` and `evaluateAttributes()`, decides in `resolveImageProp()` whether a setting can
+ * follow an expression in the browser, and adds each image's own props in `getImageItemProps()`.
  */
 trait CanDisplayImages
 {
@@ -181,6 +182,15 @@ trait CanDisplayImages
      */
     abstract protected function canSignImage(Context $context, string $state): bool;
 
+    /** @param array<string, mixed> $parameters */
+    abstract protected function resolveImageProp(string $prop, mixed $setting, Context $context, array $parameters): mixed;
+
+    /** The context that callbacks for each image run in. */
+    protected function getImageCallbackContext(Context $context): Context
+    {
+        return $context->inside('');
+    }
+
     /** @return list<string> | null */
     protected function normalizeImages(mixed $state): ?array
     {
@@ -221,11 +231,12 @@ trait CanDisplayImages
             'stacked' => $this->evaluateBoolean($this->isStacked, $context, 'stacked', $parameters),
         ];
 
-        $itemContext = $context->inside('');
+        $itemContext = $this->getImageCallbackContext($context);
 
         if ($state === null) {
-            $url = $this->getDefaultImageUrl($itemContext, ['state' => null]);
-            $props['items'] = $url === null ? [] : [$this->getImageItem($itemContext, $url, ['state' => null])];
+            $itemParameters = [...$parameters, 'state' => null];
+            $url = $this->getDefaultImageUrl($itemContext, $itemParameters);
+            $props['items'] = $url === null ? [] : [$this->getImageItem($itemContext, $url, $itemParameters)];
 
             return $props;
         }
@@ -240,7 +251,7 @@ trait CanDisplayImages
         $props['items'] = [];
 
         foreach (($remaining > 0) ? array_slice($state, 0, $limit) : $state as $image) {
-            $itemParameters = ['state' => $image];
+            $itemParameters = [...$parameters, 'state' => $image];
             $url = $this->getImageUrl($itemContext, $image, $itemParameters);
             $url = (($url === null) || (trim($url) === '')) ? $this->getDefaultImageUrl($itemContext, $itemParameters) : $url;
 
@@ -371,6 +382,6 @@ trait CanDisplayImages
             $setting = $setting->mapResults($normalize);
         }
 
-        return $normalize($context->prop($name, $setting, $this, $parameters));
+        return $normalize($this->resolveImageProp($name, $setting, $context, $parameters));
     }
 }

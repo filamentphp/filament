@@ -11,8 +11,9 @@ use filament::resources::{
 use filament::schemas::{Breakpoint, HeadingLevel, Method, Modal, Span, Text};
 use filament::tables::{
     CheckboxColumn, ColorColumn, Column, ColumnGroup, Direction, Filters, FiltersLayout, Grid,
-    Group, HeaderActions, HeaderActionsPosition, Heading, IconColumn, Pagination, Panel,
-    RecordActionsPosition, SelectColumn, Split, Stack, Table, TextColumn, Toolbar, ToolbarActions,
+    Group, HeaderActions, HeaderActionsPosition, Heading, IconColumn, ImageColumn, Pagination,
+    Panel, RecordActionsPosition, SelectColumn, Split, Stack, Table, TextColumn, Toolbar,
+    ToolbarActions,
 };
 use filament::{
     Attribute, Attributes, Color, Context, FontFamily, FontWeight, HasLabel, Heroicon,
@@ -1200,5 +1201,79 @@ pub(super) fn icon_columns() -> Page {
                     ],
                 ),
             ])
+        })])
+}
+
+pub(super) fn image_columns() -> Page {
+    let team: Vec<_> = ["ada", "ben", "cy", "di"]
+        .map(|name| format!("https://example.com/{name}.jpg"))
+        .into();
+
+    Page::new("image-columns").content([Table::new()
+        .key("people")
+        .columns((
+            ImageColumn::new("avatar")
+                .requires(["name"])
+                .circular(true)
+                .alt(|context: Context| async move {
+                    let record = context.column_record().expect("the row");
+                    Ok(format!(
+                        "Photo of {}",
+                        record.attributes["name"].as_str().unwrap_or_default()
+                    ))
+                })
+                .tooltip("Profile photo"),
+            ImageColumn::new("team")
+                .circular(true)
+                .stacked(true)
+                .image_size(32)
+                .limit(2)
+                .limited_remaining_text(true)
+                .limited_remaining_text_tooltip(|context: Context| async move {
+                    let count = context.column_state().as_array().map_or(0, Vec::len);
+                    Ok(format!("{count} people"))
+                })
+                .alt(|context: Context| async move {
+                    let path = context.column_state().as_str().unwrap_or_default();
+                    let file = path.rsplit('/').next().unwrap_or(path);
+                    Ok(file.strip_suffix(".jpg").unwrap_or(file).to_owned())
+                })
+                .extra_img_attributes([("loading", "eager")]),
+            ImageColumn::new("logo")
+                .square(true)
+                .wrap(true)
+                .default_image_url("/images/default-logo.svg")
+                .alt("Default logo"),
+            ImageColumn::new("banner")
+                .image_height("3rem")
+                .placeholder("No banner")
+                .empty_tooltip("Upload a banner"),
+        ))
+        .records(move |_, _| {
+            let team = team.clone();
+            async move {
+                Ok(vec![
+                    Record::new(
+                        "p-1".to_owned(),
+                        [
+                            ("name", json!("Ada")),
+                            ("avatar", json!("https://example.com/ada.jpg")),
+                            ("team", json!(team)),
+                            ("logo", Value::Null),
+                            ("banner", Value::Null),
+                        ],
+                    ),
+                    Record::new(
+                        "p-2".to_owned(),
+                        [
+                            ("name", json!("Ben")),
+                            ("avatar", json!("data:image/png;base64,AA==")),
+                            ("team", json!([])),
+                            ("logo", json!("https://example.com/logo.png")),
+                            ("banner", json!(["https://example.com/a.jpg", ""])),
+                        ],
+                    ),
+                ])
+            }
         })])
 }

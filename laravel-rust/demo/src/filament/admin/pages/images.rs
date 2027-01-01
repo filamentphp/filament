@@ -102,7 +102,7 @@ pub fn page() -> Page {
 }
 
 /// The colleague whose avatar is at the path `state`.
-fn name(state: &Value) -> String {
+pub(super) fn name(state: &Value) -> String {
     let person = state
         .as_str()
         .and_then(|path| path.strip_prefix("team/"))
