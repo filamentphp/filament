@@ -221,7 +221,7 @@ trait SavesRecords
                 throw new AfterSaveException('The record was saved but its success feedback failed.', previous: $exception);
             }
 
-            return new ActionResult(null, $result instanceof ActionResult ? $result->replacement : null, $success);
+            return new ActionResult(result: null, replacement: $result instanceof ActionResult ? $result->replacement : null, success: $success);
         };
     }
 

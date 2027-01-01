@@ -118,7 +118,7 @@ class ProcessFile implements ShouldBeEncrypted, ShouldQueue
                 abort(404);
             }
 
-            [$action, $context] = FileAccess::resolve($context, null, $identity->resource, $identity->action, $component, $identity->mount, $this->import);
+            [$action, $context] = FileAccess::resolve($context, downloadTenant: null, resource: $identity->resource, action: $identity->action, component: $component, mount: $identity->mount, import: $this->import);
             $result = $action->processFile($context, $this->payload);
 
             try {
@@ -158,7 +158,7 @@ class ProcessFile implements ShouldBeEncrypted, ShouldQueue
     private function publish(ActionReceipts $receipts, ActionReceiptIdentity $identity, Context $context, Model & Authenticatable $user, FileResult $result): void
     {
         if ($this->import && $result->failed === 0) {
-            $this->notify($receipts, $identity, $context, $user, $result, null);
+            $this->notify($receipts, $identity, $context, $user, $result, path: null);
 
             return;
         }

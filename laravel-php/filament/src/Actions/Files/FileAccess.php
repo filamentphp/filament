@@ -27,7 +27,7 @@ class FileAccess
 
         if ($resource === null) {
             abort_if($mount === null, 404);
-            [$mounted, $context] = FileAction::resolveMountedAction($context, $page, $component, null, $mount, $import);
+            [$mounted, $context] = FileAction::resolveMountedAction($context, $page, $component, registered: null, mount: $mount, import: $import);
             abort_unless($mounted->getKey() === $action, 404);
 
             return [$mounted, $context];

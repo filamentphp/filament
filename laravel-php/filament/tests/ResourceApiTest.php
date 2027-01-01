@@ -750,7 +750,7 @@ it('describes only the caller’s API routes and selections without reading proj
 
         foreach ($case['paths'] as $path => $expected) {
             $operation = $paths[$path]['get'];
-            $parameters = array_column($operation['parameters'], null, 'name');
+            $parameters = array_column($operation['parameters'], column_key: null, index_key: 'name');
             $schema = $operation['responses'][200]['content']['application/vnd.api+json']['schema'];
             $data = $schema['properties']['data'];
             $record = $data['items'] ?? $data;

@@ -107,7 +107,7 @@ class RecordSelection
 
         // A dedicated picker supplies only keys already authorized by the select field.
         if ($resource === null && ! $isPicker) {
-            ModelAuthorization::inspect('viewAny', $model::class, null)->authorize();
+            ModelAuthorization::inspect('viewAny', $model::class, callback: null)->authorize();
         }
 
         foreach ($all ? [null] : array_chunk(array_keys($requested), $chunkSize) as $batch) {
@@ -120,7 +120,7 @@ class RecordSelection
                     throw new InvalidSelection('key');
                 }
 
-                if (isset($requested[$key]) === $all || ! ($resource?->canView($record) ?? ($isPicker || ModelAuthorization::inspect('view', $record, null)->allowed())) || ($selectable && ! $selectable($record))) {
+                if (isset($requested[$key]) === $all || ! ($resource?->canView($record) ?? ($isPicker || ModelAuthorization::inspect('view', $record, callback: null)->allowed())) || ($selectable && ! $selectable($record))) {
                     continue;
                 }
 

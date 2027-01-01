@@ -234,7 +234,7 @@ trait RunsBulkActions
             if ($resource !== null) {
                 $resource->authorizeView($record);
             } else {
-                ModelAuthorization::inspect('view', $record, null)->authorize();
+                ModelAuthorization::inspect('view', $record, callback: null)->authorize();
             }
 
             $selection->ensureSelectable($record);

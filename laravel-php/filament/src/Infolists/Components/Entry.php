@@ -324,7 +324,7 @@ abstract class Entry extends Component
         $source = match (true) {
             $this->state instanceof Expression => $this->state->mapResults($scalar),
             $statePath !== null => Expression::state($statePath),
-            $usesDefault && $this->default instanceof Expression => Expression::value(null),
+            $usesDefault && $this->default instanceof Expression => Expression::value(value: null),
             default => null,
         };
 

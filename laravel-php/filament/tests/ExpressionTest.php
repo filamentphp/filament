@@ -340,13 +340,13 @@ it('rejects invalid JSON eagerly in literals and when read from state', function
 
     foreach ([INF, -INF, NAN, "\xB1", $recursive, ExpressionTestUnitValue::Email] as $invalid) {
         expect(fn (): Operand => Expression::value($invalid))->toThrow(JsonException::class)
-            ->and(fn (): Expression => Expression::value(null)->is($invalid))->toThrow(JsonException::class)
-            ->and(fn (): Expression => Expression::value(null)->isNot($invalid))->toThrow(JsonException::class)
-            ->and(fn (): Expression => Expression::value(null)->isIn([$invalid]))->toThrow(JsonException::class)
-            ->and(fn (): Expression => Expression::value(null)->isNotIn([$invalid]))->toThrow(JsonException::class)
+            ->and(fn (): Expression => Expression::value(value: null)->is($invalid))->toThrow(JsonException::class)
+            ->and(fn (): Expression => Expression::value(value: null)->isNot($invalid))->toThrow(JsonException::class)
+            ->and(fn (): Expression => Expression::value(value: null)->isIn([$invalid]))->toThrow(JsonException::class)
+            ->and(fn (): Expression => Expression::value(value: null)->isNotIn([$invalid]))->toThrow(JsonException::class)
             ->and(fn (): Expression => Expression::when(Expression::value(false)->isTrue(), then: $invalid, otherwise: null))->toThrow(JsonException::class)
-            ->and(fn (): Expression => Expression::switch(Expression::value(null), cases: [[$invalid, null]], otherwise: null))->toThrow(JsonException::class)
-            ->and(fn (): Expression => Expression::switch(Expression::value(null), cases: [[null, $invalid]], otherwise: null))->toThrow(JsonException::class)
+            ->and(fn (): Expression => Expression::switch(Expression::value(value: null), cases: [[$invalid, null]], otherwise: null))->toThrow(JsonException::class)
+            ->and(fn (): Expression => Expression::switch(Expression::value(value: null), cases: [[null, $invalid]], otherwise: null))->toThrow(JsonException::class)
             ->and(fn () => Expression::state('invalid')->evaluate($context->at(new FormState(['invalid' => $invalid]))))->toThrow(JsonException::class);
     }
 

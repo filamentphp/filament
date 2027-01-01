@@ -428,7 +428,7 @@ it('passes the related key to custom URLs for every link to the same task', func
 
     $this->tasks->authorizeRecordUsing(static fn (Task $record): bool => $record->getKey() !== 11);
     $table = $this->get('/app/projects/1/tasks', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props');
-    $rows = array_column($table['records'], null, 'key');
+    $rows = array_column($table['records'], column_key: null, index_key: 'key');
     expect($table['total'])->toBe(5)
         ->and($rows[31])->not->toHaveKeys(['recordActions', 'hasRecordUrl'])
         ->and($rows[21])->toHaveKeys(['recordActions', 'hasRecordUrl']);
@@ -530,7 +530,7 @@ it('shows the role of each link only when the owner allows it', function (): voi
 
     $table = $this->get('/app/projects/1/tasks', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props');
     expect(array_column($table['columns'], 'name'))->toBe(['name', 'pivot.role'])
-        ->and($roles($table['records']))->toBe(array_map(fn (array $record): string => $this->case['roles'][$record['key']], array_column($table['records'], null, 'key')))
+        ->and($roles($table['records']))->toBe(array_map(fn (array $record): string => $this->case['roles'][$record['key']], array_column($table['records'], column_key: null, index_key: 'key')))
         ->and(array_column($read(1, ['sort' => 'pivot.role', 'direction' => 'desc'])->assertOk()->json('result.records'), 'key'))->toBe(['23', '31', '29', '21', '25'])
         ->and(array_column($read(1, ['search' => 'contrib'])->assertOk()->json('result.records'), 'key'))->toBe(['25', '21']);
 

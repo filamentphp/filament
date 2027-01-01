@@ -209,7 +209,7 @@ trait ManagesOptions
             return null;
         }
 
-        if ($this->hasRelationship() && ModelAuthorization::inspect('create', $this->getOptionRelationship($context, $this->optionParent($context))->getRelated()::class, null)->denied()) {
+        if ($this->hasRelationship() && ModelAuthorization::inspect('create', $this->getOptionRelationship($context, $this->optionParent($context))->getRelated()::class, callback: null)->denied()) {
             return null;
         }
 
@@ -281,7 +281,7 @@ trait ManagesOptions
         if ($this->hasRelationship()) {
             $record = $this->editableOption($context, $value);
 
-            if ($record === null || ModelAuthorization::inspect('update', $record, null)->denied()) {
+            if ($record === null || ModelAuthorization::inspect('update', $record, callback: null)->denied()) {
                 return null;
             }
         }
@@ -342,7 +342,7 @@ trait ManagesOptions
     private function optionPersistence(Model $record): ModelPersistence
     {
         return ModelPersistence::make()->withModel($record::class)
-            ->authorizeUsing(static fn (): Response => $record->exists ? ModelAuthorization::inspect('update', $record, null) : ModelAuthorization::inspect('create', $record::class, null));
+            ->authorizeUsing(static fn (): Response => $record->exists ? ModelAuthorization::inspect('update', $record, callback: null) : ModelAuthorization::inspect('create', $record::class, callback: null));
     }
 
     private function saveRelationshipOption(Context $context, ?string $value = null): string | int

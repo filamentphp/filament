@@ -204,7 +204,7 @@ trait HasRecordActions
         $root = $this->getRowActionsRoot($context, $key);
         $tree = new Tree(array_values($actions), $here, $here->state, $root, parent: $owner);
         // The tree leaves out actions that can't run here, such as writing actions in read-only relationships.
-        $nodes = array_column($tree->render($here, $here->state, $owner), null, 'key');
+        $nodes = array_column($tree->render($here, $here->state, $owner), column_key: null, index_key: 'key');
 
         return array_filter(array_map(static fn (Action $action): ?array => $nodes["{$root}.{$action->getKey()}"] ?? null, $actions));
     }

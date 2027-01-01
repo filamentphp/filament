@@ -248,10 +248,10 @@ it('only offers the enum choices permitted by a custom select filter', function 
 it('keeps an enum default on the server and applies its style to expression fallbacks', function (): void {
     $context = new Context(Request::create('/'));
     $entry = TextEntry::make('status')
-        ->state(Expression::when(Expression::all(), null, 'pending'))
+        ->state(Expression::when(Expression::all(), then: null, otherwise: 'pending'))
         ->default(AttributeStatus::Paid)
-        ->color(Expression::when(Expression::all(), null, 'warning'))
-        ->icon(Expression::when(Expression::all(), 'heroicon-star', null));
+        ->color(Expression::when(Expression::all(), then: null, otherwise: 'warning'))
+        ->icon(Expression::when(Expression::all(), 'heroicon-star', otherwise: null));
 
     expect($entry->getProps($context)['items'][0]['text'])->toBe('Settled')
         ->and($context->getExpressions())->not->toHaveKey('state')

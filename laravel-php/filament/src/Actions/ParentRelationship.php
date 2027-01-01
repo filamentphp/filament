@@ -76,7 +76,7 @@ class ParentRelationship
             $parent = $relation->getParent();
             $query = app(Context::class, ['request' => $request])->newQuery($parent);
             $fresh = ActionRecords::find($query, self::key($parent), $lock);
-            ModelAuthorization::inspect('view', $fresh, null)->authorize();
+            ModelAuthorization::inspect('view', $fresh, callback: null)->authorize();
             $column = $relation instanceof HasMany ? $relation->getLocalKeyName() : $relation->getParentKeyName();
 
             if (! $parent->exists || $fresh->getAttribute($column) !== $parent->getAttribute($column) || $relation->getRelated()->getConnection() !== $fresh->getConnection()) {

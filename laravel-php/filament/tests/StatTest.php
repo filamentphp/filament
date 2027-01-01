@@ -11,7 +11,7 @@ it('shows zero and other filled values, and a translated placeholder for blank o
         Stat::make('Zero', 0),
         Stat::make('Zero text', '0'),
         Stat::make('False', false),
-        Stat::make('Null', null),
+        Stat::make('Null', value: null),
         Stat::make('Empty', '')->placeholder(''),
         Stat::make('Whitespace', '   ')->placeholder('Unknown'),
     ])])->register();

@@ -411,7 +411,7 @@ it('reads projects for each panel and caller without a page', function (): void 
             ->and($record?->key)->toBe($case['attributes'] === null ? null : $case['key']);
     }
 
-    $projects = array_column($this->cases['projects'], null, 'id');
+    $projects = array_column($this->cases['projects'], column_key: null, index_key: 'id');
 
     foreach ($this->cases['lists'] as $case) {
         $this->actingAs(new GenericUser(['id' => 1, 'tenant' => $case['tenant'], 'manager' => $case['manager'] ?? false]));

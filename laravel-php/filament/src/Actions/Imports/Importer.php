@@ -152,7 +152,7 @@ abstract class Importer
             throw new LogicException('An importer must use its resource model.');
         }
 
-        $this->context = $context->withSubjectScope(new SubjectScope(static::getModel(), null));
+        $this->context = $context->withSubjectScope(new SubjectScope(static::getModel(), instance: null));
         $this->resource = $resource;
 
         return $this->getCachedColumns();
@@ -181,7 +181,7 @@ abstract class Importer
             $column->clearResolvedRelatedRecords();
         }
 
-        ($resource?->getViewAnyAuthorizationResponse() ?? ModelAuthorization::inspect('viewAny', static::getModel(), null))->authorize();
+        ($resource?->getViewAnyAuthorizationResponse() ?? ModelAuthorization::inspect('viewAny', static::getModel(), callback: null))->authorize();
         $this->castData();
         $context->state->replaceWith(new FormState($this->data));
         $record = $this->resolveRecord();
@@ -219,12 +219,12 @@ abstract class Importer
         $persistence = ImportPersistence::make()->withModel(static::getModel())
             ->authorizeUsing(static function () use ($resource, $record, $exists): Response {
                 if (! $exists) {
-                    return $resource?->getCreateAuthorizationResponse() ?? ModelAuthorization::inspect('create', static::getModel(), null);
+                    return $resource?->getCreateAuthorizationResponse() ?? ModelAuthorization::inspect('create', static::getModel(), callback: null);
                 }
 
-                ($resource?->getViewAuthorizationResponse($record) ?? ModelAuthorization::inspect('view', $record, null))->authorize();
+                ($resource?->getViewAuthorizationResponse($record) ?? ModelAuthorization::inspect('view', $record, callback: null))->authorize();
 
-                return $resource?->getEditAuthorizationResponse($record) ?? ModelAuthorization::inspect('update', $record, null);
+                return $resource?->getEditAuthorizationResponse($record) ?? ModelAuthorization::inspect('update', $record, callback: null);
             })
             ->saveUsing(function () use ($record, $exists): Model {
                 $this->processRecord($record, $exists);

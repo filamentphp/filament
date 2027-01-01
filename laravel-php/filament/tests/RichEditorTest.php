@@ -314,7 +314,7 @@ it('only accepts fixed defaults for unavailable blocks in new repeater items', f
             Repeater::make('items')->defaultItems(0)->schema([
                 TextInput::make('mode'),
                 RichEditor::make('fixed')->default($stored),
-                RichEditor::make('dynamic')->default(Expression::when(Expression::state('mode')->is('legacy'), $stored, null)),
+                RichEditor::make('dynamic')->default(Expression::when(Expression::state('mode')->is('legacy'), $stored, otherwise: null)),
                 Section::make('Template')->schema(static fn (Get $get): array => [
                     RichEditor::make('template')->default($get('mode') === 'legacy' ? $stored : null),
                 ]),

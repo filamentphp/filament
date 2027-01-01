@@ -316,7 +316,7 @@ it("applies an attribute's view and update decisions to components and the resou
         expect($response->json('errors.total'))->toBe($submission['error'])
             ->and(AccessOrder::find($submission['order'])->only(['total', 'note']))->toBe(['total' => $submission['stored'], 'note' => $submission['error'] === null ? 'Changed' : $this->cases['orders'][$index]['note']]);
     }
-})->with(fn (): array => array_map(static fn (array $caller): array => [$caller], array_column(json_decode(file_get_contents(__DIR__ . '/../../../conformance/attribute-access.json'), true)['callers'], null, 'role')));
+})->with(fn (): array => array_map(static fn (array $caller): array => [$caller], array_column(json_decode(file_get_contents(__DIR__ . '/../../../conformance/attribute-access.json'), true)['callers'], column_key: null, index_key: 'role')));
 
 enum AccessShipmentAttribute: string implements HasAttribute
 {

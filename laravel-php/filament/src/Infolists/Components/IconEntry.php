@@ -198,7 +198,7 @@ class IconEntry extends Entry
 
             if (blank($props['icon']) || $this->icon instanceof Expression) {
                 $icon = $context->prop($branch . 'Icon', $value ? $this->trueIcon : $this->falseIcon, $this, $parameters);
-                $props[$branch . 'Icon'] = $icon === false ? false : EnumPresentation::icon($icon, null);
+                $props[$branch . 'Icon'] = $icon === false ? false : EnumPresentation::icon($icon, case: null);
             }
 
             if ($props['color'] === null || $this->color instanceof Expression) {

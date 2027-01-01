@@ -1191,7 +1191,7 @@ class Tree
         }
 
         // Preserve cast metadata without exposing the model as the callback subject.
-        return $here->withSubjectScope(new SubjectScope(null, $paths === [] ? [] : $source->read($paths), $entry->subject->parent, displayModel: $source->model));
+        return $here->withSubjectScope(new SubjectScope(type: null, instance: $paths === [] ? [] : $source->read($paths), parent: $entry->subject->parent, displayModel: $source->model));
     }
 
     /**

@@ -149,7 +149,7 @@ class ResourceTool implements Tool
             // As in the API, the model sees a generic server error, never its message.
             report($exception);
 
-            return json_encode(RequireJson::errorDocument(500, null, $write), JSON_THROW_ON_ERROR);
+            return json_encode(RequireJson::errorDocument(500, exception: null, write: $write), JSON_THROW_ON_ERROR);
         }
 
         return (string) $response->getContent();

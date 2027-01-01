@@ -241,7 +241,7 @@ class LocalItems
                         $this->collections[$owner]['add'] = false;
                     }
 
-                    if ($this->project($items, $context, null, $path . '.' . self::ITEM, $path) === null) {
+                    if ($this->project($items, $context, rendered: null, container: $path . '.' . self::ITEM, owner: $path) === null) {
                         return null;
                     }
 
@@ -274,7 +274,7 @@ class LocalItems
                 $path = FormState::relative($container, $name);
                 $this->previews[] = [$path, $component->getMaxItemsForProcessing($context), $root];
 
-                if ($this->project($component->getSchema(), $context, null, $path . '.' . self::ITEM, $owner, preview: true) === null) {
+                if ($this->project($component->getSchema(), $context, rendered: null, container: $path . '.' . self::ITEM, owner: $owner, preview: true) === null) {
                     return null;
                 }
 

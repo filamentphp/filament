@@ -59,7 +59,7 @@ class RecordPage extends Page
                 continue;
             }
 
-            $items[] = NavigationItem::fromPage($page, $resource->getUrl($entry, ['record' => $record], isAbsolute: false), null)
+            $items[] = NavigationItem::fromPage($page, $resource->getUrl($entry, ['record' => $record], isAbsolute: false), current: null)
                 ->key($entry)
                 ->activeWhen(fn (): bool => $entry === $this->getName());
         }

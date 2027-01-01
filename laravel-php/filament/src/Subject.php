@@ -101,7 +101,7 @@ class Subject
         }
 
         if ($scope === null || $scope->type !== $subjectType) {
-            $scope = new SubjectScope($subjectType, null, $parent);
+            $scope = new SubjectScope($subjectType, instance: null, parent: $parent);
         }
         $scope->instance = $subject;
         $scope->display = $display;

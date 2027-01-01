@@ -70,7 +70,7 @@ abstract class DeleteOrRestoreBulkAction extends BulkAction
             ->authorize(static function (Context $context) use ($recordAction): Response {
                 $model = $context->getSlotTable()?->getActionRecords($context)?->getModel();
 
-                return $model === null ? Response::deny() : ModelAuthorization::inspect($recordAction::getDefaultName() . 'Any', $model, null);
+                return $model === null ? Response::deny() : ModelAuthorization::inspect($recordAction::getDefaultName() . 'Any', $model, callback: null);
             })
             ->hidden(static function (Context $context): bool {
                 // `null` hides deleted records, `'1'` includes them and `'0'` shows only them.
