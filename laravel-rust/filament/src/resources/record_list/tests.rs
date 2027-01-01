@@ -39,7 +39,7 @@ async fn typed_filters_reject_numbers_that_round_to_zero_or_infinity() -> larave
             let (mut list, fields) = query.selection(&query.layers()?, None)?;
             query.resolve_filter_input(&mut list, &context).await?;
             // tenantquery:allow query: Build filters on an unexecuted query.
-            let Err(error) = query.query(Project::query(), &mut list, &fields) else {
+            let Err(error) = query.query(&context, Project::query(), &mut list, &fields) else {
                 panic!("out-of-range filter for {name} was accepted")
             };
             assert!(error.downcast_ref::<InvalidSelection>().is_some());
@@ -48,7 +48,7 @@ async fn typed_filters_reject_numbers_that_round_to_zero_or_infinity() -> larave
         let (mut list, fields) = query.selection(&query.layers()?, None)?;
         query.resolve_filter_input(&mut list, &context).await?;
         // tenantquery:allow query: Build filters on an unexecuted query.
-        let _ = query.query(Project::query(), &mut list, &fields)?;
+        let _ = query.query(&context, Project::query(), &mut list, &fields)?;
     }
     Ok(())
 }

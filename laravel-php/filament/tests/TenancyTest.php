@@ -323,6 +323,24 @@ it('creates records for the current API tenant and never edits or deletes anothe
     $this->delete('/api/app/north/catalogue/1')->assertOk();
 });
 
+it('matches a relationship filter against only the tenant’s related records', function (): void {
+    DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer, name text)');
+    DB::table('projects')->insert([['id' => 11, 'organization_id' => 1, 'name' => 'Oak'], ['id' => 12, 'organization_id' => 2, 'name' => 'Ash']]);
+    DB::statement('create table assignments (id integer primary key, project_id integer)');
+    DB::table('assignments')->insert([['id' => 1, 'project_id' => 11], ['id' => 2, 'project_id' => 12], ['id' => 3, 'project_id' => null]]);
+    $table = Table::make()->key('assignments')->query(Assignment::query())->columns([TextColumn::make('project_id')])->filters([
+        SelectFilter::make('project')->multiple()->relationship('project', 'name', hasEmptyOption: true)->authorizeOptionUsing(static fn (): bool => true),
+    ]);
+    Panel::make('app')->tenant(Organization::class, 'slug')->resources([Resource::make(Project::class)])->pages([Page::make('assignments')->content([$table])])->register();
+    $url = $this->get('/app/north/assignments', ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
+    $read = fn (array $project) => $this->postJson($url, ['component' => 'assignments', 'method' => 'getRecords', 'arguments' => ['filters' => ['project' => $project]]]);
+
+    $read(['11'])->assertOk()->assertJsonPath('result.records.*.key', ['1']);
+    // Another tenant's project counts as no project.
+    $read(['__empty'])->assertOk()->assertJsonPath('result.records.*.key', ['2', '3']);
+    $read(['12'])->assertUnprocessable();
+});
+
 it('reads nested records only under a parent in the current tenant', function (): void {
     DB::statement('create table projects (id integer primary key, organization_id integer)');
     DB::statement('create table assignments (id integer primary key, project_id integer)');

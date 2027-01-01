@@ -681,6 +681,7 @@ func (t *Table) Methods() map[string]Method {
 
 			return t.read(ctx, arguments, openRecord)
 		}),
+		"searchTableFilterOptions": {call: t.searchTableFilterOptions},
 	}
 	if !t.relationshipReadOnly && t.hasEditableColumns() {
 		methods["updateTableColumnState"] = Method{isolated: true, call: t.updateTableColumnState}
@@ -719,6 +720,68 @@ func (t *Table) getRecord(ctx *Context, input map[string]any) (any, error) {
 	}
 
 	return t.read(ctx, arguments, getRecord)
+}
+
+// searchTableFilterOptions searches or pages the options of a relationship
+// select filter that the caller's list offers.
+func (t *Table) searchTableFilterOptions(ctx *Context, input map[string]any) (any, error) {
+	notFound := web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament::errors.not_found"))
+	name, _ := input["filter"].(string)
+	method, _ := input["method"].(string)
+	arguments, ok := input["arguments"].(map[string]any)
+	if input["arguments"] == nil {
+		arguments, ok = map[string]any{}, true
+	}
+	if name == "" || method != "search" && method != "optionsPage" || !ok {
+		return nil, notFound
+	}
+	if len(t.columns) == 0 {
+		return nil, errors.New("filament: a table needs columns")
+	}
+	tab, err := t.activeTab(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	read := listRead{table: t, tab: tab, arguments: &tableArguments{}, controlsOnly: true, describe: true, sortColumns: t.columns}
+	_, selection, err := t.load(ctx, ListOptions{Filters: map[string]any{}}, read)
+	if err != nil {
+		return nil, err
+	}
+	index := slices.IndexFunc(selection.filters, func(filter ListFilter) bool {
+		return filter.Name() == name && relationshipFilterQuery(filter) != nil
+	})
+	if index < 0 {
+		return nil, notFound
+	}
+	filter := selection.filters[index]
+	if restricted, ok := filter.(restrictedFilter); ok {
+		filter = restricted.override
+	}
+	display, ok := filter.(interface {
+		ForTable(context.Context) (context.Context, Field, error)
+	})
+	if !ok {
+		return nil, notFound
+	}
+	_, field, err := display.ForTable(ctx)
+	if err != nil {
+		return nil, err
+	}
+	state := NewFormState(nil)
+	controls, err := resolveTree(NewSchema(field), nil, resolveMode{live: true, direct: true, ctx: ctx.Context, state: state})
+	if err != nil {
+		return nil, err
+	}
+	position := controls.indexOf(name)
+	if position < 0 {
+		return nil, notFound
+	}
+	options, ok := controls.entries[position].method(method)
+	if !ok {
+		return nil, notFound
+	}
+
+	return options.call(controls.contextFor(ctx.Context, position, state), arguments)
 }
 
 func (t *Table) tabCount[T any](ctx *Context, query *model.Builder[T], list *resolvedList, key string) (int, error) {

@@ -56,6 +56,20 @@ func filterAttributeCase(filter ListFilter) HasAttribute {
 	return nil
 }
 
+// relationshipFilterQuery returns how a relationship select filter matches
+// records, or nil for other filters. An override checks the value, but its
+// source's relationship matches records.
+func relationshipFilterQuery(filter ListFilter) any {
+	if restricted, ok := filter.(restrictedFilter); ok {
+		if fields.RelationshipFilterQuery(restricted.override) == nil {
+			return nil
+		}
+		filter = restricted.ListFilter
+	}
+
+	return fields.RelationshipFilterQuery(filter)
+}
+
 type namedFilter interface {
 	ListFilter
 	condition() *Filter
@@ -210,6 +224,11 @@ func (f *Filter) newForm(ctx context.Context) (*formSettings, error) {
 // callback uses another model than the list's, before any record is read.
 func checkFilterModels[T any](filters []ListFilter) error {
 	for _, filter := range filters {
+		if query := relationshipFilterQuery(filter); query != nil {
+			if _, ok := query.(func(context.Context, *model.Builder[T], any) (*model.Builder[T], error)); !ok {
+				return fmt.Errorf("filament: the %q filter's relationship must belong to the list's %s model", filter.Name(), reflect.TypeFor[T]())
+			}
+		}
 		named, ok := filter.(namedFilter)
 		if !ok {
 			continue

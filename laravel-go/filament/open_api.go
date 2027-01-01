@@ -518,6 +518,27 @@ func openAPIParameters(ctx context.Context, path, slug string, names, sorts []st
 
 			continue
 		}
+		described := filter
+		if restricted, ok := filter.(restrictedFilter); ok {
+			described = restricted.override
+		}
+		multiple, err := fields.SelectFilterMultiple(ctx, described)
+		if err != nil {
+			return nil, err
+		}
+		parameter := func(schema map[string]any) {
+			if multiple {
+				query("filter["+filter.Name()+"][]", map[string]any{"type": "array", "items": schema})
+			} else {
+				query("filter["+filter.Name()+"]", schema)
+			}
+		}
+		// Related records are checked when a caller chooses them, so they aren't listed.
+		if relationshipFilterQuery(filter) != nil {
+			parameter(map[string]any{"type": "string"})
+
+			continue
+		}
 		filterContext := selection.filterContext(ctx, filter)
 		comparison := filter
 		var selected []string
@@ -539,7 +560,11 @@ func openAPIParameters(ctx context.Context, path, slug string, names, sorts []st
 		if values != nil {
 			accepted := values[:0]
 			for _, value := range values {
-				if _, err := comparison.ResolveValue(filterContext, value); err != nil {
+				var input any = value
+				if multiple {
+					input = []any{value}
+				}
+				if _, err := comparison.ResolveValue(filterContext, input); err != nil {
 					if _, invalid := errors.AsType[InvalidSelection](err); invalid {
 						continue
 					}
@@ -553,7 +578,7 @@ func openAPIParameters(ctx context.Context, path, slug string, names, sorts []st
 			}
 			schema["enum"] = accepted
 		}
-		query("filter["+filter.Name()+"]", schema)
+		parameter(schema)
 	}
 	if selection.search.enabled {
 		query("searchTerm", map[string]any{"type": "string", "maxLength": maxSearchTermLength})

@@ -543,6 +543,7 @@ impl<A> ListLayers<'_, A> {
             &[5, 10, 25, 50],
             request.sort.is_none() || only.is_some() || self.narrowed.is_some(),
         )?;
+        list.reject_relationship_filters()?;
         let allows = |fields: Option<&[AttributeName]>, name: &str| {
             fields.is_none_or(|fields| fields.iter().any(|field| field.name == name))
         };
@@ -850,6 +851,19 @@ pub(crate) struct ResolvedList<A> {
 }
 
 impl<A> ResolvedList<A> {
+    /// Rejects relationship filters, which records without a model query can't apply.
+    pub(crate) fn reject_relationship_filters(&self) -> laravel::Result<()> {
+        match self.filters.iter().find(|filter| {
+            matches!(filter, BaseFilter::Select(SelectFilter(filter)) if filter.is_relationship())
+        }) {
+            Some(filter) => Err(laravel::Error::msg(format!(
+                "the `{}` filter's relationship requires a model query",
+                filter.name()
+            ))),
+            None => Ok(()),
+        }
+    }
+
     /// The validated filter values, with the rule descriptions that data sources other than
     /// models apply.
     pub(crate) fn described_values(&self) -> Map<String, Value> {
@@ -1037,13 +1051,13 @@ impl<A> ResolvedList<A> {
                         value = filter.default_state(access)?;
                     }
                     let Some(raw) = &value else { continue };
-                    let Some(resolved) = filter.value(access, raw)? else {
+                    let Some(resolved) = filter.resolve(access, context, raw).await? else {
                         if table && defaults {
                             continue;
                         }
                         return Err(invalid());
                     };
-                    resolved.clone()
+                    resolved
                 }
                 BaseFilter::Filter(filter) if filter.has_form() => {
                     if !table && value.is_none() {
@@ -1428,6 +1442,7 @@ impl<'a, M: ResourceRecord, A> Paginate<'a, M, A> {
 impl<M: Model, A> Paginate<'_, M, A> {
     fn query(
         &self,
+        context: &Context,
         mut query: Builder<M>,
         list: &mut ResolvedList<A>,
         attributes: &[SelectedField<M>],
@@ -1464,9 +1479,26 @@ impl<M: Model, A> Paginate<'_, M, A> {
                 continue;
             };
             let field = column(filter.attribute_name())?;
-            query =
-                query.filter(qualified(field.name).eq(filter.bind(self.access, field, value)?));
+            let attribute = qualified(field.name);
+            query = query.filter(match value {
+                // A resolved value is a list only for a multiple filter.
+                Value::Array(items) => attribute.is_in(
+                    items
+                        .iter()
+                        .map(|item| filter.bind(self.access, field, item))
+                        .collect::<laravel::Result<Vec<_>>>()?,
+                ),
+                value => attribute.eq(filter.bind(self.access, field, value)?),
+            });
             required.push(field.field);
+        }
+        for filter in &list.filters {
+            if let BaseFilter::Select(SelectFilter(filter)) = filter
+                && let Some(value) = list.values.get(filter.name())
+                && let Some(condition) = filter.relationship_condition(context, value)?
+            {
+                query = query.filter(condition);
+            }
         }
 
         Ok((query, required))
@@ -1611,8 +1643,10 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
         };
         list.model_sorts(&attributes, &custom, bound, within_cap, allowed)?;
         attributes.retain(|field| within_cap(field.column.field));
-        for filter in list.filters.iter().filter_map(BaseFilter::comparison) {
-            filter.validate::<M>()?;
+        for filter in &list.filters {
+            if let BaseFilter::Text(filter) | BaseFilter::Select(SelectFilter(filter)) = filter {
+                filter.validate::<M>()?;
+            }
         }
         list.filters.retain(|filter| {
             filter.comparison().is_none_or(|filter| {
@@ -1943,7 +1977,7 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
             Some(plan) => Self::prepare_related_queries(&list, &models, plan)?,
             None => Vec::new(),
         };
-        let (query, mut required) = self.query(models, &mut list, &attributes)?;
+        let (query, mut required) = self.query(context, models, &mut list, &attributes)?;
         let query = self.match_filters(query, &scope, mode, &list, &attributes, &mut required)?;
         let query = list
             .search

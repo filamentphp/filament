@@ -32,6 +32,7 @@ var (
 	apiColumnSearch = regexp.MustCompile(`^columnSearches\[([^\[\]]+)\]$`)
 	apiSummaries    = regexp.MustCompile(`^summaries\[(all|page|groups)\]$`)
 	apiFilter       = regexp.MustCompile(`^filter\[([^\[\]]+)\](?:\[([^\[\]]+)\](\[\])?)?$`)
+	apiFilterList   = regexp.MustCompile(`^filter\[([^\[\]]+)\]\[\]$`)
 )
 
 func (a resourceAPI) check(panel string) []error {
@@ -416,6 +417,23 @@ func (a resourceAPI) selection(query string, list bool) (apiSelection, string) {
 
 				continue
 			}
+			// A multiple select filter lists its choices.
+			if match := apiFilterList.FindStringSubmatch(field); match != nil && isJSONAPIMember(match[1]) {
+				// Name the filter, as the query's order doesn't say which form came first.
+				if _, exists := selection.Filters[match[1]]; exists {
+					return selection, "filter[" + match[1] + "]"
+				}
+				items := make([]any, len(entries))
+				for index, item := range entries {
+					if !utf8.ValidString(item) {
+						return selection, "query"
+					}
+					items[index] = item
+				}
+				selection.Filters[match[1]] = items
+
+				continue
+			}
 			match := apiFilter.FindStringSubmatch(field)
 			if match == nil || !isJSONAPIMember(match[1]) {
 				return selection, field
@@ -431,8 +449,11 @@ func (a resourceAPI) selection(query string, list bool) (apiSelection, string) {
 				continue
 			}
 			input, ok := previous.(map[string]any)
-			if !isJSONAPIMember(path) || exists && !ok {
+			if !isJSONAPIMember(path) {
 				return selection, field
+			}
+			if exists && !ok {
+				return selection, "filter[" + name + "]"
 			}
 			if !exists {
 				input = map[string]any{}

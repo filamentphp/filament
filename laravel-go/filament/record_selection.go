@@ -291,9 +291,16 @@ func (r *Resource[T]) selectionList(ctx context.Context, request ListOptions, fi
 			if _, ok := value.(map[string]any); ok && filters[name].column == "" {
 				continue
 			}
-			kind := reflect.ValueOf(value).Kind()
-			if !keys.IsScalar(kind) && kind != reflect.Bool && kind != reflect.Float32 && kind != reflect.Float64 {
-				return nil, InvalidSelection("filters." + name)
+			// A multiple select filter compares a list of keys.
+			items := reflect.ValueOf(value)
+			if items.Kind() != reflect.Slice {
+				items = reflect.ValueOf([]any{value})
+			}
+			for index := range items.Len() {
+				kind := reflect.ValueOf(items.Index(index).Interface()).Kind()
+				if !keys.IsScalar(kind) && kind != reflect.Bool && kind != reflect.Float32 && kind != reflect.Float64 {
+					return nil, InvalidSelection("filters." + name)
+				}
 			}
 		}
 	}

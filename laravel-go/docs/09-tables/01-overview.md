@@ -212,7 +212,7 @@ Each column displays one aggregate. The last aggregate replaces the previous one
 
 ### Filtering and sorting records
 
-Use [filters](filters) to display a checkbox or custom form with `NewFilter()`, a select with `NewSelectFilter()` or a text input with `NewTextFilter()`. The resource's table settings also define its [filters, sorting](../resources/overview#filtering-and-sorting-a-list) and [page sizes](../resources/overview#setting-the-page-size) for `Paginate()`. Changing them on a page's table affects only that table.
+Use [filters](filters) to display a checkbox or custom form with `NewFilter()`, a [select](select-filters) with `NewSelectFilter()` or a text input with `NewTextFilter()`. The resource's table settings also define its [filters, sorting](../resources/overview#filtering-and-sorting-a-list) and [page sizes](../resources/overview#setting-the-page-size) for `Paginate()`. Changing them on a page's table affects only that table.
 
 By default, users open **Filters** and choose **Apply filters** to update the table. You may [change the layout](filters#positioning-filters) or [apply changes immediately](filters#applying-filters-as-users-edit).
 

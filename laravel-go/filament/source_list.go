@@ -252,6 +252,9 @@ func (r RecordList) sourceFilters(ctx context.Context, inherited []ListFilter, d
 		if _, builder := filter.(*QueryBuilder); builder {
 			return nil, errors.New("filament: query builder filters require a model")
 		}
+		if relationshipFilterQuery(filter) != nil {
+			return nil, fmt.Errorf("filament: the %q filter's relationship requires a model query", filter.Name())
+		}
 		if named, ok := filter.(namedFilter); ok {
 			if named.condition().query != nil || named.condition().baseQuery != nil {
 				return nil, fmt.Errorf("filament: filter %q requires a model query", filter.Name())

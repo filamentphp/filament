@@ -339,7 +339,7 @@ public function configureList(RecordList $list): RecordList
 }
 ```
 
-By default, `TextFilter` and `SelectFilter` use the attribute of the same name. In this example, `cost` filters `budget`. A record must match every supplied filter. For a named condition or several fields, use [a custom filter](../tables/filters).
+By default, `TextFilter` and `SelectFilter` use the attribute of the same name. In this example, `cost` filters `budget`. A record must match every supplied filter. To choose several options or related records, see [select filters](../tables/select-filters). For a named condition or several fields, use [a custom filter](../tables/filters).
 
 For free-form filters on numeric columns, tables and the API check the value against the database column type. For example, if `budget` is an integer, `filter[cost]=abc` returns `400` from the API. Use a `SelectFilter` for a fixed set of choices to avoid a column lookup.
 

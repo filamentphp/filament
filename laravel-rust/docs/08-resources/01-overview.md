@@ -283,7 +283,7 @@ fn project_list<A>() -> RecordList<A> {
 
 Pass an array for filters of one type or a tuple to mix them, as above. Use the [query builder](../tables/query-builder) to let users combine rules on readable attributes.
 
-By default, both filters use the attribute of the same name. Passing a model column instead of a string to `new()` or `attribute()` also tells Filament how to interpret the filter value. For example, on PostgreSQL, `TextFilter::new(Invoice::organization_id)` binds a UUID instead of text if `organization_id` is a UUID.
+By default, both filters use the attribute of the same name. To choose several options or related records, see [select filters](../tables/select-filters). Passing a model column instead of a string to `new()` or `attribute()` also tells Filament how to interpret the filter value. For example, on PostgreSQL, `TextFilter::new(Invoice::organization_id)` binds a UUID instead of text if `organization_id` is a UUID.
 
 To use [an enum's labels and descriptions](enums#using-an-enum-for-options), pass its variants to `options()`, such as `.options(ShippingStatus::VARIANTS)`.
 

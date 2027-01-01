@@ -1848,3 +1848,47 @@ func TestPagelessResourceToolsRunTheTenantRouteStackOnEveryCall(t *testing.T) {
 		t.Errorf("got %v once access returned, want the tenant's projects", got)
 	}
 }
+
+type tenantTask struct {
+	ID        int64
+	ProjectID *int64
+	Project   *tenantProject `model:"belongs_to,foreign_key=project_id"`
+}
+
+func TestSelectFilterRelationshipMatchesOnlyTheTenantsRelatedRecords(t *testing.T) {
+	table := tables.NewTable().Query[tenantTask](model.Query[tenantTask]()).Key("tasks").Columns(tables.NewTextColumn("id")).
+		Filters([]filament.ListFilter{filters.NewSelectFilter("project").Multiple(true).
+			Relationship[tenantTask, tenantProject]("Project", "name").
+			AuthorizeOptionUsing(func(*filament.Context, *tenantProject) error { return nil }).
+			EmptyRelationshipOption(true)})
+	panel := filament.NewPanel("app").CanAccessPanel[tenantMember](true).Tenant[organization]().
+		ScopeModelToTenantOwnershipRelationship[tenantProject]("organization").
+		Pages(filament.NewPage("tasks").Content([]filament.Component{table}))
+	client := newClient(t, panel).ActingAs(&tenantMember{ID: 7, Memberships: []int64{1, 2}})
+	seedTenants(t, client)
+	ctx := client.Context()
+	if err := schema.Create(ctx, "tenant_tasks", func(table *schema.Blueprint) {
+		table.ID()
+		table.Integer("project_id").Nullable()
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Table("tenant_projects").Insert(ctx,
+		db.Values{"id": 11, "name": "Oak", "organization_id": 1},
+		db.Values{"id": 12, "name": "Ash", "organization_id": 2},
+	); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Table("tenant_tasks").Insert(ctx, db.Values{"id": 1, "project_id": 11}, db.Values{"id": 2, "project_id": 12}, db.Values{"id": 3, "project_id": nil}); err != nil {
+		t.Fatal(err)
+	}
+	methods := client.Get("/app/1/tasks").AssertOK().Prop[string]("page.methodsUrl")
+	read := func(project ...string) *webtest.Response {
+		return client.PostJSON(methods, call("tasks", "getRecords", map[string]any{"filters": map[string]any{"project": project}}, nil))
+	}
+
+	assertRecordKeys(t, read("11").AssertOK(), "1")
+	// Another tenant's project counts as no project.
+	assertRecordKeys(t, read("__empty").AssertOK(), "2", "3")
+	read("12").AssertStatus(422)
+}

@@ -1157,6 +1157,120 @@ export const Arabic: Story = {
     ),
 }
 
+/**
+ * A multiple select filter whose options come from the table, as a relationship
+ * filter's do. The chosen owners keep their labels before the options load.
+ */
+function ownerFilter(emptyLabel: string) {
+    const ownerOptions = [
+        { value: '__empty', label: emptyLabel },
+        ...owners.map((owner) => ({
+            value: owner.split(' ')[0].toLowerCase(),
+            label: owner,
+        })),
+    ]
+    const ownerPage = (selection: Selection) => {
+        const chosen = [selection.filters?.owner ?? []]
+            .flat()
+            .filter((value) => typeof value === 'string')
+        const matching = projects.filter(
+            (project) =>
+                !chosen.length ||
+                ownerOptions.some(
+                    (option) =>
+                        chosen.includes(option.value) &&
+                        option.label === project.owner,
+                ),
+        )
+
+        return {
+            ...page({ ...selection, filters: {} }, matching),
+            filters: [
+                select('owner', 'Owner', {
+                    multiple: true,
+                    searchable: true,
+                    searchesServer: true,
+                    searchesPages: true,
+                    placeholder: 'All',
+                    optionLabels: Object.fromEntries(
+                        ownerOptions
+                            .filter((option) => chosen.includes(option.value))
+                            .map((option) => [option.value, option.label]),
+                    ),
+                }),
+            ],
+            appliedFilters: (chosen.length
+                ? { owner: chosen }
+                : {}) as Record<string, FormValue>,
+        } satisfies TableProps
+    }
+    const server: Server = ({ method, arguments: input }) => {
+        if (method === 'searchTableFilterOptions') {
+            const search = (input.arguments as { search?: string | null })
+                ?.search
+            return {
+                result: {
+                    options: ownerOptions.filter(
+                        (option) =>
+                            !search ||
+                            option.label
+                                .toLowerCase()
+                                .includes(search.toLowerCase()),
+                    ),
+                    hasMore: false,
+                },
+            }
+        }
+
+        return method === 'getRecords'
+            ? { result: ownerPage(input as unknown as Selection) }
+            : { result: null }
+    }
+    const initial = ownerPage({
+        ...firstPage,
+        perPage: 5,
+        filters: { owner: ['ada', 'margaret'] },
+    })
+
+    return { server, initial }
+}
+
+const englishOwners = ownerFilter('No owner')
+
+/** Choosing several related records filters by any of them, and the indicator names each choice. */
+export const RelationshipFilter: Story = {
+    parameters: { server: englishOwners.server },
+    render: () => <SchemaStory wide schema={[table(englishOwners.initial)]} />,
+}
+
+const arabicOwners = ownerFilter('بدون مالك')
+
+export const RelationshipFilterArabic: Story = {
+    globals: { direction: 'rtl' },
+    parameters: { server: arabicOwners.server },
+    render: () => (
+        <TranslationProvider
+            locale="ar"
+            translations={{
+                'filament-tables::table.actions.filter.label': 'عوامل التصفية',
+                'filament-tables::table.filters.heading': 'عوامل التصفية',
+                'filament-tables::table.filters.actions.apply.label':
+                    'تطبيق عوامل التصفية',
+                'filament-tables::table.filters.actions.reset.label':
+                    'إعادة تعيين',
+                'filament-tables::table.filters.actions.remove.indicator_label':
+                    'إزالة عامل التصفية :indicator',
+                'filament::components/pagination.fields.records_per_page.label':
+                    'لكل صفحة',
+                'filament::components/pagination.overview':
+                    'عرض :first إلى :last من :total نتيجة',
+            }}
+        >
+            <SchemaStory wide schema={[table(arabicOwners.initial)]} />
+        </TranslationProvider>
+    ),
+}
+
 function viewAction(project: Project, close: string): SchemaComponent {
     return button(
         'View',

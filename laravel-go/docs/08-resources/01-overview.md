@@ -350,7 +350,7 @@ func ProjectList() *filament.RecordList {
 }
 ```
 
-By default, text and select filters use the attribute of the same name. In this example, `cost` filters `budget`. Use `WithoutAttribute()` to restore the original mapping. A record must match every supplied filter.
+By default, text and select filters use the attribute of the same name. In this example, `cost` filters `budget`. Use `WithoutAttribute()` to restore the original mapping. A record must match every supplied filter. To choose several options or related records, see [select filters](../tables/select-filters).
 
 Use [a named condition](../tables/filters) instead to apply a query when the caller enables a filter or supplies validated form fields. These filters don't require a matching readable attribute.
 

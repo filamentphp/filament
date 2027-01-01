@@ -433,6 +433,31 @@ func tableFiltersConformancePage() *filament.Page {
 	))
 }
 
+func tableSelectFiltersConformancePage() *filament.Page {
+	return filament.NewPage("table-select-filters").Content(filament.NewSchema(
+		tables.NewTable().Key("orders").
+			Columns(tables.NewTextColumn("status")).
+			Filters([]filament.ListFilter{
+				filters.NewSelectFilter("status").Multiple(true).Options([][2]string{{"open", "Open"}, {"closed", "Closed"}, {"draft", "Draft"}}),
+			}).
+			Records(func(_ *filament.Context, options filament.ListOptions) ([]filament.Record, error) {
+				var records []filament.Record
+				chosen, filtered := options.Filters["status"].([]any)
+				for _, order := range []filament.Record{
+					{Key: "a", Attributes: map[string]any{"status": "open"}},
+					{Key: "b", Attributes: map[string]any{"status": "closed"}},
+					{Key: "c", Attributes: map[string]any{"status": "draft"}},
+				} {
+					if !filtered || slices.Contains(chosen, order.Attributes["status"]) {
+						records = append(records, order)
+					}
+				}
+
+				return records, nil
+			}),
+	))
+}
+
 func tableDatesConformancePage() *filament.Page {
 	return filament.NewPage("table-dates").Content(filament.NewSchema(
 		tables.NewTable().Key("orders").

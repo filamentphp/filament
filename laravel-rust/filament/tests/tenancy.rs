@@ -7952,3 +7952,52 @@ async fn the_page_table_counts_only_the_tenants_records_and_the_shared_catalogue
     }
     Ok(())
 }
+
+#[laravel::test]
+async fn a_relationship_filter_matches_only_the_tenants_related_records() -> laravel::Result<()> {
+    let table = Table::new()
+        .key("tasks")
+        .query(ProjectTask::query())
+        .columns([TextColumn::new(ProjectTask::project_id)])
+        .filters([SelectFilter::new("project")
+            .relationship(ProjectTask::project, Project::name)
+            .authorize_option_using(|_, _: Project| async { Ok(true) })
+            .empty_relationship_option(true)
+            .multiple(true)]);
+    let app = app([panel()
+        .scope_model_to_tenant::<Project>()
+        .pages([Page::new("tasks").content([table])])]);
+    app.scope(async || {
+        seed_projects().await?;
+        ProjectTask::create().project_id(11_u64).await?;
+        ProjectTask::create().project_id(12_u64).await?;
+        ProjectTask::create().project_id(13_u64).await
+    })
+    .await?;
+    let url = methods_url(&app, "/app/north/tasks").await;
+    let read = |project: Value| {
+        app.post(&url).acting_as(&member()).json(common::call(
+            "tasks",
+            "getRecords",
+            json!({"filters": {"project": project}}),
+            json!({}),
+        ))
+    };
+    let keys = |response: Value| -> Vec<String> {
+        response["result"]["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|record| record["key"].as_str().unwrap().to_owned())
+            .collect()
+    };
+
+    assert_eq!(keys(read(json!(["11"])).await.assert_ok().json()), ["1"]);
+    // Another tenant's project counts as no project.
+    assert_eq!(
+        keys(read(json!(["__empty"])).await.assert_ok().json()),
+        ["2"]
+    );
+    read(json!(["12"])).await.assert_status(422);
+    Ok(())
+}

@@ -36,7 +36,7 @@ pub use modal_table_select::{ModalTableSelect, TableConfiguration};
 #[cfg(feature = "database")]
 pub use relationship::Association;
 #[cfg(feature = "database")]
-pub(crate) use relationship::{RecordSelect, SelectionKey};
+pub(crate) use relationship::{EMPTY_RELATIONSHIP_OPTION_KEY, RecordSelect, SelectionKey};
 
 /// A search flag, callback, expression, or list of relationship columns.
 #[derive(Debug)]

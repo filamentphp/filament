@@ -48,6 +48,37 @@ type relationshipOptions struct {
 	label           func(*filament.Context, any) (SelectOption, error)
 	description     func(*filament.Context, any) (any, error)
 	pivot           filament.Prop[db.Values]
+	metadata        optionRelationship
+	filter          *filterRelationship
+}
+
+// filterRelationship marks the select of a table's relationship select
+// filter, which reads options without a parent record, and its empty option.
+type filterRelationship struct {
+	emptyLabel *string
+}
+
+func init() {
+	fields.FilterRelationship = func(field any, emptyOptionLabel *string) (string, string) {
+		r := &field.(*Select).relationship
+		r.filter = &filterRelationship{emptyLabel: emptyOptionLabel}
+
+		return r.metadata.name, r.metadata.key.Column
+	}
+}
+
+// emptyOption returns the empty option of a relationship filter when search,
+// which may be nil, matches its label.
+func (r *relationshipOptions) emptyOption(search *string) (SelectOption, bool) {
+	if r.filter == nil || r.filter.emptyLabel == nil {
+		return SelectOption{}, false
+	}
+	label := *r.filter.emptyLabel
+	if search != nil && !strings.Contains(strings.ToLower(label), strings.ToLower(*search)) {
+		return SelectOption{}, false
+	}
+
+	return NewSelectOption(fields.EmptyRelationshipOption, label), true
 }
 
 type optionLookup struct {
@@ -72,6 +103,7 @@ func (s *selectField[Self]) Relationship[Parent, Related any, V string | func(*f
 	r.title = filament.NewProp[string](title)
 	r.modify, r.ignoreRecord = nil, false
 	metadata, setupError := describeRelationship[Parent, Related](name, r.picker)
+	r.metadata = metadata
 	r.nonPrimaryKey = metadata.key.Column != metadata.primaryKey
 	if !s.hasMultiple {
 		s.multiple = filament.NewProp[bool](setupError == nil && metadata.foreignKey == "")
@@ -91,7 +123,8 @@ func (s *selectField[Self]) Relationship[Parent, Related any, V string | func(*f
 				return errors.New("filament: the relationship modifier must use the related model")
 			}
 		}
-		if multiple, fixed := s.multiple.Value(); r.picker == nil && fixed && multiple != (metadata.foreignKey == "") {
+		// A filter only reads options, so either kind of relationship suits a single or multiple filter.
+		if multiple, fixed := s.multiple.Value(); r.picker == nil && r.filter == nil && fixed && multiple != (metadata.foreignKey == "") {
 			return errors.New("filament: Multiple must match the relationship kind")
 		}
 
@@ -101,7 +134,7 @@ func (s *selectField[Self]) Relationship[Parent, Related any, V string | func(*f
 		if err := r.validate(); err != nil {
 			return nil, err
 		}
-		if r.picker == nil {
+		if r.picker == nil && r.filter == nil {
 			multiple, err := s.multiple.Resolve(ctx)
 			if err != nil {
 				return nil, err
@@ -114,7 +147,20 @@ func (s *selectField[Self]) Relationship[Parent, Related any, V string | func(*f
 		return relationshipChoices[Parent, Related](ctx, r, metadata, lookup)
 	}
 	labels := func(ctx *filament.Context, values []string) ([]SelectOption, error) {
-		return load(ctx, optionLookup{values: values})
+		empty, hasEmpty := r.emptyOption(nil)
+		if !hasEmpty || !slices.Contains(values, fields.EmptyRelationshipOption) {
+			return load(ctx, optionLookup{values: values})
+		}
+		values = slices.DeleteFunc(slices.Clone(values), func(value string) bool { return value == fields.EmptyRelationshipOption })
+		options := []SelectOption{}
+		if len(values) > 0 {
+			var err error
+			if options, err = load(ctx, optionLookup{values: values}); err != nil {
+				return nil, err
+			}
+		}
+
+		return append([]SelectOption{empty}, options...), nil
 	}
 	s.optionLabels, r.customLabels, r.load = labels, false, load
 	if r.picker != nil {
@@ -218,13 +264,28 @@ func (s *selectField[Self]) relationshipPages(load func(*filament.Context, optio
 				return SelectOptionPage{Options: []SelectOption{}}, err
 			}
 		}
+		// A filter's empty option leads the first page, so the records after it shift back by one.
+		empty, hasEmpty := s.relationship.emptyOption(search)
+		skip := (page - 1) * perPage
+		if hasEmpty && page == 1 {
+			perPage--
+		} else if hasEmpty {
+			skip--
+		}
 		// Pages count only authorized options, so a later page rechecks the records before it.
-		options, err := load(ctx, optionLookup{search: search, skip: (page - 1) * perPage, limit: perPage + 1})
-		if err != nil || len(options) <= perPage {
-			return SelectOptionPage{Options: options}, err
+		options, err := load(ctx, optionLookup{search: search, skip: skip, limit: perPage + 1})
+		if err != nil {
+			return SelectOptionPage{}, err
+		}
+		results := SelectOptionPage{Options: options}
+		if len(options) > perPage {
+			results = SelectOptionPage{Options: options[:perPage], HasMore: true}
+		}
+		if hasEmpty && page == 1 {
+			results.Options = append([]SelectOption{empty}, results.Options...)
 		}
 
-		return SelectOptionPage{Options: options[:perPage], HasMore: true}, nil
+		return results, nil
 	})
 }
 
@@ -571,9 +632,14 @@ func (m optionRelationship) selectors(values []string) []any {
 }
 
 func relationshipChoices[Parent, Related any](ctx *filament.Context, settings *relationshipOptions, metadata optionRelationship, lookup optionLookup) ([]SelectOption, error) {
-	parent, err := ctx.Subject[Parent]()
-	if err != nil {
-		return nil, err
+	// A filter's options belong to a blank record of the filtered model.
+	var parent *Parent
+	var err error
+	if settings.filter == nil {
+		parent, err = ctx.Subject[Parent]()
+		if err != nil {
+			return nil, err
+		}
 	}
 	base, err := ctx.NewQuery[Related]()
 	if err != nil {

@@ -150,8 +150,14 @@ return [
             ],
         ],
         'heading' => 'Filters',
+        'multi_select' => [
+            'placeholder' => 'All',
+        ],
         'select' => [
             'placeholder' => 'All',
+            'relationship' => [
+                'empty_option_label' => 'None',
+            ],
         ],
         'trashed' => [
             'label' => 'Deleted records',

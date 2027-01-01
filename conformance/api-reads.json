@@ -560,7 +560,7 @@
     {
         "path": "/api/staff/projects?filter[status][]=open",
         "status": 400,
-        "field": "filter[status][]"
+        "field": "filter[status]"
     },
     {
         "path": "/api/staff/projects?sort=name&sort=name",

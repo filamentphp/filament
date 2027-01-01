@@ -348,8 +348,12 @@ it('passes the shared HTTP contract', function (string $name): void {
         ConformanceEloquentPost::query()->insert(['id' => 7, 'title' => 'Original', 'owner' => 'not for the browser']);
     }
 
-    if (str_starts_with($name, 'checkbox-list/relationship-')) {
+    if (str_starts_with($name, 'checkbox-list/relationship-') || ($name === 'tables/relationship-select-filters')) {
         ConformanceFixture::seedMemberRoles();
+    }
+
+    if ($name === 'tables/relationship-select-filters') {
+        ConformanceFixture::seedMemberRoleFilters();
     }
 
     if (str_starts_with($name, 'history/')) {
@@ -1039,6 +1043,15 @@ class ConformanceFixture
                         static fn (array $order): bool => array_diff_assoc($filters, $order) === [],
                     )),
             ]),
+            Page::make('table-select-filters')->content([
+                Table::make()->key('orders')
+                    ->columns([TextColumn::make('status')])
+                    ->filters([SelectFilter::make('status')->multiple()->options(['open' => 'Open', 'closed' => 'Closed', 'draft' => 'Draft'])])
+                    ->records(static fn (array $filters): array => array_filter(
+                        ['a' => ['status' => 'open'], 'b' => ['status' => 'closed'], 'c' => ['status' => 'draft']],
+                        static fn (array $order): bool => in_array($order['status'], $filters['status'] ?? [$order['status']], true),
+                    )),
+            ]),
             Page::make('table-dates')->content([
                 Table::make()->key('orders')
                     ->columns([TextColumn::make('placed_on'), TextColumn::make('placed_at')])
@@ -1077,7 +1090,7 @@ class ConformanceFixture
                     ->cards()->required(),
                 Radio::make('notify')->boolean()->inline(),
             ])]),
-            static::typedRadiosPage(), static::checkboxListPage(), static::memberRolesPage(), static::toggleButtonsPage(), static::colorPickerPage(),
+            static::typedRadiosPage(), static::checkboxListPage(), static::memberRolesPage(), static::memberRoleFiltersPage(), static::toggleButtonsPage(), static::colorPickerPage(),
             static::checkboxesPage(), static::togglesPage(), static::selectsPage(), static::selectActionsPage(), static::selectLabelsPage(), static::selectGroupsPage(), static::selectSiblingsPage(), static::selectCountsPage(), static::repeaterCountsPage(), static::selectDefaultsPage(), static::typedChoicesPage(), static::optionPredicatesPage(), static::fillCallbacksPage(),
             Page::make('file-upload')->content([Form::make('files')->schema([
                 FileUpload::make('cover')->upload($documents)->required(),
@@ -2935,6 +2948,32 @@ class ConformanceFixture
             Form::make('edit')->subject(static fn (): ConformanceMember => ConformanceMember::findOrFail(1))->persistence($persistence())->schema([TextInput::make('name'), $department(), $roles(), $links()]),
             static::recordingForm('preview', [$department(), $roles()], ['department' => 'support'])->subject(static fn (): ConformanceMember => ConformanceMember::findOrFail(1)),
         ]);
+    }
+
+    /** Seeded by `seedMemberRoles()` and `seedMemberRoleFilters()`. */
+    protected static function memberRoleFiltersPage(): Page
+    {
+        return Page::make('member-role-filters')->content([
+            Table::make()->key('members')->query(ConformanceMember::query())
+                ->columns([TextColumn::make('name')])
+                ->filters([
+                    SelectFilter::make('roles')
+                        ->relationship('roles', 'name', modifyQueryUsing: static fn (EloquentBuilder $query): EloquentBuilder => $query->where('active', true)->where('department', 'support')->orderBy('id'), hasEmptyOption: true)
+                        ->authorizeOptionUsing(static fn (ConformanceRole $record): bool => (bool) $record->allowed)
+                        ->multiple()
+                        ->searchable()
+                        ->preload()
+                        ->optionsLimit(2)
+                        ->native(false),
+                ]),
+        ]);
+    }
+
+    /** Member 2, `Second`, linked to role 2, and member 3, `Third`, without roles. */
+    public static function seedMemberRoleFilters(): void
+    {
+        DB::table('conformance_members')->insert([['id' => 2, 'name' => 'Second', 'department' => 'support'], ['id' => 3, 'name' => 'Third', 'department' => 'support']]);
+        DB::table('conformance_member_role')->insert(['member_id' => 2, 'role_id' => 2, 'source' => 'import']);
     }
 
     /** Roles 1 to 5 of `relationship-checkbox-list.json` in support, 98 authorized active roles in sales, and member 1 in support with the support roles 1, 4 and 5. */

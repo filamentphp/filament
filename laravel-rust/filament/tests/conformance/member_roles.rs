@@ -5,7 +5,9 @@ use std::sync::{Arc, Mutex};
 
 use filament::forms::{CheckboxList, Form, Select, TextInput};
 use filament::persistence::ModelPersistence;
+use filament::resources::filters::SelectFilter;
 use filament::schemas::{Component, Text};
+use filament::tables::{Table, TextColumn};
 use filament::{Context, Page, Subject};
 use laravel::db::{self, Builder, values};
 use laravel::model::{BelongsToMany, model};
@@ -180,4 +182,42 @@ pub(super) fn page() -> Page {
             async move { Ok(values.unwrap_or_else(|| json!({ "department": "support" }))) }
         }),
     ])
+}
+
+/// Member 2, `Second`, linked to role 2, and member 3, `Third`, without roles.
+pub(super) async fn seed_filters() -> laravel::Result<()> {
+    for (id, name) in [(2_u64, "Second"), (3, "Third")] {
+        db::table("conformance_members")
+            .insert(values! { id: id, name: name, department: "support" })
+            .await?;
+    }
+    Link::create()
+        .member_id(2)
+        .role_id(2)
+        .source("import")
+        .await?;
+    Ok(())
+}
+
+/// The `member-role-filters` page, which filters members by their allowed active support roles.
+pub(super) fn filters_page() -> Page {
+    Page::new("member-role-filters").content([Table::new()
+        .key("members")
+        .query(Member::query())
+        .columns([TextColumn::new(Member::name)])
+        .filters([SelectFilter::new("roles")
+            .relationship(Member::roles, Role::name)
+            .relationship_modify_query_using(|_, query: Builder<Role>, _| async move {
+                Ok(query
+                    .filter(Role::active.eq(true))
+                    .filter(Role::department.eq("support"))
+                    .order_by(Role::id.asc()))
+            })
+            .authorize_option_using(|_, record: Role| async move { Ok(record.allowed) })
+            .empty_relationship_option(true)
+            .multiple(true)
+            .searchable(true)
+            .preload(true)
+            .options_limit(2)
+            .native(false)])])
 }

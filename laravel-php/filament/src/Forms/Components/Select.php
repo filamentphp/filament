@@ -447,8 +447,13 @@ class Select extends Field implements Association
         return $this->evaluate($this->isSearchForcedCaseInsensitive, $context);
     }
 
-    /** Pages count only authorized options, so a later page rechecks the records before it. */
     public function getOptionsPageFromRelationship(Context $context, ?string $search, int $page, int $perPage): SelectOptionPage
+    {
+        return $this->getRelationshipOptionsSlice($context, $search, ($page - 1) * $perPage, $perPage);
+    }
+
+    /** Pages count only authorized options, so a later slice rechecks the records before it. */
+    protected function getRelationshipOptionsSlice(Context $context, ?string $search, int $skip, int $limit): SelectOptionPage
     {
         $search = $search === '' ? null : $search;
 
@@ -476,11 +481,10 @@ class Select extends Field implements Association
             $query->select($query->qualifyColumn('*'));
         }
 
-        $skip = ($page - 1) * $perPage;
         $options = [];
         $seen = [];
 
-        foreach ($query->lazy($perPage + 1) as $record) {
+        foreach ($query->lazy($limit + 1) as $record) {
             $value = $record->getAttribute($key);
 
             // A joined or unioned modifier can return a record more than once.
@@ -499,7 +503,7 @@ class Select extends Field implements Association
                 continue;
             }
 
-            if (count($options) === $perPage) {
+            if (count($options) === $limit) {
                 return SelectOptionPage::make($options, hasMore: true);
             }
             $options[] = SelectOption::make($value, $this->getOptionLabelFromRecord($context, $record));

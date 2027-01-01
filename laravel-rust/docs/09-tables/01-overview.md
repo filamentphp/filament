@@ -208,7 +208,7 @@ You can grant access to a total without declaring the underlying field. If you d
 
 ### Filtering and sorting records
 
-Use [`Filter`](filters) for a checkbox, toggle or custom filter form, or the [query builder](query-builder) to let users combine rules. `SelectFilter` displays a select and `TextFilter` displays a text input. The controls keep their state separate from a surrounding form.
+Use [`Filter`](filters) for a checkbox, toggle or custom filter form, or the [query builder](query-builder) to let users combine rules. A [`SelectFilter`](select-filters) displays a select and `TextFilter` displays a text input. The controls keep their state separate from a surrounding form.
 
 The resource's table settings also define its [filters, sorting](../resources/overview#filtering-and-sorting-a-list) and [page sizes](../resources/overview#setting-the-page-size) for `paginate()`. Changing them on a page's table affects only that table.
 

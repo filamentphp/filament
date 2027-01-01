@@ -8,8 +8,10 @@ import (
 	"strings"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/filters"
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/schemas"
+	"github.com/filamentphp/filament-laravel-go/tables"
 	"go.laravel.com/auth"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
@@ -167,4 +169,38 @@ func seedMemberRoles(ctx context.Context) error {
 	}
 
 	return db.Table("conformance_member_role").Insert(ctx, links...)
+}
+
+// conformanceMemberRoleFilters returns the member-role-filters page, which
+// filters members by their allowed active support roles.
+func conformanceMemberRoleFilters() *filament.Page {
+	return filament.NewPage("member-role-filters").Content([]filament.Component{
+		tables.NewTable().Query[conformanceMember](model.Query[conformanceMember]()).Key("members").
+			Columns(tables.NewTextColumn("name")).
+			Filters([]filament.ListFilter{filters.NewSelectFilter("roles").
+				Relationship[conformanceMember, conformanceRole]("Roles", "name").
+				RelationshipModifyQueryUsing(func(_ *filament.Context, query *model.Builder[conformanceRole], _ *string) *model.Builder[conformanceRole] {
+					return query.WhereEq("active", true).WhereEq("department", "support").OrderBy("id")
+				}).
+				AuthorizeOptionUsing(func(_ *filament.Context, role *conformanceRole) error { return auth.Allow(role.Allowed) }).
+				EmptyRelationshipOption(true).
+				Multiple(true).
+				Searchable(true).
+				Preload(true).
+				OptionsLimit(2).
+				Native(false)}),
+	})
+}
+
+// seedMemberRoleFilters seeds member 2, Second, linked to role 2, and
+// member 3, Third, without roles.
+func seedMemberRoleFilters(ctx context.Context) error {
+	if err := db.Table("conformance_members").Insert(ctx,
+		db.Values{"id": 2, "name": "Second", "department": "support"},
+		db.Values{"id": 3, "name": "Third", "department": "support"},
+	); err != nil {
+		return err
+	}
+
+	return db.Table("conformance_member_role").Insert(ctx, db.Values{"member_id": 2, "role_id": 2, "source": "import"})
 }

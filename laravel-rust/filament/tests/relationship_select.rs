@@ -10,7 +10,7 @@ use filament::actions::Action;
 use filament::expression::{state, when};
 use filament::forms::{Field, Form, ModalTableSelect, Repeater, Select, TextInput};
 use filament::persistence::ModelPersistence;
-use filament::resources::filters::Filter;
+use filament::resources::filters::{Filter, SelectFilter};
 use filament::resources::{Record, Resource};
 use filament::schemas::{Modal, Section};
 use filament::tables::{CheckboxColumn, Table, TextColumn};
@@ -1776,4 +1776,164 @@ async fn a_relationship_requires_explicit_authorization() {
         error.to_string().contains("authorize_option_using"),
         "{error}"
     );
+}
+
+#[laravel::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "the test follows one filter through its reads, rejections and option pages"
+)]
+async fn a_relationship_filter_matches_any_authorized_choice_or_records_without_one() {
+    let table = Table::new()
+        .key("posts")
+        .query(Post::query())
+        .columns([TextColumn::new(Post::title)])
+        .filters([
+            SelectFilter::new("author")
+                .relationship(Post::author, User::name)
+                .authorize_option_using(|_, record: User| async move { Ok(record.allowed) })
+                .multiple(true)
+                .searchable(true)
+                .preload(true)
+                .empty_relationship_option(true)
+                .empty_relationship_option_label("Nobody"),
+            SelectFilter::new("tags")
+                .relationship(Post::tags, Tag::name)
+                .authorize_option_using(|_, record: Tag| async move { Ok(record.allowed) }),
+        ]);
+    let app =
+        common::configure([Panel::new("admin").pages([Page::new("settings").content([table])])])
+            .with_migrations(migrations())
+            .create();
+    app.scope(async || {
+        seed().await.unwrap();
+        for (id, author) in [(1, Some(1)), (2, Some(2)), (3, None), (4, Some(3))] {
+            db::table("posts")
+                .insert(db::values! { id: id, title: format!("Post {id}"), author_id: author })
+                .await
+                .unwrap();
+        }
+        for (post, tag) in [(1, 2), (2, 4), (3, 2)] {
+            db::table("post_tag")
+                .insert(db::values! { post_id: post, tag_id: tag, role: "editor" })
+                .await
+                .unwrap();
+        }
+        let read = |filters: Value| {
+            app.post(METHODS).json(common::call(
+                "posts",
+                "getRecords",
+                json!({"filters": filters}),
+                json!({}),
+            ))
+        };
+        let keys = |response: &Value| -> Vec<String> {
+            response["result"]["records"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|record| record["key"].as_str().unwrap().to_owned())
+                .collect()
+        };
+
+        let response = read(json!({"author": ["1", "__empty", 1]})).await;
+        let result = response
+            .assert_ok()
+            .assert_json_path("result.appliedFilters.author", json!(["1", "__empty", 1]))
+            .json();
+        assert_eq!(keys(&result), ["1", "3"]);
+        let author = result["result"]["filters"][0]["props"].clone();
+        assert_eq!(author["multiple"], true);
+        assert_eq!(author["placeholder"], "All");
+        assert_eq!(author["optionLabels"], json!({"__empty": "Nobody", "1": "Ada"}));
+
+        let response = read(json!({"tags": "2"})).await;
+        assert_eq!(keys(&response.assert_ok().json()), ["1", "3"]);
+
+        // An unauthorized record, a missing one, a single value for a multiple filter, or the
+        // empty option of a filter without one.
+        for filters in [
+            json!({"author": ["3"]}),
+            json!({"author": ["9"]}),
+            json!({"author": "1"}),
+            json!({"tags": "4"}),
+            json!({"tags": ["2"]}),
+            json!({"tags": "__empty"}),
+        ] {
+            read(filters).await.assert_status(422);
+        }
+
+        let options = |arguments: Value| {
+            app.post(METHODS).json(common::call(
+                "posts",
+                "searchTableFilterOptions",
+                json!({"filter": "author", "method": "optionsPage", "arguments": arguments}),
+                json!({}),
+            ))
+        };
+        options(json!({"search": null, "page": 1}))
+            .await
+            .assert_ok()
+            .assert_json_path(
+                "result.options",
+                json!([
+                    {"value": "__empty", "label": "Nobody"},
+                    {"value": "1", "label": "Ada"},
+                    {"value": "2", "label": "Grace"},
+                ]),
+            );
+        options(json!({"search": "gra", "page": 1}))
+            .await
+            .assert_ok()
+            .assert_json_path("result.options", json!([{"value": "2", "label": "Grace"}]));
+        options(json!({"search": "nob", "page": 1}))
+            .await
+            .assert_ok()
+            .assert_json_path(
+                "result.options",
+                json!([{"value": "__empty", "label": "Nobody"}]),
+            );
+        app.post(METHODS)
+            .json(common::call(
+                "posts",
+                "searchTableFilterOptions",
+                json!({"filter": "title", "method": "optionsPage", "arguments": {"search": null, "page": 1}}),
+                json!({}),
+            ))
+            .await
+            .assert_not_found();
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn a_relationship_filter_requires_a_model_query() {
+    for (filters, status) in [(true, 500), (false, 200)] {
+        let author = SelectFilter::new("author")
+            .relationship(Post::author, User::name)
+            .authorize_option_using(|_, _: User| async { Ok(true) });
+        let title = SelectFilter::new("title").options([("Oak", "Oak")]);
+        let table = Table::new()
+            .key("posts")
+            .records(|_, _| async { Ok(Vec::<Record<String>>::new()) })
+            .columns([TextColumn::new("title")]);
+        let table = if filters {
+            table.filters((title, author))
+        } else {
+            table.filters([title])
+        };
+        let app =
+            common::configure(
+                [Panel::new("admin").pages([Page::new("settings").content([table])])],
+            )
+            .with_migrations(migrations())
+            .create();
+        app.scope(async || {
+            app.post(METHODS)
+                .json(common::call("posts", "getRecords", json!({}), json!({})))
+                .await
+                .assert_status(status);
+        })
+        .await;
+    }
 }

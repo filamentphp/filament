@@ -91,6 +91,17 @@ pub(in crate::forms) struct Settings {
     pivot: Option<Prop<Value>>,
     pub(super) columns: Vec<AttributeName<String>>,
     pub(in crate::forms) custom_options: bool,
+    filter: Option<FilterChoices>,
+}
+
+/// The key of a select filter's option for records without a related record.
+pub(crate) const EMPTY_RELATIONSHIP_OPTION_KEY: &str = "__empty";
+
+/// A table filter's choices. They only read the relationship, so the filtered model needn't be
+/// the form's subject, and a single or multiple choice may use either kind of relationship.
+#[derive(Clone)]
+struct FilterChoices {
+    empty_option: Option<Prop<String>>,
 }
 
 #[derive(Clone)]
@@ -240,6 +251,13 @@ impl Select {
         self
     }
 
+    /// Reads the relationship's choices for a table filter, leading with an option labelled
+    /// `empty_option` for records without a related record.
+    pub(crate) fn filter_relationship(mut self, empty_option: Option<Prop<String>>) -> Self {
+        self.relationship.filter = Some(FilterChoices { empty_option });
+        self
+    }
+
     /// The association a custom field can assign to its `FieldBase`.
     #[must_use]
     pub fn association(&self) -> Option<Association> {
@@ -286,7 +304,8 @@ impl Select {
                 Arc::new(move |context, values| source.fetch(&context, Request::Selected(values)))
             });
         }
-        if self.relationship.change.is_none() {
+        // A filter's choices don't persist.
+        if self.relationship.change.is_none() && self.relationship.filter.is_none() {
             self.field.association = Some(association);
         }
     }
@@ -386,20 +405,55 @@ impl Association {
                 "options_limit() and the page must be positive",
             ));
         }
+        // A filter's empty option leads the first page when it matches the search.
+        let empty = match self.empty_option(context).await? {
+            Some(label)
+                if search
+                    .as_ref()
+                    .is_none_or(|search| label.to_lowercase().contains(&search.to_lowercase())) =>
+            {
+                Some(label)
+            }
+            _ => None,
+        };
+        let skip = (page - 1).saturating_mul(per_page);
+        let (skip, per_page) = match (&empty, page) {
+            (None, _) => (skip, per_page),
+            (Some(_), 1) => (0, per_page - 1),
+            (Some(_), _) => (skip - 1, per_page),
+        };
         // Pages count only authorized options, so a later page rechecks the records before it.
         let mut options = self
             .fetch(
                 context,
                 Request::Page {
                     search,
-                    skip: (page - 1).saturating_mul(per_page),
+                    skip,
                     limit: per_page + 1,
                 },
             )
             .await?;
         let has_more = options.len() as u64 > per_page;
         options.truncate(usize::try_from(per_page).unwrap_or(usize::MAX));
+        if let Some(label) = empty
+            && page == 1
+        {
+            options.insert(0, SelectOption::new(EMPTY_RELATIONSHIP_OPTION_KEY, label));
+        }
         Ok(SelectOptionPage::new(options, has_more))
+    }
+
+    async fn empty_option(&self, context: &Context) -> laravel::Result<Option<String>> {
+        match self
+            .0
+            .settings
+            .filter
+            .as_ref()
+            .and_then(|filter| filter.empty_option.as_ref())
+        {
+            Some(label) => Ok(Some(label.resolve(context).await?)),
+            None => Ok(None),
+        }
     }
 
     /// Looks up authorized choices for up to 100 distinct selected values in one query.
@@ -454,6 +508,15 @@ impl Association {
         if options.settings.change.is_some() {
             return problems;
         }
+        if options.settings.filter.is_some() {
+            if binding.foreign.is_none() && binding.sync.is_none() {
+                problems.push(
+                    "a select filter requires a belongs_to or belongs_to_many relationship"
+                        .to_owned(),
+                );
+            }
+            return problems;
+        }
         if checkbox_list {
             if binding.sync.is_none() {
                 problems.push("a checkbox list requires a belongs_to_many relationship".to_owned());
@@ -475,6 +538,36 @@ impl Association {
 
     fn fetch(&self, context: &Context, request: Request) -> CallbackFuture<Vec<SelectOption>> {
         let isolated = context.with_state(context.state().snapshot());
+        // Only a filter offers the empty option. A form select treats the key as a missing record.
+        if let Request::Selected(values) = &request
+            && self.0.settings.filter.is_some()
+            && values
+                .iter()
+                .any(|value| value == EMPTY_RELATIONSHIP_OPTION_KEY)
+        {
+            let source = self.clone();
+            let values: Vec<_> = values
+                .iter()
+                .filter(|value| *value != EMPTY_RELATIONSHIP_OPTION_KEY)
+                .cloned()
+                .collect();
+            return Box::pin(async move {
+                let mut options = if values.is_empty() {
+                    Vec::new()
+                } else {
+                    (source.0.binding.fetch)(
+                        source.clone(),
+                        isolated.clone(),
+                        Request::Selected(values),
+                    )
+                    .await?
+                };
+                if let Some(label) = source.empty_option(&isolated).await? {
+                    options.insert(0, SelectOption::new(EMPTY_RELATIONSHIP_OPTION_KEY, label));
+                }
+                Ok(options)
+            });
+        }
         (self.0.binding.fetch)(self.clone(), isolated, request)
     }
 
@@ -957,8 +1050,9 @@ pub(super) async fn choices_query<M: Model, N: Model>(
 ) -> laravel::Result<(Builder<N>, &'static str)> {
     let options = &association.0;
     let settings = &options.settings;
-    if context.subject_type() != Some(TypeId::of::<M>())
-        || options.multiple.resolve(context).await? != options.binding.sync.is_some()
+    if settings.filter.is_none()
+        && (context.subject_type() != Some(TypeId::of::<M>())
+            || options.multiple.resolve(context).await? != options.binding.sync.is_some())
     {
         return Err(laravel::Error::msg(
             "the relationship does not match the model subject or multiple setting",

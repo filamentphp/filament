@@ -294,6 +294,14 @@ class OpenApiController
             $schema = ['type' => $filter instanceof Filter ? 'boolean' : 'string'];
             $source = $selection->sourceFilters[$filter->getName()] ?? null;
             $options = null;
+            $multiple = ($filter instanceof SelectFilter) && $filter->isMultiple();
+
+            if (($filter instanceof SelectFilter) && $filter->hasRelationship()) {
+                // Related records are checked when a caller chooses them, so they aren't listed.
+                $parameters[] = ['name' => "filter[{$filter->getName()}]" . ($multiple ? '[]' : ''), 'in' => 'query', 'schema' => $multiple ? ['type' => 'array', 'items' => $schema] : $schema];
+
+                continue;
+            }
 
             if ($filter instanceof SelectFilter) {
                 $options = $filter->getOptions();
@@ -312,7 +320,9 @@ class OpenApiController
                 foreach (array_keys($options) as $key) {
                     $value = (string) $key;
 
-                    if (($filter->resolveValue($value) !== null) && (($source === null) || ($source->resolveValue($value) !== null))) {
+                    $input = $multiple ? [$value] : $value;
+
+                    if (($filter->resolveValue($input) !== null) && (($source === null) || ($source->resolveValue(($source instanceof SelectFilter) && $source->isMultiple() ? [$value] : $value) !== null))) {
                         $values[] = $value;
                     }
                 }
@@ -324,7 +334,7 @@ class OpenApiController
                 $schema['enum'] = $values;
             }
 
-            $parameters[] = ['name' => "filter[{$filter->getName()}]", 'in' => 'query', 'schema' => $schema];
+            $parameters[] = ['name' => "filter[{$filter->getName()}]" . ($multiple ? '[]' : ''), 'in' => 'query', 'schema' => $multiple ? ['type' => 'array', 'items' => $schema] : $schema];
         }
 
         if ($selection->search?->enabled) {

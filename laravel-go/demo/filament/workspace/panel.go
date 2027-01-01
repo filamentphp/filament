@@ -13,6 +13,7 @@ import (
 	"github.com/filamentphp/filament-laravel-go/schemas"
 	"github.com/filamentphp/filament-laravel-go/tables"
 	"go.laravel.com/auth"
+	"go.laravel.com/lang"
 	"go.laravel.com/model"
 	"go.laravel.com/str"
 	"go.laravel.com/urls"
@@ -66,6 +67,17 @@ func Panel() *filament.Panel {
 		})
 	projectList.Table(tables.NewTable().
 		Columns(tables.NewTextColumn("name").Sortable(true)).
+		Filters([]filament.ListFilter{
+			// Templates are shared across all workspaces, so every member may filter by any of them.
+			filters.NewSelectFilter("templates").
+				Relationship[models.Project, models.ProjectTemplate]("Templates", "name").
+				AuthorizeOptionUsing(func(*filament.Context, *models.ProjectTemplate) error { return nil }).
+				EmptyRelationshipOption(true).
+				EmptyRelationshipOptionLabel(func(ctx context.Context) (string, error) { return lang.Get(ctx, "No template"), nil }).
+				Multiple(true).
+				Searchable(true).
+				Preload(true),
+		}).
 		EmptyStateHeading("No projects"))
 	create, err := actions.Lookup(projectList, "create")
 	if err != nil {

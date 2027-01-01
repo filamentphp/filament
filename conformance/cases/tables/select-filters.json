@@ -1,0 +1,77 @@
+{
+    "description": "A multiple select filter passes the chosen options to the records callback, which returns records matching any of them, and rejects values that aren't options.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/table-select-filters",
+                "json": {
+                    "component": "orders",
+                    "method": "getRecords",
+                    "arguments": { "filters": { "status": ["open", "closed"] } }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "$etc": true,
+                        "appliedFilters": { "status": ["open", "closed"] },
+                        "filters": [
+                            {
+                                "$etc": true,
+                                "type": "select",
+                                "props": {
+                                    "$etc": true,
+                                    "name": "status",
+                                    "multiple": true,
+                                    "placeholder": "All"
+                                }
+                            }
+                        ],
+                        "records": [
+                            { "$etc": true, "key": "a" },
+                            { "$etc": true, "key": "b" }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/table-select-filters",
+                "json": {
+                    "component": "orders",
+                    "method": "getRecords",
+                    "arguments": { "filters": { "status": ["open", "archived"] } }
+                }
+            },
+            "response": {
+                "status": 422,
+                "json": {
+                    "$etc": true,
+                    "errors": { "$etc": true, "arguments.filters.status": "$any" }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/table-select-filters",
+                "json": {
+                    "component": "orders",
+                    "method": "getRecords",
+                    "arguments": { "filters": { "status": "open" } }
+                }
+            },
+            "response": {
+                "status": 422,
+                "json": {
+                    "$etc": true,
+                    "errors": { "$etc": true, "arguments.filters.status": "$any" }
+                }
+            }
+        }
+    ]
+}

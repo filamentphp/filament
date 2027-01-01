@@ -327,7 +327,19 @@ type FieldState = Pick<
     | 'shownValues'
     | 'errors'
     | 'setValue'
->
+> & {
+    /**
+     * Runs the reading method `method` of the local field `field` through its
+     * owner, such as a table searching a filter's options. Without it, fields
+     * that load options from the server are disabled.
+     */
+    call?: (
+        field: string,
+        method: string,
+        methodArguments: Record<string, unknown>,
+        signal: AbortSignal,
+    ) => Promise<unknown>
+}
 
 // Local fields participate in expressions without exposing their values to component methods.
 export const LocalFieldContext = createContext<FieldState | null>(null)

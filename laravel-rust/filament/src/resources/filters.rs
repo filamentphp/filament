@@ -12,19 +12,26 @@ use std::fmt;
 use std::sync::Arc;
 
 #[cfg(feature = "database")]
-use laravel::db::{self, Expr, IntoExpr};
+use std::future::Future;
+
 #[cfg(feature = "database")]
-use laravel::model::{Column, Field, Model};
+use laravel::auth::Access;
+#[cfg(feature = "database")]
+use laravel::db::{self, Builder, Condition, Expr, IntoExpr};
+#[cfg(feature = "database")]
+use laravel::model::{Column, Field, Model, Relation};
 use serde::Serialize;
 #[cfg(feature = "database")]
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use super::{AttributeName, IntoItems, Rule, invalid_selection};
-use crate::forms::{Select, SelectOption, TextInput};
+#[cfg(feature = "database")]
+use crate::forms::{EMPTY_RELATIONSHIP_OPTION_KEY, SelectOptionLabel};
+use crate::forms::{Select, SelectOption, SelectSearch, TextInput};
 use crate::props::Prop;
 use crate::schemas::Component;
-use crate::{Attribute, Attributes};
+use crate::{Attribute, Attributes, Context};
 pub use filter::Filter;
 pub(crate) use filter_form::{FilterForm, InitialFilters, sent_input};
 pub use indicator::Indicator;
@@ -85,6 +92,27 @@ fn bind_typed<T: DeserializeOwned + IntoExpr + 'static>(value: &Value) -> larave
         }
     }
     Ok(db::expr(parsed))
+}
+
+/// The placeholder of a select filter, which says that an empty multiple filter matches every record.
+fn placeholder(multiple: &Prop<bool>) -> Prop<String> {
+    const SINGLE: &str = "filament-tables::table.filters.select.placeholder";
+    const MULTIPLE: &str = "filament-tables::table.filters.multi_select.placeholder";
+    if let Some(multiple) = multiple.value() {
+        return Prop::translated(if *multiple { MULTIPLE } else { SINGLE });
+    }
+    let multiple = multiple.clone();
+    Prop::from(move |context: Context| {
+        let multiple = multiple.clone();
+        async move {
+            let multiple = multiple.resolve(&context).await?;
+            Ok(crate::localization::get(if multiple {
+                MULTIPLE
+            } else {
+                SINGLE
+            }))
+        }
+    })
 }
 
 #[cfg(feature = "database")]
@@ -201,6 +229,36 @@ pub struct TextFilter<A> {
     api_options: Option<OptionRule<A>>,
     resolved: Option<Options>,
     attribute_case: Option<Arc<Attribute>>,
+    multiple: Prop<bool>,
+    // Boxed because a select is large and filters are moved around in many futures.
+    field: Option<Box<Select>>,
+    #[cfg(feature = "database")]
+    relationship: Option<RelationshipFilter>,
+    #[cfg(feature = "database")]
+    empty_relationship_option: bool,
+    #[cfg(feature = "database")]
+    empty_relationship_option_label: Option<Prop<String>>,
+}
+
+#[cfg(feature = "database")]
+type RelationshipCondition =
+    Arc<dyn Fn(&Context, Vec<Value>, bool) -> laravel::Result<Condition> + Send + Sync>;
+
+/// A select filter's relationship, which matches records related to any chosen record.
+#[cfg(feature = "database")]
+#[derive(Clone)]
+struct RelationshipFilter {
+    model: TypeId,
+    condition: RelationshipCondition,
+}
+
+#[cfg(feature = "database")]
+impl fmt::Debug for RelationshipFilter {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("RelationshipFilter")
+            .finish_non_exhaustive()
+    }
 }
 
 impl<A> TextFilter<A> {
@@ -218,6 +276,14 @@ impl<A> TextFilter<A> {
             api_options: None,
             resolved: None,
             attribute_case: None,
+            multiple: Prop::fixed(false),
+            field: None,
+            #[cfg(feature = "database")]
+            relationship: None,
+            #[cfg(feature = "database")]
+            empty_relationship_option: false,
+            #[cfg(feature = "database")]
+            empty_relationship_option_label: None,
         }
     }
 
@@ -287,6 +353,14 @@ impl<A> TextFilter<A> {
 
     #[cfg(feature = "database")]
     pub(super) fn validate<M: Model>(&self) -> laravel::Result<()> {
+        if let Some(relationship) = &self.relationship {
+            if relationship.model != TypeId::of::<M>() {
+                return Err(laravel::Error::msg(
+                    "a relationship filter must use the list's model",
+                ));
+            }
+            return Ok(());
+        }
         self.name.field.resolve::<M>()?;
         for attribute in self.attribute.into_iter().chain(self.api_attribute) {
             attribute.field.resolve::<M>()?;
@@ -324,17 +398,144 @@ impl<A> TextFilter<A> {
     }
 
     pub(crate) fn field(&mut self, access: &A) -> laravel::Result<Component> {
+        #[cfg(feature = "database")]
+        if self.relationship.is_some() {
+            return Ok(self.select_field().into());
+        }
+        Ok(
+            if let Some(options) = self.options(access)?.map(|options| options.to_vec()) {
+                self.select_field().options(options).into()
+            } else {
+                TextInput::new(self.name()).into()
+            },
+        )
+    }
+
+    /// The select of a select filter, without its fixed options.
+    pub(crate) fn select_field(&self) -> Select {
+        let select = self
+            .field
+            .as_deref()
+            .cloned()
+            .unwrap_or_else(|| Select::new(self.name()))
+            .placeholder(placeholder(&self.multiple))
+            .multiple(self.multiple.clone());
+        #[cfg(feature = "database")]
+        if self.relationship.is_some() {
+            let empty_option = self.empty_relationship_option.then(|| {
+                self.empty_relationship_option_label
+                    .clone()
+                    .unwrap_or_else(|| {
+                        Prop::translated(
+                            "filament-tables::table.filters.select.relationship.empty_option_label",
+                        )
+                    })
+            });
+            return select.filter_relationship(empty_option);
+        }
+        select
+    }
+
+    pub(crate) fn is_relationship(&self) -> bool {
+        #[cfg(feature = "database")]
+        return self.relationship.is_some();
+        #[cfg(not(feature = "database"))]
+        false
+    }
+
+    #[cfg(feature = "database")]
+    pub(crate) async fn is_multiple(&self, context: &Context) -> laravel::Result<bool> {
+        self.multiple.resolve(context).await
+    }
+
+    /// Matches records related to any of the resolved keys, or without a related record for
+    /// the empty option.
+    #[cfg(feature = "database")]
+    pub(crate) fn relationship_condition(
+        &self,
+        context: &Context,
+        value: &Value,
+    ) -> laravel::Result<Option<Condition>> {
+        let Some(relationship) = &self.relationship else {
+            return Ok(None);
+        };
+        let values = match value {
+            Value::Array(items) => items.clone(),
+            value => vec![value.clone()],
+        };
+        let empty = self.empty_relationship_option
+            && values
+                .iter()
+                .any(|value| value == EMPTY_RELATIONSHIP_OPTION_KEY);
+        let keys = values
+            .into_iter()
+            .filter(|value| value != EMPTY_RELATIONSHIP_OPTION_KEY)
+            .collect();
+        (relationship.condition)(context, keys, empty).map(Some)
+    }
+
+    /// Validates the chosen option or, for a multiple filter, the list of chosen options.
+    /// Returns `None` if an option is no longer available.
+    pub(super) async fn resolve(
+        &mut self,
+        access: &A,
+        context: &Context,
+        value: &Value,
+    ) -> laravel::Result<Option<Value>> {
         let name = self.name();
-        Ok(if let Some(options) = self.options(access)? {
-            Select::new(name)
-                .placeholder(Prop::translated(
-                    "filament-tables::table.filters.select.placeholder",
-                ))
-                .options(options.to_vec())
-                .into()
-        } else {
-            TextInput::new(name).into()
-        })
+        let invalid = || invalid_selection(format!("filters.{name}"));
+        let multiple = self.multiple.resolve(context).await?;
+        let values = match value {
+            Value::Array(items) if multiple && !items.is_empty() => items.as_slice(),
+            _ if multiple => return Err(invalid()),
+            value => std::slice::from_ref(value),
+        };
+        #[cfg(feature = "database")]
+        if self.relationship.is_some() {
+            let mut keys = Vec::new();
+            for value in values {
+                let key = option_key(value).ok_or_else(invalid)?;
+                if !keys.contains(&key) {
+                    keys.push(key);
+                }
+            }
+            let association = self
+                .select_field()
+                .association()
+                .expect("relationship filter");
+            let keys: Vec<_> = keys.iter().map(String::as_str).collect();
+            let options = association
+                .option_labels(&context.for_filters(), &keys)
+                .await?;
+            let mut resolved = Vec::new();
+            for key in keys {
+                let Some(option) = options
+                    .iter()
+                    .find(|option| !option.is_disabled() && option.value() == key)
+                else {
+                    return Ok(None);
+                };
+                resolved.push(option.key().clone());
+            }
+            return Ok(Some(if multiple {
+                Value::Array(resolved)
+            } else {
+                resolved.remove(0)
+            }));
+        }
+        if !multiple {
+            return Ok(self.value(access, value)?.cloned());
+        }
+        let mut resolved = Vec::new();
+        for value in values {
+            let Some(item) = self.value(access, value)? else {
+                return Ok(None);
+            };
+            if !resolved.contains(item) {
+                resolved.push(item.clone());
+            }
+        }
+        Ok(Some(Value::Array(resolved)))
     }
 
     /// Returns `None` if a select option is no longer available.
@@ -433,6 +634,14 @@ impl<A> Clone for TextFilter<A> {
             api_options: self.api_options.clone(),
             resolved: None,
             attribute_case: self.attribute_case.clone(),
+            multiple: self.multiple.clone(),
+            field: self.field.clone(),
+            #[cfg(feature = "database")]
+            relationship: self.relationship.clone(),
+            #[cfg(feature = "database")]
+            empty_relationship_option: self.empty_relationship_option,
+            #[cfg(feature = "database")]
+            empty_relationship_option_label: self.empty_relationship_option_label.clone(),
         }
     }
 }
@@ -480,12 +689,199 @@ impl<A> SelectFilter<A> {
     /// Accepts a name or column as in [`TextFilter::new()`], with no permitted options yet.
     #[must_use]
     pub fn new(name: impl Into<FilterAttribute>) -> Self {
+        let filter = TextFilter::new(name);
         Self(TextFilter {
             options: Some(Arc::new(Rule(Box::new(|_| Ok(Options::default())), None))),
-            ..TextFilter::new(name)
+            field: Some(Box::new(Select::new(filter.name()))),
+            ..filter
         })
     }
 
+    fn select(mut self, configure: impl FnOnce(Select) -> Select) -> Self {
+        let field = self
+            .0
+            .field
+            .take()
+            .map_or_else(|| Select::new(self.0.name()), |field| *field);
+        self.0.field = Some(Box::new(configure(field)));
+        self
+    }
+
+    /// Lets the user choose several options, matching records with any of them.
+    #[must_use]
+    pub fn multiple(mut self, multiple: impl Into<Prop<bool>>) -> Self {
+        self.0.multiple = multiple.into();
+        self
+    }
+
+    /// Lets the user search the options, as [`Select::searchable()`] does. For a relationship,
+    /// pass an array of related columns to search instead of the title column.
+    #[must_use]
+    pub fn searchable(self, searchable: impl Into<SelectSearch>) -> Self {
+        let searchable = searchable.into();
+        self.select(|field| field.searchable(searchable))
+    }
+
+    /// Sets the most options the list shows, and the size of each page of a relationship's
+    /// options, as [`Select::options_limit()`] does.
+    #[must_use]
+    pub fn options_limit(self, limit: impl Into<Prop<u32>>) -> Self {
+        let limit = limit.into();
+        self.select(|field| field.options_limit(limit))
+    }
+
+    /// Sets whether the user can choose the placeholder to clear the filter, as
+    /// [`Select::selectable_placeholder()`] does.
+    #[must_use]
+    pub fn selectable_placeholder(self, selectable: impl Into<Prop<bool>>) -> Self {
+        let selectable = selectable.into();
+        self.select(|field| field.selectable_placeholder(selectable))
+    }
+
+    /// Sets whether a single filter without search uses the browser's own select, as
+    /// [`Select::native()`] does.
+    #[must_use]
+    pub fn native(self, native: impl Into<Prop<bool>>) -> Self {
+        let native = native.into();
+        self.select(|field| field.native(native))
+    }
+}
+
+#[cfg(feature = "database")]
+impl<A> SelectFilter<A> {
+    /// Offers the authorized records of a belongs-to or belongs-to-many relationship of the
+    /// list's model, labelled by `title`, and matches records related to any chosen record.
+    /// Requires [`SelectFilter::authorize_option_using()`].
+    #[must_use]
+    pub fn relationship<M: Model, N: Model, R>(
+        self,
+        relation: R,
+        title: impl Into<Prop<AttributeName<String>>>,
+    ) -> Self
+    where
+        R: Relation<M, Related = N>,
+    {
+        let title = title.into();
+        self.bind_relationship(relation, |field| field.relationship(relation, title))
+    }
+
+    /// Orders and searches the relationship's records by their key. Requires
+    /// [`SelectFilter::get_option_label_from_record_using()`].
+    #[must_use]
+    pub fn relationship_without_title<M: Model, N: Model, R>(self, relation: R) -> Self
+    where
+        R: Relation<M, Related = N>,
+    {
+        self.bind_relationship(relation, |field| field.relationship_without_title(relation))
+    }
+
+    fn bind_relationship<M: Model, N: Model, R>(
+        mut self,
+        relation: R,
+        bind: impl FnOnce(Select) -> Select,
+    ) -> Self
+    where
+        R: Relation<M, Related = N>,
+    {
+        self.0.relationship = Some(RelationshipFilter {
+            model: TypeId::of::<M>(),
+            condition: Arc::new(move |context, keys, empty| {
+                let native = relation.__relation();
+                let keys = keys
+                    .into_iter()
+                    .map(serde_json::from_value::<N::Key>)
+                    .collect::<Result<Vec<_>, _>>()?;
+                let related = if keys.is_empty() {
+                    None
+                } else {
+                    let chosen = context
+                        .new_query::<N>()?
+                        .filter(N::META.key.expr().is_in(keys));
+                    Some(native.exists(chosen))
+                };
+                let missing = if empty {
+                    Some(!native.exists(context.new_query::<N>()?))
+                } else {
+                    None
+                };
+                related
+                    .into_iter()
+                    .chain(missing)
+                    .reduce(|related, missing| related | missing)
+                    .ok_or_else(|| {
+                        laravel::Error::msg("a relationship filter needs a chosen option")
+                    })
+            }),
+        });
+        self.select(bind)
+    }
+
+    /// Changes the query for the relationship's options and the labels of chosen records, as
+    /// [`Select::relationship_modify_query_using()`] does.
+    #[must_use]
+    pub fn relationship_modify_query_using<N: Model, F, Fut>(self, modify: F) -> Self
+    where
+        F: Fn(Context, Builder<N>, Option<String>) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<Builder<N>>> + Send + 'static,
+    {
+        self.select(|field| field.relationship_modify_query_using(modify))
+    }
+
+    /// Adds an option for records without a related record.
+    #[must_use]
+    pub fn empty_relationship_option(mut self, condition: bool) -> Self {
+        self.0.empty_relationship_option = condition;
+        self
+    }
+
+    /// Replaces the label of the option for records without a related record.
+    #[must_use]
+    pub fn empty_relationship_option_label(mut self, label: impl Into<Prop<String>>) -> Self {
+        self.0.empty_relationship_option_label = Some(label.into());
+        self
+    }
+
+    /// Decides whether a related record may be shown and chosen, as
+    /// [`Select::authorize_option_using()`] does.
+    #[must_use]
+    pub fn authorize_option_using<N: Model, F, Fut, Decision>(self, authorize: F) -> Self
+    where
+        F: Fn(Context, N) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<Decision>> + Send + 'static,
+        Decision: Into<Access>,
+    {
+        self.select(|field| field.authorize_option_using(authorize))
+    }
+
+    /// Builds each option's label from its record instead of the title column, as
+    /// [`Select::get_option_label_from_record_using()`] does.
+    #[must_use]
+    pub fn get_option_label_from_record_using<N: Model, F, Fut, L>(self, label: F) -> Self
+    where
+        F: Fn(Context, N) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<L>> + Send + 'static,
+        L: Into<SelectOptionLabel>,
+    {
+        self.select(|field| field.get_option_label_from_record_using(label))
+    }
+
+    /// Loads the first page of the relationship's options before the user searches.
+    #[must_use]
+    pub fn preload(self, preload: impl Into<Prop<bool>>) -> Self {
+        let preload = preload.into();
+        self.select(|field| field.preload(preload))
+    }
+
+    /// Sets whether searching the relationship ignores case, as
+    /// [`Select::force_search_case_insensitive()`] does.
+    #[must_use]
+    pub fn force_search_case_insensitive(self, insensitive: impl Into<Prop<bool>>) -> Self {
+        let insensitive = insensitive.into();
+        self.select(|field| field.force_search_case_insensitive(insensitive))
+    }
+}
+
+impl<A> SelectFilter<A> {
     /// Matches the attribute that `case` describes, as [`TextFilter::from_attribute()`] does,
     /// permitting its options when they're a fixed list of string or integer values without
     /// groups, leaving out disabled options. Otherwise it permits no options, as
@@ -613,18 +1009,23 @@ impl<A> BaseFilter<A> {
         }
     }
 
-    /// The attribute match of a text or select filter.
+    /// The attribute match of a text or select filter. A relationship filter matches related
+    /// records instead.
     pub(crate) fn comparison(&self) -> Option<&TextFilter<A>> {
         match self {
             Self::Filter(_) | Self::QueryBuilder(_) => None,
-            Self::Text(filter) | Self::Select(SelectFilter(filter)) => Some(filter),
+            Self::Text(filter) | Self::Select(SelectFilter(filter)) => {
+                (!filter.is_relationship()).then_some(filter)
+            }
         }
     }
 
     pub(crate) fn comparison_mut(&mut self) -> Option<&mut TextFilter<A>> {
         match self {
             Self::Filter(_) | Self::QueryBuilder(_) => None,
-            Self::Text(filter) | Self::Select(SelectFilter(filter)) => Some(filter),
+            Self::Text(filter) | Self::Select(SelectFilter(filter)) => {
+                (!filter.is_relationship()).then_some(filter)
+            }
         }
     }
 }
@@ -769,6 +1170,12 @@ impl<A> Filters<A> {
                 if let BaseFilter::QueryBuilder(builder) = source {
                     return matches!(filter, BaseFilter::QueryBuilder(_))
                         .then(|| BaseFilter::QueryBuilder(builder.clone()));
+                }
+                if let BaseFilter::Select(relationship) = source
+                    && relationship.0.is_relationship()
+                {
+                    return matches!(filter, BaseFilter::Select(_))
+                        .then(|| BaseFilter::Select(relationship.clone()));
                 }
                 let (
                     Some(source),

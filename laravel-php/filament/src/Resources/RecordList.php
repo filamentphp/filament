@@ -822,8 +822,10 @@ class RecordList
                 throw new LogicException("Filter [{$filter->getName()}] must use a data source attribute.");
             }
 
-            // A filter built from an attribute also needs the caller to view it without a record.
+            // A filter built from an attribute also needs the caller to view it without a record. A relationship
+            // filter isn't one attribute, so it checks each related record instead.
             $isAvailable = ($filter instanceof Filter)
+                || (($filter instanceof SelectFilter) && $filter->hasRelationship())
                 || (isset($attributes[$filter->getAttribute()]) && ((! $filter instanceof TextFilter) || $filter->canViewAttribute()));
 
             if ($isAvailable) {

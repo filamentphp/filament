@@ -82,6 +82,30 @@ var SelectFilterValues = func(ctx context.Context, filter any) (context.Context,
 // override only once. Package filters sets it when imported.
 var ShareSelectFilterOptions = func(ctx context.Context, source, override any) context.Context { return ctx }
 
+// EmptyRelationshipOption is the key of a relationship select filter's option
+// for records without a related record.
+const EmptyRelationshipOption = "__empty"
+
+// FilterRelationship makes field, a *forms.Select with a relationship, list
+// the options of a table's relationship select filter: those of a blank
+// record of the filtered model, whichever kind its relationship is and
+// whether or not the select is multiple. A non-nil emptyOptionLabel adds the
+// EmptyRelationshipOption option, which leads the first page when its label
+// matches the search. It returns the relationship's name and the related key
+// column that the filter matches. Package forms sets it.
+var FilterRelationship func(field any, emptyOptionLabel *string) (name, key string)
+
+// RelationshipFilterQuery returns how filter, a *filters.SelectFilter with a
+// relationship, matches records: a func(context.Context, *model.Builder[T],
+// any) *model.Builder[T] for the filtered model T that takes the value its
+// ResolveValue returned. It returns nil for other filters. Package filters
+// sets it when imported.
+var RelationshipFilterQuery = func(filter any) any { return nil }
+
+// SelectFilterMultiple reports whether filter, a *filters.SelectFilter, takes
+// a list of options. Package filters sets it when imported.
+var SelectFilterMultiple = func(ctx context.Context, filter any) (bool, error) { return false, nil }
+
 // IsLocked reports whether the server prevents editing a rendered ResolvedField,
 // as opposed to a disabled expression the browser can reevaluate.
 var IsLocked func(field any) bool

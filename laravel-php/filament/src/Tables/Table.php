@@ -11,7 +11,6 @@ use Filament\Color;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Components\Form;
-use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Inspection;
 use Filament\Localization;
@@ -840,6 +839,7 @@ class Table extends Component
                 return $result;
             }),
             ...$this->getRowActions() === [] ? [] : ['getRecord' => Method::make($this->getRecord(...))],
+            'searchTableFilterOptions' => Method::make($this->searchTableFilterOptions(...)),
             'openRecord' => Method::make(function (Context $context, array $arguments): string {
                 if (array_key_exists('column', $arguments)) {
                     return $this->openCellUrl($context, $arguments);
@@ -990,6 +990,36 @@ class Table extends Component
         $trashed = $subject->instance instanceof Model && Resource::isRecordTrashed($subject->instance);
 
         return ['record' => $this->renderRecord($context, $records[$key], $selection, array_values($manager->visible), $subject, Schema::from($this->getRecordActions()), $this->isRelationshipReadOnly || $trashed || isset($readOnly[$key]))];
+    }
+
+    /**
+     * Searches or pages the options of a relationship filter that the caller's list offers.
+     *
+     * @param  array<array-key, mixed>  $arguments
+     */
+    private function searchTableFilterOptions(Context $context, array $arguments): mixed
+    {
+        $name = $arguments['filter'] ?? null;
+        $method = $arguments['method'] ?? null;
+        $input = $arguments['arguments'] ?? [];
+
+        if (! is_string($name) || ! in_array($method, ['search', 'optionsPage'], true) || ! is_array($input)) {
+            abort(404);
+        }
+
+        // Select methods take named arguments.
+        $input = array_filter($input, is_string(...), ARRAY_FILTER_USE_KEY);
+
+        [, $selection] = $this->resolveQuery($context, [], null, 'asc', 1, null, ['filters' => []], null);
+        $filter = $selection->filters[$name] ?? null;
+
+        if (! $filter instanceof SelectFilter || ! $filter->hasRelationship()) {
+            abort(404);
+        }
+
+        $form = Form::make('filters')->submitAction(false)->schema([$filter->getFormField()]);
+
+        return $form->call($context->forSurface(), 'filters', ['component' => "filters.{$name}", 'method' => $method, 'arguments' => $input, 'state' => [], 'updated' => [], 'old' => []])['result'];
     }
 
     /**
@@ -2431,6 +2461,7 @@ class Table extends Component
         $columns = $columns === null ? [] : Columns::merge([], $columns);
         $hiddenIndicators = $context->evaluate($this->areFilterIndicatorsHidden, $this, ['table' => $this]);
         $fields = [];
+        $selected = [];
         $indicators = [];
         $indicatorCounts = [];
         $trigger = $this->filtersTriggerAction !== null && $selection->filters !== [] ? $this->renderFiltersTriggerAction($context) : null;
@@ -2459,15 +2490,22 @@ class Table extends Component
                 }
             }
 
+            if ($filter instanceof SelectFilter && isset($selection->values[$name])) {
+                $selected[$name] = $selection->values[$name];
+            }
+
             $fields[] = match (true) {
                 $filter instanceof QueryFilter => $filter->getFormField(),
-                $filter instanceof SelectFilter => Select::make($filter->getName())->placeholder(Localization::get('filament-tables::table.filters.select.placeholder'))->options($filter->getFormOptions()),
+                $filter instanceof SelectFilter => $filter->getFormField(),
                 default => TextInput::make($filter->getName()),
             };
         }
 
+        // Selects label chosen options from their state, including records outside the options they loaded.
+        $form = Form::make('filters')->submitAction(false)->fillUsing(static fn (): array => $selected)->schema($fields);
+
         return [
-            'filters' => $fields === [] ? [] : Form::make('filters')->submitAction(false)->schema($fields)->render($context->forSurface(), 'filters')['schema'],
+            'filters' => $fields === [] ? [] : $form->render($context->forSurface(), 'filters')['schema'],
             ...$layout === FiltersLayout::Dropdown ? [] : ['filtersLayout' => $layout->value],
             ...$columns === [] ? [] : ['filtersFormColumns' => $columns],
             ...$trigger === null ? [] : ['filtersTriggerAction' => $trigger],

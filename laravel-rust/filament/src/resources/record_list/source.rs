@@ -574,6 +574,7 @@ impl Paginate<'_, Record<String>, Context> {
     ) -> laravel::Result<SourceSelection> {
         let context = self.access;
         let list = &mut selection.list;
+        list.reject_relationship_filters()?;
         let fields = &selection.fields;
         let mut names: BTreeSet<_> = fields.names().collect();
         list.sortable

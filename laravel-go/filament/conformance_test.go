@@ -771,6 +771,7 @@ func conformanceFixture() *filament.Panel {
 		conformanceTypedRadios(),
 		conformanceCheckboxList(),
 		conformanceMemberRoles(),
+		conformanceMemberRoleFilters(),
 		conformanceToggleButtons(),
 		conformanceColorPicker(),
 		conformanceSelects(),
@@ -850,6 +851,7 @@ func conformanceFixture() *filament.Panel {
 		columnLayoutConformancePage(),
 		iconColumnsConformancePage(),
 		tableFiltersConformancePage(),
+		tableSelectFiltersConformancePage(),
 		tableDatesConformancePage(),
 		tableBooleansConformancePage(),
 		enumPresentationConformancePage(),
@@ -4020,8 +4022,13 @@ func TestEveryConformanceCasePasses(t *testing.T) {
 				}
 			}
 			var uploaded, realtimeScope, navigationScope, editBaseline, detailsBaseline, comparison string
-			if strings.HasPrefix(filepath.ToSlash(name), "cases/checkbox-list/relationship-") {
+			if strings.HasPrefix(filepath.ToSlash(name), "cases/checkbox-list/relationship-") || filepath.ToSlash(name) == "cases/tables/relationship-select-filters.json" {
 				if err := seedMemberRoles(client.Context()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if filepath.ToSlash(name) == "cases/tables/relationship-select-filters.json" {
+				if err := seedMemberRoleFilters(client.Context()); err != nil {
 					t.Fatal(err)
 				}
 			}

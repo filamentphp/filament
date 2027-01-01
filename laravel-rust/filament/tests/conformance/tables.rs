@@ -556,6 +556,33 @@ pub(super) fn filters() -> Page {
         })])
 }
 
+pub(super) fn select_filters() -> Page {
+    Page::new("table-select-filters").content([Table::new()
+        .key("orders")
+        .columns([TextColumn::new("status")])
+        .filters([SelectFilter::new("status").multiple(true).options([
+            ("open", "Open"),
+            ("closed", "Closed"),
+            ("draft", "Draft"),
+        ])])
+        .records(|_, options| async move {
+            let mut orders = vec![
+                Record::new("a".to_owned(), [("status", "open".into())]),
+                Record::new("b".to_owned(), [("status", "closed".into())]),
+                Record::new("c".to_owned(), [("status", "draft".into())]),
+            ];
+            if let Some(Value::Array(statuses)) = options.filters.get("status") {
+                orders.retain(|order| {
+                    order
+                        .attributes
+                        .get("status")
+                        .is_some_and(|status| statuses.contains(status))
+                });
+            }
+            Ok(orders)
+        })])
+}
+
 pub(super) fn dates() -> Page {
     Page::new("table-dates").content([Table::new()
         .key("orders")

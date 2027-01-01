@@ -165,7 +165,7 @@ You may allow `tasks_sum_hours` in `attributes()` without listing `tasks.hours`.
 
 ### Filtering and sorting records
 
-`filters()` displays a select for `SelectFilter` and a text input for `TextFilter`. Use [a custom filter](filters) for a checkbox, toggle or form. The controls keep their state separate from a surrounding form.
+`filters()` displays a select for a [`SelectFilter`](select-filters) and a text input for `TextFilter`. Use [a custom filter](filters) for a checkbox, toggle or form. The controls keep their state separate from a surrounding form.
 
 The resource's table settings also define its [filters, sorting](../resources/overview#filtering-and-sorting-a-list) and [page sizes](../resources/overview#setting-the-page-size) for `paginate()`. Changing them on a page's table affects only that table.
 

@@ -120,7 +120,12 @@ import { type KeyedSummary, SummaryRow, SummaryTable } from './table-summary'
 import { ListTabs } from './tabs'
 import { localizeNumber, TextValues } from './text-values'
 import { withTooltip } from './tooltip'
-import { useTranslations, type Translate, withDetails } from './translations'
+import {
+    useLocalization,
+    useTranslations,
+    type Translate,
+    withDetails,
+} from './translations'
 
 /** Displays a cell's value, or list of values, with the text entry's formatting. */
 export function TextColumn({
@@ -605,7 +610,7 @@ function TableLayout({
     fieldsDisabled: boolean
     load: (change: Partial<Selection>, options?: { debounce?: number }) => void
 }) {
-    const t = useTranslations()
+    const { t, lang } = useLocalization()
     const {
         filters: schema,
         filterForms: forms = {},
@@ -648,6 +653,19 @@ function TableLayout({
 
     const ordinary = fieldNames(schema)
     const order = [...ordinary, ...Object.keys(forms)]
+    const { call } = useComponentMethod(componentKey)
+    // A select filter loads its options from the table, which knows the caller's filters.
+    const callFilter = (
+        filter: string,
+        method: string,
+        methodArguments: Record<string, unknown>,
+        signal: AbortSignal,
+    ) =>
+        call(
+            'searchTableFilterOptions',
+            { filter, method, arguments: methodArguments },
+            signal,
+        )
 
     function renderFields(components: SchemaComponent[], name?: string) {
         const data = fields(values, name)
@@ -664,6 +682,7 @@ function TableLayout({
                 values={data}
                 errors={errors}
                 errorPrefix={prefix}
+                call={name ? undefined : callFilter}
                 setValue={(field, value, debounce) => {
                     if (fieldsDisabled) return undefined
                     const next = setFilter(draft.current, field, value, name)
@@ -724,18 +743,27 @@ function TableLayout({
         counts.set(filter, (counts.get(filter) ?? 0) + 1)
     for (const field of schema) {
         if (field.hidden) continue
-        const { name, label, options } = field.props as FieldProps &
-            Partial<SelectFieldProps>
+        const { name, label, options, optionLabels } =
+            field.props as FieldProps & Partial<SelectFieldProps>
         const value = ownValue(applied, name)
         if (field.type === 'rule-builder' && value)
             counts.set(name, countRules(value as Rule))
-        if (typeof value !== 'string') continue
-        const option =
-            options &&
-            flattenOptions(options).find((option) => option.value === value)
+        const chosen = [value]
+            .flat()
+            .filter((choice) => typeof choice === 'string')
+        if (!chosen.length) continue
+        const flat = options ? flattenOptions(options) : []
+        // A record matches any chosen option, so several read as alternatives.
+        const labels = new Intl.ListFormat(lang, { type: 'disjunction' }).format(
+            chosen.map((choice) => {
+                const option = flat.find((option) => option.value === choice)
+                const label = option?.label ?? optionLabels?.[choice]
+                return label === undefined ? choice : plainLabel(label)
+            }),
+        )
         badges.push({
             filter: name,
-            label: `${label}: ${option ? plainLabel(option.label) : value}`,
+            label: `${label}: ${labels}`,
             removable: true,
             removeField: null,
             color: null,

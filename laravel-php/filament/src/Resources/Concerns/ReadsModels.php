@@ -440,7 +440,19 @@ trait ReadsModels
                 continue;
             }
 
+            if (($filter instanceof SelectFilter) && $filter->hasRelationship() && (is_string($value) || is_array($value))) {
+                $filter->applyRelationship($scope ?? $query, $value);
+
+                continue;
+            }
+
             $attribute = $filter->getAttribute();
+
+            if (($filter instanceof SelectFilter) && $filter->isMultiple() && is_array($value)) {
+                ($scope ?? $query)->whereIn($query->qualifyColumn($attribute), $value);
+
+                continue;
+            }
 
             // Eloquent casts describe output, not the type used for a database comparison.
             if (is_array($value)) {

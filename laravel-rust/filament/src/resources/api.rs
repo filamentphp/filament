@@ -1172,10 +1172,20 @@ fn filter_parameter(
         .and_then(|name| name.strip_suffix(']'))
         .ok_or_else(invalid)?;
     let Some((filter, field)) = filter.split_once("][") else {
-        if array.is_some() || !is_json_api_member(filter) || filters.contains_key(filter) {
+        if !is_json_api_member(filter) {
             return Err(invalid());
         }
-        filters.insert(filter.to_owned(), value.into());
+        // A multiple select filter lists its choices.
+        if array.is_some() {
+            filters
+                .entry(filter)
+                .or_insert_with(|| Value::Array(Vec::new()))
+                .as_array_mut()
+                .ok_or_else(invalid)?
+                .push(value.into());
+        } else if filters.insert(filter.to_owned(), value.into()).is_some() {
+            return Err(invalid());
+        }
         return Ok(());
     };
     if !is_json_api_member(filter) || !is_json_api_member(field) {

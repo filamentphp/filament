@@ -526,6 +526,7 @@ fn fixture() -> Panel {
         tables::cell_targets(),
         tables::approvals(),
         tables::filters(),
+        tables::select_filters(),
         tables::dates(),
         tables::booleans(),
         tables::text_columns(),
@@ -542,6 +543,7 @@ fn fixture() -> Panel {
         persistence::page(),
         persistence::manual_edit(),
         member_roles::page(),
+        member_roles::filters_page(),
         item_defaults(),
         record_items(),
         Page::new("text-colors").content([text_colors()]),
@@ -6797,6 +6799,15 @@ async fn every_conformance_case_passes() {
             app.scope(member_roles::seed)
                 .await
                 .expect("member roles fixture");
+            app
+        } else if name.starts_with("cases/tables/relationship-select-filters") {
+            let app = builder.with_migrations(member_roles::migrations()).create();
+            app.scope(async || {
+                member_roles::seed().await?;
+                member_roles::seed_filters().await
+            })
+            .await
+            .expect("member role filters fixture");
             app
         } else {
             builder.create()

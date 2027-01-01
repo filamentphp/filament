@@ -13,9 +13,15 @@ import (
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/schemas"
 	"github.com/filamentphp/filament-laravel-go/tables"
+	gocmp "github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
+	"go.laravel.com/auth"
+	"go.laravel.com/db"
 	"go.laravel.com/lang"
+	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
 	"go.laravel.com/web"
+	"go.laravel.com/webtest"
 )
 
 func TestFilterConditionsRespectResourceScopesAcrossTablesAPIAndSelections(t *testing.T) {
@@ -514,5 +520,172 @@ func TestFilterQueriesForAnotherModelStopTheAppOrFailWhenTheListResolves(t *test
 	client := newClient(t, filament.NewPanel("admin").Resources(projects)).ActingAs(&projectUser{ID: 1})
 	if _, err := projects.Paginate(client.Context()); err == nil || err.Error() != `filament: the "archived" filter's query must use the list's filament_test.project model` {
 		t.Fatalf("got %v, want the model mismatch before applying a filter", err)
+	}
+}
+
+func TestSelectFilterMultipleMatchesAnyChosenOptionAndRejectsOtherShapes(t *testing.T) {
+	projects := filament.NewResource[project]().
+		Attributes([]filament.ResourceAttribute{filament.NewAttribute("name"), filament.NewAttribute("status")}).
+		Table(tables.NewTable().Columns(tables.NewTextColumn("name"), tables.NewTextColumn("status"))).
+		List(filament.NewRecordList().Filters([]filament.ListFilter{
+			filters.NewSelectFilter("status").Multiple(true).Options([][2]string{{"open", "Open"}, {"closed", "Closed"}, {"draft", "Draft"}}),
+		})).
+		API(filament.NewAPI())
+	client := newClient(t, filament.NewPanel("admin").OpenAPI(true).Resources(projects).Pages(filament.NewPage("edit").Content(filament.NewSchema(projects.GetTable())))).ActingAs(&projectUser{ID: 1})
+	for _, row := range []project{{ID: 11, Name: "Oak", Status: "open"}, {ID: 12, Name: "Ash", Status: "closed"}, {ID: 13, Name: "Elm", Status: "draft"}, {ID: 14, Name: "Fir", Status: "open"}} {
+		if err := model.Create(client.Context(), &row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(status any) *webtest.Response {
+		return client.PostJSON(methodsURL, call("projects", "getRecords", map[string]any{"filters": map[string]any{"status": status}}, nil))
+	}
+	response := read([]string{"open", "closed", "open"}).AssertOK().
+		AssertJSONPath("result.appliedFilters.status", []any{"open", "closed", "open"}).
+		AssertJSONPath("result.filters.0.props.multiple", true).AssertJSONPath("result.filters.0.props.placeholder", "All")
+	assertRecordKeys(t, response, "11", "12", "14")
+	for _, invalid := range []any{[]string{"open", "archived"}, "open", []string{}, []any{[]string{"open"}}} {
+		read(invalid).AssertInvalid("arguments.filters.status")
+	}
+
+	const path = "/api/admin/projects"
+	client.Get(path+"?filter[status][]=open&filter[status][]=closed").AssertOK().AssertJSONPath("meta.total", 3)
+	client.Get(path+"?filter[status][]=draft").AssertOK().AssertJSONPath("meta.total", 1).AssertJSONPath("data.0.id", "13")
+	for _, query := range []string{"filter[status]=open", "filter[status][]=archived", "filter[status][]=open&filter[status]=closed"} {
+		client.Get(path + "?" + query).AssertStatus(400).AssertExactJSON(invalidSelectionDocument("filter[status]"))
+	}
+	document := client.Get("/api/admin/openapi.json").AssertOK().JSON[map[string]any]()
+	parameters := parameterSchemas(t, openAPIObject(document, "paths", path, "get"))
+	assertJSONEqual(t, openAPIObject(parameters, "filter[status][]"), map[string]any{
+		"type": "array", "items": map[string]any{"type": "string", "enum": []any{"open", "closed", "draft"}},
+	})
+}
+
+func TestSelectFilterRelationshipMatchesAuthorizedRelatedRecordsAndRecordsWithoutOne(t *testing.T) {
+	author := filters.NewSelectFilter("author").Multiple(true).
+		Relationship[choicePost, choiceUser]("author", "name").
+		AuthorizeOptionUsing(func(_ *filament.Context, record *choiceUser) error { return auth.Allow(record.Allowed) }).
+		EmptyRelationshipOption(true)
+	tags := filters.NewSelectFilter("tags").Relationship[choicePost, choiceTag]("tags", "name").
+		AuthorizeOptionUsing(func(*filament.Context, *choiceTag) error { return nil })
+	posts := filament.NewResource[choicePost]().Slug("posts").
+		Attributes([]filament.ResourceAttribute{filament.NewAttribute("title")}).
+		Table(tables.NewTable().Columns(tables.NewTextColumn("title"))).
+		List(filament.NewRecordList().Filters([]filament.ListFilter{author, tags})).
+		API(filament.NewAPI())
+	client := newClient(t, filament.NewPanel("admin").OpenAPI(true).Resources(posts).Pages(filament.NewPage("edit").Content(filament.NewSchema(posts.GetTable())))).ActingAs(&projectUser{ID: 1})
+	seedChoicePosts(t, client)
+	read := func(filters map[string]any) *webtest.Response {
+		return client.PostJSON(methodsURL, call("posts", "getRecords", map[string]any{"filters": filters}, nil))
+	}
+
+	response := read(map[string]any{"author": []string{"2", "__empty"}}).AssertOK().
+		AssertJSONPath("result.filters.0.props.optionLabels", map[string]any{"2": "Globex", "__empty": "None"}).
+		AssertJSONPath("result.filters.0.props.searchesPages", true)
+	assertRecordKeys(t, response, "12", "14")
+	assertRecordKeys(t, read(map[string]any{"author": []string{"1"}}).AssertOK(), "11")
+	assertRecordKeys(t, read(map[string]any{"author": []string{"__empty"}}).AssertOK(), "14")
+	assertRecordKeys(t, read(map[string]any{"tags": "1"}).AssertOK(), "11", "14")
+	assertRecordKeys(t, read(map[string]any{"author": []string{"1", "2"}, "tags": "2"}).AssertOK(), "12")
+	for _, invalid := range []map[string]any{{"author": []string{"3"}}, {"author": "1"}, {"tags": []string{"1"}}, {"tags": "__empty"}, {"tags": "9"}} {
+		read(invalid).AssertStatus(422)
+	}
+
+	const path = "/api/admin/posts"
+	client.Get(path+"?filter[author][]=1&filter[author][]=__empty").AssertOK().AssertJSONPath("meta.total", 2).
+		AssertJSONPath("data.0.id", "11").AssertJSONPath("data.1.id", "14")
+	client.Get(path + "?filter[author][]=3").AssertStatus(400).AssertExactJSON(invalidSelectionDocument("filter[author]"))
+	client.Get(path+"?filter[tags]=2").AssertOK().AssertJSONPath("meta.total", 1)
+	document := client.Get("/api/admin/openapi.json").AssertOK().JSON[map[string]any]()
+	parameters := parameterSchemas(t, openAPIObject(document, "paths", path, "get"))
+	assertJSONEqual(t, openAPIObject(parameters, "filter[author][]"), map[string]any{"type": "array", "items": map[string]any{"type": "string"}})
+	assertJSONEqual(t, openAPIObject(parameters, "filter[tags]"), map[string]any{"type": "string"})
+}
+
+func TestSelectFilterRelationshipSearchesAndPagesAuthorizedOptionsThroughTheTable(t *testing.T) {
+	type page struct {
+		search  any
+		page    int
+		labels  []string
+		hasMore bool
+	}
+	author := func() *filters.SelectFilter {
+		return filters.NewSelectFilter("author").Relationship[choicePost, choiceUser]("author", "name").
+			AuthorizeOptionUsing(func(_ *filament.Context, record *choiceUser) error { return auth.Allow(record.Allowed) }).
+			EmptyRelationshipOption(true).Searchable(true).OptionsLimit(2)
+	}
+	for _, test := range []struct {
+		filter *filters.SelectFilter
+		pages  []page
+	}{
+		{author().EmptyRelationshipOptionLabel("No author"), []page{
+			{nil, 1, nil, false}, {"au", 1, []string{"No author"}, false}, {"o", 1, []string{"No author", "Globex"}, false}, {"ME", 1, []string{"Acme"}, false},
+		}},
+		{author().Preload(true).OptionsLimit(1), []page{
+			{nil, 1, []string{"None"}, true}, {nil, 2, []string{"Acme"}, true}, {nil, 3, []string{"Globex"}, false},
+		}},
+	} {
+		table := tables.NewTable().Query[choicePost](model.Query[choicePost]()).Key("posts").Columns(tables.NewTextColumn("title")).
+			Filters([]filament.ListFilter{test.filter, filters.NewSelectFilter("title").Options([][2]string{{"Oak", "Oak"}})})
+		client := newPage(t, table).ActingAs(&projectUser{ID: 1})
+		seedChoicePosts(t, client)
+		search := func(filter string, search any, page int) *webtest.Response {
+			return client.PostJSON(methodsURL, call("posts", "searchTableFilterOptions", map[string]any{
+				"filter": filter, "method": "optionsPage", "arguments": map[string]any{"search": search, "page": page},
+			}, nil))
+		}
+		for _, want := range test.pages {
+			result := search("author", want.search, want.page).AssertOK().JSON[struct {
+				Result struct {
+					Options []struct {
+						Label string `json:"label"`
+					} `json:"options"`
+					HasMore bool `json:"hasMore"`
+				} `json:"result"`
+			}]()
+			var labels []string
+			for _, option := range result.Result.Options {
+				labels = append(labels, option.Label)
+			}
+			if diff := gocmp.Diff(want.labels, labels, cmpopts.EquateEmpty()); diff != "" || result.Result.HasMore != want.hasMore {
+				t.Errorf("search %v, page %d (-want +got):\n%s\ngot has more %v, want %v", want.search, want.page, diff, result.Result.HasMore, want.hasMore)
+			}
+		}
+		search("title", nil, 1).AssertNotFound()
+		search("missing", nil, 1).AssertNotFound()
+	}
+}
+
+func seedChoicePosts(t *testing.T, client *laraveltest.Client) {
+	t.Helper()
+	ctx := client.Context()
+	for table, rows := range map[string][]db.Values{
+		"choice_users": {{"id": 1, "name": "Acme", "email": "a@example.com", "allowed": true}, {"id": 2, "name": "Globex", "email": "g@example.com", "allowed": true}, {"id": 3, "name": "Initech", "email": "i@example.com", "allowed": false}},
+		"choice_tags":  {{"id": 1, "name": "Urgent", "allowed": true, "active": true}, {"id": 2, "name": "Internal", "allowed": true, "active": true}},
+		"choice_posts": {{"id": 11, "title": "Oak", "author_id": 1}, {"id": 12, "title": "Ash", "author_id": 2}, {"id": 13, "title": "Elm", "author_id": 3}, {"id": 14, "title": "Fir", "author_id": nil}},
+		"choice_links": {{"post_id": 11, "tag_id": 1}, {"post_id": 12, "tag_id": 2}, {"post_id": 14, "tag_id": 1}},
+	} {
+		if err := db.Table(table).Insert(ctx, rows...); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// assertRecordKeys checks the keys of a table read's records, in order.
+func assertRecordKeys(t *testing.T, response *webtest.Response, want ...string) {
+	t.Helper()
+	result := response.JSON[struct {
+		Result struct {
+			Records []struct {
+				Key string `json:"key"`
+			} `json:"records"`
+		} `json:"result"`
+	}]()
+	var got []string
+	for _, record := range result.Result.Records {
+		got = append(got, record.Key)
+	}
+	if diff := gocmp.Diff(want, got, cmpopts.EquateEmpty()); diff != "" {
+		t.Errorf("record keys (-want +got):\n%s", diff)
 	}
 }

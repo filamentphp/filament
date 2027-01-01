@@ -8,7 +8,7 @@ use filament::forms::TextInput;
 use filament::infolists::TextEntry;
 use filament::pages::SubNavigationPosition;
 use filament::pages::tenancy::{EditTenantProfile, RegisterTenant};
-use filament::resources::filters::TextFilter;
+use filament::resources::filters::{SelectFilter, TextFilter};
 use filament::resources::pages::{
     CreateRecord, EditRecord, ListRecords, ListTab, ManageRelatedRecords, RecordPage, ViewRecord,
 };
@@ -18,7 +18,7 @@ use filament::schemas::{Inbox, Section, Text};
 use filament::tables::{Table, TextColumn};
 use filament::{Color, Context, Heroicon, Page, Panel};
 use laravel::model::Relation;
-use laravel::{Enum, OrAbort, str};
+use laravel::{Enum, OrAbort, lang, str};
 
 use crate::models::{Organization, Project, ProjectBrief, ProjectTemplate, Task, User};
 use project_views::ProjectAttribute;
@@ -123,6 +123,17 @@ pub fn panel() -> Panel<User, Organization> {
             .table(|table| {
                 table
                     .columns([TextColumn::new(Project::name).sortable(true)])
+                    .filters([SelectFilter::new("templates")
+                        .relationship(Project::templates, ProjectTemplate::name)
+                        // Templates are shared across all workspaces, so every member may filter by any of them.
+                        .authorize_option_using(|_, _: ProjectTemplate| async { Ok(true) })
+                        .empty_relationship_option(true)
+                        .empty_relationship_option_label(|_: Context| async {
+                            Ok(lang::get!("No template"))
+                        })
+                        .multiple(true)
+                        .searchable(true)
+                        .preload(true)])
                     .empty_state_heading("No projects")
             })
             .pages([

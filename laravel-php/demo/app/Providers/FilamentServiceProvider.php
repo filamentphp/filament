@@ -351,7 +351,19 @@ class FilamentServiceProvider extends ServiceProvider
             ])
             ->resources([
                 $projects
-                    ->table(Table::make()->columns([TextColumn::make('name')->sortable()])->emptyStateHeading('No projects'))
+                    ->table(Table::make()
+                        ->columns([TextColumn::make('name')->sortable()])
+                        ->filters([
+                            // Templates are shared across all workspaces, so every member may filter by any of them.
+                            SelectFilter::make('templates')
+                                ->relationship('templates', 'name', hasEmptyOption: true)
+                                ->authorizeOptionUsing(static fn (): bool => true)
+                                ->emptyRelationshipOptionLabel(static fn (): string => Lang::string('No template'))
+                                ->multiple()
+                                ->searchable()
+                                ->preload(),
+                        ])
+                        ->emptyStateHeading('No projects'))
                     ->pages([
                         'index' => ListRecords::route('/list')
                             ->title('Project list')

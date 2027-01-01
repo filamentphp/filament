@@ -1,0 +1,214 @@
+{
+    "description": "A multiple relationship select filter on the `member-role-filters` page matches members linked to any chosen role, or to none through the empty option, and labels the chosen options. It rejects roles the user may not choose or the query leaves out, and a single value. Its options come a page at a time with the empty option first, searching matches the empty option's label too, and it uses the JavaScript select.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/member-role-filters",
+                "json": {
+                    "component": "members",
+                    "method": "getRecords",
+                    "arguments": { "filters": { "roles": ["2", "__empty"] } }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "$etc": true,
+                        "appliedFilters": { "roles": ["2", "__empty"] },
+                        "filters": [
+                            {
+                                "$etc": true,
+                                "type": "select",
+                                "props": {
+                                    "$etc": true,
+                                    "name": "roles",
+                                    "multiple": true,
+                                    "native": false,
+                                    "optionLabels": { "2": "Editor", "__empty": "None" }
+                                }
+                            }
+                        ],
+                        "records": [
+                            { "$etc": true, "key": "2" },
+                            { "$etc": true, "key": "3" }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/member-role-filters",
+                "json": {
+                    "component": "members",
+                    "method": "getRecords",
+                    "arguments": { "filters": { "roles": ["1"] } }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "$etc": true,
+                        "records": [{ "$etc": true, "key": "1" }]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/member-role-filters",
+                "json": {
+                    "component": "members",
+                    "method": "getRecords",
+                    "arguments": { "filters": { "roles": ["4"] } }
+                }
+            },
+            "response": {
+                "status": 422,
+                "json": {
+                    "$etc": true,
+                    "errors": { "$etc": true, "arguments.filters.roles": "$any" }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/member-role-filters",
+                "json": {
+                    "component": "members",
+                    "method": "getRecords",
+                    "arguments": { "filters": { "roles": ["5"] } }
+                }
+            },
+            "response": {
+                "status": 422,
+                "json": {
+                    "$etc": true,
+                    "errors": { "$etc": true, "arguments.filters.roles": "$any" }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/member-role-filters",
+                "json": {
+                    "component": "members",
+                    "method": "getRecords",
+                    "arguments": { "filters": { "roles": "1" } }
+                }
+            },
+            "response": {
+                "status": 422,
+                "json": {
+                    "$etc": true,
+                    "errors": { "$etc": true, "arguments.filters.roles": "$any" }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/member-role-filters",
+                "json": {
+                    "component": "members",
+                    "method": "searchTableFilterOptions",
+                    "arguments": { "filter": "roles", "method": "optionsPage", "arguments": { "search": null, "page": 1 } }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "options": [
+                            { "$etc": true, "value": "__empty", "label": "None" },
+                            { "$etc": true, "value": "1", "label": "Admin" }
+                        ],
+                        "hasMore": true
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/member-role-filters",
+                "json": {
+                    "component": "members",
+                    "method": "searchTableFilterOptions",
+                    "arguments": { "filter": "roles", "method": "optionsPage", "arguments": { "search": null, "page": 2 } }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "options": [
+                            { "$etc": true, "value": "2", "label": "Editor" },
+                            { "$etc": true, "value": "3", "label": "Viewer" }
+                        ],
+                        "hasMore": false
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/member-role-filters",
+                "json": {
+                    "component": "members",
+                    "method": "searchTableFilterOptions",
+                    "arguments": { "filter": "roles", "method": "optionsPage", "arguments": { "search": "ed", "page": 1 } }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "options": [{ "$etc": true, "value": "2", "label": "Editor" }],
+                        "hasMore": false
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/member-role-filters",
+                "json": {
+                    "component": "members",
+                    "method": "searchTableFilterOptions",
+                    "arguments": { "filter": "roles", "method": "optionsPage", "arguments": { "search": "no", "page": 1 } }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "options": [{ "$etc": true, "value": "__empty", "label": "None" }],
+                        "hasMore": false
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/member-role-filters",
+                "json": {
+                    "component": "members",
+                    "method": "searchTableFilterOptions",
+                    "arguments": { "filter": "missing", "method": "optionsPage", "arguments": { "search": null, "page": 1 } }
+                }
+            },
+            "response": { "status": 404 }
+        }
+    ]
+}

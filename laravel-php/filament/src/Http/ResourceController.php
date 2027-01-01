@@ -131,7 +131,7 @@ class ResourceController
         ];
     }
 
-    /** @return array{array<string, true> | null, array{filters: array<string, string | array<string, string | list<string>>>, sort?: string, direction?: string, grouping?: string, groupingDirection?: string, page?: int, perPage?: int, searchTerm?: string, cursor?: string, columnSearches?: array<string, string>, summaries?: array{all?: list<string>, page?: list<string>, groups?: list<string>}}} */
+    /** @return array{array<string, true> | null, array{filters: array<string, string | list<string> | array<string, string | list<string>>>, sort?: string, direction?: string, grouping?: string, groupingDirection?: string, page?: int, perPage?: int, searchTerm?: string, cursor?: string, columnSearches?: array<string, string>, summaries?: array{all?: list<string>, page?: list<string>, groups?: list<string>}}} */
     private static function selection(string $query, string $slug, bool $lookup): array
     {
         // PHP's parsed query has already collapsed duplicates and normalized parameter names.
@@ -174,7 +174,17 @@ class ResourceController
                 throw new InvalidSelection($field);
             }
 
-            if (preg_match('/\Afilter\[([^\]]+)\](?:\[([^\]]+)\](\[\])?)?\z/', $field, $matches) && JsonApi::isMember($matches[1])) {
+            if (preg_match('/\Afilter\[([^\]]+)\]\[\]\z/', $field, $matches) && JsonApi::isMember($matches[1])) {
+                // A multiple select filter lists its choices.
+                $items = $options['filters'][$matches[1]] ?? [];
+
+                if (! is_array($items) || ! array_is_list($items)) {
+                    throw new InvalidSelection($field);
+                }
+
+                $items[] = $value;
+                $options['filters'][$matches[1]] = $items;
+            } elseif (preg_match('/\Afilter\[([^\]]+)\](?:\[([^\]]+)\](\[\])?)?\z/', $field, $matches) && JsonApi::isMember($matches[1])) {
                 $name = $matches[1];
 
                 if (isset($matches[2])) {

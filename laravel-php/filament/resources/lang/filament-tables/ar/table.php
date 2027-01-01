@@ -150,8 +150,14 @@ return [
             ],
         ],
         'heading' => 'عوامل التصفية',
+        'multi_select' => [
+            'placeholder' => 'الكل',
+        ],
         'select' => [
             'placeholder' => 'الكل',
+            'relationship' => [
+                'empty_option_label' => 'لا يوجد اختيار',
+            ],
         ],
         'trashed' => [
             'label' => 'السجلات المحذوفة',

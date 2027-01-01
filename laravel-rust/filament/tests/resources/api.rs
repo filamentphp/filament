@@ -2390,3 +2390,41 @@ async fn panel_middleware_that_refuses_the_request_stops_a_pageless_tool_call() 
     assert_eq!(refused["result"]["errors"][0]["status"], "429", "{refused}");
     assert!(refused["result"].get("data").is_none(), "{refused}");
 }
+
+#[laravel::test]
+async fn a_multiple_select_filter_reads_each_choice_of_a_repeated_api_parameter() {
+    let resource = projects()
+        .list(RecordList::new().filters([
+            SelectFilter::new(Project::status).multiple(true).options([
+                ("open", "Open"),
+                ("closed", "Closed"),
+                ("draft", "Draft"),
+            ]),
+        ]))
+        .api(Api::new());
+    let app = staff_api(resource);
+    app.scope(seed).await.expect("seed projects");
+    let get = async |path: &str| app.get(path).token("manager").await;
+    let document = get("/api/staff/openapi.json").await.assert_ok().json();
+    let query = parameters(&document["paths"]["/api/staff/projects"]["get"]);
+    assert_eq!(
+        *query["filter[status][]"],
+        json!({"name": "filter[status][]", "in": "query", "schema": {"type": "array", "items": {"type": "string", "enum": ["open", "closed", "draft"]}}})
+    );
+    let closed = get("/api/staff/projects?filter[status][]=closed&filter[status][]=draft")
+        .await
+        .assert_ok()
+        .json();
+    let ids: Vec<_> = closed["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|project| project["id"].clone())
+        .collect();
+    assert_eq!(ids, [json!("4")]);
+    for query in ["filter[status]=closed", "filter[status][]=archived"] {
+        get(&format!("/api/staff/projects?{query}"))
+            .await
+            .assert_status(400);
+    }
+}

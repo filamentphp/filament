@@ -36,7 +36,7 @@ tables.NewTable().
 
 Filament groups each `Query()` callback's conditions so that an `OrWhere()` stays inside that filter. A named condition doesn't depend on a readable attribute, so only register it for callers who may filter by it.
 
-Use `NewTextFilter()` for an exact match on a readable attribute, or `NewSelectFilter()` to [limit the available values](../resources/overview#filtering-and-sorting-a-list). A select filter can use an [enum's labels and descriptions](../resources/enums#using-an-enum-for-options).
+Use `NewTextFilter()` for an exact match on a readable attribute, or [`NewSelectFilter()`](select-filters) to [limit the available values](../resources/overview#filtering-and-sorting-a-list). A select filter can use an [enum's labels and descriptions](../resources/enums#using-an-enum-for-options).
 
 To let users combine conditions with AND and OR, add a [query builder](query-builder) to the table.
 

@@ -25,7 +25,7 @@ import {
     type FieldWrapperSettings,
     fieldWrapperSettings,
 } from './field-wrapper'
-import { FormContext } from './form'
+import { FormContext, LocalFieldContext } from './form'
 import { withInputAttributes } from './input-attributes'
 import { InputWrapper, inputClassName } from './input-wrapper'
 import { LoadingIndicator } from './loading-indicator'
@@ -567,13 +567,23 @@ export function SelectField({
         extraInputAttributes: props.extraInputAttributes,
     })
     const form = useContext(FormContext)
+    const local = useContext(LocalFieldContext)
     // Keep the same selection for every page of a query. If the source omits
     // chosen records, sending newer values would shift offsets mid-list.
-    const { call } = useComponentTransport(
+    const { call: formCall } = useComponentTransport(
         componentKey,
         false,
         searchesPages ? form?.values : undefined,
     )
+    const localCall = form ? undefined : local?.call
+    const call = form
+        ? formCall
+        : localCall &&
+          (<T,>(
+              method: string,
+              methodArguments: Record<string, unknown>,
+              signal: AbortSignal,
+          ) => localCall(name, method, methodArguments, signal) as Promise<T>)
     const held = field.value
     // A select holds text, or a list of it when it's multiple.
     const value = Array.isArray(held)
@@ -633,15 +643,15 @@ export function SelectField({
             helperText={helperText ?? undefined}
             value={value}
             onValueChange={field.commit}
-            disabled={props.disabled || (searchesServer && !form)}
+            disabled={props.disabled || (searchesServer && !call)}
             search={
-                searchesServer && !searchesPages && form
+                searchesServer && !searchesPages && call
                     ? (search, signal) =>
                           call<SelectEntry[]>('search', { search }, signal)
                     : undefined
             }
             optionsPage={
-                searchesPages && form
+                searchesPages && call
                     ? (search, page, signal) =>
                           call<SelectOptionPage>(
                               'optionsPage',

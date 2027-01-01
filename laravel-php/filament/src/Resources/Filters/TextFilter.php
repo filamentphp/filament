@@ -53,7 +53,8 @@ class TextFilter extends BaseFilter
         return blank($state) ? null : (string) ($state instanceof BackedEnum ? $state->value : $state);
     }
 
-    public function resolveValue(mixed $value): bool | float | int | string | null
+    /** @return scalar | list<string> | null */
+    public function resolveValue(mixed $value): array | bool | float | int | string | null
     {
         return is_scalar($value) ? $value : null;
     }

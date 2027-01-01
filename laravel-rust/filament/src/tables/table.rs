@@ -49,7 +49,7 @@ use super::{Column, Direction, FiltersLayout, IntoColumns, PaginationMode};
 use crate::actions::Action;
 #[cfg(feature = "database")]
 use crate::actions::{ActionHost, BulkResult};
-use crate::forms::{BoxFuture, CallbackFuture, Form};
+use crate::forms::{BoxFuture, CallbackFuture, Field, Form};
 #[cfg(feature = "database")]
 use crate::inspection;
 #[cfg(feature = "database")]
@@ -1448,6 +1448,7 @@ impl<A> Table<A> {
             &[],
             arguments.sort.is_none(),
         )?;
+        list.reject_relationship_filters()?;
         let custom = list.column_sorts(&self.columns, access);
         list.sortable
             .extend(list.custom_sorts.iter().map(|(name, _)| *name));
@@ -1910,6 +1911,14 @@ impl<A> Table<A> {
                 }),
             );
         }
+        let filter_options = Arc::clone(self);
+        component.methods.insert(
+            "searchTableFilterOptions".to_owned(),
+            Method::new(move |context: Context, request: FilterOptionsRequest| {
+                let table = Arc::clone(&filter_options);
+                async move { table.search_filter_options(context, request).await }
+            }),
+        );
         if self.read_only {
             return;
         }
@@ -2014,6 +2023,45 @@ impl<A> Table<A> {
             return Ok(result);
         }
         Ok(result)
+    }
+
+    /// Searches or pages the options of a relationship filter that the caller's list offers.
+    async fn search_filter_options(
+        &self,
+        context: Context,
+        request: FilterOptionsRequest,
+    ) -> laravel::Result<Value>
+    where
+        A: Send + Sync + 'static,
+    {
+        if !matches!(request.method.as_str(), "search" | "optionsPage") {
+            return Err(laravel::abort(404));
+        }
+        let caller = self.caller(&context).await?;
+        let mut arguments = Arguments {
+            controls_only: true,
+            ..Arguments::default()
+        };
+        let selection = self.select(&context, &caller, &mut arguments).await?;
+        let mut select = selection
+            .list
+            .filters
+            .iter()
+            .find_map(|filter| match filter {
+                BaseFilter::Select(SelectFilter(filter))
+                    if filter.name() == request.filter && filter.is_relationship() =>
+                {
+                    Some(filter.select_field())
+                }
+                _ => None,
+            })
+            .or_abort(404)?;
+        select.configure();
+        let method = select.methods().remove(&request.method).or_abort(404)?;
+        Ok(method
+            .call(context.for_filters(), request.arguments)
+            .await?
+            .result)
     }
 
     async fn refresh_record(
@@ -3010,6 +3058,15 @@ fn selection_error(error: laravel::Error) -> laravel::Error {
 enum ColumnEdit {
     Save,
     Refresh,
+}
+
+/// A search or page of a relationship filter's options.
+#[derive(Deserialize)]
+struct FilterOptionsRequest {
+    filter: String,
+    method: String,
+    #[serde(default)]
+    arguments: Map<String, Value>,
 }
 
 #[derive(Deserialize)]

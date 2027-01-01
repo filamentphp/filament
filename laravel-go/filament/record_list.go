@@ -82,6 +82,11 @@ type listCondition struct {
 	value  any
 }
 
+type relationshipCondition struct {
+	query any
+	value any
+}
+
 type listSort struct {
 	name  string
 	query any
@@ -611,6 +616,7 @@ type resolvedList struct {
 	search             listSearch
 	sizes              []int
 	conditions         []listCondition
+	relationships      []relationshipCondition // Relationship select filters match records with their own queries.
 	controls           []Component
 	active             []activeFilter
 	appliedFilters     map[string]any
@@ -788,10 +794,15 @@ func (r *RecordList) resolveFilters(ctx context.Context, selection *resolvedList
 			filter = resolved
 		}
 		_, condition := filter.(namedFilter)
-		if field, ok := selection.fields[filter.Column()]; !condition && (!ok || field.related != nil) {
+		// A relationship filter isn't one attribute, so it checks each related record instead.
+		relationship := relationshipFilterQuery(filter) != nil
+		if relationship && read.checkModel == nil {
+			return fmt.Errorf("filament: the %q filter's relationship requires a model query", filter.Name())
+		}
+		if field, ok := selection.fields[filter.Column()]; !condition && !relationship && (!ok || field.related != nil) {
 			continue
 		}
-		if !condition {
+		if !condition && !relationship {
 			denial, err := attributeDenial(ctx, filterAttributeCase(filter), false, nil)
 			if err != nil {
 				return err
@@ -869,12 +880,27 @@ func (r *RecordList) resolveFilters(ctx context.Context, selection *resolvedList
 
 			return err
 		}
-		value, err = selection.fields[filter.Column()].filterValue(value)
-		if err != nil {
-			return InvalidSelection("filters." + name)
-		}
 		if read.controls {
 			selection.appliedFilters[name] = input
+		}
+		if query := relationshipFilterQuery(filter); query != nil {
+			selection.options.Filters[name] = value
+			selection.relationships = append(selection.relationships, relationshipCondition{query, value})
+			if read.activeFilters != nil {
+				read.activeFilters[name] = listCondition{value: value}
+			}
+
+			continue
+		}
+		field := selection.fields[filter.Column()]
+		if values, multiple := value.([]any); multiple {
+			for index, item := range values {
+				if values[index], err = field.filterValue(item); err != nil {
+					return InvalidSelection("filters." + name)
+				}
+			}
+		} else if value, err = field.filterValue(value); err != nil {
+			return InvalidSelection("filters." + name)
 		}
 		selection.options.Filters[name] = value
 		condition := listCondition{filter.Column(), value}
@@ -1179,11 +1205,27 @@ func (s *resolvedList) filteredQuery[T any](ctx context.Context, query *model.Bu
 			return restrictQuery(outer, keys, key, mode)
 		})
 	}
-	if len(s.conditions) > 0 || s.options.Search != nil || len(s.options.ColumnSearches) > 0 {
+	relationships := make([]func(context.Context, *model.Builder[T], any) (*model.Builder[T], error), len(s.relationships))
+	for index, condition := range s.relationships {
+		var ok bool
+		if relationships[index], ok = condition.query.(func(context.Context, *model.Builder[T], any) (*model.Builder[T], error)); !ok {
+			return nil, errors.New("filament: a relationship filter must belong to the list model")
+		}
+	}
+	if len(s.conditions)+len(relationships) > 0 || s.options.Search != nil || len(s.options.ColumnSearches) > 0 {
 		// Apply filters to every branch of a source query containing OR.
 		query = query.Scope(func(query *model.Builder[T]) *model.Builder[T] {
 			for _, condition := range s.conditions {
-				query = query.WhereEq(condition.column, condition.value)
+				if values, multiple := condition.value.([]any); multiple {
+					query = query.WhereIn(condition.column, values)
+				} else {
+					query = query.WhereEq(condition.column, condition.value)
+				}
+			}
+			for index, apply := range relationships {
+				if query, err = apply(ctx, query, s.relationships[index].value); err != nil {
+					return query
+				}
 			}
 
 			query, err = s.applySearch(ctx, query, key)

@@ -541,6 +541,10 @@ async fn condition_parameters<A>(
     Ok(())
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "each kind of filter describes its own query parameters"
+)]
 pub(super) async fn parameters<A>(
     path: &str,
     slug: &str,
@@ -584,7 +588,11 @@ pub(super) async fn parameters<A>(
             BaseFilter::Text(filter) | BaseFilter::Select(SelectFilter(filter)) => filter,
         };
         let input = binding(&filter);
-        let schema = if let Some(options) = filter.options(access)? {
+        let multiple = filter.is_multiple(context).await?;
+        // Related records are checked when a caller chooses them, so they aren't listed.
+        let schema = if filter.is_relationship() {
+            json!({"type": "string"})
+        } else if let Some(options) = filter.options(access)? {
             let mut seen = BTreeSet::new();
             let keys: Vec<_> = options
                 .iter()
@@ -602,8 +610,11 @@ pub(super) async fn parameters<A>(
                 |(_, kind)| filter_schema(kind),
             )
         };
-        parameters
-            .push(json!({"name": format!("filter[{name}]"), "in": "query", "schema": schema}));
+        parameters.push(if multiple {
+            json!({"name": format!("filter[{name}][]"), "in": "query", "schema": {"type": "array", "items": schema}})
+        } else {
+            json!({"name": format!("filter[{name}]"), "in": "query", "schema": schema})
+        });
     }
     let search = |name: &str| json!({"name": name, "in": "query", "schema": {"type": "string", "maxLength": MAX_SEARCH_LENGTH}});
     if list.search.enabled {
