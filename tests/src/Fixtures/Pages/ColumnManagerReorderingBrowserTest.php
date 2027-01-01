@@ -19,6 +19,7 @@ class ColumnManagerReorderingBrowserTest extends Page
                 'persist' => request()->boolean('persist', true),
                 'toggleable' => request()->boolean('toggleable', true),
                 'layout' => request()->query('layout', 'dropdown'),
+                'isInternalHidden' => request()->boolean('isInternalHidden', true),
             ])->key('reorderableColumns')->id('reorderable-columns'),
         ]);
     }

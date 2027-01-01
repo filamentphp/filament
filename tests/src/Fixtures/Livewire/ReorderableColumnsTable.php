@@ -20,11 +20,13 @@ class ReorderableColumnsTable extends PostsColumnManagerTable
 
     public string $layout = 'dropdown';
 
+    public bool $isInternalHidden = true;
+
     public function table(Table $table): Table
     {
         $publicationColumns = [
             TextColumn::make('rating')->toggleable($this->toggleable),
-            TextColumn::make('internal')->hidden(),
+            TextColumn::make('internal')->hidden(fn (): bool => $this->isInternalHidden),
             TextColumn::make('is_published')->label('Published')->toggleable($this->toggleable, isToggledHiddenByDefault: true),
         ];
 
