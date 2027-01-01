@@ -579,9 +579,11 @@ jobs:
       DB: ${{ matrix.db }}
       DB_PASSWORD: password
       # The root test package is large; leave memory for its compiler and the database service.
+      # Compiling it alone needs more than 6 GB, and below that the compiler's garbage collector
+      # runs nearly continuously. Compiling one package at a time keeps the runner's 16 GB enough.
       GOFLAGS: -p=1
       GOMAXPROCS: 2
-      GOMEMLIMIT: 3GiB
+      GOMEMLIMIT: 8GiB
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
