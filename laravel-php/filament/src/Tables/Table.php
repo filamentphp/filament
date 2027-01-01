@@ -36,7 +36,6 @@ use Filament\Schema;
 use Filament\Schemas\Columns;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\EmptyState;
-use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Method;
 use Filament\Schemas\ResolvedComponent;
 use Filament\Schemas\Slot;
@@ -2289,28 +2288,7 @@ class Table extends Component
             throw new LogicException('Return the filters trigger action or nothing.');
         }
 
-        $triggerContext = $context->inside('');
-        $trigger = ['props' => $action->getTriggerProps($triggerContext)];
-
-        if ($attributes = $action->getExtraAttributes($triggerContext)) {
-            $trigger['props']['extraAttributes'] = (object) $attributes;
-        }
-        $expressions = $triggerContext->getExpressions();
-
-        if ($disabled = $action->getDisabledExpression()) {
-            $expressions['disabled'] = $disabled->toArray($triggerContext->getContainer());
-        }
-
-        if ($expressions !== []) {
-            $trigger['expressions'] = (object) $expressions;
-        }
-        $modal = $action->getSurfaces()['modal'] ?? null;
-
-        if ($modal instanceof Modal) {
-            $trigger['modal'] = $modal->presentation($triggerContext);
-        }
-
-        return $trigger;
+        return $action->renderStandaloneTrigger($context);
     }
 
     /** @return array<string, mixed> */

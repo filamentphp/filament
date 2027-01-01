@@ -43,6 +43,8 @@ export type {
     ModalTableSelectFieldProps,
     ModalSurfaceDefinition,
     StatProps,
+    FiltersFormProps,
+    PageFiltersProps,
     SurfaceContent,
     SurfaceResponse,
     PreparedProps,

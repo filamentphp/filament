@@ -51,9 +51,14 @@ import {
 } from './components'
 import { DateTimePickerField } from './date-time-picker'
 import { EmptyState } from './empty-state'
+import {
+    ErrorNotificationsContext,
+    notifyRequestFailure,
+} from './error-notifications'
 import { FileUpload } from './file-upload'
 import { Fieldset } from './fieldset'
 import { Image } from './image'
+import { MethodError } from './method-error'
 import { Inbox, InboxItem } from './inbox'
 import { Flex } from './flex'
 import { Grid, gridStyle, LiveGridItem } from './grid'
@@ -78,6 +83,7 @@ import {
     LazyGroupsContext,
 } from './lazy-content'
 import { PanelIdContext } from './panel-id'
+import { notifyPageState, subscribeToPageState } from './page-state'
 import { nextRefreshSequence, poll } from './poll'
 import { RadioField } from './radio'
 import { CheckboxListField } from './checkbox-list'
@@ -217,8 +223,8 @@ export const builtInRenderers: {
         { layoutOnly: true },
     ),
     chart: Object.assign(
-        ((props, { children, slots }) => (
-            <Chart {...props} emptyState={slots.emptyState}>
+        ((props, { children, slots, key }) => (
+            <Chart {...props} componentKey={key} emptyState={slots.emptyState}>
                 {children}
             </Chart>
         )) satisfies ComponentRenderer<SchemaComponentProps['chart']>,
@@ -544,18 +550,43 @@ const loading = Symbol('loading')
 const deferred = Symbol('deferred')
 // An installed entry keeps the definition it loaded from so its layout stays mounted.
 const loadedFrom = Symbol('loadedFrom')
+// A component shown by page state keeps the hidden definition it replaced, which its refreshes follow.
+const shownFrom = Symbol('shownFrom')
+// Page state hid the component after it rendered. It renders nothing but keeps following the state.
+const hiddenByPageState = Symbol('hiddenByPageState')
 type Node = Exclude<SchemaComponent, { hidden: true }> & {
     [unavailableSubject]?: true
     [retryRefresh]?: () => Promise<void>
     [refreshedAt]?: number
     [loading]?: (context?: ComponentRendererContext) => ReactNode
     [loadedFrom]?: Node
+    [shownFrom]?: SchemaComponent
+    [hiddenByPageState]?: true
     /** Renders a loaded deferred entry in the layout it loaded in, so its slots and children stay mounted. */
     [deferred]?: (
         context: ComponentRendererContext,
         props: unknown,
         output: ReactNode,
     ) => ReactNode
+}
+
+// A refresh the page state hid keeps following it, so it can show again. Any other hidden result is unavailable.
+function refreshedView(
+    node: SchemaComponent | null,
+    component: string,
+    at: number,
+): Node | null {
+    if (node?.key !== component) return null
+    if (!node.hidden) return { ...node, [refreshedAt]: at }
+    return node.pageState
+        ? {
+              type: node.type,
+              key: component,
+              props: {},
+              pageState: node.pageState,
+              [hiddenByPageState]: true,
+          }
+        : null
 }
 
 interface SubjectView {
@@ -825,6 +856,7 @@ export function useSchemaVisibility() {
             (node.hiddenWhen && evaluate(node.hiddenWhen, values) === true)
         )
             return false
+        if (hiddenByPageState in node) return false
         if (unavailableSubject in node || node.lazyLoaded) return true
         const render = getComponent(node.type, panel)
         if (
@@ -984,12 +1016,12 @@ function PageSchema(props: SchemaProps) {
         // Partial renders and lazy form loads keep unaffected definitions by reference.
         const retained = new Map<string, SubjectView>()
         function retain(node: SchemaComponent) {
-            if (node.hidden) return
+            if (node.hidden && !node.pageState) return
             const view = node.key ? views.get(node.key) : undefined
             if (node.key && view?.definition === node) {
                 retained.set(node.key, view)
                 view.node?.schema?.forEach(retain)
-            } else node.schema?.forEach(retain)
+            } else if (!node.hidden) node.schema?.forEach(retain)
         }
         if (views.size) props.schema.forEach(retain)
         setViews(retained)
@@ -1003,18 +1035,46 @@ function PageSchema(props: SchemaProps) {
     ): SchemaComponent[] {
         let resolved: SchemaComponent[] | undefined
         for (const [index, node] of nodes.entries()) {
-            if (
-                node.hidden ||
-                (node.hiddenWhen && evaluate(node.hiddenWhen, values) === true)
-            )
+            if (node.hidden) {
+                // A hidden component that follows page state may be shown again by it.
+                const view =
+                    node.key && node.pageState && url
+                        ? views.get(node.key)
+                        : undefined
+                if (
+                    view?.node &&
+                    view.definition === node &&
+                    !(hiddenByPageState in view.node)
+                ) {
+                    resolved ??= nodes.slice()
+                    resolved[index] = resolve(
+                        [{ ...view.node, [shownFrom]: node } as Node],
+                        Math.max(parentSequence, view.sequence),
+                    )[0]
+                } else if (node.key && node.pageState && url)
+                    subscriptions.push(
+                        <PageStateSubscription
+                            key={`${node.key}:pageState`}
+                            definition={node}
+                            component={node.key}
+                            paths={node.pageState}
+                            hidden
+                            setViews={setViews}
+                        />,
+                    )
+                continue
+            }
+            if (node.hiddenWhen && evaluate(node.hiddenWhen, values) === true)
                 continue
             let current: Node = node
             let sequence = parentSequence
+            const definition = (node as Node)[shownFrom] ?? node
             if (node.key) {
                 const snapshot = views.get(node.key)
                 const view =
                     snapshot &&
-                    (snapshot.node === null || snapshot.definition === node) &&
+                    (snapshot.node === null ||
+                        snapshot.definition === definition) &&
                     (snapshot.sequence > parentSequence ||
                         snapshot.node?.[retryRefresh])
                         ? snapshot
@@ -1024,6 +1084,8 @@ function PageSchema(props: SchemaProps) {
                         type: node.type,
                         key: node.key,
                         props: {},
+                        // It keeps following page state, which may show it again.
+                        ...(node.pageState && { pageState: node.pageState }),
                         [unavailableSubject]: true,
                     }
                 } else if (view) {
@@ -1153,7 +1215,7 @@ function PageSchema(props: SchemaProps) {
                         <SubjectSubscription
                             key={node.key}
                             page={page}
-                            definition={node}
+                            definition={definition}
                             component={node.key}
                             channel={current.realtime.channel}
                             scope={current.realtime.scope}
@@ -1168,10 +1230,22 @@ function PageSchema(props: SchemaProps) {
                         <PollingSubscription
                             key={node.key}
                             page={page}
-                            definition={node}
+                            definition={definition}
                             component={node.key}
                             interval={interval}
                             visible={visible}
+                            setViews={setViews}
+                        />,
+                    )
+                }
+                if (current.pageState?.length && url) {
+                    subscriptions.push(
+                        <PageStateSubscription
+                            key={`${node.key}:pageState`}
+                            definition={definition}
+                            component={node.key}
+                            paths={current.pageState}
+                            hidden={hiddenByPageState in current}
                             setViews={setViews}
                         />,
                     )
@@ -1593,7 +1667,7 @@ function SubjectSubscription({
                     if ((views.get(component)?.sequence ?? 0) > sequence)
                         return views
                     return new Map(views).set(component, {
-                        node: node && { ...node, [refreshedAt]: changedAt },
+                        node: refreshedView(node, component, changedAt),
                         sequence,
                         definition,
                     })
@@ -1628,6 +1702,87 @@ function SubjectSubscription({
         interval,
         setViews,
     ])
+    return null
+}
+
+// Reads the component again when the page state it follows changes, such as applied filters.
+function PageStateSubscription({
+    definition,
+    component,
+    paths,
+    hidden = false,
+    setViews,
+}: {
+    definition: SchemaComponent
+    component: string
+    paths: string[]
+    hidden?: boolean
+    setViews: Dispatch<SetStateAction<Map<string, SubjectView>>>
+}) {
+    const url = useContext(MethodsUrlContext)!
+    const errorNotifications = useContext(ErrorNotificationsContext)
+    const method = useComponentTransport(
+        component,
+        !definition.hidden && !!definition.lazyLoaded,
+    )
+    const latest = useRef({ method, paths, hidden, errorNotifications })
+    latest.current = { method, paths, hidden, errorNotifications }
+
+    useEffect(() => {
+        let controller: AbortController | undefined
+        const unsubscribe = subscribeToPageState(url, async (changed) => {
+            if (!latest.current.paths.some((path) => changed.has(path))) return
+            controller?.abort()
+            const current = (controller = new AbortController())
+            const sequence = nextRefreshSequence()
+            const started = performance.now()
+            let node: SchemaComponent | null
+            try {
+                node = await latest.current.method.call<SchemaComponent>(
+                    'filament:refresh',
+                    {},
+                    current.signal,
+                )
+            } catch (error) {
+                if (current.signal.aborted) return
+                if (!denied(error)) {
+                    // Nothing shows a retry for a hidden component, so say the update failed.
+                    if (latest.current.hidden)
+                        notifyRequestFailure(
+                            latest.current.errorNotifications,
+                            error instanceof MethodError
+                                ? error.status
+                                : undefined,
+                        )
+                    else
+                        markStale(
+                            setViews,
+                            component,
+                            definition,
+                            async () => notifyPageState(url, changed),
+                            sequence,
+                        )
+                    return
+                }
+                node = null
+            }
+            if (current.signal.aborted) return
+            const refreshed = refreshedView(node, component, started)
+            setViews((views) => {
+                if ((views.get(component)?.sequence ?? 0) > sequence)
+                    return views
+                return new Map(views).set(component, {
+                    node: refreshed,
+                    definition,
+                    sequence,
+                })
+            })
+        })
+        return () => {
+            unsubscribe()
+            controller?.abort()
+        }
+    }, [url, definition, component, setViews])
     return null
 }
 
@@ -1689,10 +1844,7 @@ function PollingSubscription({
                 latest.current.form?.currentValues() !== sent
             )
                 return
-            const current =
-                node && !node.hidden && node.key === component
-                    ? { ...node, [refreshedAt]: started }
-                    : null
+            const current = refreshedView(node, component, started)
             setViews((views) => {
                 if ((views.get(component)?.sequence ?? 0) > sequence)
                     return views

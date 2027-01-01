@@ -1226,7 +1226,9 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 			}()
 		}
 
-		response, found, err := page.call(p.withMemo(r, page), &body)
+		ctx := p.withMemo(r, page)
+		memoOf(ctx).pageState.request = r
+		response, found, err := page.call(ctx, &body)
 		if err != nil {
 			return web.Fail(err)
 		}

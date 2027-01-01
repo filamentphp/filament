@@ -790,6 +790,7 @@ func conformanceFixture() *filament.Panel {
 		conformanceCallouts(),
 		conformanceEmptyStates(),
 		chartsConformancePage(),
+		pageFiltersConformancePage(),
 		statsConformancePage(),
 		conformanceIcons(),
 		optionPredicatesConformancePage(),

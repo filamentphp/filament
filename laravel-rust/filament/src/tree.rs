@@ -25,7 +25,7 @@ use crate::forms::{
     get_path, item_keys, join, written_items,
 };
 use crate::infolists::{EntryScope, LazyLoadedState, LoadedState};
-use crate::page::ResourcePage;
+use crate::page::{Frame, PageState, ResourcePage};
 use crate::props::{Prop, Props, attributes};
 use crate::realtime::{Realtime, Subscription};
 use crate::schemas::display_items;
@@ -137,6 +137,11 @@ pub(crate) struct Entry {
     // Construction lacks settled item paths, so final withholding evaluates
     // visibility separately with its complete expression context.
     hidden_by_closure: Option<((usize, u64), bool)>,
+    /// Page state that resolving it read, such as a schema callback reading page filters,
+    /// which it follows when it renders.
+    page_state_reads: Mutex<Vec<String>>,
+    /// Visibility dependencies survive cached flags without including schema or disabled reads.
+    visibility_reads: Mutex<Vec<String>>,
 }
 
 impl Entry {
@@ -176,6 +181,26 @@ impl Entry {
             slot_table: None,
             may_submit_when_hidden: false,
             hidden_by_closure: None,
+            page_state_reads: Mutex::default(),
+            visibility_reads: Mutex::default(),
+        }
+    }
+
+    fn remember_page_state_reads(&self, paths: Vec<String>) {
+        let mut reads = lock(&self.page_state_reads);
+        for path in paths {
+            if !reads.contains(&path) {
+                reads.push(path);
+            }
+        }
+    }
+
+    fn remember_visibility_reads(&self, paths: Vec<String>) {
+        let mut reads = lock(&self.visibility_reads);
+        for path in paths {
+            if !reads.contains(&path) {
+                reads.push(path);
+            }
         }
     }
 
@@ -1206,9 +1231,12 @@ impl Tree {
                 .cloned()
                 .unwrap_or_default();
 
+            // Ancestors own their reads; rendering a child must not claim them.
+            let reads = context.memo().page_state.enter();
             for ancestor in self.ancestors(index) {
                 inherited.include(self.own(ancestor, context, state).await?);
             }
+            reads.leave();
 
             if remembered {
                 lock(&self.inherited).insert(index, inherited.clone());
@@ -1233,25 +1261,19 @@ impl Tree {
         state: &FormState,
     ) -> laravel::Result<OwnFlags> {
         let entry = &self.entries[index];
-        let (hidden, disabled) = match entry.component.as_ref().map(|component| &*component.0) {
-            Some(Inner::Field(field)) => (&field.base().hidden, &field.base().disabled),
-            Some(Inner::Node(node)) => (&node.hidden, &node.disabled),
-            Some(Inner::Form(form)) => (&form.hidden, &form.disabled),
-            None => return Ok(OwnFlags::default()),
-        };
-
-        let (authorized, attribute) = match entry.component.as_ref().map(|component| &*component.0)
-        {
-            Some(Inner::Node(node)) => (node.authorized.as_ref(), None),
-            Some(Inner::Field(field)) => (
-                None,
-                field
-                    .base()
-                    .attribute_case()
-                    .filter(|attribute| attribute.restricts_access()),
-            ),
-            _ => (None, None),
-        };
+        let (hidden, disabled, authorized) =
+            match entry.component.as_ref().map(|component| &*component.0) {
+                Some(Inner::Field(field)) => (&field.base().hidden, &field.base().disabled, None),
+                Some(Inner::Node(node)) => {
+                    (&node.hidden, &node.disabled, node.authorized.as_deref())
+                }
+                Some(Inner::Form(form)) => (&form.hidden, &form.disabled, None),
+                None => return Ok(OwnFlags::default()),
+            };
+        let attribute = entry
+            .field()
+            .and_then(|field| field.base().attribute_case())
+            .filter(|attribute| attribute.restricts_access());
         #[cfg(feature = "database")]
         let selection = if let Some(association) = entry
             .field()
@@ -1284,54 +1306,59 @@ impl Tree {
         }
 
         let context = self.at(context, index);
-        let flags = if let Some(authorized) = authorized
-            && !authorized.resolve_in(&context, state).await?
-        {
-            OwnFlags {
-                hidden: true,
-                ..OwnFlags::default()
-            }
-        } else {
-            let mut flags = OwnFlags {
-                hidden: match self.hidden_by_closure.get(&index) {
-                    Some(hidden) if remembered => *hidden,
-                    // A closure runs without the withheld paths, as `browser_paths()` runs it, since
-                    // they depend on it. An expression reads them as the browser does.
-                    _ if !hidden.is_expression() => {
-                        let without = context.with_paths(Arc::clone(&self.items), None);
-                        hidden.resolve_in(&without, state).await?
-                    }
-                    _ => hidden.resolve_in(&context, state).await?,
-                },
-                disabled: disabled.resolve_in(&context, state).await?,
-                update_denied: false,
-                persisted_selection: selection,
-                hidden_when: hidden.expression_at(&entry.container),
-                disabled_when: disabled.expression_at(&entry.container),
+        let own_reads = context.memo().page_state.enter();
+        let reads = context.memo().page_state.enter();
+        let is_authorized = match authorized {
+            Some(authorized) => authorized.resolve_in(&context, state).await?,
+            None => true,
+        };
+        let mut flags = OwnFlags {
+            hidden: !is_authorized,
+            ..OwnFlags::default()
+        };
+        if is_authorized {
+            flags.hidden = match self.hidden_by_closure.get(&index) {
+                Some(hidden) if remembered => *hidden,
+                // Closures run without withheld paths, since the paths depend on visibility.
+                _ if !hidden.is_expression() => {
+                    let without = context.with_paths(Arc::clone(&self.items), None);
+                    hidden.resolve_in(&without, state).await?
+                }
+                _ => hidden.resolve_in(&context, state).await?,
             };
-            if flags
-                .persisted_selection
-                .as_deref()
-                .is_some_and(Value::is_null)
+            flags.hidden_when = hidden.expression_at(&entry.container);
+            // Attribute decisions apply on the server, so an expression can't lift them.
+            if let Some(attribute) = attribute
+                && !attribute.view_access(&context).await?.allowed()
+            {
+                flags.hidden = true;
+                flags.hidden_when = None;
+            }
+        }
+        let paths = reads.leave();
+        entry.remember_visibility_reads(paths.clone());
+        context.memo().page_state.propagate(paths);
+
+        if is_authorized {
+            flags.persisted_selection = selection;
+            flags.disabled = disabled.resolve_in(&context, state).await?;
+            flags.disabled_when = disabled.expression_at(&entry.container);
+            if flags.persisted_selection.as_deref() == Some(&Value::Null) {
+                flags.disabled = true;
+                flags.update_denied = true;
+                flags.disabled_when = None;
+            }
+            if let Some(attribute) = attribute
+                && !attribute.update_access(&context).await?.allowed()
             {
                 flags.disabled = true;
                 flags.update_denied = true;
                 flags.disabled_when = None;
             }
-            // The attribute's decisions apply on the server, so an expression can't lift them.
-            if let Some(attribute) = attribute {
-                if !attribute.view_access(&context).await?.allowed() {
-                    flags.hidden = true;
-                    flags.hidden_when = None;
-                }
-                if !attribute.update_access(&context).await?.allowed() {
-                    flags.disabled = true;
-                    flags.update_denied = true;
-                    flags.disabled_when = None;
-                }
-            }
-            flags
-        };
+        }
+        let paths = own_reads.leave();
+        entry.remember_page_state_reads(paths.clone());
+        context.memo().page_state.propagate(paths);
 
         if remembered {
             lock(&self.flags).insert(index, flags.clone());
@@ -1916,13 +1943,43 @@ impl Tree {
         state: &FormState,
     ) -> laravel::Result<Node> {
         let index = self.index_of(key).ok_or_else(|| laravel::abort(404))?;
-        if !self.entries[index].has_polling_configuration()
-            || !self.usable(index, context, state, false).await?
-        {
+        let read_only = self.read_only_subtree(index);
+        // Checking usability must not claim ancestors' reads for the refreshed component.
+        let reads = context.memo().page_state.enter();
+        let usable = self.usable(index, context, state, false).await;
+        reads.leave();
+        let mut visibility_reads = Vec::new();
+        // Visibility resolved earlier in the request, such as while the tree was resolved,
+        // isn't resolved again, but its reads are kept on the entries.
+        for ancestor in self.with_ancestors(index) {
+            for path in lock(&self.entries[ancestor].visibility_reads).iter() {
+                if !visibility_reads.contains(path) {
+                    visibility_reads.push(path.clone());
+                }
+            }
+        }
+        if !usable? {
+            // A component the page state hides keeps following it, so it can show again.
+            let entry = &self.entries[index];
+            if visibility_reads.is_empty() || entry.key.is_none() || !read_only {
+                return Err(laravel::abort(404));
+            }
+            return Ok(Node {
+                page_state: visibility_reads,
+                ..entry.hidden_node()
+            });
+        }
+        if !(self.entries[index].has_polling_configuration() || read_only) {
             return Err(laravel::abort(404));
         }
-        self.render_node(index, context, state, None, true, None)
-            .await
+        let node = self
+            .render_node(index, context, state, None, true, None)
+            .await?;
+        // A component that follows page state refreshes when it changes, even without polling.
+        if !self.entries[index].has_polling_configuration() && node.page_state.is_empty() {
+            return Err(laravel::abort(404));
+        }
+        Ok(node)
     }
 
     /// Renders a deferred component, or with `components` and `group` arguments, the members
@@ -2445,6 +2502,52 @@ impl Tree {
         loaded: bool,
         loaded_state: Option<Arc<LoadedState>>,
     ) -> RenderFuture<'f> {
+        Box::pin(async move {
+            let reads = &context.memo().page_state;
+            let frame = reads.enter();
+            let node = self
+                .render_node_content(index, context, state, updates, loaded, loaded_state)
+                .await;
+            let mut paths = lock(&self.entries[index].page_state_reads).clone();
+            for path in lock(&self.entries[index].visibility_reads).iter() {
+                if !paths.contains(path) {
+                    paths.push(path.clone());
+                }
+            }
+            for path in frame.leave() {
+                if !paths.contains(&path) {
+                    paths.push(path);
+                }
+            }
+            let mut node = node?;
+            if paths.is_empty() {
+                return Ok(node);
+            }
+
+            // The nearest component the browser can refresh on its own follows the page state
+            // it and its descendants read, even while hidden, so it can reappear.
+            if node.key.is_some() && self.read_only_subtree(index) {
+                node.page_state = paths;
+            } else {
+                reads.propagate(paths);
+            }
+            Ok(node)
+        })
+    }
+
+    #[expect(
+        clippy::too_many_lines,
+        reason = "a node resolves its flags, placeholder, content and subscriptions in order"
+    )]
+    fn render_node_content<'f>(
+        &'f self,
+        index: usize,
+        context: &'f Context,
+        state: &'f FormState,
+        updates: Option<Subscription>,
+        loaded: bool,
+        loaded_state: Option<Arc<LoadedState>>,
+    ) -> RenderFuture<'f> {
         // Keep the form renderer's stack frame out of every enclosing layout and repeater item.
         let entry = &self.entries[index];
         let Some(component) = &entry.component else {
@@ -2454,6 +2557,7 @@ impl Tree {
         match &*component.0 {
             Inner::Node(node) => Box::pin(async move {
                 let mut at = self.at(context, index);
+                at.rendered_key = entry.key.as_deref().map(Arc::from);
                 let mut own = self.own(index, context, state).await?;
 
                 // The browser hides and shows a component an `Expression` hides, so it needs its
@@ -2962,7 +3066,7 @@ pub(crate) async fn resolve<'a>(
         }
     }
 
-    let (paths, hidden_by_closure) = match mode {
+    let (paths, hidden_by_closure, reads) = match mode {
         Mode::Live { context, state, .. } => {
             for &index in &derived_fields {
                 let path = entries[index].path.as_deref().expect("field path");
@@ -2979,6 +3083,9 @@ pub(crate) async fn resolve<'a>(
         }
         Mode::Static(_) => Default::default(),
     };
+    for (index, paths) in reads {
+        entries[index].remember_visibility_reads(paths);
+    }
 
     let tree = Tree {
         entries,
@@ -3017,7 +3124,7 @@ async fn browser_paths(
     items: &BTreeMap<String, Option<String>>,
     context: &Context,
     state: &FormState,
-) -> laravel::Result<(BrowserPaths, HashMap<usize, bool>)> {
+) -> laravel::Result<(BrowserPaths, HashMap<usize, bool>, PageStateReads)> {
     // A tree without fields, such as a page's, withholds nothing, so its components'
     // `hidden()` closures don't run for it.
     if by_path.is_empty() {
@@ -3050,6 +3157,7 @@ async fn browser_paths(
     let items = Arc::new(items.clone());
     let mut hidden = vec![false; entries.len()];
     let mut by_closure = HashMap::new();
+    let mut reads = HashMap::new();
     let mut selectors = BTreeMap::new();
 
     // Each entry comes after the components around it.
@@ -3066,7 +3174,12 @@ async fn browser_paths(
                     *fixed
                 } else {
                     let at = entry.context(context).with_paths(Arc::clone(&items), None);
+                    let frame = context.memo().page_state.enter();
                     let resolved = prop.resolve_in(&at, state).await?;
+                    let paths = frame.leave();
+                    if !paths.is_empty() {
+                        reads.insert(index, paths);
+                    }
                     by_closure.insert(index, resolved);
                     resolved
                 }
@@ -3122,8 +3235,11 @@ async fn browser_paths(
         selectors,
     };
 
-    Ok((paths, by_closure))
+    Ok((paths, by_closure, reads))
 }
+
+/// The page state that each entry's visibility read, by the entry's index.
+type PageStateReads = HashMap<usize, Vec<String>>;
 
 /// Walks the components into `entries` and returns the values they were walked for. A walk
 /// keys items a callback set, which a `schema()` callback before them read unkeyed, so
@@ -3588,6 +3704,7 @@ async fn walk_node(
         inner_keys.push(format!("display-{}", entries[index].location));
     }
 
+    let reads = page_state_frame(mode);
     let schema = match (node.schema.value(), mode) {
         (Some(schema), _) => schema.clone(),
         (None, Mode::Static(_)) => Schema::default(),
@@ -3605,6 +3722,9 @@ async fn walk_node(
                 .await?
         }
     };
+    if let Some(reads) = reads {
+        entries[index].remember_page_state_reads(reads.leave());
+    }
     entries[index].schema_layout = schema.layout.clone();
     if let Some(path) = state_path
         && entries[index].subject.is_some()
@@ -3744,6 +3864,15 @@ async fn walk_record_actions(
     Ok(())
 }
 
+/// Starts collecting the page state that resolving one entry reads, during a request.
+fn page_state_frame(mode: Mode<'_>) -> Option<Frame<'_>> {
+    match mode {
+        Mode::Live { context, .. } => Some(context.memo().page_state.enter()),
+        Mode::Static(_) => None,
+    }
+}
+
+/// Whether a closure hides the entry at `index` or one around it.
 async fn hidden_while_resolving(
     entries: &mut [Entry],
     index: usize,
@@ -3775,7 +3904,12 @@ async fn hidden_while_resolving(
             let version = state.version();
             let resolved = match entry.hidden_by_closure {
                 Some((cached, hidden)) if cached == version => hidden,
-                _ => hidden.resolve_in(&entry.context(context), state).await?,
+                _ => {
+                    let reads = context.memo().page_state.enter();
+                    let resolved = hidden.resolve_in(&entry.context(context), state).await?;
+                    entry.remember_visibility_reads(reads.leave());
+                    resolved
+                }
             };
             entries[index].hidden_by_closure = Some((version, resolved));
             if resolved {
@@ -3914,6 +4048,10 @@ async fn item_subject(
         .subject)
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "each item resolves its subject, schema and page state reads before it is walked"
+)]
 async fn walk_items(
     entries: &mut Vec<Entry>,
     index: usize,
@@ -3977,6 +4115,7 @@ async fn walk_items(
         #[cfg(feature = "database")]
         let subject =
             item_subject(entries, index, field, mode, keys, &item_state, position).await?;
+        let reads = page_state_frame(mode);
         let schema = match (schema.value(), mode) {
             (Some(schema), _) => schema.clone(),
             (None, Mode::Static(_)) => alternatives[position].clone(),
@@ -3994,6 +4133,9 @@ async fn walk_items(
                     .await?
             }
         };
+        if let Some(reads) = reads {
+            entries[index].remember_page_state_reads(reads.leave());
+        }
         let slots = entries[index].field_slots(field, mode, Some((&item, position, count)));
         let children = Children::new(&slots, &schema, &inherited, may_submit_when_hidden);
         let item_index = push(
@@ -4084,9 +4226,19 @@ pub(crate) struct Memo {
     remembered: Mutex<HashMap<RememberKey, Remembered>>,
     /// The fields with items of each form, by state path, which convert what callbacks read.
     collections: Mutex<HashMap<String, HashMap<String, Component>>>,
+    /// Shared with the detached contexts of filter forms, which read the same request.
+    pub(crate) page_state: Arc<PageState>,
 }
 
 impl Memo {
+    /// A fresh memo that reads and records the same page state.
+    pub(crate) fn sharing_page_state(&self) -> Self {
+        Self {
+            page_state: Arc::clone(&self.page_state),
+            ..Self::default()
+        }
+    }
+
     /// The filled values of the form whose absolute key is `form`, once loaded.
     pub(crate) fn fill(&self, form: &str) -> Option<CachedFill> {
         lock(&self.fills).get(form).cloned()

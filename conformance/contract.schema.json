@@ -1345,6 +1345,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -1423,6 +1430,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -1503,6 +1517,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -1581,6 +1602,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -1661,6 +1689,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -1739,6 +1774,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -1819,6 +1861,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -1897,6 +1946,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -1977,6 +2033,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -2055,6 +2118,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -2135,6 +2205,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -2213,6 +2290,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -2293,6 +2377,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -2371,6 +2462,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -2451,6 +2549,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -2529,6 +2634,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -2609,6 +2721,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -2687,6 +2806,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -2767,6 +2893,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -2845,6 +2978,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -2925,6 +3065,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -3003,6 +3150,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -3094,6 +3248,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -3173,6 +3334,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -3251,6 +3419,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -3337,6 +3512,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -3415,6 +3597,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -3495,6 +3684,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -3573,6 +3769,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -3667,6 +3870,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -3745,6 +3955,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -3825,6 +4042,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -3904,6 +4128,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -3982,6 +4213,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -4065,6 +4303,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -4143,6 +4388,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -4223,6 +4475,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -4301,6 +4560,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -4384,6 +4650,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -4465,6 +4738,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -4548,6 +4828,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -4629,6 +4916,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -4712,6 +5006,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -4793,6 +5094,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -4876,6 +5184,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -4954,6 +5269,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -5037,6 +5359,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -5118,6 +5447,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -5201,6 +5537,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -5282,6 +5625,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -5365,6 +5715,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -5443,6 +5800,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -5523,6 +5887,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -5601,6 +5972,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -5681,6 +6059,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -5759,6 +6144,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -5839,6 +6231,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -5917,6 +6316,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -5997,6 +6403,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -6075,6 +6488,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -6155,6 +6575,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -6233,6 +6660,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -6313,6 +6747,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -6391,6 +6832,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -6471,6 +6919,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -6549,6 +7004,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -6629,6 +7091,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -6707,6 +7176,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -6787,6 +7263,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -6865,6 +7348,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -6945,6 +7435,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -7023,6 +7520,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -7103,6 +7607,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -7181,6 +7692,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -7261,6 +7779,13 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
+                        },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
                         },
@@ -7339,6 +7864,13 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters` or `chartFilters.orders::chart`. The browser refreshes the component when one of them changes."
                         },
                         "lazyLoaded": {
                             "$ref": "#/definitions/LazyLoading"
@@ -8827,12 +9359,227 @@
                 },
                 "extraAttributes": {
                     "$ref": "#/definitions/ExtraAttributes"
+                },
+                "filter": {
+                    "type": "object",
+                    "properties": {
+                        "options": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "value": {
+                                        "type": "string"
+                                    },
+                                    "label": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "value",
+                                    "label"
+                                ],
+                                "additionalProperties": false
+                            }
+                        },
+                        "value": {
+                            "type": [
+                                "string",
+                                "null"
+                            ]
+                        }
+                    },
+                    "required": [
+                        "options",
+                        "value"
+                    ],
+                    "additionalProperties": false,
+                    "description": "One choice list that filters the data, applied as the user chooses. The browser sends the chosen value and the applied `filtersForm` values with every method request as `chartFilters`, by the chart's key, and validates them through the chart's `applyFilters` method."
+                },
+                "filtersForm": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "triggerAction": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                                "modal": {
+                                    "$ref": "#/definitions/PreparedProps%3CModalProps%3E"
+                                },
+                                "props": {
+                                    "$ref": "#/definitions/ActionTriggerProps"
+                                },
+                                "expressions": {
+                                    "type": "object",
+                                    "additionalProperties": {
+                                        "$ref": "#/definitions/Expression"
+                                    }
+                                }
+                            },
+                            "required": [
+                                "props"
+                            ]
+                        },
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/SchemaComponent"
+                            }
+                        },
+                        "applied": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/FormValue"
+                            },
+                            "description": "The applied values, as the browser sends them."
+                        },
+                        "drafts": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/FormValue"
+                            },
+                            "description": "Defaults that don't pass validation, shown in the form but not applied."
+                        },
+                        "deferred": {
+                            "type": "boolean",
+                            "description": "Apply changes when the user chooses Apply, not as they edit."
+                        },
+                        "columns": {
+                            "$ref": "#/definitions/Responsive%3CColumnCount%3E"
+                        }
+                    },
+                    "required": [
+                        "applied",
+                        "schema"
+                    ],
+                    "description": "Custom filter fields, in a dropdown beside the heading."
                 }
             },
             "required": [
                 "heading",
                 "description",
                 "collapsible"
+            ],
+            "additionalProperties": false
+        },
+        "PreparedProps<ModalProps>": {
+            "type": "object",
+            "properties": {
+                "props": {
+                    "$ref": "#/definitions/ModalProps"
+                },
+                "expressions": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/Expression"
+                    }
+                }
+            },
+            "required": [
+                "props"
+            ],
+            "additionalProperties": false,
+            "description": "Prepared props, with expressions evaluated against the enclosing form."
+        },
+        "ActionTriggerProps": {
+            "type": "object",
+            "properties": {
+                "label": {
+                    "type": "string"
+                },
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes"
+                },
+                "trigger": {
+                    "$ref": "#/definitions/TriggerKind"
+                },
+                "icon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "color": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/Color"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "disabled": {
+                    "type": "boolean"
+                },
+                "size": {
+                    "type": "string",
+                    "enum": [
+                        "xs",
+                        "sm",
+                        "md",
+                        "lg",
+                        "xl"
+                    ]
+                },
+                "outlined": {
+                    "type": "boolean"
+                },
+                "hiddenLabel": {
+                    "type": "boolean"
+                },
+                "iconPosition": {
+                    "type": "string",
+                    "enum": [
+                        "before",
+                        "after"
+                    ]
+                },
+                "iconSize": {
+                    "type": "string",
+                    "enum": [
+                        "sm",
+                        "md",
+                        "lg"
+                    ]
+                },
+                "labeledFrom": {
+                    "type": "string",
+                    "enum": [
+                        "sm",
+                        "md",
+                        "lg",
+                        "xl",
+                        "2xl"
+                    ]
+                },
+                "tooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "badge": {
+                    "type": [
+                        "string",
+                        "number",
+                        "null"
+                    ]
+                },
+                "badgeColor": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/Color"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                }
+            },
+            "required": [
+                "label"
             ],
             "additionalProperties": false
         },
@@ -13564,126 +14311,6 @@
             ],
             "additionalProperties": false,
             "description": "One option of a select, radio group, checkbox list or toggle buttons."
-        },
-        "PreparedProps<ModalProps>": {
-            "type": "object",
-            "properties": {
-                "props": {
-                    "$ref": "#/definitions/ModalProps"
-                },
-                "expressions": {
-                    "type": "object",
-                    "additionalProperties": {
-                        "$ref": "#/definitions/Expression"
-                    }
-                }
-            },
-            "required": [
-                "props"
-            ],
-            "additionalProperties": false,
-            "description": "Prepared props, with expressions evaluated against the enclosing form."
-        },
-        "ActionTriggerProps": {
-            "type": "object",
-            "properties": {
-                "label": {
-                    "type": "string"
-                },
-                "extraAttributes": {
-                    "$ref": "#/definitions/ExtraAttributes"
-                },
-                "trigger": {
-                    "$ref": "#/definitions/TriggerKind"
-                },
-                "icon": {
-                    "type": [
-                        "string",
-                        "null"
-                    ]
-                },
-                "color": {
-                    "anyOf": [
-                        {
-                            "$ref": "#/definitions/Color"
-                        },
-                        {
-                            "type": "null"
-                        }
-                    ]
-                },
-                "disabled": {
-                    "type": "boolean"
-                },
-                "size": {
-                    "type": "string",
-                    "enum": [
-                        "xs",
-                        "sm",
-                        "md",
-                        "lg",
-                        "xl"
-                    ]
-                },
-                "outlined": {
-                    "type": "boolean"
-                },
-                "hiddenLabel": {
-                    "type": "boolean"
-                },
-                "iconPosition": {
-                    "type": "string",
-                    "enum": [
-                        "before",
-                        "after"
-                    ]
-                },
-                "iconSize": {
-                    "type": "string",
-                    "enum": [
-                        "sm",
-                        "md",
-                        "lg"
-                    ]
-                },
-                "labeledFrom": {
-                    "type": "string",
-                    "enum": [
-                        "sm",
-                        "md",
-                        "lg",
-                        "xl",
-                        "2xl"
-                    ]
-                },
-                "tooltip": {
-                    "type": [
-                        "string",
-                        "null"
-                    ]
-                },
-                "badge": {
-                    "type": [
-                        "string",
-                        "number",
-                        "null"
-                    ]
-                },
-                "badgeColor": {
-                    "anyOf": [
-                        {
-                            "$ref": "#/definitions/Color"
-                        },
-                        {
-                            "type": "null"
-                        }
-                    ]
-                }
-            },
-            "required": [
-                "label"
-            ],
-            "additionalProperties": false
         },
         "TableSummary": {
             "type": "object",
@@ -19230,6 +19857,12 @@
                 "pollingInterval": {
                     "$ref": "#/definitions/PollingInterval"
                 },
+                "pageState": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "lazyLoaded": {
                     "$ref": "#/definitions/LazyLoading"
                 },
@@ -19308,6 +19941,13 @@
                     "additionalProperties": {
                         "not": {}
                     }
+                },
+                "pageState": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "description": "The page state that decides whether it's hidden, so the browser can show it again."
                 }
             },
             "required": [
@@ -19336,6 +19976,12 @@
                 },
                 "pollingInterval": {
                     "$ref": "#/definitions/PollingInterval"
+                },
+                "pageState": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "lazyLoaded": {
                     "type": "object",
@@ -19848,6 +20494,10 @@
                     "$ref": "#/definitions/SubNavigationPosition",
                     "description": "Where wide screens show the sub-navigation. Absent means `start`."
                 },
+                "filters": {
+                    "$ref": "#/definitions/PageFiltersProps",
+                    "description": "The page's filters form. The browser sends its applied values with every method request as `pageFilters`, and applies new values through the `filament:pageFilters` component's `apply` and `reset` methods."
+                },
                 "methodsUrl": {
                     "type": "string",
                     "description": "The URL that runs a component's method from a POST whose JSON body holds `component` (its absolute key, such as `settings.city`), `method`, `arguments`, and the `state` of the form around it by state path, and that responds with a  {@link  MethodResponse } . A component's own methods only read, except writing methods such as a repeater's `add`, which the form sends in turn with its own. A form's `afterStateUpdated` and `submit` methods, and writing methods, send the user's changes: their body also holds the state paths of the fields `updated` since the server last saw them, in the order of their last change, and the `old` value of each. The server runs the hooks of those that have any. Uploads POST to this same URL with `X-Filament-Upload`, the component key and current state. They don't submit changes or run update hooks."
@@ -19877,6 +20527,73 @@
                 "top"
             ],
             "description": "`top` shows tabs above the content; small screens always show a menu."
+        },
+        "PageFiltersProps": {
+            "type": "object",
+            "properties": {
+                "schema": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/SchemaComponent"
+                    }
+                },
+                "applied": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/FormValue"
+                    },
+                    "description": "The applied values, as the browser sends them."
+                },
+                "drafts": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/FormValue"
+                    },
+                    "description": "Defaults that don't pass validation, shown in the form but not applied."
+                },
+                "deferred": {
+                    "type": "boolean",
+                    "description": "Apply changes when the user chooses Apply, not as they edit."
+                },
+                "columns": {
+                    "$ref": "#/definitions/Responsive%3CColumnCount%3E"
+                },
+                "triggerAction": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "modal": {
+                            "$ref": "#/definitions/PreparedProps%3CModalProps%3E"
+                        },
+                        "props": {
+                            "$ref": "#/definitions/ActionTriggerProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            }
+                        }
+                    },
+                    "required": [
+                        "props"
+                    ]
+                },
+                "layout": {
+                    "type": "string",
+                    "enum": [
+                        "dropdown",
+                        "modal"
+                    ],
+                    "description": "Opens the filters from a header button. Inline above the content by default."
+                }
+            },
+            "required": [
+                "applied",
+                "columns",
+                "schema"
+            ],
+            "additionalProperties": false
         },
         "ErrorNotification": {
             "anyOf": [
@@ -21314,6 +22031,65 @@
                 "deselectRecordsAfterCompletion"
             ],
             "additionalProperties": false
+        },
+        "FiltersFormProps": {
+            "type": "object",
+            "properties": {
+                "schema": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/SchemaComponent"
+                    }
+                },
+                "applied": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/FormValue"
+                    },
+                    "description": "The applied values, as the browser sends them."
+                },
+                "drafts": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/FormValue"
+                    },
+                    "description": "Defaults that don't pass validation, shown in the form but not applied."
+                },
+                "deferred": {
+                    "type": "boolean",
+                    "description": "Apply changes when the user chooses Apply, not as they edit."
+                },
+                "columns": {
+                    "$ref": "#/definitions/Responsive%3CColumnCount%3E"
+                },
+                "triggerAction": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "modal": {
+                            "$ref": "#/definitions/PreparedProps%3CModalProps%3E"
+                        },
+                        "props": {
+                            "$ref": "#/definitions/ActionTriggerProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            }
+                        }
+                    },
+                    "required": [
+                        "props"
+                    ]
+                }
+            },
+            "required": [
+                "schema",
+                "applied"
+            ],
+            "additionalProperties": false,
+            "description": "A filters form whose applied values the server validates and passes to data callbacks."
         },
         "EditableColumnProps": {
             "type": "object",

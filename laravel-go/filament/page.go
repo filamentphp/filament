@@ -53,6 +53,7 @@ type Page struct {
 	heading                 pageHeading
 	subheading              pageHeading
 	content                 *Schema
+	filters                 pageFilters
 	embedded                bool
 
 	errorNotifications errorNotifications
@@ -445,6 +446,7 @@ type pageProps struct {
 	SubNavigation           []navigationGroup     `json:"subNavigation,omitempty"`
 	SubNavigationPosition   SubNavigationPosition `json:"subNavigationPosition,omitempty"`
 
+	Filters            *pageFiltersProps            `json:"filters,omitempty"`
 	ErrorNotifications map[string]errorNotification `json:"errorNotifications,omitempty"`
 }
 
@@ -541,6 +543,15 @@ func (p *Page) props(ctx context.Context, url string) (pageProps, error) {
 		}
 	}
 
+	var filters *pageFiltersProps
+	if !p.simple {
+		var err error
+		if filters, err = p.filtersProps(newContext(ctx, nil)); err != nil {
+			return pageProps{}, err
+		}
+	}
+	reads := pageStateOf(ctx)
+	reads.takeUnclaimed()
 	state := NewFormState(nil)
 	resolved, content, err := p.resolveContent(ctx, state)
 	if err != nil {
@@ -549,6 +560,9 @@ func (p *Page) props(ctx context.Context, url string) (pageProps, error) {
 	schema, err := resolved.renderRoots(ctx, state)
 	if err != nil {
 		return pageProps{}, err
+	}
+	if len(reads.takeUnclaimed()) > 0 {
+		return pageProps{}, errUnclaimedPageState
 	}
 	layout, err := content.wireLayout(at(ctx, where{tree: resolved}, state))
 	if err != nil {
@@ -564,6 +578,7 @@ func (p *Page) props(ctx context.Context, url string) (pageProps, error) {
 		MethodsURL:   url,
 		Schema:       schema[:count],
 		SchemaLayout: layout,
+		Filters:      filters,
 	}
 	for _, area := range schema[count:] {
 		switch area.Key {
@@ -743,6 +758,9 @@ func (p *Page) call(ctx context.Context, request *methodRequest) (response metho
 		case "action", "filament:notificationAction", "prepareSurface", "readSurface", "surface", "applySurface":
 			return response, true, web.Errorf(http.StatusForbidden, "%s", localization.Get(ctx, "filament::errors.http.403"))
 		}
+	}
+	if request.Component == "filament:pageFilters" {
+		return p.callFilters(ctx, request)
 	}
 	resolved, err := p.tree(ctx, NewFormState(nil))
 	if err != nil {

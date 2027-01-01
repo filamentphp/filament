@@ -1734,6 +1734,8 @@ async fn dispatch(
             )
             .into());
     }
+    // Page state stays on the outermost body, which nested surface requests don't replace.
+    context.memo().page_state.remember_body(input);
     let input: MethodRequest = request.parse()?;
     input.require()?;
     match (input.component.as_str(), dispatch) {

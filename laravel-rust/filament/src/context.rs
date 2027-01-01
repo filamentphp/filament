@@ -21,7 +21,7 @@ use crate::panel::Settings;
 #[cfg(feature = "database")]
 use crate::panel::tenancy::Verified;
 use crate::persistence::edit::EditSnapshot;
-use crate::schemas::Trigger;
+use crate::schemas::{ChartFilterState, Trigger};
 #[cfg(feature = "database")]
 use crate::subject::Instance;
 use crate::subject::{Replacement, Scope};
@@ -234,6 +234,10 @@ pub struct Context {
     pub(crate) file_component: Option<(Arc<str>, bool)>,
     pub(crate) table: Option<Arc<TableRequest>>,
     pub(crate) table_filters: Option<Arc<Map<String, Value>>>,
+    /// The absolute key of the component being rendered, if it has one.
+    pub(crate) rendered_key: Option<Arc<str>>,
+    /// The chosen filter and validated filters form values of the chart whose data loads.
+    pub(crate) chart_filters: Option<Arc<ChartFilterState>>,
     pub(crate) record_action: Option<Arc<RecordActionRequest>>,
     pub(crate) record_action_parent: Option<Arc<Inherited>>,
     pub(crate) form_key: Option<Arc<str>>,
@@ -319,10 +323,15 @@ pub struct Context {
 static DEFAULT_PANEL: LazyLock<Arc<Settings>> =
     LazyLock::new(|| Arc::new(Panel::new("filament").settings));
 
+static EMPTY_FILTERS: LazyLock<Map<String, Value>> = LazyLock::new(Map::new);
+
 impl Context {
     pub(crate) fn for_filters(&self) -> Self {
-        // Filter forms have their own state and memo, even inside another form or table.
-        Self::detached(Arc::clone(&self.request), Arc::clone(&self.panel))
+        // Filter forms have their own state and memo, even inside another form or table, but
+        // read the request's page state.
+        let mut context = Self::detached(Arc::clone(&self.request), Arc::clone(&self.panel));
+        context.memo = Arc::new(self.memo.sharing_page_state());
+        context
     }
 
     pub(crate) fn new(request: impl Into<Arc<Request>>, panel: Arc<Settings>) -> Self {
@@ -392,6 +401,8 @@ impl Context {
             file_component: None,
             table: None,
             table_filters: None,
+            rendered_key: None,
+            chart_filters: None,
             record_action: None,
             record_action_parent: None,
             form_key: None,
@@ -578,6 +589,49 @@ impl Context {
     #[must_use]
     pub fn table_filters(&self) -> Option<&Map<String, Value>> {
         self.table_filters.as_deref()
+    }
+
+    /// The applied values of the page's filters form, validated on the server, or an empty map
+    /// on a page without filters. A component that reads them refreshes when they change, so it
+    /// needs a key and must be read-only.
+    ///
+    /// # Errors
+    /// Fails with a `422` when the values the browser sent don't pass validation.
+    pub async fn page_filters(&self) -> laravel::Result<Map<String, Value>> {
+        let state = &self.memo.page_state;
+        let Some((filters, slug)) = state.page.get() else {
+            return Ok(Map::new());
+        };
+        let sent = self.read_page_state("pageFilters");
+        if let Some(values) = &*lock(&state.applied_filters) {
+            return Ok(values.clone());
+        }
+        let values = filters.applied(self, slug, sent.as_ref()).await?;
+        *lock(&state.applied_filters) = Some(values.clone());
+        Ok(values)
+    }
+
+    /// Reads one page-state field from the outermost method request, such as `pageFilters`, or
+    /// one key inside it, such as `chartFilters.orders::chart`, and records the read on the
+    /// component being rendered. It isn't validated.
+    pub(crate) fn read_page_state(&self, path: &str) -> Option<Value> {
+        self.memo.page_state.read(path, true)
+    }
+
+    /// The option the user chose from the filter of the chart whose data loads, otherwise its
+    /// default, or `None` when it has no choice.
+    #[must_use]
+    pub fn chart_filter(&self) -> Option<String> {
+        self.chart_filters.as_ref()?.filter.clone()
+    }
+
+    /// The validated values of the filters form of the chart whose data loads, or an empty map
+    /// when it has none.
+    #[must_use]
+    pub fn chart_filters(&self) -> &Map<String, Value> {
+        self.chart_filters
+            .as_ref()
+            .map_or(&EMPTY_FILTERS, |filters| &filters.values)
     }
 
     /// The explicit form's result during an owner handoff, otherwise `null`.

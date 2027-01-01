@@ -263,6 +263,126 @@ filament.NewPage("checkout").
 
 To keep only the header button, use `SubmitAction(false)` on the form. If you build a `[]filament.Component` slice of actions and [custom components](../schemas/custom-components), pass it to `HeaderActions(filament.NewSchema(items...))`.
 
+## Filtering the page's data
+
+You may add a filters form to a page, such as a dashboard, to filter the data displayed across its [stats](../schemas/stats), [charts](../schemas/charts) and other components. Pass fields to `FiltersForm()`, then read the applied values in a component callback using `ctx.PageFilters()`:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+
+	"app/models"
+)
+
+filament.NewPage("dashboard").
+	FiltersForm([]filament.Component{
+		forms.NewDatePicker("startDate"),
+		forms.NewDatePicker("endDate"),
+	}).
+	Content([]filament.Component{
+		schemas.NewStat("Projects", func(ctx *filament.Context) (int, error) {
+			filters, err := ctx.PageFilters()
+			if err != nil {
+				return 0, err
+			}
+			query, err := ctx.NewQuery[models.Project]()
+			if err != nil {
+				return 0, err
+			}
+			if date, _ := filters["startDate"].(string); date != "" {
+				query = query.WhereDate("created_at", ">=", date)
+			}
+			if date, _ := filters["endDate"].(string); date != "" {
+				query = query.WhereDate("created_at", "<=", date)
+			}
+
+			return query.Count(ctx)
+		}),
+	})
+```
+
+The form appears above the content and applies each change as the user makes it. Filament validates the filters on every request, so `ctx.PageFilters()` returns only valid values. While a value is invalid, the field shows its error and the content keeps the last valid filters.
+
+**Reset** restores each field's default value. Defaults that don't pass validation fill the form without being applied.
+
+Filter fields can't search the server or use server callbacks that depend on draft field values. Browser expressions can still depend on other fields.
+
+When the filters change, Filament refreshes each component that read them, including in `Visible()` or a `Schema()` callback. A stat or chart infers its [key](../schemas/overview#setting-component-keys) from its label or heading when its data comes from a callback. Use `Key()` if the label is dynamic, HTML or repeated, and on any other read-only component that reads the filters. A component that reads them without a key fails the page render with an error.
+
+Filament validates the values, but you're still responsible for limiting each query to records the current user may access.
+
+### Applying filters with a button
+
+Use `DeferFilters()` to apply the filters only when the user clicks **Apply**:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewPage("dashboard").
+	DeferFilters(true)
+```
+
+<DynamicSetting language="go" methods="DeferFilters()" expressions="none" />
+
+### Opening the filters in a dialog
+
+Use `FiltersLayout()` with `filament.FiltersLayoutModal` to open the filters from a button in the page header. The dialog applies the filters when the user clicks **Apply**, and **Cancel** discards their changes. `filament.FiltersLayoutDropdown` opens them in a dropdown from the same button:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewPage("dashboard").
+	FiltersLayout(filament.FiltersLayoutModal)
+```
+
+Use `FiltersTriggerAction()` to customize the button that opens the filters. You may also use the action's [modal](../actions/modals) to change the dialog, which opens as a slide-over by default:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+filament.NewPage("dashboard").
+	FiltersLayout(filament.FiltersLayoutModal).
+	FiltersTriggerAction(func(action *actions.Action) *actions.Action {
+		return action.
+			Label("Date range").
+			Modal(func(modal *schemas.Modal) { modal.SlideOver(false) })
+	})
+```
+
+The page supplies the filter fields and footer actions, so you can't add custom modal content or extra footer actions here.
+
+### Changing the number of filter columns
+
+Above the content, the filters display in 2 columns on medium screens, 3 on large screens and 4 on wider screens. Dropdowns and dialogs use one column. Pass a number or a `filament.Columns` breakpoint map to `FiltersFormColumns()` to change this:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewPage("dashboard").
+	FiltersFormColumns(filament.Columns{"md": 2})
+```
+
+### Persisting filters in the user's session
+
+Filament keeps the applied filters in the user's session, separately for each page, user and [tenant](tenancy). If the form changes so that stored values no longer pass validation, Filament forgets them and applies the defaults. Use `PersistFiltersInSession(false)` to start from the defaults on each visit:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewPage("dashboard").
+	PersistFiltersInSession(false)
+```
+
+<DynamicSetting language="go" methods="PersistFiltersInSession()" expressions="none" />
+
+Filters never appear in the page URL.
+
 ## Adding a page footer
 
 Use `Footer()` to place a schema below the page content. You can use the same actions and dialogs here as in the header:

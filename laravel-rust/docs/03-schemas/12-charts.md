@@ -154,6 +154,141 @@ An `options()` callback can also take the chart's data as its second argument, l
 
 <DynamicSetting language="rust" methods="options()" expressions="none" />
 
+## Filtering chart data
+
+### Choosing from a list of filters
+
+Use `filters()` to let the user choose which data the chart displays, such as a time period, and `filter()` to set the default choice. Read the choice in `data()` using `context.chart_filter()`:
+
+```rust
+use filament::Context;
+use filament::schemas::Chart;
+use laravel::db::col;
+use laravel::time::{ToSpan, today};
+use serde_json::json;
+
+use crate::models::Project;
+
+Chart::new("line")
+    .heading("Projects")
+    .filters([
+        ("week", "Last week"),
+        ("month", "Last month"),
+        ("year", "Last year"),
+    ])
+    .filter("week")
+    .data(|context: Context| async move {
+        let since = today().checked_sub(match context.chart_filter().as_deref() {
+            Some("month") => 1.month(),
+            Some("year") => 1.year(),
+            _ => 1.week(),
+        })?;
+        let projects = context.new_query::<Project>()?
+            .filter(col("created_at").date().ge(since))
+            .count()
+            .await?;
+
+        Ok(json!({
+            "labels": ["Projects"],
+            "datasets": [{"label": "Projects", "data": [projects]}]
+        }))
+    })
+```
+
+Filament rejects any choice that isn't one of the filters, so `chart_filter()` always returns one of their values or `None`. Only the plot refreshes when the choice changes.
+
+Use `without_filter()` to remove the default choice while keeping the options, or `without_filters()` to remove the choice list.
+
+<DynamicSetting language="rust" methods="filters() filter()" expressions="none" />
+
+### Adding custom filters
+
+Use `filters_form()` to add fields that filter the chart. They open in a dropdown beside the heading. Read their validated values in `data()` using `context.chart_filters()`:
+
+```rust
+use filament::Context;
+use filament::forms::DatePicker;
+use filament::schemas::Chart;
+use laravel::db::col;
+use laravel::time::civil::Date;
+use serde_json::{Value, json};
+
+use crate::models::Project;
+
+Chart::new("bar")
+    .heading("Projects")
+    .filters_form([
+        DatePicker::new("startDate"),
+        DatePicker::new("endDate"),
+    ])
+    .data(|context: Context| async move {
+        let filters = context.chart_filters();
+        let mut projects = context.new_query::<Project>()?;
+        if let Some(date) = filters.get("startDate").and_then(Value::as_str) {
+            projects = projects.filter(col("created_at").date().ge(date.parse::<Date>()?));
+        }
+        if let Some(date) = filters.get("endDate").and_then(Value::as_str) {
+            projects = projects.filter(col("created_at").date().le(date.parse::<Date>()?));
+        }
+
+        Ok(json!({
+            "labels": ["Projects"],
+            "datasets": [{"label": "Projects", "data": [projects.count().await?]}]
+        }))
+    })
+```
+
+The chart applies each change as the user makes it. While a value is invalid, the field shows its error and the chart keeps the last valid filters. `options()`, `empty()` and `chart_assistive_content()` callbacks may also read `context.chart_filter()` and `context.chart_filters()`.
+
+Filter fields don't support server searching or server callbacks that depend on draft field values. Browser expressions may depend on other filter fields.
+
+Use `without_filters_form()` to remove a previously configured form.
+
+To filter several charts and stats at once, add [filters to the page](../panels/pages#filtering-the-pages-data) instead.
+
+<DynamicSetting language="rust" methods="filters_form()" expressions="none" />
+
+#### Deferring filter updates
+
+Use `defer_filters()` to apply the custom filters only when the user clicks **Apply**. **Reset** restores each field's default value:
+
+```rust
+use filament::forms::DatePicker;
+use filament::schemas::Chart;
+
+Chart::new("bar")
+    .heading("Projects")
+    .filters_form([
+        DatePicker::new("startDate"),
+    ])
+    .defer_filters(true)
+```
+
+Closing the dropdown without applying discards the changes.
+
+<DynamicSetting language="rust" methods="defer_filters()" expressions="none" />
+
+#### Customizing the filters button
+
+Use `filters_trigger_action()` to customize the button that opens the custom filters. It receives the default icon button. Use `without_filters_trigger_action()` to restore the default:
+
+```rust
+use filament::actions::Action;
+use filament::forms::DatePicker;
+use filament::schemas::Chart;
+
+Chart::new("bar")
+    .heading("Projects")
+    .filters_form([
+        DatePicker::new("startDate"),
+    ])
+    .filters_trigger_action(|action: Action| {
+        action
+            .button()
+            .label("Date range")
+    })
+```
+
 ## Customizing the empty state
 
 Filament shows “No data to display” when `data()` returns an empty object. Use `empty()` to decide when the chart is empty and `empty_state()` to supply an [empty state](empty-states) with actions or another schema component:

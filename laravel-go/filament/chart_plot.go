@@ -20,7 +20,10 @@ func (p *chartPlot) Node() Node { return Node{Type: "chart-plot"} }
 
 func (p *chartPlot) Render(ctx *Context) (Node, error) {
 	chart := p.chart
-	ctx = chart.childContext(ctx)
+	ctx, err := p.withChartFilters(chart.childContext(ctx))
+	if err != nil {
+		return Node{}, err
+	}
 	chartType, err := chart.chartType.Resolve(ctx)
 	if err != nil {
 		return Node{}, err
@@ -87,7 +90,14 @@ func (p *chartPlot) componentBase() *componentSettings {
 	settings := p.ComponentBase.componentBase()
 	chart := p.chart
 	if !chart.hasLazyLoadingConfiguration() && !chart.hasPollingConfiguration() {
-		return settings
+		// The plot refreshes on its own when the filters or page state it reads change.
+		if chart.GetKey() == "" || !chart.data.hasCallback() && !chart.hasFilters() {
+			return settings
+		}
+		target := *settings
+		target.key = "plot"
+
+		return &target
 	}
 
 	target := *settings

@@ -13,6 +13,7 @@ use Filament\Forms\FormState;
 use Filament\Http\UploadRequest;
 use Filament\Navigation\NavigationItem;
 use Filament\Pages\Concerns\HasErrorNotifications;
+use Filament\Pages\Concerns\HasFilters;
 use Filament\Pages\Concerns\HasUnsavedDataChangesAlert;
 use Filament\Pages\Enums\SubNavigationPosition;
 use Filament\Resources\Concerns\EvaluatesResourceCallbacks;
@@ -20,11 +21,13 @@ use Filament\Resources\Pages\Page as ResourcePage;
 use Filament\Resources\Pages\RecordPage;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Flex;
+use Filament\Schemas\PageStateReads;
 use Filament\Schemas\Tree;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\Str;
+use LogicException;
 use ReflectionMethod;
 use UnitEnum;
 
@@ -33,6 +36,7 @@ class Page
     use EvaluatesResourceCallbacks;
     use HasAgent;
     use HasErrorNotifications;
+    use HasFilters;
     use HasUnsavedDataChangesAlert;
 
     /** @var Response | (Closure(mixed ...): Response) | null */
@@ -579,6 +583,12 @@ class Page
             abort_if($request instanceof UploadRequest || in_array($request['method'], ['action', 'prepareSurface', 'readSurface', 'surface', 'applySurface'], true), 403);
         }
 
+        if (is_array($request) && $request['component'] === 'filament:pageFilters') {
+            abort_if($readOnly || $this->isSimple(), 404);
+
+            return ['result' => $this->applyFilters($context, $request['method'], $request['arguments'])];
+        }
+
         $state = new FormState;
         $tree = new Tree($this->getPageSchema(), $context, $state);
         $component = $request instanceof UploadRequest ? $request->component : $request['component'];
@@ -677,6 +687,9 @@ class Page
             }
         }
 
+        $filters = $this->isSimple() ? [] : $this->getFiltersProps($context);
+        $reads = PageStateReads::of($context->request);
+        $reads->takeUnclaimed();
         $tree = new Tree($page, $context, $context->state);
 
         foreach ($tree->entries as $entry) {
@@ -712,6 +725,10 @@ class Page
             }
         }
 
+        if ($reads->takeUnclaimed() !== []) {
+            throw new LogicException('A component that reads page state, such as page filters, needs a key() and must be read-only, so it can refresh when the state changes.');
+        }
+
         return [
             'title' => $this->getTitle(),
             ...($this->isSimple() ? ['simple' => true] : []),
@@ -719,6 +736,7 @@ class Page
             'heading' => is_string($heading) && filled($heading) ? $heading : $this->getTitle(),
             ...(is_string($subheading) ? ['subheading' => $subheading] : []),
             ...$props,
+            ...$filters,
             'methodsUrl' => $url,
             'schema' => $schema,
             ...$content->getLayoutProps($context),

@@ -2,8 +2,13 @@ package filament
 
 import (
 	"context"
+	"errors"
 	"maps"
+	"net/http"
 
+	"go.laravel.com/web"
+
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
 
@@ -20,8 +25,21 @@ func filterContext(ctx context.Context) context.Context {
 }
 
 func (f *Filter) validateForm(ctx context.Context, form *formSettings, value any, table, defaults bool, fieldPrefix string) (map[string]any, error) {
-	input, ok := value.(map[string]any)
 	key := "filters." + f.name
+	errorKey := ""
+	if table {
+		errorKey = "arguments." + key
+	}
+
+	return validateFilterForm(ctx, form, key, value, defaults, errorKey, fieldPrefix)
+}
+
+// validateFilterForm validates the values of a filters form as the browser
+// sends them. It reports each field's errors under errorKey, followed by
+// fieldPrefix, or invalid values as an [InvalidSelection] without one.
+// Defaults that don't validate return nil.
+func validateFilterForm(ctx context.Context, form *formSettings, key string, value any, defaults bool, errorKey, fieldPrefix string) (map[string]any, error) {
+	input, ok := value.(map[string]any)
 	if !ok {
 		return nil, InvalidSelection(key)
 	}
@@ -69,20 +87,166 @@ func (f *Filter) validateForm(ctx context.Context, form *formSettings, value any
 		if defaults {
 			return nil, nil
 		}
-		if !table {
+		if errorKey == "" {
 			return nil, InvalidSelection(key)
 		}
-		prefix := "arguments." + key
 		messages := map[string]any{}
 		for path, message := range failure.Errors {
-			messages[prefix+"."+fieldPrefix+path] = message
+			messages[errorKey+"."+fieldPrefix+path] = message
 		}
 		failure.Errors = messages
 
-		return nil, failure.inputError(prefix)
+		return nil, failure.inputError(errorKey)
 	}
 
 	return values.All(), nil
+}
+
+// filtersForm is a form of filters whose applied values the browser sends
+// with each read, as a page's or a chart's filters are.
+type filtersForm struct {
+	form     *formSettings
+	key      string
+	rendered *wireNode
+}
+
+func newFiltersForm(key string, components *Schema) *filtersForm {
+	return &filtersForm{key: key, form: NewForm(key).SubmitAction(false).SubmitDirectly(true).Schema(components).formBase()}
+}
+
+func (f *filtersForm) render(ctx context.Context) (wireNode, error) {
+	if f.rendered == nil {
+		rendered, err := f.form.render(filterContext(ctx), f.key, nil)
+		if err != nil {
+			return wireNode{}, err
+		}
+		f.rendered = &rendered
+	}
+
+	return *f.rendered, nil
+}
+
+// defaultInput returns the fields' defaults in the shape the browser sends them.
+func (f *filtersForm) defaultInput(ctx context.Context) (map[string]any, error) {
+	rendered, err := f.render(ctx)
+	if err != nil {
+		return nil, err
+	}
+	normalized, err := wire.Normalize(rendered.Props.(formProps).State)
+	if err != nil {
+		return nil, err
+	}
+	input, _ := normalized.(map[string]any)
+	if input == nil {
+		input = map[string]any{}
+	}
+
+	return input, nil
+}
+
+// validate validates filters the browser sent, reporting each field's
+// errors under `filters.`.
+func (f *filtersForm) validate(ctx context.Context, value any) (map[string]any, error) {
+	input, ok := namedFilters(value)
+	if !ok {
+		return nil, errInvalidFilters(ctx)
+	}
+	values, err := validateFilterForm(ctx, f.form, f.key, input, false, "filters", "")
+	if _, invalid := errors.AsType[InvalidSelection](err); invalid {
+		return nil, errInvalidFilters(ctx)
+	}
+
+	return values, err
+}
+
+// validateApplied validates the filters the browser applied. Empty input
+// applies nothing only when the defaults don't pass validation, which leaves
+// nothing applied; otherwise it validates like any other input.
+func (f *filtersForm) validateApplied(ctx context.Context, value any) (map[string]any, error) {
+	if named, ok := namedFilters(value); ok && len(named) == 0 {
+		input, values, _, err := f.resolveInitialInput(ctx, nil, nil)
+		if err != nil || len(input) == 0 {
+			return values, err
+		}
+	}
+
+	return f.validate(ctx, value)
+}
+
+// resolveInitialInput returns the filters to show and apply before the
+// browser sends any: stored values that are still valid, otherwise the
+// defaults. It returns the input, its validated values, and the defaults to
+// show unapplied when they don't validate.
+func (f *filtersForm) resolveInitialInput(ctx context.Context, stored map[string]any, forget func()) (input, values, drafts map[string]any, err error) {
+	if stored != nil {
+		values, valid, err := f.validateQuietly(ctx, stored)
+		if err != nil || valid {
+			return stored, values, nil, err
+		}
+		// The form changed since the user applied these filters.
+		if forget != nil {
+			forget()
+		}
+	}
+
+	defaults, err := f.defaultInput(ctx)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	values, valid, err := f.validateQuietly(ctx, defaults)
+	if err != nil || valid {
+		return defaults, values, nil, err
+	}
+
+	return map[string]any{}, map[string]any{}, defaults, nil
+}
+
+func (f *filtersForm) validateQuietly(ctx context.Context, input map[string]any) (map[string]any, bool, error) {
+	values, err := validateFilterForm(ctx, f.form, f.key, input, false, "", "")
+	if _, invalid := errors.AsType[InvalidSelection](err); invalid || err != nil && web.StatusOf(err) == http.StatusUnprocessableEntity {
+		return nil, false, nil
+	}
+	if values == nil {
+		values = map[string]any{}
+	}
+
+	return values, err == nil, err
+}
+
+type filtersFormProps struct {
+	Schema   []wireNode     `json:"schema"`
+	Applied  map[string]any `json:"applied"`
+	Drafts   map[string]any `json:"drafts,omitempty"`
+	Deferred bool           `json:"deferred,omitzero"`
+}
+
+func (f *filtersForm) props(ctx context.Context, input, drafts map[string]any) (filtersFormProps, error) {
+	rendered, err := f.render(ctx)
+	if err != nil {
+		return filtersFormProps{}, err
+	}
+	if input == nil {
+		input = map[string]any{}
+	}
+
+	return filtersFormProps{Schema: rendered.Schema, Applied: input, Drafts: drafts}, nil
+}
+
+// namedFilters accepts an object of filters, or an empty list as JSON
+// encodes an empty array.
+func namedFilters(value any) (map[string]any, bool) {
+	switch value := value.(type) {
+	case map[string]any:
+		return value, true
+	case []any:
+		return map[string]any{}, len(value) == 0
+	}
+
+	return nil, false
+}
+
+func errInvalidFilters(ctx context.Context) error {
+	return web.Errorf(http.StatusUnprocessableEntity, "%s", localization.Status(ctx, http.StatusUnprocessableEntity))
 }
 
 // An unchecked checkbox in a filter form doesn't activate the condition.

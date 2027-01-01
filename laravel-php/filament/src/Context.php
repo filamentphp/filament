@@ -24,6 +24,7 @@ use Filament\Resources\Record;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\EmptyState;
 use Filament\Schemas\FormTargets;
+use Filament\Schemas\PageStateReads;
 use Filament\Schemas\ResolvedComponent;
 use Filament\Schemas\Slot;
 use Filament\Schemas\Tree;
@@ -472,6 +473,41 @@ class Context
         }
 
         return null;
+    }
+
+    /**
+     * The applied values of the page's filters form, validated on the server. A component that reads them refreshes when they change.
+     *
+     * @return array<array-key, mixed>
+     */
+    public function getPageFilters(): array
+    {
+        $slug = $this->request->route('filamentPage');
+        $page = is_string($slug) ? Panel::fromRequest($this->request)->getRegisteredPage($slug) : null;
+
+        return $page?->getAppliedFilters($this) ?? [];
+    }
+
+    /**
+     * Reads one page-state field from the request, such as `pageFilters` or `pageTables.orders`, and records the read on the component being rendered unless `$track` is false. It isn't validated.
+     *
+     * @internal
+     */
+    public function readPageState(string $path, bool $track = true): mixed
+    {
+        if ($track) {
+            PageStateReads::of($this->request)->record($path);
+        }
+
+        [$field, $key] = explode('.', $path, 2) + [1 => null];
+        $body = $this->request->attributes->get('filament.wireRequest');
+        $value = $body instanceof stdClass ? ($body->{$field} ?? null) : null;
+
+        if ($key !== null) {
+            $value = $value instanceof stdClass ? ($value->{$key} ?? null) : null;
+        }
+
+        return $value === null ? null : json_decode(json_encode($value, JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR);
     }
 
     public function validateSchema(string $key): void

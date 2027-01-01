@@ -19,6 +19,7 @@ import { sendNotification } from '../notification-queue'
 import { createLazyGroups, LazyGroupsContext } from '../lazy-content'
 import { useRealtimeNavigation } from '../navigation-updates'
 import { Notifications } from '../notifications'
+import { PageFilters } from '../page-filters'
 import { PageHeader } from '../page-header'
 import { usePageNavigation } from '../page-navigation'
 import { PanelIdContext } from '../panel-id'
@@ -166,6 +167,10 @@ export function PageContent({ page }: { page: PageData }) {
         />
     )
 
+    const filters = page.filters && !page.simple && (
+        <PageFilters filters={page.filters} />
+    )
+
     return (
         <FormTargets schema={components}>
             <PresenceScope>
@@ -184,8 +189,14 @@ export function PageContent({ page }: { page: PageData }) {
                     </>
                 ) : (
                     <>
-                        <PageHeader page={page} />
-                        <div className="fi-page-content">{content}</div>
+                        <PageHeader
+                            page={page}
+                            actions={page.filters?.layout && filters}
+                        />
+                        <div className="fi-page-content">
+                            {!page.filters?.layout && filters}
+                            {content}
+                        </div>
                     </>
                 )}
                 {!!page.footer?.length && (

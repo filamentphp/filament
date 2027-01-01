@@ -143,6 +143,126 @@ An `options()` callback may also request `array $data` to use the chart's loaded
 
 <DynamicSetting language="php" methods="options()" expressions="none" />
 
+## Filtering chart data
+
+### Choosing from a list of filters
+
+Use `filters()` to let the user choose which data the chart displays, such as a time period, and `filter()` to set the default choice. Request `?string $filter` in `data()` to read the choice:
+
+```php
+use App\Models\Order;
+use Filament\Context;
+use Filament\Schemas\Components\Chart;
+
+Chart::make('line')
+    ->heading('Orders')
+    ->filters([
+        'week' => 'Last week',
+        'month' => 'Last month',
+        'year' => 'This year',
+    ])
+    ->filter('week')
+    ->data(static function (Context $context, ?string $filter): array {
+        $orders = $context->newQuery(Order::class)
+            ->where('created_at', '>=', match ($filter) {
+                'month' => now()->subMonth(),
+                'year' => now()->startOfYear(),
+                default => now()->subWeek(),
+            })
+            ->count();
+
+        return [
+            'labels' => ['Orders'],
+            'datasets' => [['label' => 'Orders', 'data' => [$orders]]],
+        ];
+    });
+```
+
+Filament rejects any choice that isn't one of the filters, so `$filter` is always one of their keys or `null`. Only the plot refreshes when the choice changes.
+
+<DynamicSetting language="php" methods="filters() filter()" expressions="none" />
+
+### Adding custom filters
+
+Use `filtersForm()` to add fields that filter the chart. They open in a dropdown beside the heading. Request `array $filters` in `data()` to read their validated values:
+
+```php
+use App\Models\Order;
+use Filament\Context;
+use Filament\Forms\Components\DatePicker;
+use Filament\Schemas\Components\Chart;
+use Illuminate\Database\Eloquent\Builder;
+
+Chart::make('bar')
+    ->heading('Orders')
+    ->filtersForm([
+        DatePicker::make('startDate')
+            ->default(now()->subDays(30)),
+        DatePicker::make('endDate')
+            ->default(now()),
+    ])
+    ->data(static function (Context $context, array $filters): array {
+        $orders = $context->newQuery(Order::class)
+            ->when($filters['startDate'] ?? null, static fn (Builder $query, string $date) => $query->whereDate('created_at', '>=', $date))
+            ->when($filters['endDate'] ?? null, static fn (Builder $query, string $date) => $query->whereDate('created_at', '<=', $date))
+            ->count();
+
+        return [
+            'labels' => ['Orders'],
+            'datasets' => [['label' => 'Orders', 'data' => [$orders]]],
+        ];
+    });
+```
+
+The chart applies each change as the user makes it. While a value is invalid, the field shows its error and the chart keeps the last valid filters. `options()`, `empty()` and `chartAssistiveContent()` callbacks may also request `?string $filter` and `array $filters`.
+
+Filter fields can't search the server or update server callbacks as their draft values change. Use browser expressions for conditions that depend on another filter field.
+
+To filter several charts and stats at once, add [filters to the page](../panels/pages#filtering-the-pages-data) instead.
+
+<DynamicSetting language="php" methods="filtersForm()" expressions="none" />
+
+#### Deferring filter updates
+
+Use `deferFilters()` to apply the custom filters only when the user clicks **Apply**. **Reset** restores each field's default value:
+
+```php
+use Filament\Forms\Components\DatePicker;
+use Filament\Schemas\Components\Chart;
+
+Chart::make('bar')
+    ->heading('Orders')
+    ->filtersForm([
+        DatePicker::make('startDate'),
+    ])
+    ->deferFilters();
+```
+
+Closing the dropdown without applying discards the changes.
+
+<DynamicSetting language="php" methods="deferFilters()" expressions="none" />
+
+#### Customizing the filters button
+
+Use `filtersTriggerAction()` to customize the button that opens the custom filters. It receives the default icon button:
+
+```php
+use Filament\Actions\Action;
+use Filament\Forms\Components\DatePicker;
+use Filament\Schemas\Components\Chart;
+
+Chart::make('bar')
+    ->heading('Orders')
+    ->filtersForm([
+        DatePicker::make('startDate'),
+    ])
+    ->filtersTriggerAction(
+        static fn (Action $action): Action => $action
+            ->button()
+            ->label('Date range'),
+    );
+```
+
 ## Customizing the empty state
 
 Filament shows “No data to display” when `data()` returns an empty array. Use `empty()` to decide when the chart is empty and `emptyState()` to supply an [empty state](empty-states) with actions or another schema component:

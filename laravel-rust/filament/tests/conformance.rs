@@ -21,6 +21,8 @@ mod history;
 mod member_roles;
 #[path = "conformance/nested_resources.rs"]
 mod nested_resources;
+#[path = "conformance/page_filters.rs"]
+mod page_filters;
 #[path = "conformance/persistence.rs"]
 mod persistence;
 #[path = "conformance/section_slots.rs"]
@@ -282,6 +284,7 @@ fn fixture() -> Panel {
         section_slots::save(),
         charts::page(),
         stats::page(),
+        page_filters::page(),
         fieldsets::page(),
         tabs::page(),
         wizard::page(),

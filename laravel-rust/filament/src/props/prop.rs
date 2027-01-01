@@ -540,6 +540,25 @@ impl From<String> for Prop<Vec<String>> {
     }
 }
 
+impl<K: Into<String>, L: Into<String>, const N: usize> From<[(K, L); N]>
+    for Prop<Vec<(String, String)>>
+{
+    fn from(pairs: [(K, L); N]) -> Self {
+        Self::fixed(
+            pairs
+                .into_iter()
+                .map(|(key, label)| (key.into(), label.into()))
+                .collect(),
+        )
+    }
+}
+
+impl From<Vec<(String, String)>> for Prop<Vec<(String, String)>> {
+    fn from(pairs: Vec<(String, String)>) -> Self {
+        Self::fixed(pairs)
+    }
+}
+
 impl<S: Into<String>> From<Vec<Option<S>>> for Prop<Vec<Option<String>>> {
     fn from(values: Vec<Option<S>>) -> Self {
         Self::fixed(

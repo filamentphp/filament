@@ -1,3 +1,6 @@
+mod filters;
+mod state;
+
 use std::collections::BTreeMap;
 use std::marker::PhantomData;
 use std::sync::Arc;
@@ -8,6 +11,7 @@ use laravel::config::filesystems::Filesystems;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
+use crate::actions::Action;
 #[cfg(feature = "agents")]
 use crate::agents::{Agent, AgentContext, Registration, ResolveSource};
 use crate::context::ActionStop;
@@ -30,10 +34,14 @@ use crate::resources::pages::{Kind, Managers, RecordSubNavigationEntry, SubNavig
 #[cfg(feature = "database")]
 use crate::schemas::presence;
 use crate::schemas::{
-    Component, Dispatch, Flex, Inner, InvalidArguments, Layout, MethodMode, Node, SchemaLayout,
+    Component, Dispatch, Flex, Inner, InvalidArguments, Layout, MethodMode, Node, Responsive,
+    SchemaLayout,
 };
+use crate::tables::FiltersLayout;
 use crate::tree::{self, Mode, Tree};
 use crate::{Color, Context, HtmlString, Schema};
+use filters::PageFilters;
+pub(crate) use state::{Frame, PageState};
 
 pub(crate) type AuthorizePage = for<'a> fn(&'a Context, &'a str, bool) -> BoxFuture<'a, Access>;
 #[cfg(feature = "database")]
@@ -209,6 +217,7 @@ pub struct Page {
     sub_navigation_position: Option<SubNavigationPosition>,
     pub(crate) schema: Schema,
     pub(crate) error_notifications: ErrorNotifications,
+    filters: Arc<PageFilters>,
 }
 
 impl Page {
@@ -260,6 +269,7 @@ impl Page {
             sub_navigation_position: None,
             schema: Schema::default(),
             error_notifications: ErrorNotifications::default(),
+            filters: Arc::default(),
         }
     }
 
@@ -672,6 +682,95 @@ impl Page {
         self
     }
 
+    /// Sets the fields that filter the page's data. Components read the applied values with
+    /// [`Context::page_filters`], and refresh when they change. Components of different types go
+    /// in a tuple.
+    #[must_use]
+    pub fn filters_form(mut self, schema: impl Into<Schema>) -> Self {
+        Arc::make_mut(&mut self.filters).form = schema.into();
+        self
+    }
+
+    /// Waits for the user to apply filter edits, or applies each edit as they make it when
+    /// false, the default.
+    ///
+    /// # Panics
+    /// Panics for a form expression. Use a fixed flag or a context callback.
+    #[must_use]
+    pub fn defer_filters(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        let condition = condition.into();
+        assert!(
+            !condition.is_expression(),
+            "filter timing does not support form expressions"
+        );
+        Arc::make_mut(&mut self.filters).deferred = Some(condition);
+        self
+    }
+
+    /// Whether the session remembers the filters each user applied, for this panel, tenant and
+    /// page. Defaults to true.
+    #[must_use]
+    pub fn persist_filters_in_session(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        Arc::make_mut(&mut self.filters).persists_in_session = Some(condition.into());
+        self
+    }
+
+    /// Opens the filters from a header button in a dropdown or a modal, instead of showing them
+    /// above the content.
+    ///
+    /// # Panics
+    /// Panics for a layout other than [`FiltersLayout::AboveContent`],
+    /// [`FiltersLayout::Dropdown`] and [`FiltersLayout::Modal`].
+    #[must_use]
+    pub fn filters_layout(mut self, layout: FiltersLayout) -> Self {
+        assert!(
+            matches!(
+                layout,
+                FiltersLayout::AboveContent | FiltersLayout::Dropdown | FiltersLayout::Modal
+            ),
+            "page filters display above the content, in a dropdown or in a modal"
+        );
+        Arc::make_mut(&mut self.filters).layout = Some(layout);
+        self
+    }
+
+    /// Sets the filters form's column count from `Lg` up, or a count at each specified
+    /// breakpoint. Above the content, defaults to 2 from `Md`, 3 from `Xl` and 4 from `TwoXl`.
+    /// Dropdowns and modals default to one column.
+    ///
+    /// # Panics
+    /// Panics for an array with no breakpoints or a zero count.
+    #[must_use]
+    pub fn filters_form_columns(mut self, columns: impl Into<Responsive<usize>>) -> Self {
+        Arc::make_mut(&mut self.filters).columns = Some(columns.into().checked());
+        self
+    }
+
+    /// Restores the default filters form columns for its layout.
+    #[must_use]
+    pub fn without_filters_form_columns(mut self) -> Self {
+        Arc::make_mut(&mut self.filters).columns = None;
+        self
+    }
+
+    /// Customizes the button that opens the filters in a dropdown or a modal, including the
+    /// modal's presentation.
+    #[must_use]
+    pub fn filters_trigger_action(
+        mut self,
+        customize: impl Fn(Action) -> Action + Send + Sync + 'static,
+    ) -> Self {
+        Arc::make_mut(&mut self.filters).trigger_action = Some(Arc::new(customize));
+        self
+    }
+
+    /// Restores the default filters button and modal presentation.
+    #[must_use]
+    pub fn without_filters_trigger_action(mut self) -> Self {
+        Arc::make_mut(&mut self.filters).trigger_action = None;
+        self
+    }
+
     pub(crate) fn prepare(mut self) -> Arc<Self> {
         #[cfg(feature = "database")]
         assert!(
@@ -971,7 +1070,32 @@ impl Page {
         Ok(breadcrumbs)
     }
 
+    /// Lets [`Context::page_filters`] read this page's filters during the request.
+    pub(crate) fn share_filters(&self, context: &Context) {
+        if !self.filters.form.components.is_empty() {
+            let _ = context
+                .memo()
+                .page_state
+                .page
+                .set((Arc::clone(&self.filters), self.slug.clone()));
+        }
+    }
+
     pub(crate) async fn props(&self, url: String, context: &Context) -> laravel::Result<PageProps> {
+        self.share_filters(context);
+        let page_state = &context.memo().page_state;
+        let filters = if self.is_simple {
+            None
+        } else {
+            match self.filters.props(context, &self.slug).await? {
+                Some((props, values)) => {
+                    *tree::lock(&page_state.applied_filters) = Some(values);
+                    Some(props)
+                }
+                None => None,
+            }
+        };
+        page_state.take_unclaimed();
         let (tree, layout) = self.tree_with_layout(context).await?;
         #[cfg(feature = "database")]
         let record_title = match &self.route_kind {
@@ -1013,6 +1137,11 @@ impl Page {
         let mut schema = tree
             .render_all(&tree.roots, context, context.state())
             .await?;
+        if !page_state.take_unclaimed().is_empty() {
+            return Err(laravel::Error::msg(
+                "a component that reads page state, such as page filters, needs a key() and must be read-only, so it can refresh when the state changes",
+            ));
+        }
         let mut areas = BTreeMap::new();
         let mut layouts = BTreeMap::new();
         for &key in self.area_keys.iter().rev() {
@@ -1048,6 +1177,7 @@ impl Page {
             title,
             subheading: self.subheading.clone(),
             methods_url: url,
+            filters,
             schema,
             breadcrumbs,
             areas,
@@ -1340,6 +1470,23 @@ impl Page {
             // The button only names the action, so it runs as its own button would, without input.
             request = MethodRequest::action_without_input(request.component);
         }
+        self.share_filters(context);
+        if request.component == "filament:pageFilters" {
+            if !matches!(dispatch, Dispatch::Page) || self.is_simple {
+                return Err(laravel::abort(404));
+            }
+            let result = self
+                .filters
+                .apply(
+                    context,
+                    &self.slug,
+                    &request.method,
+                    request.arguments.as_ref(),
+                )
+                .await?;
+            return Ok(Some(json!({ "result": result })));
+        }
+
         let mut scoped = context.clone();
         scoped.record_action = request.take_record_action()?;
         let context = &scoped;
@@ -1612,6 +1759,8 @@ pub(crate) struct PageProps {
     #[serde(skip_serializing_if = "Option::is_none")]
     subheading: Option<String>,
     methods_url: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    filters: Option<Value>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     breadcrumbs: Vec<Breadcrumb>,
     #[serde(flatten)]

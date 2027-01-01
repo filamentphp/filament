@@ -1674,3 +1674,443 @@ test('refreshed values and a saved section count as unchanged while other edits 
     await noteInput.fill('')
     expect(await preventsUnload(page)).toBe(false)
 })
+
+const filteredStat = (key, label, value, hidden = false) => ({
+    type: 'stat',
+    key,
+    pageState: ['pageFilters'],
+    ...(hidden
+        ? { hidden: true, props: {} }
+        : {
+              props: {
+                  label,
+                  value,
+                  prefix: null,
+                  suffix: null,
+                  placeholder: 'No data',
+                  description: null,
+                  descriptionIcon: null,
+                  descriptionIconPosition: 'after',
+                  descriptionColor: null,
+                  chart: null,
+                  chartColor: null,
+                  url: null,
+                  openUrlInNewTab: false,
+              },
+          }),
+})
+const pageFilters = (modal) => ({
+    schema: [
+        {
+            type: 'text-input',
+            key: 'pageFilters.region',
+            props: { name: 'region', label: 'Region', type: 'text' },
+        },
+    ],
+    applied: { region: 'all' },
+    columns: { md: 2 },
+    ...(modal && {
+        layout: 'modal',
+        triggerAction: {
+            props: { label: 'Filter', color: 'gray', trigger: 'button' },
+            modal: {
+                props: {
+                    heading: 'Filter',
+                    description: null,
+                    submitActionLabel: 'Apply',
+                    cancelActionLabel: 'Cancel',
+                    slideOver: true,
+                },
+            },
+        },
+    }),
+})
+
+test('page filters apply only the newest values, hide and show stats again and keep data on Cancel', async (context) => {
+    const { page, bundle } = await renderPage(
+        context,
+        [
+            filteredStat('region', 'Region', 'all'),
+            filteredStat('south', 'South only', null, true),
+        ],
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        (url) => ({ filters: pageFilters(url.includes('modal')) }),
+    )
+    await addTheme(page)
+    const refreshes = []
+    await page.route(/\/methods/, async (route) => {
+        const request = route.request().postDataJSON()
+        if (request.component === 'filament:pageFilters') {
+            const { region } = request.arguments.filters
+            // Earlier, shorter values answer last.
+            await new Promise((resolve) =>
+                setTimeout(resolve, Math.max(0, 5 - region.length) * 300),
+            )
+            return route
+                .fulfill({ json: { result: { filters: { region } } } })
+                .catch(() => undefined)
+        }
+        const region = request.pageFilters.region
+        const refresh = (component) => {
+            refreshes.push([component, region])
+            // Like the server, a stat the filters hide answers with a placeholder that keeps following them.
+            return {
+                component,
+                status: 200,
+                result:
+                    component === 'south'
+                        ? filteredStat(
+                              'south',
+                              'South only',
+                              'yes',
+                              !region.startsWith('south'),
+                          )
+                        : filteredStat(
+                              'region',
+                              'Region',
+                              region,
+                              region === 'none',
+                          ),
+            }
+        }
+        if (request.arguments?.components)
+            return route.fulfill({
+                json: { result: request.arguments.components.map(refresh) },
+            })
+        return route.fulfill({
+            json: { result: refresh(request.component).result },
+        })
+    })
+    const region = page.getByRole('textbox', { name: 'Region' })
+    await region.selectText()
+    await region.pressSequentially('south', { delay: 40 })
+    await expect(page.getByText('South only')).toBeVisible()
+    await page.waitForTimeout(1600)
+    await expect(
+        page.locator('.fi-wi-stats-overview-stat-value').first(),
+    ).toHaveText('south')
+    expect(refreshes.at(-1)[1]).toBe('south')
+    expect(refreshes.every(([, value]) => value === 'south')).toBe(true)
+
+    // A stat shown again stays shown when the next change keeps it visible.
+    await region.fill('southeast')
+    await expect(
+        page.locator('.fi-wi-stats-overview-stat-value').first(),
+    ).toHaveText('southeast')
+    await expect(page.getByText('South only')).toBeVisible()
+    await region.fill('north')
+    await expect(
+        page.locator('.fi-wi-stats-overview-stat-value').first(),
+    ).toHaveText('north')
+    await expect(page.getByText('South only')).toBeHidden()
+    await region.fill('south')
+    await expect(page.getByText('South only')).toBeVisible()
+    // A stat the first render showed can be hidden by the filters and shown again.
+    await region.fill('none')
+    await expect(page.locator('.fi-wi-stats-overview-stat')).toHaveCount(0)
+    await expect(
+        page.getByText('This content is no longer available.'),
+    ).toHaveCount(0)
+    await region.fill('west')
+    await expect(
+        page.locator('.fi-wi-stats-overview-stat-value').first(),
+    ).toHaveText('west')
+    await region.fill('south')
+    await expect(page.getByText('South only')).toBeVisible()
+
+    await page.goto(new URL('/edit?id=1&modal', page.url()).href)
+    await page.addScriptTag({ content: bundle.outputFiles[0].text })
+    await addTheme(page)
+    refreshes.length = 0
+    await page.getByRole('button', { name: 'Filter' }).click()
+    await page.getByRole('textbox', { name: 'Region' }).fill('north')
+    await page.getByRole('button', { name: 'Cancel' }).click()
+    await page.getByRole('button', { name: 'Filter' }).click()
+    await expect(page.getByRole('textbox', { name: 'Region' })).toHaveValue(
+        'all',
+    )
+    expect(refreshes).toEqual([])
+    await page.getByRole('textbox', { name: 'Region' }).fill('north')
+    await page.getByRole('button', { name: 'Apply' }).click()
+    await expect(
+        page.locator('.fi-wi-stats-overview-stat-value').first(),
+    ).toHaveText('north')
+    await expect(page.getByRole('dialog')).toBeHidden()
+})
+
+test('page filter dialogs stay open until Apply or Reset settles', async (context) => {
+    const { page } = await renderPage(
+        context,
+        [filteredStat('region', 'Region', 'all')],
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        () => ({ filters: pageFilters(true) }),
+    )
+    await addTheme(page)
+    let finish
+    await page.route(/\/methods/, async (route) => {
+        const request = route.request().postDataJSON()
+        if (request.component !== 'filament:pageFilters')
+            return route.fulfill({
+                json: { result: filteredStat('region', 'Region', 'north') },
+            })
+        await new Promise((resolve) => {
+            finish = resolve
+        })
+        if (request.method === 'reset')
+            return route.fulfill({
+                json: { result: { filters: { region: 'all' } } },
+            })
+        return route.fulfill({
+            status: 422,
+            json: {
+                message: 'Choose a region.',
+                errors: { 'filters.region': ['Choose a region.'] },
+            },
+        })
+    })
+    await page.getByRole('button', { name: 'Filter' }).click()
+    await page.getByRole('textbox', { name: 'Region' }).fill('invalid')
+    await page.getByRole('button', { name: 'Apply', exact: true }).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeDisabled()
+    await expect(dialog.getByRole('button', { name: 'Close' })).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeVisible()
+    finish()
+    await expect(dialog.getByText('Choose a region.')).toBeVisible()
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeEnabled()
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await expect(dialog).toBeHidden()
+    await page.getByRole('button', { name: 'Filter' }).click()
+    await expect(page.getByRole('textbox', { name: 'Region' })).toHaveValue(
+        'all',
+    )
+    await page.getByRole('button', { name: 'Reset', exact: true }).click()
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeDisabled()
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeVisible()
+    finish()
+    await expect(dialog).toBeHidden()
+})
+
+test('a polled stat hidden by its data keeps following the page filters, and failed updates to hidden stats are reported', async (context) => {
+    const { page } = await renderPage(
+        context,
+        [
+            {
+                ...filteredStat('region', 'Region', 'all'),
+                pollingInterval: 150,
+            },
+            filteredStat('south', 'South only', null, true),
+        ],
+        undefined,
+        undefined,
+        { '': { title: 'Updates failed' } },
+        undefined,
+        () => ({ filters: pageFilters(false) }),
+    )
+    await addTheme(page)
+    // The region stat shows only while the filtered region has sales.
+    let sales = true
+    await page.route(/\/methods/, async (route) => {
+        const request = route.request().postDataJSON()
+        if (request.component === 'filament:pageFilters')
+            return route.fulfill({
+                json: { result: { filters: request.arguments.filters } },
+            })
+        const region = request.pageFilters.region
+        const components = request.arguments?.components ?? [request.component]
+        if (components.includes('south') && region === 'south')
+            return route.abort()
+        const results = components.map((component) =>
+            component === 'south'
+                ? filteredStat('south', 'South only', 'yes', region !== 'south')
+                : sales
+                  ? {
+                        ...filteredStat('region', 'Region', region),
+                        pollingInterval: 150,
+                    }
+                  : filteredStat('region', 'Region', region, true),
+        )
+        return route.fulfill({
+            json: {
+                result: request.arguments?.components
+                    ? results.map((result, index) => ({
+                          component: components[index],
+                          status: 200,
+                          result,
+                      }))
+                    : results[0],
+            },
+        })
+    })
+    const region = page.getByRole('textbox', { name: 'Region' })
+    await region.fill('north')
+    await expect(page.locator('.fi-wi-stats-overview-stat-value')).toHaveText(
+        'north',
+    )
+    sales = false
+    await expect(page.locator('.fi-wi-stats-overview-stat')).toHaveCount(0)
+    await page.waitForTimeout(500)
+    await expect(
+        page.getByText('This content is no longer available.'),
+    ).toHaveCount(0)
+    sales = true
+    await region.fill('west')
+    await expect(page.locator('.fi-wi-stats-overview-stat-value')).toHaveText(
+        'west',
+    )
+
+    await region.fill('south')
+    const failures = page
+        .getByRole('region', { name: 'Notifications' })
+        .getByText('Updates failed')
+    await expect(failures).toBeVisible()
+    await page.waitForTimeout(600)
+    await expect(failures).toHaveCount(1)
+    await expect(page.getByText('South only')).toBeHidden()
+})
+
+test('a preserved reload replaces chart and page filters and ignores an earlier Apply response', async (context) => {
+    const chartKey = 'orders'
+    const { page } = await renderPage(
+        context,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        () => ({
+            filters: pageFilters(false),
+            schema: [
+                filteredStat('region', 'Region', 'all'),
+                {
+                    type: 'chart',
+                    key: chartKey,
+                    props: {
+                        heading: 'Orders',
+                        filter: {
+                            value: 'week',
+                            options: [
+                                { value: 'week', label: 'Last week' },
+                                { value: 'month', label: 'Last month' },
+                            ],
+                        },
+                    },
+                    schema: [],
+                },
+            ],
+        }),
+    )
+    const pending = []
+    const requests = []
+    await page.route(/\/methods/, async (route) => {
+        const request = route.request().postDataJSON()
+        requests.push(request)
+        if (request.component === 'filament:pageFilters')
+            return pending.push(route)
+        if (request.method === 'applyFilters')
+            return route.fulfill({ json: { result: { filters: {} } } })
+        return route.fulfill({
+            json: {
+                result: filteredStat(
+                    'region',
+                    'Region',
+                    request.pageFilters.region,
+                ),
+            },
+        })
+    })
+    const region = page.getByRole('textbox', { name: 'Region' })
+    const choice = page.getByRole('combobox', { name: 'Filter chart data' })
+    await choice.selectOption('month')
+    // The choice has applied before the reload starts.
+    await expect.poll(() => requests.length).toBe(1)
+    await page.waitForTimeout(50)
+    await region.fill('north')
+    await expect.poll(() => pending.length).toBe(1)
+    await page.evaluate(() => window.reloadPage())
+    await expect(page.getByRole('heading', { name: 'Ada 2' })).toBeVisible()
+    await expect(region).toHaveValue('all')
+    await expect(choice).toHaveValue('week')
+    await pending[0]
+        .fulfill({ json: { result: { filters: { region: 'north' } } } })
+        .catch(() => undefined)
+    await page.waitForTimeout(150)
+    await expect(page.locator('.fi-wi-stats-overview-stat-value')).toHaveText(
+        'all',
+    )
+
+    await region.fill('west')
+    await expect.poll(() => pending.length).toBe(2)
+    expect(pending[1].request().postDataJSON().chartFilters).toEqual({
+        orders: { filter: 'week' },
+    })
+    await pending[1].fulfill({
+        json: { result: { filters: { region: 'west' } } },
+    })
+    await expect(page.locator('.fi-wi-stats-overview-stat-value')).toHaveText(
+        'west',
+    )
+})
+
+test('live page filters remember the newest selection when an earlier session write is slower', async (context) => {
+    let stored = 'all'
+    const { page } = await renderPage(
+        context,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        () => ({
+            filters: { ...pageFilters(false), applied: { region: stored } },
+            schema: [filteredStat('region', 'Region', stored)],
+        }),
+    )
+    await page.route(/\/methods/, async (route) => {
+        const request = route.request().postDataJSON()
+        if (request.component === 'filament:pageFilters') {
+            const { region } = request.arguments.filters
+            // The server still commits a dispatched request after its fetch is aborted.
+            if (region === 'north')
+                await new Promise((resolve) => setTimeout(resolve, 500))
+            stored = region
+            return route
+                .fulfill({ json: { result: { filters: { region } } } })
+                .catch(() => undefined)
+        }
+        return route.fulfill({
+            json: {
+                result: filteredStat(
+                    'region',
+                    'Region',
+                    request.pageFilters.region,
+                ),
+            },
+        })
+    })
+    const region = page.getByRole('textbox', { name: 'Region' })
+    const started = page.waitForRequest((request) =>
+        request.postData()?.includes('north'),
+    )
+    await region.fill('north')
+    await started
+    await region.fill('south')
+    await expect(page.locator('.fi-wi-stats-overview-stat-value')).toHaveText(
+        'south',
+    )
+    await page.waitForTimeout(600)
+    await page.evaluate(() => window.reloadPage())
+    await expect(page.getByRole('heading', { name: 'Ada 2' })).toBeVisible()
+    await expect(region).toHaveValue('south')
+    await expect(page.locator('.fi-wi-stats-overview-stat-value')).toHaveText(
+        'south',
+    )
+})

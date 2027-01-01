@@ -724,6 +724,19 @@ class ConformanceFixture
                         ->emptyState(EmptyState::make('No sales')->footer([Action::make('import')->action(static fn (): string => 'Imported')])),
                 ]),
             ]),
+            Page::make('page-filters')->registerNavigation(false)
+                ->filtersForm([
+                    Select::make('region')->options(['north' => 'North', 'south' => 'South'])->default('north')->required(),
+                    TextInput::make('minimum')->integer()->minValue(0),
+                ])
+                ->content([
+                    Stat::make('Region', static fn (Context $context): string => $context->getPageFilters()['region'] ?? 'all'),
+                    Chart::make('bar')->heading('Orders')
+                        ->filters(['week' => 'Last week', 'month' => 'Last month'])->filter('week')
+                        ->data(static fn (?string $filter): array => ['datasets' => [['label' => $filter, 'data' => [1]]]]),
+                    Stat::make('South only', 1)->key('south')
+                        ->visible(static fn (Context $context): bool => ($context->getPageFilters()['region'] ?? null) === 'south'),
+                ]),
             Page::make('stats')->registerNavigation(false)->content([
                 Section::make('Analytics')->description('This month')->contained(false)->columns(3)->schema([
                     Stat::make('Revenue', 0)->money('usd')->icon('heroicon-o-banknotes')

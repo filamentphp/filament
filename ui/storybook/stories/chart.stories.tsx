@@ -7,6 +7,7 @@ import {
     emptyState,
     SchemaStory,
     slot,
+    textInput,
 } from './support/schema'
 import { delay, type Server } from './support/server'
 
@@ -212,6 +213,97 @@ export const Empty: Story = {
                             }),
                         ],
                     },
+                ),
+            ]}
+        />
+    ),
+}
+
+const filteredPlot = (
+    filters: { filter?: string | null; filters?: Record<string, unknown> } = {},
+) => {
+    const months = filters.filter === 'year' ? 12 : 6
+    const minimum = Number(filters.filters?.minimum ?? 0)
+    return component(
+        'chart-plot',
+        {
+            ...plot,
+            data: {
+                labels: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'],
+                datasets: [
+                    { label: 'Online', data: [16, 29, 23, 42, 39, 56] },
+                    { label: 'In store', data: [12, 14, 18, 16, 24, 28] },
+                ].map((dataset) => ({
+                    ...dataset,
+                    data: dataset.data.map((value) =>
+                        Math.max(0, Math.round((value * months) / 6) - minimum),
+                    ),
+                })),
+            },
+        },
+        {
+            key: 'orders::chart.plot',
+            pageState: ['chartFilters.orders::chart'],
+        },
+    )
+}
+
+export const Filters: Story = {
+    parameters: {
+        server: (async (request) => {
+            await delay()
+            if (request.method === 'applyFilters') {
+                const filters = request.arguments.filters as
+                    | Record<string, string | null>
+                    | undefined
+                if (request.arguments.reset)
+                    return { result: { filters: { minimum: null } } }
+                return { result: { filters: filters ?? { minimum: null } } }
+            }
+            const charts = (
+                request as typeof request & {
+                    chartFilters?: Record<string, { filter?: string }>
+                }
+            ).chartFilters
+            return { result: filteredPlot(charts?.['orders::chart']) }
+        }) satisfies Server,
+    },
+    render: () => (
+        <SchemaStory
+            wide
+            schema={[
+                component(
+                    'chart',
+                    {
+                        heading: 'Orders',
+                        description: 'Monthly orders by sales channel',
+                        collapsible: false,
+                        filter: {
+                            options: [
+                                { value: 'half', label: 'Last 6 months' },
+                                { value: 'year', label: 'Last 12 months' },
+                            ],
+                            value: 'half',
+                        },
+                        filtersForm: {
+                            schema: [
+                                textInput('minimum', 'Minimum orders', {
+                                    type: 'integer',
+                                }),
+                            ],
+                            applied: { minimum: null },
+                            deferred: true,
+                            triggerAction: {
+                                props: {
+                                    label: 'Filter',
+                                    icon: 'widgets::chart-widget.filter',
+                                    color: 'gray',
+                                    trigger: 'iconButton',
+                                },
+                            },
+                        },
+                    },
+                    { key: 'orders::chart', schema: [filteredPlot()] },
                 ),
             ]}
         />

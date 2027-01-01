@@ -418,6 +418,12 @@ export interface Page {
     subNavigation?: NavigationGroup[]
     /** Where wide screens show the sub-navigation. Absent means `start`. */
     subNavigationPosition?: SubNavigationPosition
+    /**
+     * The page's filters form. The browser sends its applied values with
+     * every method request as `pageFilters`, and applies new values through
+     * the `filament:pageFilters` component's `apply` and `reset` methods.
+     */
+    filters?: PageFiltersProps
 
     /**
      * The URL that runs a component's method from a POST whose JSON body holds
@@ -704,6 +710,12 @@ export type BuiltInSchemaComponent = {
         hidden?: false
         realtime?: RealtimeSubscription
         pollingInterval?: PollingInterval
+        /**
+         * The page-state paths the component's data reads, such as
+         * `pageFilters` or `chartFilters.orders::chart`. The browser
+         * refreshes the component when one of them changes.
+         */
+        pageState?: string[]
         lazyLoaded?: LazyLoading
         /**
          * An expression that hides the component in the browser while it's
@@ -743,6 +755,7 @@ export interface CustomSchemaComponent {
     hidden?: false
     realtime?: RealtimeSubscription
     pollingInterval?: PollingInterval
+    pageState?: string[]
     lazyLoaded?: LazyLoading
     hiddenWhen?: Expression
     itemsFrom?: string
@@ -768,6 +781,8 @@ export interface HiddenSchemaComponent {
     key?: string
     hidden: true
     props: Record<string, never>
+    /** The page state that decides whether it's hidden, so the browser can show it again. */
+    pageState?: string[]
 }
 
 /**
@@ -1125,6 +1140,17 @@ export interface ChartProps {
     description: TextContent | null
     collapsible: boolean
     extraAttributes?: ExtraAttributes
+    /**
+     * One choice list that filters the data, applied as the user chooses.
+     * The browser sends the chosen value and the applied `filtersForm`
+     * values with every method request as `chartFilters`, by the chart's
+     * key, and validates them through the chart's `applyFilters` method.
+     */
+    filter?: { options: { value: string; label: string }[]; value: string | null }
+    /** Custom filter fields, in a dropdown beside the heading. */
+    filtersForm?: FiltersFormProps & {
+        triggerAction: NonNullable<FiltersFormProps['triggerAction']>
+    }
 }
 
 export interface ChartDataProps {
@@ -1611,6 +1637,27 @@ export interface BulkActionResult {
     deselectRecordsAfterCompletion: boolean
     /** Summarizes an incomplete run, such as which records the user lacked permission to delete. */
     message?: string
+}
+
+/** A filters form whose applied values the server validates and passes to data callbacks. */
+export interface FiltersFormProps {
+    schema: SchemaComponent[]
+    /** The applied values, as the browser sends them. */
+    applied: Record<string, FormValue>
+    /** Defaults that don't pass validation, shown in the form but not applied. */
+    drafts?: Record<string, FormValue>
+    /** Apply changes when the user chooses Apply, not as they edit. */
+    deferred?: boolean
+    columns?: Responsive<ColumnCount>
+    triggerAction?: PreparedProps<ActionTriggerProps> & {
+        modal?: PreparedProps<ModalProps>
+    }
+}
+
+export interface PageFiltersProps extends FiltersFormProps {
+    /** Opens the filters from a header button. Inline above the content by default. */
+    layout?: 'dropdown' | 'modal'
+    columns: Responsive<ColumnCount>
 }
 
 export interface TableFiltersProps {

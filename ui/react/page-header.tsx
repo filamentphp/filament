@@ -1,5 +1,7 @@
 import { Link } from '@inertiajs/react'
 
+import type { ReactNode } from 'react'
+
 import type { Page, TextContent } from '../core/contract'
 import { navigationUrl } from './action-effects'
 import { Icon } from './icon'
@@ -51,7 +53,14 @@ function Breadcrumb({
     )
 }
 
-export function PageHeader({ page }: { page: Page }) {
+export function PageHeader({
+    page,
+    actions,
+}: {
+    page: Page
+    /** Controls after the header actions, such as the page's filters. */
+    actions?: ReactNode
+}) {
     const t = useTranslations()
     const hasSubheading = page.subheading || page.subheadingSchema?.length
 
@@ -60,6 +69,9 @@ export function PageHeader({ page }: { page: Page }) {
             <header className="fi-header">
                 <h1 className="fi-sr-only">{page.heading}</h1>
                 <Schema schema={page.header} layout={page.headerLayout} />
+                {actions && (
+                    <div className="fi-header-actions-ctn">{actions}</div>
+                )}
             </header>
         )
     }
@@ -126,15 +138,30 @@ export function PageHeader({ page }: { page: Page }) {
                     )
                 )}
             </div>
-            {!!page.headerActions?.length && (
-                <Schema
-                    className="fi-header-actions-ctn"
-                    schema={page.headerActions}
-                    layout={{
-                        gap: 'compact',
-                        ...page.headerActionsLayout,
-                    }}
-                />
+            {actions ? (
+                <div className="fi-header-actions-ctn">
+                    {!!page.headerActions?.length && (
+                        <Schema
+                            schema={page.headerActions}
+                            layout={{
+                                gap: 'compact',
+                                ...page.headerActionsLayout,
+                            }}
+                        />
+                    )}
+                    {actions}
+                </div>
+            ) : (
+                !!page.headerActions?.length && (
+                    <Schema
+                        className="fi-header-actions-ctn"
+                        schema={page.headerActions}
+                        layout={{
+                            gap: 'compact',
+                            ...page.headerActionsLayout,
+                        }}
+                    />
+                )
             )}
         </header>
     )

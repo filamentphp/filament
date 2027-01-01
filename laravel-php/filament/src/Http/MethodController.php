@@ -165,6 +165,8 @@ class MethodController
 
         // Associative decoding loses the distinction between an empty object and an explicit empty list.
         $context->wireRequest = $body;
+        // Nested surface requests replace `wireRequest`, but page state stays on the outermost body.
+        $request->attributes->set('filament.wireRequest', $body);
 
         if ($decoded['component'] === 'filament:globalSearch') {
             $panel = Panel::fromRequest($request);

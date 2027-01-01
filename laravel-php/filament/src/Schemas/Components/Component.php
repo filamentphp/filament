@@ -444,9 +444,10 @@ abstract class Component
         return $this->key;
     }
 
-    protected function inferKeyFromHeading(mixed $heading, string $type): ?string
+    /** @param  bool  $isDynamic  Whether the component reads data that can change, such as page filters, so the browser can refresh it without requiring a key. */
+    protected function inferKeyFromHeading(mixed $heading, string $type, bool $isDynamic = false): ?string
     {
-        if (! is_string($heading) || ! $this->needsKey()) {
+        if (! is_string($heading) || ! ($isDynamic || $this->needsKey())) {
             return null;
         }
 

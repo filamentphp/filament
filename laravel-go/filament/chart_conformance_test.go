@@ -1,6 +1,7 @@
 package filament_test
 
 import (
+	"cmp"
 	"fmt"
 	"time"
 
@@ -41,4 +42,36 @@ func chartsConformancePage() *filament.Page {
 				})),
 		}),
 	})
+}
+
+func pageFiltersConformancePage() *filament.Page {
+	return filament.NewPage("page-filters").RegisterNavigation(false).
+		FiltersForm([]filament.Component{
+			forms.NewSelect("region").Options([][2]string{{"north", "North"}, {"south", "South"}}).Default("north").Required(true),
+			forms.NewTextInput("minimum").Integer().MinValue(0),
+		}).
+		Content([]filament.Component{
+			schemas.NewStat("Region", func(ctx *filament.Context) (string, error) {
+				filters, err := ctx.PageFilters()
+				region, _ := filters["region"].(string)
+
+				return cmp.Or(region, "all"), err
+			}),
+			schemas.NewChart("bar").Heading("Orders").
+				Filters([][2]string{{"week", "Last week"}, {"month", "Last month"}}).Filter("week").
+				Data(func(ctx *filament.Context) (map[string]any, error) {
+					var label any
+					if filter := ctx.ChartFilter(); filter != "" {
+						label = filter
+					}
+
+					return map[string]any{"datasets": []map[string]any{{"label": label, "data": []int{1}}}}, nil
+				}),
+			schemas.NewStat("South only", 1).Key("south").
+				Visible(func(ctx *filament.Context) (bool, error) {
+					filters, err := ctx.PageFilters()
+
+					return filters["region"] == "south", err
+				}),
+		})
 }

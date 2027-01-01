@@ -452,9 +452,16 @@ class Tree
         $parent = $entry->ancestors[array_key_last($entry->ancestors)] ?? null;
         $ancestors = [...$entry->ancestors, $entry];
         $path = $entry->path;
-        // An opt-in needs the same protected fields during fill, updates and submission.
-        $resolve = ! $entry->isServerHidden($context, $state) || ($component instanceof Item && $entry->maySubmitWhenHidden());
-        $children = $component->getSchema($resolve ? $entry->context($context, $state, resolvingSchema: true) : null);
+        $reads = PageStateReads::of($context->request);
+        $reads->enter();
+
+        try {
+            // An opt-in needs the same protected fields during fill, updates and submission.
+            $resolve = ! $entry->isServerHidden($context, $state) || ($component instanceof Item && $entry->maySubmitWhenHidden());
+            $children = $component->getSchema($resolve ? $entry->context($context, $state, resolvingSchema: true) : null);
+        } finally {
+            $entry->pageStateReads = $reads->leave();
+        }
 
         if ($children->hasLazyLoadingConfiguration()) {
             if (! filled($component->getKey()) || $this->entryFields !== null) {
@@ -807,7 +814,14 @@ class Tree
             return;
         }
 
-        $entry->displayHidden = $entry->isServerHidden($context, $state);
+        $reads = PageStateReads::of($context->request);
+        $reads->enter();
+
+        try {
+            $entry->displayHidden = $entry->isServerHidden($context, $state);
+        } finally {
+            $entry->pageStateReads = array_values(array_unique([...$entry->pageStateReads, ...$reads->leave()]));
+        }
 
         if ($entry->displayHidden) {
             return;
@@ -978,10 +992,28 @@ class Tree
         }
 
         $entry = $this->find($key) ?? abort(404);
-        abort_if($entry->isHidden($context, $state), 404);
-        abort_unless($entry->component->hasPollingConfiguration(), 404);
+        $reads = PageStateReads::of($context->request);
+        $reads->enter();
 
-        return $this->renderNode($entry, $context, $state, loaded: true);
+        try {
+            $hidden = $entry->isHidden($context, $state);
+        } finally {
+            $paths = $reads->leave();
+        }
+
+        if ($hidden) {
+            // A component the page state hides keeps following it, so it can show again.
+            abort_unless($paths !== [] && filled($entry->component->getKey()) && $this->isReadOnly($entry), 404);
+
+            return ['type' => $entry->component->getType(), 'key' => $entry->key, 'hidden' => true, 'props' => (object) [], 'pageState' => $paths];
+        }
+
+        abort_unless($entry->component->hasPollingConfiguration() || $this->isReadOnly($entry), 404);
+        $node = $this->renderNode($entry, $context, $state, loaded: true);
+        // A component that follows page state refreshes when it changes, even without polling.
+        abort_unless($entry->component->hasPollingConfiguration() || isset($node['pageState']), 404);
+
+        return $node;
     }
 
     /**
@@ -1168,6 +1200,36 @@ class Tree
      * @return array<string, mixed>
      */
     public function renderNode(ResolvedComponent $entry, Context $context, FormState $state, array $formFill = [], ?array $updates = null, bool $loaded = false, ?Entry $loadedEntry = null): array
+    {
+        $reads = PageStateReads::of($context->request);
+        $reads->enter();
+
+        try {
+            $node = $this->renderNodeContent($entry, $context, $state, $formFill, $updates, $loaded, $loadedEntry);
+        } finally {
+            $paths = array_values(array_unique([...$entry->pageStateReads, ...$reads->leave()]));
+        }
+
+        if ($paths === []) {
+            return $node;
+        }
+
+        // The nearest component the browser can refresh on its own follows the page state it and its descendants read, even while hidden, so it can reappear.
+        if (isset($node['key']) && $this->isReadOnly($entry)) {
+            $node['pageState'] = $paths;
+        } else {
+            $reads->propagate($paths);
+        }
+
+        return $node;
+    }
+
+    /**
+     * @param  array<string, list<string>>  $formFill
+     * @param  array{channel: string, scope: string} | null  $updates
+     * @return array<string, mixed>
+     */
+    private function renderNodeContent(ResolvedComponent $entry, Context $context, FormState $state, array $formFill, ?array $updates, bool $loaded, ?Entry $loadedEntry): array
     {
         $component = $entry->component;
         $node = ['type' => $component->getType()];

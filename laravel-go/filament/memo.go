@@ -39,6 +39,8 @@ type memo struct {
 	route     *web.Request
 	routePage *Page
 	parents   map[parentLookup]any
+	// pageState is shared by every memo of the request.
+	pageState *pageState
 }
 
 type memoKey struct{}
@@ -62,9 +64,13 @@ func withMemo(ctx context.Context) context.Context {
 		request:    request,
 		route:      request,
 		parents:    map[parentLookup]any{},
+		pageState:  &pageState{},
 	}
 	if outer := memoOf(ctx); outer != nil {
 		created.parents = outer.parents
+		if outer.pageState != nil {
+			created.pageState = outer.pageState
+		}
 		if request == nil {
 			created.route, created.routePage = outer.route, outer.routePage
 		}

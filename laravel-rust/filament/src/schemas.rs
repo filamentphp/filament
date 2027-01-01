@@ -71,6 +71,7 @@ pub use badge::Badge;
 pub use button::Button;
 pub use callout::Callout;
 pub use center::Center;
+pub(crate) use chart::ChartFilterState;
 pub use chart::{Chart, ChartAssistiveContent, ChartSetting};
 #[cfg(feature = "database")]
 pub use collaboration_center::CollaborationCenter;
@@ -2348,6 +2349,10 @@ pub(crate) struct Node {
     pub(crate) realtime: Option<crate::realtime::Subscription>,
     #[serde(rename = "pollingInterval", skip_serializing_if = "Option::is_none")]
     pub(crate) polling_interval: Option<u32>,
+    /// The page-state paths the component's data reads, such as `pageFilters`, which the
+    /// browser refreshes it for when they change.
+    #[serde(rename = "pageState", skip_serializing_if = "Vec::is_empty")]
+    pub(crate) page_state: Vec<String>,
     #[serde(rename = "lazyLoaded", skip_serializing_if = "Option::is_none")]
     pub(crate) lazy_loaded: Option<Value>,
     #[serde(rename = "itemsFrom", skip_serializing_if = "Option::is_none")]

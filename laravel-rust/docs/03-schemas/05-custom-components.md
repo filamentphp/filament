@@ -150,6 +150,33 @@ CustomComponent::new("directory", ())
 
 The last argument limits the number of items. The rows follow the collection as the user changes it, and only fields sent to the browser supply their values. To check each item's number of immediate components against the props, use `validate_item_schema_using()` on the component, as in [custom collection fields](../forms/custom-fields#building-collection-fields).
 
+### Reading the page's filters
+
+A custom component may read the [page's filters](../panels/pages#filtering-the-pages-data) in its props callback using `context.page_filters()`. Give it a `key()` so Filament can refresh it when the filters change:
+
+```rust
+use filament::Context;
+use filament::schemas::CustomComponent;
+use laravel::db::col;
+use laravel::time::civil::Date;
+use serde_json::{Value, json};
+
+use crate::models::Project;
+
+CustomComponent::new("projects-card", |context: Context| async move {
+    let filters = context.page_filters().await?;
+    let mut projects = context.new_query::<Project>()?;
+    if let Some(date) = filters.get("startDate").and_then(Value::as_str) {
+        projects = projects.filter(col("created_at").date().ge(date.parse::<Date>()?));
+    }
+
+    Ok(json!({ "total": projects.count().await? }))
+})
+.key("projects")
+```
+
+The component must be read-only. Its React renderer receives the new props after each refresh, so it doesn't need to read the filters itself.
+
 ### Adding server methods
 
 You may add a method that the React renderer calls on the server using `method()`, such as to load data as the user types. The component needs a [key](overview#setting-component-keys). The method receives the `Context` and the browser's JSON arguments, decoded into a type, and returns a JSON result:

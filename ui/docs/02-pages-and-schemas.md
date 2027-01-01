@@ -355,6 +355,12 @@ Polling pauses while offline, in a hidden tab or inside hidden content. It refre
 
 Components due together share a request within their page, form or mounted modal. Each target keeps its own result and access checks.
 
+## Filtering a page's data
+
+Configure page filters in [Laravel PHP](../../laravel-php/docs/02-panels/02-pages.md#filtering-the-pages-data), [Laravel Rust](../../laravel-rust/docs/02-panels/02-pages.md#filtering-the-pages-data) or [Laravel Go](../../laravel-go/docs/02-panels/02-pages.md#filtering-the-pages-data). `filament/Page` renders the filters above the content, or from a button in the page header, and sends the applied values with every method call from the page. It refreshes each component whose data reads them, so custom renderers need no filter code.
+
+Filament applies only the newest change: a slower response to an earlier change never replaces it. Style the form using `.fi-page-filters`, and a chart's own filters using `.fi-wi-chart-filters`.
+
 ## Loading content lazily
 
 Filament loads a deferred component or child schema when it comes into view. A [lazy entry](custom-entries#loading-entry-state-lazily) shows its label while it waits. When one entry in a group comes into view, Filament loads the group's mounted entries in the same page, form or modal together (up to 500 entries per group).

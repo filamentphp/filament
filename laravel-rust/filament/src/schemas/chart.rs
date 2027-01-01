@@ -2,18 +2,26 @@ use std::fmt;
 use std::marker::PhantomData;
 use std::sync::Arc;
 
+use laravel::validation::InvalidInput;
+use laravel_core::lang;
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use super::text::Content;
 use super::{
-    Component, CustomComponent, EmptyState, EmptyStateContent, EmptyStateSource, Inner, TextContent,
+    Component, ComponentSchema, CustomComponent, EmptyState, EmptyStateContent, EmptyStateSource,
+    Inner, TextContent,
 };
+use crate::actions::Action;
 use crate::forms::CallbackFuture;
 use crate::props::{Prop, Props, non_empty};
-use crate::{Color, Context, HtmlString};
+use crate::resources::filters::{FilterForm, sent_input};
+use crate::tree::lock;
+use crate::{Color, Context, HtmlString, Schema};
 
 const EMPTY_HEADING: &str = "filament-widgets::chart.empty.heading";
+
+type CustomizeTrigger = Arc<dyn Fn(Action) -> Action + Send + Sync>;
 
 /// A Chart.js plot in a page or form. Lazy loading and polling target only the plot,
 /// not the heading or the actions in the empty state.
@@ -22,6 +30,7 @@ pub struct Chart {
     component: CustomComponent,
     frame: Frame,
     plot: Plot,
+    filters: Filters,
 }
 
 crate::component_builders!(Chart);
@@ -37,6 +46,7 @@ impl Chart {
                 heading: None,
                 description: None,
                 collapsible: false.into(),
+                filters: None,
             },
             plot: Plot {
                 chart_type: chart_type.into(),
@@ -46,7 +56,9 @@ impl Chart {
                 options: None,
                 assistive_content: None,
                 empty: None,
+                filters: None,
             },
+            filters: Filters::default(),
         }
     }
 
@@ -186,14 +198,93 @@ impl Chart {
         self.component = self.component.without_slot("emptyState");
         self
     }
+
+    /// Adds a choice beside the heading that filters the data, applied as the user chooses, from
+    /// option values and their labels. The data, options, empty and screen reader callbacks
+    /// read the chosen value with [`Context::chart_filter`].
+    #[must_use]
+    pub fn filters(mut self, options: impl Into<Prop<Vec<(String, String)>>>) -> Self {
+        self.filters.options = Some(options.into());
+        self
+    }
+
+    /// Removes the choice beside the heading.
+    #[must_use]
+    pub fn without_filters(mut self) -> Self {
+        self.filters.options = None;
+        self
+    }
+
+    /// Chooses an option of [`Self::filters`] until the user chooses another.
+    #[must_use]
+    pub fn filter(mut self, default: impl Into<Prop<Option<String>>>) -> Self {
+        self.filters.default = Some(default.into());
+        self
+    }
+
+    /// Removes the default choice while retaining the filter options.
+    #[must_use]
+    pub fn without_filter(mut self) -> Self {
+        self.filters.default = None;
+        self
+    }
+
+    /// Adds filter fields in a dropdown beside the heading. The data, options, empty and screen
+    /// reader callbacks read their validated values with [`Context::chart_filters`].
+    #[must_use]
+    pub fn filters_form<Kind>(mut self, schema: impl Into<ComponentSchema<Kind>>) -> Self {
+        self.filters.form = Some(schema.into().0);
+        self
+    }
+
+    /// Removes the custom filters form.
+    #[must_use]
+    pub fn without_filters_form(mut self) -> Self {
+        self.filters.form = None;
+        self
+    }
+
+    /// Waits for the user to apply the filters form's edits, or applies each edit as they make
+    /// it when false, the default.
+    ///
+    /// # Panics
+    /// Panics for a form expression. Use a fixed flag or a context callback.
+    #[must_use]
+    pub fn defer_filters(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        let condition = condition.into();
+        assert!(
+            !condition.is_expression(),
+            "filter timing does not support form expressions"
+        );
+        self.filters.deferred = Some(condition);
+        self
+    }
+
+    /// Customizes the button that opens the filters form.
+    #[must_use]
+    pub fn filters_trigger_action(
+        mut self,
+        customize: impl Fn(Action) -> Action + Send + Sync + 'static,
+    ) -> Self {
+        self.filters.trigger_action = Some(Arc::new(customize));
+        self
+    }
+
+    /// Restores the default filters button.
+    #[must_use]
+    pub fn without_filters_trigger_action(mut self) -> Self {
+        self.filters.trigger_action = None;
+        self
+    }
 }
 
 impl From<Chart> for Component {
     fn from(chart: Chart) -> Self {
         let Chart {
             mut component,
-            frame,
-            plot,
+            mut frame,
+            mut plot,
+            filters,
         } = chart;
         component.assert_leaf(&["emptyState"]);
         component.field_restriction = Some("a chart empty state");
@@ -208,8 +299,17 @@ impl From<Chart> for Component {
             }
         }
 
+        let has_filters = filters.options.is_some() || filters.form.is_some();
+        if has_filters {
+            component = filters.attach(component, &mut frame, &mut plot);
+        }
+
         let needs_key = component.needs_key();
-        if needs_key && let Some(Content::Plain(heading)) = &frame.heading {
+        // A chart whose data can change, such as with page filters, refreshes its plot by key.
+        let is_dynamic = !plot.data.is_local();
+        if (needs_key || is_dynamic)
+            && let Some(Content::Plain(heading)) = &frame.heading
+        {
             component.infer_key_from_heading(heading);
         }
 
@@ -266,6 +366,13 @@ impl From<Chart> for Component {
                     in_chart_scope(Arc::make_mut(placeholder));
                 }
             }
+        } else if component
+            .get_key()
+            .is_some_and(|key| !key.trim().is_empty())
+            && (is_dynamic || has_filters)
+        {
+            // The plot refreshes on its own when the filters or page state it reads change.
+            child = child.key("plot");
         }
 
         let frame = Arc::new(frame);
@@ -296,6 +403,7 @@ struct Frame {
     heading: Option<Content>,
     description: Option<Content>,
     collapsible: Prop<bool>,
+    filters: Option<Arc<Filters>>,
 }
 
 impl Frame {
@@ -315,6 +423,11 @@ impl Frame {
                 None => props.insert(name, Value::Null),
             };
         }
+        if let Some(filters) = &self.filters
+            && let Some(key) = context.rendered_key.as_deref()
+        {
+            props.extend(filters.props(context, key).await?);
+        }
         Ok(props)
     }
 }
@@ -328,6 +441,7 @@ struct Plot {
     options: Option<Setting<Value>>,
     assistive_content: Option<Setting<ChartAssistiveContent>>,
     empty: Option<Setting<bool>>,
+    filters: Option<Arc<Filters>>,
 }
 
 impl Plot {
@@ -336,6 +450,21 @@ impl Plot {
         context: &Context,
         placeholder: Option<&Prop<Option<HtmlString>>>,
     ) -> laravel::Result<Props> {
+        let filtered;
+        let context = if let Some(filters) = &self.filters
+            && let Some(key) = context
+                .rendered_key
+                .as_deref()
+                .and_then(|key| key.strip_suffix(".plot"))
+        {
+            let mut with_filters = context.clone();
+            with_filters.chart_filters = Some(filters.resolve(context, key, true).await?);
+            filtered = with_filters;
+            &filtered
+        } else {
+            context
+        };
+
         let chart_type = self.chart_type.resolve(context).await?;
         if !matches!(
             chart_type.as_str(),
@@ -388,6 +517,231 @@ impl Plot {
         }
         Ok(props)
     }
+}
+
+#[derive(Clone, Default)]
+struct Filters {
+    options: Option<Prop<Vec<(String, String)>>>,
+    default: Option<Prop<Option<String>>>,
+    form: Option<Prop<Schema>>,
+    deferred: Option<Prop<bool>>,
+    trigger_action: Option<CustomizeTrigger>,
+}
+
+impl Filters {
+    /// Shares the filters with the frame and the plot, and adds the `applyFilters` method.
+    fn attach(
+        self,
+        component: CustomComponent,
+        frame: &mut Frame,
+        plot: &mut Plot,
+    ) -> CustomComponent {
+        let filters = Arc::new(self);
+        frame.filters = Some(Arc::clone(&filters));
+        plot.filters = Some(Arc::clone(&filters));
+        component.method(
+            "applyFilters",
+            move |context: Context, arguments: Map<String, Value>| {
+                let filters = Arc::clone(&filters);
+                async move { filters.apply(&context, &arguments).await }
+            },
+        )
+    }
+
+    async fn filter_form(&self, context: &Context) -> laravel::Result<Option<FilterForm>> {
+        Ok(match &self.form {
+            Some(schema) => Some(FilterForm::new("filters", schema.resolve(context).await?)),
+            None => None,
+        })
+    }
+
+    async fn options(&self, context: &Context) -> laravel::Result<Option<Vec<(String, String)>>> {
+        match &self.options {
+            Some(options) => options.resolve(context).await.map(Some),
+            None => Ok(None),
+        }
+    }
+
+    async fn validate_filter(
+        &self,
+        context: &Context,
+        filter: Option<&str>,
+    ) -> laravel::Result<()> {
+        let Some(filter) = filter else {
+            return Ok(());
+        };
+        let options = self.options(context).await?.unwrap_or_default();
+        if options.iter().any(|(value, _)| value == filter) {
+            return Ok(());
+        }
+        Err(InvalidInput::new()
+            .with(
+                "filter",
+                lang::replace(
+                    &lang::translate("The selected :attribute is invalid."),
+                    &[("attribute", lang::translate("filter").into_owned())],
+                ),
+            )
+            .into())
+    }
+
+    /// The chart's applied filters, from the page state the browser sent for the chart's key
+    /// `key`, otherwise the defaults, once per request.
+    async fn resolve(
+        &self,
+        context: &Context,
+        key: &str,
+        track: bool,
+    ) -> laravel::Result<Arc<ChartFilterState>> {
+        let page_state = &context.memo().page_state;
+        let sent = page_state.read(&format!("chartFilters.{key}"), track);
+        if let Some(resolved) = lock(&page_state.charts).get(key) {
+            return Ok(Arc::clone(resolved));
+        }
+
+        let sent = match sent {
+            Some(Value::Object(sent)) => Some(sent),
+            _ => None,
+        };
+        let mut state = ChartFilterState::default();
+        if let Some(options) = self.options(context).await? {
+            if let Some(chosen) = sent.as_ref().and_then(|sent| sent.get("filter")) {
+                state.filter = match chosen {
+                    Value::String(filter) => {
+                        Some(filter.clone()).filter(|filter| !filter.is_empty())
+                    }
+                    Value::Null => None,
+                    _ => return Err(laravel::abort(422)),
+                };
+                self.validate_filter(context, state.filter.as_deref())
+                    .await?;
+            } else if let Some(default) = &self.default {
+                state.filter = default
+                    .resolve(context)
+                    .await?
+                    .filter(|filter| options.iter().any(|(value, _)| value == filter));
+            }
+        }
+
+        if let Some(form) = self.filter_form(context).await? {
+            if let Some(input) = sent_input(sent.as_ref().and_then(|sent| sent.get("filters")))? {
+                state.values = form.validated_applied_data(context, &input).await?;
+                state.input = input;
+            } else {
+                let initial = form.resolve_initial_input(context, None).await?;
+                state.values = initial.values;
+                state.input = initial.input;
+                state.drafts = initial.drafts;
+            }
+        }
+
+        let state = Arc::new(state);
+        lock(&page_state.charts).insert(key.to_owned(), Arc::clone(&state));
+        Ok(state)
+    }
+
+    /// The frame's `filter` and `filtersForm` props, which show the applied filters. Only the
+    /// plot refreshes when they change.
+    async fn props(&self, context: &Context, key: &str) -> laravel::Result<Props> {
+        let state = self.resolve(context, key, false).await?;
+        let mut props = Props::new();
+        if let Some(options) = self.options(context).await? {
+            let options: Vec<_> = options
+                .into_iter()
+                .map(|(value, label)| json!({ "value": value, "label": label }))
+                .collect();
+            props = props.insert(
+                "filter",
+                json!({ "options": options, "value": state.filter }),
+            );
+        }
+
+        if let Some(form) = self.filter_form(context).await? {
+            let (schema, _) = form.render(context).await?;
+            let mut filters_form = json!({ "schema": schema, "applied": state.input });
+            if !state.drafts.is_empty() {
+                filters_form["drafts"] = Value::Object(state.drafts.clone());
+            }
+            if let Some(deferred) = &self.deferred
+                && deferred.resolve(context).await?
+            {
+                filters_form["deferred"] = Value::Bool(true);
+            }
+            let action = Action::new("openFilters")
+                .label(Prop::translated(
+                    "filament-widgets::chart.actions.filter.label",
+                ))
+                .icon_button()
+                .icon("widgets::chart-widget.filter")
+                .color(Color::Gray);
+            let action = match &self.trigger_action {
+                Some(customize) => customize(action),
+                None => action,
+            };
+            filters_form["triggerAction"] = action.trigger_presentation(context).await?;
+            props = props.insert("filtersForm", filters_form);
+        }
+        Ok(props)
+    }
+
+    /// The `applyFilters` method, which validates the filters a user chose, or with `reset`,
+    /// returns the form's defaults.
+    async fn apply(
+        &self,
+        context: &Context,
+        arguments: &Map<String, Value>,
+    ) -> laravel::Result<Value> {
+        let filter = match arguments.get("filter") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(filter)) => {
+                Some(filter.as_str()).filter(|filter| !filter.is_empty())
+            }
+            Some(_) => return Err(laravel::abort(422)),
+        };
+        let input = match arguments.get("filters") {
+            None | Some(Value::Null) => None,
+            filters => Some(sent_input(filters)?.ok_or_else(|| laravel::abort(422))?),
+        };
+        self.validate_filter(context, filter).await?;
+
+        let form = self.filter_form(context).await?;
+        if let Some(form) = &form
+            && arguments.get("reset") == Some(&Value::Bool(true))
+        {
+            let initial = form.resolve_initial_input(context, None).await?;
+            let mut result = json!({ "filters": initial.input });
+            if !initial.drafts.is_empty() {
+                result["drafts"] = Value::Object(initial.drafts);
+            }
+            return Ok(result);
+        }
+        if let (Some(form), Some(input)) = (&form, &input) {
+            form.validated_applied_data(context, input).await?;
+        }
+        Ok(json!({ "filters": input.unwrap_or_default() }))
+    }
+}
+
+impl fmt::Debug for Filters {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("Filters")
+            .field("options", &self.options)
+            .field("default", &self.default)
+            .field("form", &self.form)
+            .field("deferred", &self.deferred)
+            .finish_non_exhaustive()
+    }
+}
+
+/// A chart's applied filters for one request: the choice and the form values validated for
+/// callbacks, and the form input and invalid defaults for the browser.
+#[derive(Debug, Default)]
+pub(crate) struct ChartFilterState {
+    pub(crate) filter: Option<String>,
+    pub(crate) values: Map<String, Value>,
+    input: Map<String, Value>,
+    drafts: Map<String, Value>,
 }
 
 /// Text or HTML returned by [`Chart::chart_assistive_content`].

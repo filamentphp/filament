@@ -196,6 +196,7 @@ export const iconAliases = {
     'panels::resources.pages.manage-related-records.navigation-item':
         'heroicon-o-rectangle-stack',
     'panels::resources.pages.view-record.navigation-item': 'heroicon-o-eye',
+    'panels::pages.dashboard.actions.filter': 'heroicon-m-funnel',
     'panels::sidebar.collapse-button': 'heroicon-o-chevron-left',
     'panels::sidebar.collapse-button.rtl': 'heroicon-o-chevron-right',
     'panels::sidebar.expand-button': 'heroicon-o-chevron-right',
@@ -218,6 +219,7 @@ export const iconAliases = {
     'schemas::collaboration-center.empty-state':
         'heroicon-o-chat-bubble-left-right',
     'schemas::refresh-notice': 'heroicon-m-exclamation-triangle',
+    'widgets::chart-widget.filter': 'heroicon-m-funnel',
     'panels::topbar.open-agent-button': 'heroicon-o-sparkles',
     'panels::topbar.open-database-notifications-button': 'heroicon-o-bell',
     'schema::components.callout.danger': 'heroicon-o-x-circle',

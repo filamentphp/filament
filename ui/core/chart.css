@@ -7,6 +7,14 @@
     }
 }
 
+.fi-wi-chart-filters {
+    @apply gap-fi-action flex items-center;
+
+    & .fi-wi-chart-filter {
+        @apply w-max;
+    }
+}
+
 .fi-wi-chart-image {
     @apply relative min-w-0;
 

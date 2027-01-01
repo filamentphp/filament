@@ -1,6 +1,7 @@
 //! Named conditions and equality filters for a resource's lists.
 
 mod filter;
+mod filter_form;
 mod indicator;
 mod query_builder;
 
@@ -25,6 +26,7 @@ use crate::props::Prop;
 use crate::schemas::Component;
 use crate::{Attribute, Attributes};
 pub use filter::Filter;
+pub(crate) use filter_form::{FilterForm, InitialFilters, sent_input};
 pub use indicator::Indicator;
 pub use query_builder::QueryBuilder;
 

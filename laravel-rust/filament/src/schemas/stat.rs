@@ -358,7 +358,20 @@ impl From<Stat> for Component {
         component.assert_leaf(&[]);
 
         let needs_key = component.needs_key();
-        if needs_key && let Content::Plain(label) = &settings.label {
+        // A stat whose data can change, such as with page filters, refreshes by key.
+        let is_dynamic = !settings.value.is_local()
+            || settings
+                .chart
+                .as_ref()
+                .is_some_and(|chart| !chart.is_local())
+            || match &settings.description {
+                Some(Content::Plain(text)) => !text.is_local(),
+                Some(Content::Html(html)) => !html.is_local(),
+                None => false,
+            };
+        if (needs_key || is_dynamic)
+            && let Content::Plain(label) = &settings.label
+        {
             component.infer_key_from_heading(label);
         }
 

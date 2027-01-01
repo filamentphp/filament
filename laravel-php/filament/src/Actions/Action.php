@@ -1797,4 +1797,37 @@ class Action extends ActionTrigger
             ...($this->closesSurface ? ['close' => true] : []),
         ];
     }
+
+    /**
+     * Renders the props of a trigger whose owner runs it in the browser, such as the button that opens filters.
+     *
+     * @internal
+     *
+     * @return array<string, mixed>
+     */
+    public function renderStandaloneTrigger(Context $context): array
+    {
+        $triggerContext = $context->inside('');
+        $trigger = ['props' => $this->getTriggerProps($triggerContext)];
+
+        if ($attributes = $this->getExtraAttributes($triggerContext)) {
+            $trigger['props']['extraAttributes'] = (object) $attributes;
+        }
+        $expressions = $triggerContext->getExpressions();
+
+        if ($disabled = $this->getDisabledExpression()) {
+            $expressions['disabled'] = $disabled->toArray($triggerContext->getContainer());
+        }
+
+        if ($expressions !== []) {
+            $trigger['expressions'] = (object) $expressions;
+        }
+        $modal = $this->getSurfaces()['modal'] ?? null;
+
+        if ($modal instanceof Modal) {
+            $trigger['modal'] = $modal->presentation($triggerContext);
+        }
+
+        return $trigger;
+    }
 }

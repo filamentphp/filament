@@ -28,6 +28,7 @@ import { Icon } from './icon'
 import { DeferredEntryContext, EntryLayout } from './infolists/entry'
 import { LoadingIndicator } from './loading-indicator'
 import { MethodError } from './method-error'
+import { pageStateVersion } from './page-state'
 import { independentRead, nextRefreshSequence } from './poll'
 import { denied } from './realtime'
 import { useHydratedHtml } from './rich-content'
@@ -126,6 +127,7 @@ async function load(candidates: Member[], group?: string) {
     })
     const sequence = nextRefreshSequence()
     let sent: Record<string, FormValue> | undefined
+    let sentPageState = pageStateVersion()
     let nodes: Map<string, SchemaComponent> | null | undefined
     let status: number | undefined
     try {
@@ -140,6 +142,7 @@ async function load(candidates: Member[], group?: string) {
             }
             keys = [...new Set(dispatched.map((member) => member.component))]
             sent = first.latest.current.form?.currentValues()
+            sentPageState = pageStateVersion()
             return first.latest.current.method.call<unknown>(
                 'filament:load',
                 group === undefined ? {} : { components: keys, group },
@@ -178,10 +181,11 @@ async function load(candidates: Member[], group?: string) {
     )
     const [first] = current
     if (controller.signal.aborted || !first) return
-    // Coalesce edits made during this read into one request for the latest draft.
+    // Coalesce edits and page state changes, such as applied filters, made during this read into one request for the latest values.
     // A denial may concern a member removed during the read, so the rest load again.
     if (
         first.latest.current.form?.currentValues() !== sent ||
+        pageStateVersion() !== sentPageState ||
         (nodes === null && current.length < dispatched.length)
     ) {
         for (const member of current) member.restart()

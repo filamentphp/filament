@@ -56,6 +56,7 @@
 @import './callout.css' layer(filament.components);
 @import './empty-state.css' layer(filament.components);
 @import './chart.css' layer(filament.components);
+@import './filters-form.css' layer(filament.components);
 @import './stat.css' layer(filament.components);
 @import './text.css' layer(filament.components);
 @import './presence.css' layer(filament.components);
