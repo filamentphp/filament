@@ -60,6 +60,7 @@ func seedUsers(ctx context.Context) error {
 		{Name: "Member", Email: "member@example.com"},
 	} {
 		seeded.Password = password
+		// tenantquery:allow model.Create: The seeder runs before any request, and the fixture has no tenants.
 		if err := model.Create(ctx, &seeded); err != nil {
 			return err
 		}
