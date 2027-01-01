@@ -3,8 +3,9 @@
 namespace Filament\TranslationTool\DataObjects;
 
 use Illuminate\Support\Collection;
+use Stringable;
 
-final class Locale
+final class Locale implements Stringable
 {
     public function __construct(
         public string $code,
