@@ -18,8 +18,10 @@ use Filament\Tests\Fixtures\Livewire\Livewire;
 use Filament\Tests\Fixtures\Models\Company;
 use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\PostWithStringKey;
+use Filament\Tests\Fixtures\Models\Profile;
 use Filament\Tests\Fixtures\Models\Team;
 use Filament\Tests\Fixtures\Models\Ticket;
+use Filament\Tests\Fixtures\Models\TicketMessage;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\Fixtures\Models\UserWithEnumTeam;
 use Filament\Tests\Fixtures\Models\UserWithNativeQueryBuilder;
@@ -1994,6 +1996,77 @@ describe('relationship state', function (): void {
 
         expect($existingPost->fresh()->author_id)->toBeNull();
         expect($orphanPost->fresh()->author_id)->toBe($user->id);
+    });
+
+    it('only updates the selected and deselected records when saving a `HasMany` relationship', function (): void {
+        $user = User::factory()->create();
+        [$keptPost, $deselectedPost] = Post::factory()->count(2)->create(['author_id' => $user->id, 'updated_at' => '2025-01-01 00:00:00']);
+        $otherAuthorPost = Post::factory()->create(['updated_at' => '2025-01-01 00:00:00']);
+
+        Schema::make(Livewire::make())
+            ->model($user)
+            ->statePath('data')
+            ->components([
+                $select = Select::make('posts')
+                    ->relationship('posts', 'title')
+                    ->multiple(),
+            ])
+            ->fill([]);
+
+        $select->state([(string) $keptPost->id, (string) $otherAuthorPost->id]);
+        $select->saveStateToRelationship();
+
+        expect($keptPost->fresh())
+            ->author_id->toBe($user->id)
+            ->updated_at->toDateString()->toBe('2025-01-01')
+            ->and($deselectedPost->fresh()->author_id)->toBeNull()
+            ->and($otherAuthorPost->fresh())
+            ->author_id->toBe($user->id)
+            ->updated_at->toDateString()->not->toBe('2025-01-01');
+    });
+
+    it('can save a `HasMany` relationship without deselecting records when its foreign key is required', function (): void {
+        Ticket::resolveRelationUsing('messages', static fn (Ticket $ticket): HasMany => $ticket->hasMany(TicketMessage::class));
+
+        $ticket = Ticket::factory()->create();
+        $messages = TicketMessage::factory()->count(2)->for($ticket)->create();
+        $otherTicketMessage = TicketMessage::factory()->create();
+
+        Schema::make(Livewire::make())
+            ->model($ticket)
+            ->statePath('data')
+            ->components([
+                $select = Select::make('messages')
+                    ->relationship('messages', 'id')
+                    ->multiple(),
+            ])
+            ->fill([]);
+
+        $select->saveStateToRelationship();
+
+        expect($messages->map->fresh()->pluck('ticket_id')->all())->toBe([$ticket->id, $ticket->id]);
+
+        $select->state([...$select->getState(), (string) $otherTicketMessage->id]);
+        $select->saveStateToRelationship();
+
+        expect($messages->push($otherTicketMessage)->map->fresh()->pluck('ticket_id')->all())->toBe([$ticket->id, $ticket->id, $ticket->id]);
+    });
+
+    it('can save an unchanged `HasOne` relationship when its foreign key is required', function (): void {
+        $profile = Profile::factory()->create();
+
+        Schema::make(Livewire::make())
+            ->model($profile->user)
+            ->statePath('data')
+            ->components([
+                $select = Select::make('profile')
+                    ->relationship('profile', 'bio'),
+            ])
+            ->fill([]);
+
+        $select->saveStateToRelationship();
+
+        expect($profile->fresh()->user_id)->toBe($profile->user_id);
     });
 
     it('loads and saves a `HasMany` relationship by the key of the related model', function (bool $isEagerLoaded): void {

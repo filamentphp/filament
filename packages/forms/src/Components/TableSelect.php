@@ -11,6 +11,7 @@ use Filament\Support\Components\Contracts\HasEmbeddedView;
 use Filament\Support\Services\RelationshipJoiner;
 use Filament\Support\View\ComponentAttributeBag as FilamentComponentAttributeBag;
 use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -265,19 +266,28 @@ class TableSelect extends Field implements Contracts\HasNestedRecursiveValidatio
         $state = $this->getState();
 
         if (($relationship instanceof HasOne) || ($relationship instanceof HasMany)) {
-            $query = $relationship->getQuery();
+            $relatedKeys = empty($state) ? [] : Arr::wrap($state);
+            $qualifiedRelatedKeyName = $relationship->getRelated()->getQualifiedKeyName();
 
-            $query->update([
-                $relationship->getForeignKeyName() => null,
-            ]);
+            // Only records that were deselected or newly selected are updated. The foreign key
+            // of the others may not be nullable, and their timestamps should not change.
+            $relationship->getQuery()
+                ->whereNotIn($qualifiedRelatedKeyName, $relatedKeys)
+                ->update([
+                    $relationship->getForeignKeyName() => null,
+                ]);
 
-            if (! empty($state)) {
+            if ($relatedKeys) {
                 $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints(fn () => $this->getRelationship());
+                $foreignKeyValue = $record->getAttribute($relationship->getLocalKeyName());
 
                 $relationship->getQuery()
-                    ->whereIn($relationship->getRelated()->getQualifiedKeyName(), Arr::wrap($state))
+                    ->whereIn($qualifiedRelatedKeyName, $relatedKeys)
+                    ->where(static fn (Builder $query) => $query
+                        ->whereNull($relationship->getQualifiedForeignKeyName())
+                        ->orWhere($relationship->getQualifiedForeignKeyName(), '!=', $foreignKeyValue))
                     ->update([
-                        $relationship->getForeignKeyName() => $record->getAttribute($relationship->getLocalKeyName()),
+                        $relationship->getForeignKeyName() => $foreignKeyValue,
                     ]);
             }
 
