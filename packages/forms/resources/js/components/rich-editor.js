@@ -49,7 +49,10 @@ export default function richEditorFormComponent({
     mergeTags,
     mentions,
     noMergeTagSearchResultsMessage,
+    noSlashCommandSearchResultsMessage,
     placeholder,
+    slashCommands = [],
+    slashCommandTriggerCharacter = '/',
     state,
     statePath,
     textColors,
@@ -135,7 +138,16 @@ export default function richEditorFormComponent({
                 getMentionLabelsUsing: (mentions) =>
                     this.$getMentionLabelsForJs({ mentions }),
                 noMergeTagSearchResultsMessage,
+                noSlashCommandSearchResultsMessage,
                 placeholder,
+                // A slash command runs the same JavaScript expression as a toolbar tool, evaluated in
+                // the scope of this component, with the editor content element standing in for `$el`.
+                runSlashCommandUsing: (command) =>
+                    Alpine.evaluate(this.$root, command.jsHandler, {
+                        scope: { $el: this.$refs.editor },
+                    }),
+                slashCommands,
+                slashCommandTriggerCharacter,
                 statePath,
                 textColors,
                 uploadingFileMessage,

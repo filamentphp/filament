@@ -750,6 +750,10 @@ return [
             'searching_message' => 'Searching...',
         ],
 
+        'slash_commands' => [
+            'no_search_results_message' => 'No commands match your search.',
+        ],
+
         'toolbar' => [
             'label' => 'Editor toolbar',
         ],
