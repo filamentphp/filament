@@ -146,6 +146,22 @@ it('converts an OKLCH color to RGB via `convertToRgb()`', function (): void {
     expect($result)->toStartWith('rgb(');
 });
 
+it('converts an RGBA color the same as its RGB equivalent', function (string $color): void {
+    expect(Color::convertToRgb($color))->toBe('rgb(255, 0, 0)')
+        ->and(Color::convertToOklch($color))->toBe(Color::convertToOklch('rgb(255, 0, 0)'))
+        ->and(Color::convertToHex($color))->toBe('#ff0000');
+})->with([
+    'rgba(255, 0, 0, 0.5)',
+    'rgb(255 0 0 / 50%)',
+    'RGB(255, 0, 0)',
+]);
+
+it('converts a percentage-lightness OKLCH color the same as its decimal equivalent', function (): void {
+    expect(Color::convertToOklch('oklch(63.7% 0.237 25.331)'))->toBe('oklch(0.637 0.237 25.331)')
+        ->and(Color::convertToRgb('oklch(63.7% 0.237 25.331)'))->toBe(Color::convertToRgb('oklch(0.637 0.237 25.331)'))
+        ->and(Color::convertToRgb('OKLCH(0.637 0.237 25.331)'))->toBe(Color::convertToRgb('oklch(0.637 0.237 25.331)'));
+});
+
 it('passes through a HEX color unchanged via `convertToHex()`', function (): void {
     expect(Color::convertToHex('#ff0000'))->toBe('#ff0000');
 });
