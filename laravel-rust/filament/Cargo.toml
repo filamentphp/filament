@@ -28,6 +28,10 @@ name = "conformance"
 required-features = ["database"]
 
 [[test]]
+name = "boolean_constraints"
+required-features = ["database"]
+
+[[test]]
 name = "date_constraints"
 required-features = ["database"]
 

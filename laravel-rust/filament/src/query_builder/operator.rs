@@ -98,7 +98,7 @@ pub(super) trait Comparison<A>: Send + Sync {
     fn summary(&self, settings: &Value) -> Vec<(&'static str, String)>;
 
     /// What data sources other than models receive beside the rule's settings.
-    fn describe(&self, settings: &Value) -> Map<String, Value>;
+    fn describe(&self, rule: &OperatorContext) -> Map<String, Value>;
 
     /// The condition on the qualified column, whose attribute holds `value_type` when known.
     #[cfg(feature = "database")]
@@ -366,9 +366,9 @@ impl<A> Operator<A> {
     }
 
     /// What data sources other than models receive about the rule beside its settings.
-    pub(crate) fn describe(&self, settings: &Value) -> Map<String, Value> {
+    pub(crate) fn describe(&self, rule: &OperatorContext) -> Map<String, Value> {
         match &self.comparison {
-            Some(comparison) => comparison.describe(settings),
+            Some(comparison) => comparison.describe(rule),
             None => Map::new(),
         }
     }

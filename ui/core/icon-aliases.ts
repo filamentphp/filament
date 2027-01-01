@@ -214,6 +214,7 @@ export const iconAliases = {
     'panels::topbar.open-sidebar-button': 'heroicon-o-bars-3',
     'panels::user-menu.toggle-button': 'heroicon-o-chevron-up',
     'query-builder::add-rule-action': 'heroicon-m-plus',
+    'query-builder::constraints.boolean': 'heroicon-m-check-circle',
     'query-builder::constraints.date': 'heroicon-m-calendar',
     'query-builder::constraints.text': 'heroicon-m-language',
     'query-builder::or-group.add-group-action': 'heroicon-m-rectangle-stack',

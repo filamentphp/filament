@@ -527,6 +527,7 @@ fn fixture() -> Panel {
         tables::approvals(),
         tables::filters(),
         tables::dates(),
+        tables::booleans(),
         tables::text_columns(),
         tables::column_layout(),
         timeline::page(),

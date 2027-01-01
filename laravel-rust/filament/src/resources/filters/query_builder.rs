@@ -20,6 +20,8 @@ use super::{Filter, Indicator};
 use crate::Context;
 use crate::forms::BoxFuture;
 use crate::props::Prop;
+#[cfg(feature = "database")]
+use crate::query_builder::BooleanConstraint;
 use crate::query_builder::{Constraint, Operator, OperatorContext};
 #[cfg(feature = "database")]
 use crate::query_builder::{DateConstraint, TextConstraint};
@@ -45,8 +47,8 @@ pub struct QueryBuilder<A = Context> {
 }
 
 impl<A> QueryBuilder<A> {
-    /// Infers constraints from the list's readable, typed string and date attributes without
-    /// options.
+    /// Infers constraints from the list's readable, typed string, date and boolean attributes
+    /// without options.
     #[must_use]
     pub fn new() -> Self {
         Self::named("queryBuilder")
@@ -211,6 +213,8 @@ impl<A> QueryBuilder<A> {
                         || is(type_ids::<DateTime>())
                     {
                         DateConstraint::new(name).time(true)
+                    } else if is(type_ids::<bool>()) {
+                        BooleanConstraint::new(name)
                     } else {
                         return None;
                     }
@@ -466,7 +470,7 @@ impl<A> QueryBuilder<A> {
                 let (operator, selected) = self.operator(rule).expect("validated rule");
                 let mut described = rule.clone();
                 if let Value::Object(fields) = &mut described {
-                    fields.extend(operator.describe(selected.settings));
+                    fields.extend(operator.describe(&selected));
                 }
                 described
             })

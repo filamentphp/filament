@@ -1,5 +1,6 @@
 //! Constraints and operators for [`QueryBuilder`](crate::resources::filters::QueryBuilder).
 
+mod boolean;
 mod date;
 mod operator;
 
@@ -8,6 +9,7 @@ use std::sync::Arc;
 use crate::props::{Prop, default_label};
 use crate::resources::{AttributeName, IntoDefaultSort as IntoAttribute, Rule};
 use crate::{Attribute, Attributes, Context};
+pub use boolean::{BooleanConstraint, IsTrueOperator};
 pub use date::{
     DateConstraint, IsAfterOperator, IsBeforeOperator, IsDateOperator, IsMonthOperator,
     IsYearOperator,

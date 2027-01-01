@@ -1,0 +1,213 @@
+{
+    "description": "A table's boolean constraints offer is true and is false, add is blank and is filled only when nullable, describe each rule to the records callback with its true or false value and reject settings and operators the constraint doesn't offer.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/table-booleans",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "key": "projects",
+                                    "props": {
+                                        "$etc": true,
+                                        "filters": [
+                                            {
+                                                "$etc": true,
+                                                "type": "rule-builder",
+                                                "props": {
+                                                    "$etc": true,
+                                                    "constraints": [
+                                                        {
+                                                            "name": "is_archived",
+                                                            "label": "Archived",
+                                                            "group": null,
+                                                            "icon": "query-builder::constraints.boolean",
+                                                            "operators": [
+                                                                {
+                                                                    "name": "isTrue",
+                                                                    "label": "Is true",
+                                                                    "inverseLabel": "Is false",
+                                                                    "schema": [],
+                                                                    "defaults": {}
+                                                                }
+                                                            ]
+                                                        },
+                                                        {
+                                                            "name": "is_featured",
+                                                            "label": "Featured",
+                                                            "group": null,
+                                                            "icon": "query-builder::constraints.boolean",
+                                                            "operators": [
+                                                                {
+                                                                    "name": "isTrue",
+                                                                    "label": "Is true",
+                                                                    "inverseLabel": "Is false",
+                                                                    "schema": [],
+                                                                    "defaults": {}
+                                                                },
+                                                                {
+                                                                    "name": "isFilled",
+                                                                    "label": "Is filled",
+                                                                    "inverseLabel": "Is blank",
+                                                                    "schema": [],
+                                                                    "defaults": {}
+                                                                }
+                                                            ]
+                                                        }
+                                                    ]
+                                                }
+                                            }
+                                        ]
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/table-booleans",
+                "json": {
+                    "component": "projects",
+                    "method": "getRecords",
+                    "arguments": {
+                        "filters": {
+                            "queryBuilder": {
+                                "boolean": "or",
+                                "rules": [
+                                    { "constraint": "is_archived", "operator": "isTrue" },
+                                    { "constraint": "is_archived", "operator": "isTrue.inverse", "settings": {} },
+                                    {
+                                        "boolean": "and",
+                                        "rules": [
+                                            { "constraint": "is_featured", "operator": "isFilled.inverse" },
+                                            { "constraint": "is_featured", "operator": "isTrue.inverse" }
+                                        ]
+                                    }
+                                ]
+                            }
+                        }
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "$etc": true,
+                        "records": [
+                            { "$etc": true, "key": "is_archived|isTrue|true" },
+                            { "$etc": true, "key": "is_archived|isTrue.inverse|false" },
+                            { "$etc": true, "key": "is_featured|isFilled.inverse|" },
+                            { "$etc": true, "key": "is_featured|isTrue.inverse|false" }
+                        ],
+                        "filterIndicators": [
+                            {
+                                "$etc": true,
+                                "label": "Archived is true or Archived is false or (Featured is blank and Featured is false)"
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/table-booleans",
+                "json": {
+                    "component": "projects",
+                    "method": "getRecords",
+                    "arguments": {
+                        "filters": {
+                            "queryBuilder": {
+                                "boolean": "and",
+                                "rules": [{ "constraint": "is_archived", "operator": "isTrue", "settings": { "value": false } }]
+                            }
+                        }
+                    }
+                }
+            },
+            "response": {
+                "status": 422
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/table-booleans",
+                "json": {
+                    "component": "projects",
+                    "method": "getRecords",
+                    "arguments": {
+                        "filters": {
+                            "queryBuilder": {
+                                "boolean": "and",
+                                "rules": [{ "constraint": "is_archived", "operator": "isTrue", "settings": { "value": "yes" } }]
+                            }
+                        }
+                    }
+                }
+            },
+            "response": {
+                "status": 422
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/table-booleans",
+                "json": {
+                    "component": "projects",
+                    "method": "getRecords",
+                    "arguments": {
+                        "filters": {
+                            "queryBuilder": {
+                                "boolean": "and",
+                                "rules": [{ "constraint": "is_archived", "operator": "isFalse" }]
+                            }
+                        }
+                    }
+                }
+            },
+            "response": {
+                "status": 422
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/table-booleans",
+                "json": {
+                    "component": "projects",
+                    "method": "getRecords",
+                    "arguments": {
+                        "filters": {
+                            "queryBuilder": {
+                                "boolean": "and",
+                                "rules": [{ "constraint": "is_archived", "operator": "isFilled.inverse" }]
+                            }
+                        }
+                    }
+                }
+            },
+            "response": {
+                "status": 422
+            }
+        }
+    ]
+}

@@ -102,10 +102,10 @@ pub async fn admin() -> laravel::Result<()> {
         .await?;
     }
     user.update().manages_prices(true).await?;
-    for (name, price, stock, published_at) in [
-        ("Oak desk lamp", "89.00", 24, Some("2026-03-02")),
-        ("Felt desk mat", "29.50", 0, Some("2025-11-14")),
-        ("Walnut bookends", "45.00", 12, None),
+    for (name, price, stock, published_at, is_featured) in [
+        ("Oak desk lamp", "89.00", 24, Some("2026-03-02"), Some(true)),
+        ("Felt desk mat", "29.50", 0, Some("2025-11-14"), Some(false)),
+        ("Walnut bookends", "45.00", 12, None, None),
     ] {
         let mut product = Product::first_or_create(
             Product::name.eq(name),
@@ -119,6 +119,7 @@ pub async fn admin() -> laravel::Result<()> {
         product
             .update()
             .published_at(published_at.map(str::parse::<Date>).transpose()?)
+            .is_featured(is_featured)
             .await?;
     }
 

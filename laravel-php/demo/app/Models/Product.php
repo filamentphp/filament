@@ -11,6 +11,7 @@ use Illuminate\Support\Carbon;
  * @property string $price
  * @property int $stock
  * @property ?Carbon $published_at
+ * @property ?bool $is_featured
  */
 class Product extends Model
 {
@@ -18,6 +19,6 @@ class Product extends Model
 
     protected function casts(): array
     {
-        return ['published_at' => 'date'];
+        return ['published_at' => 'date', 'is_featured' => 'boolean'];
     }
 }

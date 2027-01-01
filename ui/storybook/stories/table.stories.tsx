@@ -1940,12 +1940,34 @@ const constraints: RuleBuilderProps['constraints'] = [
         group: 'Project',
         operators: dateOperators,
     },
+    {
+        name: 'billable',
+        label: 'Billable',
+        icon: 'query-builder::constraints.boolean',
+        group: 'Project',
+        operators: [
+            {
+                name: 'isTrue',
+                label: 'Is true',
+                inverseLabel: 'Is false',
+                schema: [],
+                defaults: {},
+            },
+            {
+                name: 'isFilled',
+                label: 'Is filled',
+                inverseLabel: 'Is blank',
+                schema: [],
+                defaults: {},
+            },
+        ],
+    },
 ]
 
 type ProjectRule =
     | { boolean: 'and' | 'or'; rules: ProjectRule[] }
     | {
-          constraint: 'name' | 'status' | 'owner' | 'updated'
+          constraint: 'name' | 'status' | 'owner' | 'updated' | 'billable'
           operator: string
           settings?: Record<string, FormValue>
       }
@@ -2001,11 +2023,25 @@ function projectQuery(rule: ProjectRule): {
             },
         }
     }
+    if (rule.constraint === 'billable') {
+        return {
+            label: `${constraint.label} ${label.toLowerCase()}`,
+            matches(project) {
+                // Every third project has no billing decision. False is a value, so only those are blank.
+                const index = Number(project.key) - 1000
+                const billable = index % 3 === 2 ? null : index % 2 === 0
+                return name === 'isTrue'
+                    ? billable === !inverse
+                    : (billable === null) === !!inverse
+            },
+        }
+    }
+    const field = rule.constraint
     const text = String((rule.settings?.text as string | undefined) ?? '')
     return {
         label: `${constraint.label} ${label.toLowerCase()}${text ? ` ${text}` : ''}`,
         matches(project) {
-            const value = project[rule.constraint].toLowerCase()
+            const value = project[field].toLowerCase()
             const term = text.toLowerCase()
             const matches = {
                 contains: value.includes(term),
@@ -2173,6 +2209,10 @@ export const RuleBuilder: Story = {
                                                 constraint: 'owner',
                                                 operator: 'startsWith',
                                                 settings: { text: 'Ada' },
+                                            },
+                                            {
+                                                constraint: 'billable',
+                                                operator: 'isTrue.inverse',
                                             },
                                         ],
                                     },

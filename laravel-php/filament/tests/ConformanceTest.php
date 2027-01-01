@@ -75,6 +75,7 @@ use Filament\Notifications\Notification;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Persistence\ModelPersistence;
+use Filament\QueryBuilder\Constraints\BooleanConstraint;
 use Filament\QueryBuilder\Constraints\DateConstraint;
 use Filament\Resources\Attribute;
 use Filament\Resources\DataSource;
@@ -1048,6 +1049,19 @@ class ConformanceFixture
                     ->records(static fn (array $filters): array => collect($filters['queryBuilder']['rules'] ?? [])
                         ->flatMap(static fn (array $rule): array => $rule['rules'] ?? [$rule])
                         ->mapWithKeys(static fn (array $rule): array => [(isset($rule['month']) ? "month|{$rule['month']}" : "range|{$rule['range']['from']}|{$rule['range']['until']}") => []])
+                        ->all()),
+            ]),
+            Page::make('table-booleans')->content([
+                Table::make()->key('projects')
+                    ->columns([TextColumn::make('is_archived'), TextColumn::make('is_featured')])
+                    ->filters([QueryBuilder::make()->constraints([
+                        BooleanConstraint::make('is_archived')->label('Archived'),
+                        BooleanConstraint::make('is_featured')->label('Featured')->nullable(),
+                    ])])
+                    // Each record key describes one rule, including those in a nested group, as the records callback receives it.
+                    ->records(static fn (array $filters): array => collect($filters['queryBuilder']['rules'] ?? [])
+                        ->flatMap(static fn (array $rule): array => $rule['rules'] ?? [$rule])
+                        ->mapWithKeys(static fn (array $rule): array => ["{$rule['attribute']}|{$rule['operator']}|" . (array_key_exists('value', $rule) ? json_encode($rule['value']) : '') => []])
                         ->all()),
             ]),
             Page::make('numbers')->title('Numbers')->content([static::recordingForm('numbers', [

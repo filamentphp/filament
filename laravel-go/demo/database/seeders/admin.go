@@ -124,16 +124,17 @@ func admin(ctx context.Context) error {
 	for _, product := range []struct {
 		models.Product
 		publishedAt any
+		isFeatured  any
 	}{
-		{models.Product{Name: "Oak desk lamp", Price: 89, Stock: 24}, date.Date{Year: 2026, Month: time.March, Day: 2}},
-		{models.Product{Name: "Felt desk mat", Price: 29.50, Stock: 0}, date.Date{Year: 2025, Month: time.November, Day: 14}},
-		{models.Product{Name: "Walnut bookends", Price: 45, Stock: 12}, nil},
+		{models.Product{Name: "Oak desk lamp", Price: 89, Stock: 24}, date.Date{Year: 2026, Month: time.March, Day: 2}, true},
+		{models.Product{Name: "Felt desk mat", Price: 29.50, Stock: 0}, date.Date{Year: 2025, Month: time.November, Day: 14}, false},
+		{models.Product{Name: "Walnut bookends", Price: 45, Stock: 12}, nil, nil},
 	} {
 		created, _, err := model.FirstOrCreate[models.Product](ctx, db.Values{"name": product.Name}, db.Values{"price": product.Price, "stock": product.Stock})
 		if err != nil {
 			return err
 		}
-		if _, err := model.Query[models.Product]().WhereEq("id", created.ID).Update(ctx, db.Values{"published_at": product.publishedAt}); err != nil {
+		if _, err := model.Query[models.Product]().WhereEq("id", created.ID).Update(ctx, db.Values{"published_at": product.publishedAt, "is_featured": product.isFeatured}); err != nil {
 			return err
 		}
 	}

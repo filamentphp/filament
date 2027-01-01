@@ -8,7 +8,7 @@ use filament::actions::{
 };
 use filament::forms::TextInput;
 use filament::infolists::TextEntry;
-use filament::query_builder::{DateConstraint, TextConstraint};
+use filament::query_builder::{BooleanConstraint, DateConstraint, TextConstraint};
 use filament::resources::filters::{Filter, QueryBuilder};
 use filament::resources::{Record, Resource};
 use filament::schemas::{Breakpoint, Grid, Section, Stat, Timeline};
@@ -35,6 +35,7 @@ enum ProductAttribute {
     Price,
     Stock,
     PublishedAt,
+    IsFeatured,
 }
 
 impl Attributes for ProductAttribute {
@@ -44,6 +45,7 @@ impl Attributes for ProductAttribute {
             Self::Price => Attribute::new(Product::price),
             Self::Stock => Attribute::new(Product::stock).label("In stock"),
             Self::PublishedAt => Attribute::new(Product::published_at),
+            Self::IsFeatured => Attribute::new(Product::is_featured),
         }
     }
 }
@@ -201,6 +203,16 @@ pub fn resource_and_page() -> (Arc<Resource<Product, User>>, Page) {
                                     published.map(|date| date.strftime("%b %-d, %Y").to_string())
                                 ))
                             }),
+                        TextColumn::new(Product::is_featured)
+                            .label("Featured")
+                            .format_state_using(|_, state| async move {
+                                let featured: Option<bool> = serde_json::from_value(state)?;
+                                Ok(json!(match featured {
+                                    Some(true) => Some("Yes"),
+                                    Some(false) => Some("No"),
+                                    None => None,
+                                }))
+                            }),
                     ])
                     .filters((
                         Filter::new("available").label("In stock").query(
@@ -210,6 +222,9 @@ pub fn resource_and_page() -> (Arc<Resource<Product, User>>, Page) {
                             TextConstraint::new(Product::name),
                             DateConstraint::new(Product::published_at)
                                 .label("Publishing date")
+                                .nullable(true),
+                            BooleanConstraint::new(Product::is_featured)
+                                .label("Featured")
                                 .nullable(true),
                         ]),
                     ))

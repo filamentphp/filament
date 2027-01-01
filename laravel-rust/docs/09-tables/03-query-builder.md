@@ -27,7 +27,7 @@ Users can add, edit, clone and delete rules and nested groups. **Apply filters**
 
 ## Inferring constraints from attributes
 
-Omit `constraints()` to offer text constraints for readable model attributes with a known string type and no options, and date constraints for date and date-time attributes. Pass typed columns such as `Project::name` so Filament can recognize `String`, `Date`, `DateTime`, `Timestamp` and `ZonedDateTime`, with or without `Option`. Inferred date constraints are nullable, and `Timestamp`, `ZonedDateTime` and civil `DateTime` attributes get `time(true)`:
+Omit `constraints()` to offer text constraints for readable model attributes with a known string type and no options, date constraints for date and date-time attributes, and boolean constraints for `bool` attributes. Pass typed columns such as `Project::name` so Filament can recognize `String`, `Date`, `DateTime`, `Timestamp`, `ZonedDateTime` and `bool`, with or without `Option`. Inferred date constraints are nullable, and `Timestamp`, `ZonedDateTime` and civil `DateTime` attributes get `time(true)`:
 
 ```rust
 use filament::resources::filters::QueryBuilder;
@@ -40,7 +40,7 @@ Table::new()
     .filters([QueryBuilder::new()])
 ```
 
-Use `constraints()` to replace inference, including for columns declared by name alone. To use an [attribute](../resources/attributes)'s label and view rules, pass its enum variant to `TextConstraint::from_attribute()` or `DateConstraint::from_attribute()`.
+Use `constraints()` to replace inference, including for columns declared by name alone. To use an [attribute](../resources/attributes)'s label and view rules, pass its enum variant to `TextConstraint::from_attribute()`, `DateConstraint::from_attribute()` or `BooleanConstraint::from_attribute()`.
 
 ## Using text constraints
 
@@ -56,6 +56,20 @@ use filament::query_builder::{Constraint, TextConstraint};
 let name: Constraint = TextConstraint::new("name")
     .nullable(true);
 ```
+
+`nullable()` also accepts a callback receiving the caller.
+
+## Using boolean constraints
+
+Use `BooleanConstraint` to filter true and false values. Users can check whether the value is true or false:
+
+```rust
+use filament::query_builder::{BooleanConstraint, Constraint};
+
+let is_archived: Constraint = BooleanConstraint::new("is_archived");
+```
+
+Neither operator matches blank values. Inferred boolean constraints also offer **Is blank** and **Is filled**, and `nullable(true)` adds them to an explicit constraint. Blank means `null`, so `false` counts as filled.
 
 `nullable()` also accepts a callback receiving the caller.
 
@@ -295,6 +309,8 @@ Send the following JSON as the URL-encoded value of `filter[queryBuilder]`. Each
 
 The text operators are `contains`, `startsWith`, `endsWith` and `equals`. Append `.inverse` to negate an operator. `isFilled` and `isFilled.inverse` (blank) take no settings.
 
+The boolean operators are `isTrue` and `isTrue.inverse` (false). They take no settings.
+
 The date operators take these settings:
 
 | Operator | Settings |
@@ -328,6 +344,8 @@ With `paginate()`, pass the group as a `serde_json::Value` to `.filter("queryBui
 ## Filtering other data sources
 
 For [your own records](overview#supplying-your-own-records), define constraints explicitly and apply `options.filters["queryBuilder"]` in `records()`. Filament passes the same groups with validated settings and adds the resolved `attribute` to each rule. It doesn't run the operators' database callbacks.
+
+Boolean rules also receive the `value` to match: `true` for `isTrue` and `false` for `isTrue.inverse`. Neither matches `null`.
 
 Date rules also receive the dates to compare, already resolved from rolling windows and time zones. `isMonth` rules receive the `month` number. Other date rules receive a `range` with an inclusive `from` and an exclusive `until`, either of which may be `null`. Dates are `YYYY-MM-DD`, or ISO 8601 times in UTC with `time(true)`. An inverse rule matches values outside the range:
 

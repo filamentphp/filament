@@ -10,6 +10,7 @@ pub struct Product {
     pub price: Decimal,
     pub stock: i64,
     pub published_at: Option<Date>,
+    pub is_featured: Option<bool>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }

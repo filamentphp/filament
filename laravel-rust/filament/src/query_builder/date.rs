@@ -356,7 +356,8 @@ impl<A> Comparison<A> for DateOperator {
         }
     }
 
-    fn describe(&self, settings: &Value) -> Map<String, Value> {
+    fn describe(&self, rule: &OperatorContext) -> Map<String, Value> {
+        let settings = rule.settings;
         if self.kind == Kind::Month {
             return Map::from_iter([("month".to_owned(), json!(month(settings)))]);
         }

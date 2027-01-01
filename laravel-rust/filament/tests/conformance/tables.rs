@@ -3,6 +3,7 @@ use std::sync::{Arc, Mutex};
 use filament::actions::{Action, ActionGroup, ActionGroupItem};
 use filament::forms::{Form, Radio, Select, TextInput};
 use filament::infolists::TextEntry;
+use filament::query_builder::BooleanConstraint;
 use filament::query_builder::DateConstraint;
 use filament::resources::filters::{QueryBuilder, SelectFilter};
 use filament::resources::{
@@ -588,6 +589,46 @@ pub(super) fn dates() -> Page {
                     } else {
                         format!("month|{}", rule["month"])
                     };
+                    Record::new(key, Vec::<(String, Value)>::new())
+                })
+                .collect::<Vec<_>>())
+        })])
+}
+
+pub(super) fn booleans() -> Page {
+    Page::new("table-booleans").content([Table::new()
+        .key("projects")
+        .columns([
+            TextColumn::new("is_archived"),
+            TextColumn::new("is_featured"),
+        ])
+        .filters([QueryBuilder::new().constraints([
+            BooleanConstraint::new("is_archived").label("Archived"),
+            BooleanConstraint::new("is_featured")
+                .label("Featured")
+                .nullable(true),
+        ])])
+        // Each record key describes one rule, including those in a nested group, as the records
+        // callback receives it.
+        .records(|_, options| async move {
+            let rules = options
+                .filters
+                .get("queryBuilder")
+                .and_then(|group| group["rules"].as_array())
+                .into_iter()
+                .flatten()
+                .flat_map(|rule| match rule["rules"].as_array() {
+                    Some(rules) => rules.clone(),
+                    None => vec![rule.clone()],
+                });
+            Ok(rules
+                .map(|rule| {
+                    let value = rule.get("value").map_or_else(String::new, Value::to_string);
+                    let key = format!(
+                        "{}|{}|{value}",
+                        rule["attribute"].as_str().unwrap_or_default(),
+                        rule["operator"].as_str().unwrap_or_default(),
+                    );
                     Record::new(key, Vec::<(String, Value)>::new())
                 })
                 .collect::<Vec<_>>())

@@ -44,6 +44,18 @@ return [
     'label' => 'منشئ الاستعلامات',
     'max_rules_reached_tooltip' => 'يمكنك إضافة ما يصل إلى :count قاعدة.',
     'operators' => [
+        'boolean' => [
+            'is_true' => [
+                'label' => [
+                    'direct' => 'صحيح',
+                    'inverse' => 'خاطئ',
+                ],
+                'summary' => [
+                    'direct' => ':attribute صحيح',
+                    'inverse' => ':attribute خاطئ',
+                ],
+            ],
+        ],
         'date' => [
             'form' => [
                 'date' => [

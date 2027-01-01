@@ -1,6 +1,7 @@
 package filament_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -410,6 +411,41 @@ func tableDatesConformancePage() *filament.Page {
 							from, _ := bounds["from"].(string)
 							until, _ := bounds["until"].(string)
 							key = "range|" + from + "|" + until
+						}
+						records = append(records, filament.Record{Key: key, Attributes: map[string]any{}})
+					}
+				}
+
+				return records, nil
+			}),
+	))
+}
+
+func tableBooleansConformancePage() *filament.Page {
+	return filament.NewPage("table-booleans").Content(filament.NewSchema(
+		tables.NewTable().Key("projects").
+			Columns(tables.NewTextColumn("is_archived"), tables.NewTextColumn("is_featured")).
+			Filters([]filament.ListFilter{filters.NewQueryBuilder().Constraints(
+				filters.NewBooleanConstraint("is_archived").Label("Archived"),
+				filters.NewBooleanConstraint("is_featured").Label("Featured").Nullable(true),
+			)}).
+			// Each record key describes one rule, including those in a nested group, as the records callback receives it.
+			Records(func(_ *filament.Context, options filament.ListOptions) ([]filament.Record, error) {
+				var records []filament.Record
+				group, _ := options.Filters["queryBuilder"].(map[string]any)
+				rules, _ := group["rules"].([]any)
+				for _, item := range rules {
+					rule := item.(map[string]any)
+					nested, ok := rule["rules"].([]any)
+					if !ok {
+						nested = []any{rule}
+					}
+					for _, item := range nested {
+						rule := item.(map[string]any)
+						key := fmt.Sprint(rule["attribute"], "|", rule["operator"], "|")
+						if value, ok := rule["value"]; ok {
+							encoded, _ := json.Marshal(value)
+							key += string(encoded)
 						}
 						records = append(records, filament.Record{Key: key, Attributes: map[string]any{}})
 					}

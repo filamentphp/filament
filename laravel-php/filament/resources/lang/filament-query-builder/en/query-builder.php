@@ -44,6 +44,18 @@ return [
     'label' => 'Query builder',
     'max_rules_reached_tooltip' => 'You can add up to :count rules.',
     'operators' => [
+        'boolean' => [
+            'is_true' => [
+                'label' => [
+                    'direct' => 'Is true',
+                    'inverse' => 'Is false',
+                ],
+                'summary' => [
+                    'direct' => ':attribute is true',
+                    'inverse' => ':attribute is false',
+                ],
+            ],
+        ],
         'date' => [
             'form' => [
                 'date' => [

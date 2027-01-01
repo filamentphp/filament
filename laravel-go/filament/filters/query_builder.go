@@ -41,6 +41,14 @@ func NewDateConstraintFromAttribute(attributeCase filament.HasAttribute) *Constr
 	return filament.FromAttribute(attributeCase, NewDateConstraint)
 }
 
+// NewBooleanConstraint offers the standard boolean comparisons.
+func NewBooleanConstraint(name string) *Constraint { return filament.NewBooleanConstraint(name) }
+
+// NewBooleanConstraintFromAttribute offers true and false comparisons subject to the attribute's view decision.
+func NewBooleanConstraintFromAttribute(attributeCase filament.HasAttribute) *Constraint {
+	return filament.FromAttribute(attributeCase, NewBooleanConstraint)
+}
+
 // NewOperator starts a custom comparison and its inverse.
 func NewOperator(name string) *Operator { return filament.NewOperator(name) }
 
@@ -73,3 +81,6 @@ func NewIsMonthOperator() *Operator { return filament.NewIsMonthOperator() }
 
 // NewIsYearOperator matches a calendar year.
 func NewIsYearOperator() *Operator { return filament.NewIsYearOperator() }
+
+// NewIsTrueOperator matches true values, or false values when inverted. Neither matches null.
+func NewIsTrueOperator() *Operator { return filament.NewIsTrueOperator() }

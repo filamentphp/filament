@@ -146,7 +146,7 @@ func products() *filament.Resource[models.Product] {
 		GlobalSearchResultURL(func(_ context.Context, record *filament.Record) (string, error) {
 			return fmt.Sprint("/admin/products?product=", record.Key), nil
 		}).
-		Attributes([]filament.ResourceAttribute{filament.NewAttribute("name"), ProductPrice.Attribute(), ProductStock.Attribute(), filament.NewAttribute("published_at")}).
+		Attributes([]filament.ResourceAttribute{filament.NewAttribute("name"), ProductPrice.Attribute(), ProductStock.Attribute(), filament.NewAttribute("published_at"), filament.NewAttribute("is_featured")}).
 		Table(tables.NewTable().Columns(
 			tables.NewTextColumn("name").Sortable(true).Weight(filament.FontWeightMedium),
 			tables.NewTextColumnFromAttribute(ProductPrice).Money("GBP"),
@@ -163,6 +163,19 @@ func products() *filament.Resource[models.Product] {
 
 				return state, nil
 			}),
+			tables.NewTextColumn("is_featured").Label("Featured").FormatStateUsing(func(_ *filament.Context, state any) (any, error) {
+				if featured, ok := state.(*bool); ok && featured != nil {
+					state = *featured
+				}
+				switch state {
+				case true:
+					return "Yes", nil
+				case false:
+					return "No", nil
+				}
+
+				return state, nil
+			}),
 		).Filters([]filament.ListFilter{
 			filters.NewFilter("available").Label("In stock").Query[models.Product](func(_ context.Context, query *model.Builder[models.Product]) *model.Builder[models.Product] {
 				return query.Where("stock", ">", 0)
@@ -170,6 +183,7 @@ func products() *filament.Resource[models.Product] {
 			filters.NewQueryBuilder().Constraints(
 				filters.NewTextConstraint("name"),
 				filters.NewDateConstraint("published_at").Label("Publishing date").Nullable(true),
+				filters.NewBooleanConstraint("is_featured").Label("Featured").Nullable(true),
 			),
 		})).
 		Actions(

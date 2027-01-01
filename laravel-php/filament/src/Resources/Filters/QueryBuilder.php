@@ -4,6 +4,7 @@ namespace Filament\Resources\Filters;
 
 use Closure;
 use Filament\Localization;
+use Filament\QueryBuilder\Constraints\BooleanConstraint;
 use Filament\QueryBuilder\Constraints\Constraint;
 use Filament\QueryBuilder\Constraints\DateConstraint;
 use Filament\QueryBuilder\Constraints\Operators\Operator;
@@ -157,6 +158,9 @@ class QueryBuilder extends QueryFilter
                 } elseif ($hasTime || in_array($castType, ['date', 'immutable_date'], true)) {
                     $constraint = $case === null ? DateConstraint::make($name) : DateConstraint::fromAttribute($case);
                     $filter->constraints([$constraint->time($hasTime)->nullable()]);
+                } elseif (in_array($castType, ['bool', 'boolean'], true) || ($cast === null && $definition?->getType($model) === 'bool')) {
+                    $constraint = $case === null ? BooleanConstraint::make($name) : BooleanConstraint::fromAttribute($case);
+                    $filter->constraints([$constraint->nullable()]);
                 }
             }
         }

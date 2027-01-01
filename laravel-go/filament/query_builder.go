@@ -39,7 +39,8 @@ type constraintChoices struct {
 var _ ListFilter = (*QueryBuilder)(nil)
 
 // NewQueryBuilder infers text constraints for readable model strings without
-// options, and date constraints for calendar dates and times.
+// options, date constraints for calendar dates and times, and boolean
+// constraints for bools.
 func NewQueryBuilder() *QueryBuilder {
 	return (&QueryBuilder{filter: *NewFilter("queryBuilder")}).Label(func(ctx context.Context) (string, error) {
 		return localization.Get(ctx, "filament-query-builder::query-builder.label"), nil

@@ -12,6 +12,7 @@ type Product struct {
 	Price       float64    `json:"price"`
 	Stock       int64      `json:"stock"`
 	PublishedAt *date.Date `json:"published_at"`
+	IsFeatured  *bool      `json:"is_featured"`
 	CreatedAt   time.Time  `json:"created_at"`
 	UpdatedAt   time.Time  `json:"updated_at"`
 }

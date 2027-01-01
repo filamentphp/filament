@@ -48,6 +48,14 @@ func NewDateConstraint(name string) *Constraint {
 		NewIsFilledOperator().CastToString(true).Visible(func(ctx context.Context) (bool, error) { return constraint.nullable(ctx) }))
 }
 
+// NewBooleanConstraint offers is true and is false.
+func NewBooleanConstraint(name string) *Constraint {
+	constraint := NewConstraint(name).Icon("query-builder::constraints.boolean")
+
+	return constraint.Operators(NewIsTrueOperator(),
+		NewIsFilledOperator().CastToString(true).Visible(func(ctx context.Context) (bool, error) { return constraint.nullable(ctx) }))
+}
+
 // Name is the identifier a rule submits.
 func (c *Constraint) Name() string { return c.name }
 
@@ -157,8 +165,9 @@ func (c *Constraint) fromAttribute(attributeCase HasAttribute, attribute *Attrib
 	}
 }
 
-// inferredConstraint offers text comparisons for strings without options and
-// date comparisons for calendar dates and times.
+// inferredConstraint offers text comparisons for strings without options,
+// date comparisons for calendar dates and times, and true and false
+// comparisons for bools.
 func (f resourceField) inferredConstraint() *Constraint {
 	column := f.columnType
 	for column != nil && column.Kind() == reflect.Pointer {
@@ -175,6 +184,8 @@ func (f resourceField) inferredConstraint() *Constraint {
 		constraint = NewDateConstraint(f.attribute.name).Time(true)
 	case column.Kind() == reflect.String && !column.Implements(reflect.TypeFor[interface{ Options() []SelectOption }]()):
 		constraint = NewTextConstraint(f.attribute.name)
+	case column.Kind() == reflect.Bool:
+		constraint = NewBooleanConstraint(f.attribute.name)
 	default:
 		return nil
 	}

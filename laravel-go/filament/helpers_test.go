@@ -75,7 +75,7 @@ func newAppWithQueryListener(t testing.TB, rawInput bool, listener db.Listener, 
 	return laraveltest.New(t, laravel.Options{
 		Packages:      packages,
 		Morphs:        []any{choiceUser{}, choiceTag{}, choicePost{}},
-		Migrations:    append(persistenceMigrations, userMigration, resourceMigration, paginationMigration, tenancyMigration, notificationsMigration, associationMigration, checkboxListMigration, memberRolesMigration, relationshipActionMigration, replicaMigration, receiptMigration, acceptedActionMigration, filament.ApprovalRoundsMigration(), approvalMigration, reviewMigration, accessOrderMigration, discussionMigration, schemaReadsMigration, discussionOriginsMigration, recoveryMigration, exportMigration, linkedLayoutMigration, importMigration, relationManagerMigration, nestedResourceMigration, ownedMorphRecordMigration, editPageMigration, dateConstraintMigration, pageTablesMigration),
+		Migrations:    append(persistenceMigrations, userMigration, resourceMigration, paginationMigration, tenancyMigration, notificationsMigration, associationMigration, checkboxListMigration, memberRolesMigration, relationshipActionMigration, replicaMigration, receiptMigration, acceptedActionMigration, filament.ApprovalRoundsMigration(), approvalMigration, reviewMigration, accessOrderMigration, discussionMigration, schemaReadsMigration, discussionOriginsMigration, recoveryMigration, exportMigration, linkedLayoutMigration, importMigration, relationManagerMigration, nestedResourceMigration, ownedMorphRecordMigration, editPageMigration, dateConstraintMigration, pageTablesMigration, booleanConstraintMigration),
 		QueryListener: listener,
 		Middleware: func(stack *laravel.Middleware, _ *config.Config) {
 			stack.Web.Append(inertia.Middleware{})

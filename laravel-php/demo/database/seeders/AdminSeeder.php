@@ -85,11 +85,11 @@ class AdminSeeder extends Seeder
         $user->forceFill(['manages_prices' => true])->save();
 
         foreach ([
-            ['Oak desk lamp', '89.00', 24, '2026-03-02'],
-            ['Felt desk mat', '29.50', 0, '2025-11-14'],
-            ['Walnut bookends', '45.00', 12, null],
-        ] as [$name, $price, $stock, $publishedAt]) {
-            Product::firstOrCreate(['name' => $name], ['price' => $price, 'stock' => $stock])->forceFill(['published_at' => $publishedAt])->save();
+            ['Oak desk lamp', '89.00', 24, '2026-03-02', true],
+            ['Felt desk mat', '29.50', 0, '2025-11-14', false],
+            ['Walnut bookends', '45.00', 12, null, null],
+        ] as [$name, $price, $stock, $publishedAt, $isFeatured]) {
+            Product::firstOrCreate(['name' => $name], ['price' => $price, 'stock' => $stock])->forceFill(['published_at' => $publishedAt, 'is_featured' => $isFeatured])->save();
         }
 
         foreach (['Northwind Traders' => 120000, 'Contoso' => 4550] as $customer => $amount) {
