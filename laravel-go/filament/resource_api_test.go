@@ -1034,6 +1034,17 @@ func (r *toolRunner) run(ctx context.Context, t *testing.T, tools []ai.Tool, nam
 	return output, r.result.IsError
 }
 
+// toolErrorStatus returns the status of a document's first error, or "".
+func toolErrorStatus(document map[string]any) string {
+	problems, _ := document["errors"].([]any)
+	if len(problems) == 0 {
+		return ""
+	}
+	problem, _ := problems[0].(map[string]any)
+
+	return fmt.Sprint(problem["status"])
+}
+
 func toolSpecNames(tools []ai.Tool) []string {
 	names := make([]string, len(tools))
 	for index, tool := range tools {

@@ -30,6 +30,16 @@ trait HasPivotAttributes
     }
 
     /**
+     * @return array<string, HasAttribute>
+     *
+     * @internal
+     */
+    public function getPivotAttributes(): array
+    {
+        return $this->pivotAttributes;
+    }
+
+    /**
      * @param  BelongsToMany<Model, Model>  $relationship
      * @param  array<array-key, mixed>  $data
      * @param  list<string>  $inputPaths

@@ -191,13 +191,19 @@ func (r *Resource[T]) openAPIPivotProperties(ctx context.Context) (map[string]an
 	if r.parent == nil || len(r.parent.pivotAttributes) == 0 || r.source != nil {
 		return nil, nil
 	}
-	parent := r.recordsForActions().bindParent(r.parentForActions())
-	if err := checkPivotRelationship(parent, r.parent.pivotAttributes); err != nil {
+
+	return openAPIPivotAttributes(ctx, r.recordsForActions().bindParent(r.parentForActions()), r.parent.pivotAttributes)
+}
+
+// openAPIPivotAttributes describes each of the attributes on the link to the
+// parent of a many-to-many relationship.
+func openAPIPivotAttributes(ctx context.Context, parent *parentRelationship, attributes []*Attribute) (map[string]any, error) {
+	if err := checkPivotRelationship(parent, attributes); err != nil {
 		return nil, err
 	}
 	join := reflect.New(parent.pivot.join).Interface()
 	properties := map[string]any{}
-	for _, attribute := range r.parent.pivotAttributes {
+	for _, attribute := range attributes {
 		var err error
 		properties[attribute.name], err = API{}.openAPIProperty(ctx, resourceField{attribute: attribute, columnType: attribute.fieldType(join)})
 		if err != nil {

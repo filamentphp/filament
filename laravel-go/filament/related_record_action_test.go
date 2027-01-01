@@ -5,14 +5,19 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strings"
 	"testing"
 
+	gocmp "github.com/google/go-cmp/cmp"
+
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/agents"
 	"github.com/filamentphp/filament-laravel-go/forms"
+	"go.laravel.com/ai"
 	"go.laravel.com/auth"
 	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
@@ -947,6 +952,264 @@ func TestRelatedRecordActionsReturnTheSavedLinksRoleFromNestedAPIWrites(t *testi
 	id := fmt.Sprint(member.ID)
 	write("PATCH", "12/members/"+id, map[string]any{"id": id, "attributes": map[string]any{"name": "Bea"}, "meta": map[string]any{"pivot": pivot.Edit}}).
 		AssertOK().AssertJSONPath("data.meta.pivot", pivot.Edit)
+}
+
+func TestRelatedRecordActionsReadEachTeamsRoleForAMemberThroughNestedAgentToolsAsTheNestedAPIDoes(t *testing.T) {
+	read := relatedPivotExample(t).Pivot.Read
+	var denied int64
+	teams := filament.NewResource[linkTeam]().Slug("teams").
+		AuthorizeRecordUsing(func(_ context.Context, team *linkTeam) error {
+			if team.ID == denied {
+				return auth.Deny("Team locked.")
+			}
+
+			return nil
+		})
+	members := filament.NewResource[linkMember]().Slug("members").
+		ParentResource(teams.AsParent().Relationship("Memberships").AllowPivotAttributes(teamRole{})).
+		Attributes([]filament.ResourceAttribute{filament.NewAttribute("name")}).
+		API(filament.NewAPI())
+	client := newClient(t, filament.NewPanel("staff").Resources(members, teams)).ActingAs(&projectUser{ID: 1})
+	ctx := auth.WithUser(client.Context(), &projectUser{ID: 1})
+	if err := db.Table("link_members").Insert(ctx, db.Values{"id": 1, "name": "Ada", "allowed": true, "active": true}, db.Values{"id": 2, "name": "Bea", "allowed": true, "active": true}); err != nil {
+		t.Fatal(err)
+	}
+	for _, link := range read.Links {
+		if err := db.Table("link_teams").Insert(ctx, db.Values{"id": link.Parent}); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Table("team_links").Insert(ctx, db.Values{"team_id": link.Parent, "member_id": 1, "role": link.Pivot["role"]}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tools, err := agents.NewResourceTools().Resource("members", "read", "list").Tools(ctx, "staff")
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner := newToolRunner(client)
+	call := func(name string, arguments map[string]any) map[string]any {
+		t.Helper()
+		output, rejected := runner.run(ctx, t, tools, name, arguments)
+		if rejected {
+			t.Fatalf("%s: the SDK rejected %v: %v", name, arguments, output)
+		}
+
+		return output
+	}
+	get := func(path string) map[string]any {
+		return client.WithHeader("Accept", apiMediaType).Get("/api/staff/teams/" + path).JSON[map[string]any]()
+	}
+	schema := func(name string) map[string]any {
+		return tools[slices.IndexFunc(tools, func(tool ai.Tool) bool { return tool.Spec().Name == name })].Spec().Schema.Raw
+	}
+
+	properties := schema("members_read")["properties"].(map[string]any)
+	if got := slices.Sorted(maps.Keys(properties)); !slices.Equal(got, []string{"fields", "key", "link_team"}) || !gocmp.Equal(schema("members_read")["required"], []any{"link_team", "key"}) {
+		t.Errorf("got arguments %q, required %v, want the team's key first", got, schema("members_read")["required"])
+	}
+	if diff := gocmp.Diff(map[string]any{"type": "string", "description": "The key of the link team this link member belongs to."}, schema("members_list")["properties"].(map[string]any)["link_team"]); diff != "" {
+		t.Errorf("team argument (-want +got):\n%s", diff)
+	}
+
+	// The same tools read under one team, then another, then the first again.
+	for _, link := range append(slices.Clone(read.Links), read.Links[0]) {
+		team := fmt.Sprint(link.Parent)
+		list := call("members_list", map[string]any{"link_team": team})
+		if diff := gocmp.Diff(get(team+"/members"), list); diff != "" {
+			t.Errorf("team %s list (-api +tool):\n%s", team, diff)
+		}
+		if diff := gocmp.Diff(link.Pivot, list["data"].([]any)[0].(map[string]any)["meta"].(map[string]any)["pivot"]); diff != "" {
+			t.Errorf("team %s role (-want +got):\n%s", team, diff)
+		}
+		if diff := gocmp.Diff(get(team+"/members/1?fields[members]="), call("members_read", map[string]any{"link_team": team, "key": "1", "fields": map[string]any{"members": []any{}}})); diff != "" {
+			t.Errorf("team %s read (-api +tool):\n%s", team, diff)
+		}
+	}
+
+	denied = read.Links[1].Parent
+	for _, test := range []struct{ team, key, status string }{{fmt.Sprint(read.Links[0].Parent), "2", "404"}, {"99", "1", "404"}, {fmt.Sprint(denied), "1", "404"}} {
+		api := get(test.team + "/members/" + test.key)
+		if diff := gocmp.Diff(api, call("members_read", map[string]any{"link_team": test.team, "key": test.key})); diff != "" || toolErrorStatus(api) != test.status {
+			t.Errorf("team %s member %s, got %v, want %s (-api +tool):\n%s", test.team, test.key, api, test.status, diff)
+		}
+	}
+	if status := toolErrorStatus(call("members_read", map[string]any{"link_team": fmt.Sprint(read.Links[0].Parent) + "/", "key": "1"})); status != "404" {
+		t.Errorf("got status %q for a team key that isn't one path segment, want 404", status)
+	}
+	// The SDK checks arguments against the schema, which requires the team's key as a string.
+	for _, arguments := range []map[string]any{{}, {"link_team": 7}} {
+		if output, rejected := runner.run(ctx, t, tools, "members_list", arguments); !rejected {
+			t.Errorf("%v: got %v, want the SDK to reject it", arguments, output)
+		}
+	}
+}
+
+func TestRelatedRecordActionsCreateAndEditAMembersRoleOnOneTeamThroughNestedAgentToolsAsTheNestedAPIDoes(t *testing.T) {
+	pivot := relatedPivotExample(t).Pivot
+	teams := filament.NewResource[linkTeam]().Slug("teams")
+	members := filament.NewResource[linkMember]().Slug("members").
+		ParentResource(teams.AsParent().Relationship("Memberships").AllowPivotAttributes(teamRole{})).
+		Form(filament.NewSchema(forms.NewTextInput("name").Required(true))).
+		Attributes([]filament.ResourceAttribute{filament.NewAttribute("name")}).
+		Actions(actions.NewCreateAction().AllowPivotAttributes(teamRole{}), actions.NewEditAction().AllowPivotAttributes(teamRole{})).
+		API(filament.NewAPI().Create(true).Update(true))
+	client := newClient(t, filament.NewPanel("staff").Resources(members, teams)).ActingAs(&projectUser{ID: 1})
+	ctx := client.Context()
+	if err := db.Table("link_teams").Insert(ctx, db.Values{"id": 7}, db.Values{"id": 12}); err != nil {
+		t.Fatal(err)
+	}
+	runner := newToolRunner(client)
+	user := int64(1)
+	tools := func() []ai.Tool {
+		t.Helper()
+		tools, err := agents.NewResourceTools().Resource("members", "create", "update").Tools(auth.WithUser(ctx, &projectUser{ID: user}), "staff")
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return tools
+	}
+	call := func(name string, arguments map[string]any) (map[string]any, bool) {
+		t.Helper()
+
+		return runner.run(auth.WithUser(ctx, &projectUser{ID: user}), t, tools(), name, arguments)
+	}
+	write := func(method, path string, data map[string]any) map[string]any {
+		data["type"] = "members"
+		body, err := json.Marshal(map[string]any{"data": data})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return client.Do(writeRequest(method, "/api/staff/teams/"+path, string(body))).JSON[map[string]any]()
+	}
+	schema := func(name string) map[string]any {
+		offered := tools()
+		return offered[slices.IndexFunc(offered, func(tool ai.Tool) bool { return tool.Spec().Name == name })].Spec().Schema.Raw
+	}
+	pointer := func(output map[string]any) any {
+		problems, _ := output["errors"].([]any)
+		if len(problems) == 0 {
+			return nil
+		}
+		source, _ := problems[0].(map[string]any)["source"].(map[string]any)
+
+		return source["pointer"]
+	}
+
+	create := schema("members_create")
+	properties := create["properties"].(map[string]any)
+	enum, _ := properties["meta"].(map[string]any)["properties"].(map[string]any)["pivot"].(map[string]any)["properties"].(map[string]any)["role"].(map[string]any)["enum"].([]any)
+	if got := slices.Sorted(maps.Keys(properties)); !slices.Equal(got, []string{"attributes", "link_team", "meta"}) || !gocmp.Equal(create["required"], []any{"link_team", "attributes"}) ||
+		!slices.Contains(enum, any("manager")) || !slices.Contains(enum, any("contributor")) {
+		t.Errorf("got create arguments %q, required %v, roles %v", got, create["required"], enum)
+	}
+	if got := slices.Sorted(maps.Keys(schema("members_update")["properties"].(map[string]any))); !slices.Equal(got, []string{"attributes", "key", "link_team", "meta"}) {
+		t.Errorf("got update arguments %q", got)
+	}
+
+	for _, values := range pivot.Invalid {
+		output, rejected := call("members_create", map[string]any{"link_team": "7", "attributes": map[string]any{"name": "Ada"}, "meta": map[string]any{"pivot": values}})
+		api := write("POST", "7/members", map[string]any{"attributes": map[string]any{"name": "Ada"}, "meta": map[string]any{"pivot": values}})
+		if rejected {
+			// The SDK checks the role against its options in the schema.
+			t.Logf("%v: the SDK rejected the role before the tool ran", values)
+			if toolErrorStatus(api) != "422" {
+				t.Errorf("%v: got %v from the API, want it rejected too", values, api)
+			}
+		} else if diff := gocmp.Diff(api, output); diff != "" {
+			t.Errorf("%v (-api +tool):\n%s", values, diff)
+		}
+	}
+	if output, _ := call("members_create", map[string]any{"link_team": "7", "attributes": map[string]any{"name": "Ada", "pivot": pivot.Create}}); pointer(output) != "/data/attributes/pivot" {
+		t.Errorf("got %v, want the pivot attribute refused", output)
+	}
+	for _, meta := range []map[string]any{{"pivot": "manager"}, {"pivot": []any{"manager"}}, {"pivot": pivot.Create, "role": "manager"}} {
+		if output, rejected := call("members_create", map[string]any{"link_team": "7", "attributes": map[string]any{"name": "Ada"}, "meta": meta}); !rejected && toolErrorStatus(output) != "400" {
+			t.Errorf("%v: got %v, want a bad request", meta, output)
+		}
+	}
+	if output, rejected := call("members_create", map[string]any{"attributes": map[string]any{"name": "Ada"}, "meta": map[string]any{"pivot": pivot.Create}}); !rejected && toolErrorStatus(output) != "404" {
+		t.Errorf("got %v without a team, want it not found", output)
+	}
+	client.AssertDatabaseCount("link_members", 0)
+
+	created, _ := call("members_create", map[string]any{"link_team": "7", "attributes": map[string]any{"name": "Ada"}, "meta": map[string]any{"pivot": pivot.Create}})
+	member, err := model.Related[linkMember](&linkTeam{ID: 7}, "memberships").Sole(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created["meta"].(map[string]any)["outcome"] != "success" || !gocmp.Equal(created["data"].(map[string]any)["meta"].(map[string]any)["pivot"], pivot.Create) {
+		t.Errorf("got %v, want the created member with its role", created)
+	}
+	if err := model.AttachWith(ctx, &linkTeam{ID: 12}, map[int64]db.Values{member.ID: pivot.Create}, "memberships"); err != nil {
+		t.Fatal(err)
+	}
+	id := fmt.Sprint(member.ID)
+	update := func(team string, meta map[string]any, name string) map[string]any {
+		arguments := map[string]any{"link_team": team, "key": id, "attributes": map[string]any{"name": name}}
+		if meta != nil {
+			arguments["meta"] = meta
+		}
+
+		return arguments
+	}
+	if edited, _ := call("members_update", update("12", map[string]any{"pivot": pivot.Edit}, "Bea")); !gocmp.Equal(edited["data"].(map[string]any)["meta"].(map[string]any)["pivot"], pivot.Edit) {
+		t.Errorf("got %v, want the edited role", edited)
+	}
+	if edited, _ := call("members_update", update("7", nil, "Cy")); edited["meta"].(map[string]any)["outcome"] != "success" {
+		t.Errorf("got %v, want the member renamed", edited)
+	}
+	client.AssertDatabaseHas("team_links", db.Values{"team_id": 7, "member_id": member.ID, "role": pivot.Create["role"]}).
+		AssertDatabaseHas("team_links", db.Values{"team_id": 12, "member_id": member.ID, "role": pivot.Edit["role"]})
+
+	if err := db.Table("link_members").Insert(ctx, db.Values{"id": 99, "name": "Dee", "allowed": true, "active": true}); err != nil {
+		t.Fatal(err)
+	}
+	outsider, _ := call("members_update", map[string]any{"link_team": "12", "key": "99", "attributes": map[string]any{"name": "Bea"}})
+	if diff := gocmp.Diff(write("PATCH", "12/members/99", map[string]any{"id": "99", "attributes": map[string]any{"name": "Bea"}}), outsider); diff != "" {
+		t.Errorf("another team's member (-api +tool):\n%s", diff)
+	}
+
+	user, client = 3, client.ActingAs(&projectUser{ID: 3})
+	locked, _ := call("members_update", update("7", map[string]any{"pivot": pivot.Edit}, "Dee"))
+	if diff := gocmp.Diff(write("PATCH", "7/members/"+id, map[string]any{"id": id, "attributes": map[string]any{"name": "Dee"}, "meta": map[string]any{"pivot": pivot.Edit}}), locked); diff != "" {
+		t.Errorf("locked role (-api +tool):\n%s", diff)
+	}
+	if problems, _ := locked["errors"].([]any); len(problems) == 0 || problems[0].(map[string]any)["detail"] != "Role locked." || pointer(locked) != "/data/meta/pivot/role" {
+		t.Errorf("got %v, want the locked role refused", locked)
+	}
+
+	teams.AuthorizeRecordUsing(func(_ context.Context, team *linkTeam) error { return auth.Allow(team.ID != 12) })
+	if denied, _ := call("members_update", update("12", map[string]any{"pivot": pivot.Create}, "Dee")); toolErrorStatus(denied) != "403" {
+		t.Errorf("got %v, want the team denied", denied)
+	}
+	client.AssertDatabaseHas("link_members", db.Values{"id": member.ID, "name": "Cy"}).
+		AssertDatabaseHas("team_links", db.Values{"team_id": 7, "member_id": member.ID, "role": pivot.Create["role"]}).
+		AssertDatabaseHas("team_links", db.Values{"team_id": 12, "member_id": member.ID, "role": pivot.Edit["role"]})
+}
+
+func TestRelatedRecordActionsRefuseAnAgentToolWriteWhoseActionBelongsToAParentTheToolHasNoArgumentFor(t *testing.T) {
+	// A registered action can't name its own parent, so no tool runs one.
+	defer func() {
+		if recovered := recover(); !strings.Contains(fmt.Sprint(recovered), "configure a registered action's parent on its child resource") {
+			t.Fatalf("got %v, want the action refused", recovered)
+		}
+	}()
+	filament.NewResource[linkMember]().Slug("members").Attributes([]filament.ResourceAttribute{filament.NewAttribute("name")}).
+		Actions(actions.NewCreateAction().Relationship[linkTeam]("Reports", &linkTeam{ID: 7}))
+}
+
+func TestRelatedRecordActionsRefuseAParentArgumentThatAnotherAgentToolArgumentAlreadyUses(t *testing.T) {
+	teams := filament.NewResource[linkTeam]().Slug("teams")
+	members := filament.NewResource[linkMember]().Slug("members").
+		ParentResource(teams.AsParent().Relationship("Members").InverseRelationship("Page")).
+		Attributes([]filament.ResourceAttribute{filament.NewAttribute("name")})
+	client := newClient(t, filament.NewPanel("admin").Resources(teams, members)).ActingAs(&projectUser{ID: 1})
+	_, err := agents.NewResourceTools().Resource("members", "read").Tools(auth.WithUser(client.Context(), &projectUser{ID: 1}), "admin")
+	if err == nil || !strings.Contains(err.Error(), `the agent tools on resource "members" can't take the parent argument "page"`) {
+		t.Fatalf("got %v, want the parent argument refused", err)
+	}
 }
 
 func TestNestedPivotAttributesRequireDeclaredColumnsOfAManyToManyRelationship(t *testing.T) {

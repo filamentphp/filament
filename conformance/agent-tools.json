@@ -144,5 +144,65 @@
             "arguments": { "page": { "cursor": "bad" } },
             "path": "/api/staff/catalog/lists/active?page[cursor]=bad"
         }
-    ]
+    ],
+    "nested": {
+        "panel": "admin",
+        "resources": { "lessons": ["read", "list", "create"] },
+        "arguments": [
+            {
+                "tool": "lessons_read",
+                "properties": ["course", "key", "fields"]
+            },
+            { "tool": "lessons_create", "properties": ["course", "attributes"] }
+        ],
+        "calls": [
+            {
+                "tool": "lessons_list",
+                "arguments": { "course": "1" },
+                "path": "/api/admin/courses/1/lessons"
+            },
+            {
+                "tool": "lessons_list",
+                "arguments": { "course": "2" },
+                "path": "/api/admin/courses/2/lessons"
+            },
+            {
+                "tool": "lessons_read",
+                "arguments": { "course": "2", "key": "21" },
+                "path": "/api/admin/courses/2/lessons/21"
+            },
+            {
+                "tool": "lessons_read",
+                "arguments": { "course": "2", "key": "12" },
+                "path": "/api/admin/courses/2/lessons/12"
+            },
+            {
+                "tool": "lessons_list",
+                "arguments": { "course": "9" },
+                "path": "/api/admin/courses/9/lessons"
+            },
+            {
+                "tool": "lessons_list",
+                "arguments": { "course": "3" },
+                "path": "/api/admin/courses/3/lessons"
+            },
+            { "tool": "lessons_list", "arguments": {}, "status": 404 }
+        ],
+        "creates": [
+            {
+                "arguments": {
+                    "course": "2",
+                    "attributes": { "title": "Traits" }
+                },
+                "course": 2
+            },
+            {
+                "arguments": {
+                    "course": "3",
+                    "attributes": { "title": "Select" }
+                },
+                "status": 403
+            }
+        ]
+    }
 }

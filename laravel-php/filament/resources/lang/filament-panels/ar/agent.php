@@ -76,6 +76,10 @@ return [
         'named_list' => 'عرض قائمة :label: :list',
         'create' => 'إنشاء :label',
         'update' => 'تحديث :label',
+        'parent' => 'حدّد السجل الأصل بمفتاحه في :arguments.',
+        'parents' => 'حدّد السجلات الأصل بمفاتيحها في :arguments.',
+        'parent_key' => 'مفتاح :parent الذي ينتمي إليه :child.',
+        'pivot' => 'قيم العلاقة بالسجل الأصل، مثل الدور.',
     ],
     'suggestion' => [
         'review' => 'مراجعة الاقتراح',

@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -14,10 +16,10 @@ import (
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/actions/imports"
-	"github.com/filamentphp/filament-laravel-go/agents"
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/schemas"
 	"github.com/filamentphp/filament-laravel-go/tables"
+	"go.laravel.com/ai"
 	"go.laravel.com/auth"
 	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
@@ -617,14 +619,167 @@ func TestNestedResourceScopesARelationPageOnANestedRecordToThatRecordAndItsParen
 	client.PostJSON(test.Path, call(table, "openRecord", map[string]any{"key": "211"}, nil)).AssertNotFound()
 }
 
-func TestNestedResourceRefusesAgentTools(t *testing.T) {
-	courses, lessons, _ := nestedResources()
-	client := newClient(t, filament.NewPanel("admin").Resources(courses, lessons)).ActingAs(&projectUser{ID: 7})
-	ctx := auth.WithUser(client.Context(), &projectUser{ID: 7})
-	for _, operation := range []string{"read", "list"} {
-		if _, err := agents.NewResourceTools().Resource("lessons", operation).Tools(ctx, "admin"); err == nil || !strings.Contains(err.Error(), `agent tools can't use nested resource "lessons"`) {
-			t.Errorf("%s: got %v, want the tool refused", operation, err)
+func TestNestedResourceOffersAgentToolsThatReadAndCreateLessonsOnlyUnderTheCourseTheyName(t *testing.T) {
+	var fixture struct {
+		Nested struct {
+			Panel     string
+			Resources json.RawMessage
+			Arguments []struct {
+				Tool       string
+				Properties []string
+			}
+			Calls []struct {
+				Tool, Path string
+				Arguments  map[string]any
+				Status     int
+			}
+			Creates []struct {
+				Arguments map[string]any
+				Course    *int64
+				Status    int
+			}
 		}
+	}
+	data, err := os.ReadFile("../../conformance/agent-tools.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &fixture); err != nil {
+		t.Fatal(err)
+	}
+	cases := fixture.Nested
+	courses, lessons, exercises := nestedResources()
+	client := newClient(t, filament.NewPanel(cases.Panel).Resources(courses, lessons, exercises)).ActingAs(&projectUser{ID: 7})
+	seedNestedResources(t, client)
+	ctx := auth.WithUser(client.Context(), &projectUser{ID: 7})
+	tools, err := orderedResourceTools(t, cases.Resources).Tools(ctx, cases.Panel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner := newToolRunner(client)
+
+	for _, test := range cases.Arguments {
+		schema := tools[slices.IndexFunc(tools, func(tool ai.Tool) bool { return tool.Spec().Name == test.Tool })].Spec().Schema.Raw
+		properties, _ := schema["properties"].(map[string]any)
+		// Go maps don't keep the order of JSON Schema properties, so the required arguments keep it.
+		var required []string
+		for _, name := range schema["required"].([]any) {
+			required = append(required, name.(string))
+		}
+		ordered := slices.DeleteFunc(slices.Clone(test.Properties), func(name string) bool { return !slices.Contains(required, name) })
+		if got := slices.Sorted(maps.Keys(properties)); !slices.Equal(got, slices.Sorted(slices.Values(test.Properties))) || !slices.Equal(required, ordered) {
+			t.Errorf("%s: got arguments %q, required %q, want %q", test.Tool, got, required, test.Properties)
+		}
+	}
+
+	for _, test := range cases.Calls {
+		output, rejected := runner.run(ctx, t, tools, test.Tool, test.Arguments)
+		if test.Path == "" {
+			if rejected {
+				// The SDK checks arguments against the schema, which requires each parent's key.
+				t.Logf("%s: the SDK rejected %v before the tool ran", test.Tool, test.Arguments)
+			} else if got := toolErrorStatus(output); got != strconv.Itoa(test.Status) {
+				t.Errorf("%s %v: got status %q, want %d", test.Tool, test.Arguments, got, test.Status)
+			}
+
+			continue
+		}
+		if diff := gocmp.Diff(client.WithHeader("Accept", apiMediaType).Get(test.Path).JSON[map[string]any](), output); rejected || diff != "" {
+			t.Errorf("%s (-api +tool):\n%s", test.Path, diff)
+		}
+	}
+
+	for _, test := range cases.Creates {
+		output, _ := runner.run(ctx, t, tools, "lessons_create", test.Arguments)
+		meta, _ := output["meta"].(map[string]any)
+		got, want := fmt.Sprint(meta["outcome"]), "success"
+		if test.Status != 0 {
+			got, want = toolErrorStatus(output), strconv.Itoa(test.Status)
+		}
+		title := test.Arguments["attributes"].(map[string]any)["title"].(string)
+		if course := lessonCourse(t, client, title); got != want || !gocmp.Equal(course, test.Course) {
+			t.Errorf("%s: got %s in course %v, want %s in course %v", title, got, course, want, test.Course)
+		}
+	}
+}
+
+func TestNestedResourceOffersAgentToolsThatVerifyEveryAncestor(t *testing.T) {
+	courses, lessons, exercises := nestedResources()
+	exercises.Attributes([]filament.ResourceAttribute{filament.NewAttribute("prompt")}).API(filament.NewAPI())
+	client := newClient(t, filament.NewPanel("admin").Resources(courses, lessons, exercises)).ActingAs(&projectUser{ID: 7})
+	seedNestedResources(t, client)
+	ctx := auth.WithUser(client.Context(), &projectUser{ID: 7})
+	tools, err := orderedResourceTools(t, json.RawMessage(`{"exercises":["read","list"]}`)).Tools(ctx, "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner := newToolRunner(client)
+
+	t.Run("requires_both_parent_keys", func(t *testing.T) {
+		if diff := gocmp.Diff([]string{"exercises_read", "exercises_list"}, toolSpecNames(tools)); diff != "" {
+			t.Fatalf("tools (-want +got):\n%s", diff)
+		}
+		for _, tool := range tools {
+			schema := tool.Spec().Schema.Raw
+			properties := schema["properties"].(map[string]any)
+			for _, name := range []string{"course", "lesson"} {
+				if property, _ := properties[name].(map[string]any); property["type"] != "string" {
+					t.Errorf("%s: got %v for %s, want a string argument", tool.Spec().Name, property, name)
+				}
+			}
+			required := []any{"course", "lesson"}
+			if tool.Spec().Name == "exercises_read" {
+				required = append(required, "key")
+			}
+			if diff := gocmp.Diff(required, schema["required"]); diff != "" {
+				t.Errorf("%s required arguments (-want +got):\n%s", tool.Spec().Name, diff)
+			}
+		}
+	})
+
+	for _, test := range []struct {
+		name, tool, course, lesson, key, id string
+		status                              int
+	}{
+		{"lists_first_lesson", "exercises_list", "1", "11", "", "111", 200},
+		{"reads_second_lesson", "exercises_read", "2", "21", "211", "211", 200},
+		{"refuses_list_under_wrong_course", "exercises_list", "2", "11", "", "", 404},
+		{"refuses_read_under_wrong_course", "exercises_read", "2", "11", "111", "", 404},
+		{"refuses_record_under_wrong_lesson", "exercises_read", "1", "12", "111", "", 404},
+		{"refuses_locked_outer_parent", "exercises_list", "3", "31", "", "", 403},
+		{"reads_first_lesson_again", "exercises_read", "1", "11", "111", "111", 200},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			arguments := map[string]any{"course": test.course, "lesson": test.lesson}
+			path := "/api/admin/courses/" + test.course + "/lessons/" + test.lesson + "/exercises"
+			if test.key != "" {
+				arguments["key"] = test.key
+				path += "/" + test.key
+			}
+			output, rejected := runner.run(ctx, t, tools, test.tool, arguments)
+			response := client.WithHeader("Accept", apiMediaType).Get(path).AssertStatus(test.status)
+			if diff := gocmp.Diff(response.JSON[map[string]any](), output); rejected || diff != "" {
+				t.Fatalf("%s (-api +tool):\n%s; rejected: %v", path, diff, rejected)
+			}
+			if test.status != 200 {
+				if got := toolErrorStatus(output); got != strconv.Itoa(test.status) {
+					t.Errorf("got status %q, want %d", got, test.status)
+				}
+
+				return
+			}
+			data := output["data"]
+			if test.key == "" {
+				records := data.([]any)
+				if len(records) != 1 {
+					t.Fatalf("got %v, want only exercise %s", records, test.id)
+				}
+				data = records[0]
+			}
+			if got := data.(map[string]any)["id"]; got != test.id {
+				t.Errorf("got exercise %v, want %s", got, test.id)
+			}
+		})
 	}
 }
 
@@ -935,6 +1090,74 @@ func TestNestedResourceRefusesAParentOfAnotherTenantAlongsideTenantScope(t *test
 		t.Errorf("north lessons (-want +got):\n%s", diff)
 	}
 
+	t.Run("agent_tools_isolate_parent_keys_and_writes_by_tenant", func(t *testing.T) {
+		ctx := auth.WithUser(client.Context(), &tenantMember{ID: 7, Memberships: []int64{1, 2}})
+		resources := orderedResourceTools(t, json.RawMessage(`{"lessons":["read","list","create"]}`))
+		runner := newToolRunner(client)
+		for _, test := range []struct {
+			tenant int64
+			slug   string
+			course string
+			ids    []string
+		}{
+			{1, "north", "1", []string{"11"}},
+			{2, "south", "2", []string{"21"}},
+		} {
+			t.Run(test.slug, func(t *testing.T) {
+				tenant, err := model.Query[organization]().WhereEq("id", test.tenant).First(ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				tools, err := resources.TenantTools(ctx, "app", &tenant)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, course := range []string{"1", "2"} {
+					output, rejected := runner.run(ctx, t, tools, "lessons_list", map[string]any{"course": course})
+					status := 200
+					if course != test.course {
+						status = 404
+					}
+					path := "/api/app/" + test.slug + "/courses/" + course + "/lessons"
+					response := client.WithHeader("Accept", apiMediaType).Get(path).AssertStatus(status)
+					if diff := gocmp.Diff(response.JSON[map[string]any](), output); rejected || diff != "" {
+						t.Fatalf("%s (-api +tool):\n%s; rejected: %v", path, diff, rejected)
+					}
+					if status == 200 {
+						var ids []string
+						for _, record := range output["data"].([]any) {
+							ids = append(ids, record.(map[string]any)["id"].(string))
+						}
+						if diff := gocmp.Diff(test.ids, ids); diff != "" {
+							t.Errorf("%s lessons (-want +got):\n%s", test.slug, diff)
+						}
+					}
+
+					title := "Agent " + test.slug + " course " + course
+					output, rejected = runner.run(ctx, t, tools, "lessons_create", map[string]any{"course": course, "attributes": map[string]any{"title": title}})
+					if rejected {
+						t.Fatalf("got rejected create: %v", output)
+					}
+					if status == 404 {
+						if got := toolErrorStatus(output); got != "404" {
+							t.Errorf("got status %q, want 404", got)
+						}
+						client.AssertDatabaseMissing("lessons", db.Values{"title": title})
+					} else {
+						if got := factAt(output, "meta.outcome"); got != "success" {
+							t.Errorf("got outcome %v, want success", got)
+						}
+						client.AssertDatabaseHas("lessons", db.Values{"title": title, "course_id": test.course, "organization_id": test.tenant})
+					}
+				}
+				output, rejected := runner.run(ctx, t, tools, "lessons_read", map[string]any{"course": "1", "key": "12"})
+				if rejected || toolErrorStatus(output) != "404" {
+					t.Errorf("got %v, rejected %v, want the lesson moved to South without its course to be refused", output, rejected)
+				}
+			})
+		}
+	})
+
 	client.Do(writeRequest("POST", "/api/app/north/courses/1/lessons", lessonDocument(t, map[string]any{"type": "lessons", "attributes": map[string]any{"title": "Closures"}}))).AssertStatus(201)
 	created, err := model.Query[lesson]().WhereEq("title", "Closures").First(client.Context())
 	if err != nil || created.CourseID != 1 || created.OrganizationID != 1 {
@@ -1018,6 +1241,65 @@ func TestNestedResourcePassesTheVerifiedParentToItsDataSource(t *testing.T) {
 	if notes["n3"].course != 1 {
 		t.Errorf("got %+v, want the note in course 1", notes["n3"])
 	}
+
+	t.Run("agent_tools_list_and_create_under_the_verified_parent", func(t *testing.T) {
+		ctx := auth.WithUser(client.Context(), &projectUser{ID: 7})
+		tools, err := orderedResourceTools(t, json.RawMessage(`{"notes":["list","create"]}`)).Tools(ctx, "admin")
+		if err != nil {
+			t.Fatal(err)
+		}
+		runner := newToolRunner(client)
+		for _, test := range []struct {
+			course string
+			ids    []string
+		}{
+			{"1", []string{"n1", "n3"}},
+			{"2", []string{"n2"}},
+		} {
+			output, rejected := runner.run(ctx, t, tools, "notes_list", map[string]any{"course": test.course})
+			path := "/api/admin/courses/" + test.course + "/notes"
+			response := client.WithHeader("Accept", apiMediaType).Get(path).AssertOK()
+			if diff := gocmp.Diff(response.JSON[map[string]any](), output); rejected || diff != "" {
+				t.Fatalf("%s (-api +tool):\n%s; rejected: %v", path, diff, rejected)
+			}
+			var ids []string
+			for _, record := range output["data"].([]any) {
+				ids = append(ids, record.(map[string]any)["id"].(string))
+			}
+			if diff := gocmp.Diff(test.ids, ids); diff != "" {
+				t.Errorf("course %s notes (-want +got):\n%s", test.course, diff)
+			}
+		}
+
+		output, rejected := runner.run(ctx, t, tools, "notes_create", map[string]any{"course": "2", "attributes": map[string]any{"body": "Review ownership"}})
+		if rejected || factAt(output, "meta.outcome") != "success" {
+			t.Fatalf("got %v, rejected %v, want a created note", output, rejected)
+		}
+		if got, want := notes["n3"], (courseNote{2, "Review ownership"}); got != want {
+			t.Errorf("got created note %+v, want %+v", got, want)
+		}
+		before := maps.Clone(notes)
+		for _, test := range []struct {
+			course, status string
+		}{
+			{"3", "403"},
+			{"9", "404"},
+		} {
+			for _, operation := range []string{"list", "create"} {
+				arguments := map[string]any{"course": test.course}
+				if operation == "create" {
+					arguments["attributes"] = map[string]any{"body": "Must not be saved"}
+				}
+				output, rejected := runner.run(ctx, t, tools, "notes_"+operation, arguments)
+				if rejected || toolErrorStatus(output) != test.status {
+					t.Errorf("%s under course %s: got %v, rejected %v, want status %s", operation, test.course, output, rejected, test.status)
+				}
+			}
+		}
+		if diff := gocmp.Diff(before, notes, gocmp.AllowUnexported(courseNote{})); diff != "" {
+			t.Errorf("notes after refused writes (-want +got):\n%s", diff)
+		}
+	})
 
 	catalog := filament.NewResourceFromSource(filament.NewDataSource().Name("catalog").
 		Records(func(*filament.Context, filament.DataSourceOptions) ([]filament.Record, error) { return nil, nil }))

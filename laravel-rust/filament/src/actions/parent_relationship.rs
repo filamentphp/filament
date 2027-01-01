@@ -19,7 +19,7 @@ use crate::models::{PivotKeys, foreign_key};
 use crate::panel::CurrentPanel;
 use crate::persistence::model::uses_model_connection;
 use crate::resources::{
-    PanelRegistration, RecordCheck, Resource, attribute_value, verified_parent,
+    PanelRegistration, RecordCheck, Resource, attribute_value, names_tool_parents, verified_parent,
 };
 use crate::subject::Instance;
 use crate::{Context, Subject};
@@ -125,10 +125,12 @@ impl<M: Model> ParentRelationship<M> {
                 .and_then(|(owner, _)| owner.upgrade())
                 .or_abort(404)?;
             registered(&resource)?;
-            // The nested route, or the parent's own record page, names the verified parent.
+            // The nested route, or the parent's own record page, names the verified parent. An
+            // agent tool call names its own parent instead of the page it runs on.
             let key = match key {
                 Some(key) => parse_key::<P>(key)?,
                 None => page_key(&resource, context)
+                    .filter(|_| !names_tool_parents())
                     .or_else(|| {
                         let parent = verified_parent(&resource.identity)?;
                         Some(P::META.key.get(parent.downcast_ref::<P>()?).clone())

@@ -941,15 +941,10 @@ fn document(
                 let Value::Object(mut record) = record else {
                     return Err(laravel::abort(400));
                 };
-                let (Some(Value::Object(values)), true) =
-                    (record.remove("pivot"), record.is_empty())
-                else {
+                let (Some(values), true) = (record.remove("pivot"), record.is_empty()) else {
                     return Err(laravel::abort(400));
                 };
-                if !valid_input_names(&values) {
-                    return Err(laravel::abort(400));
-                }
-                pivot = Some(values);
+                pivot = Some(link_values(values)?);
             }
             if !data.is_empty() || !valid_input_names(&input) {
                 return Err(laravel::abort(400));
@@ -975,15 +970,27 @@ fn document(
 #[cfg(feature = "agents")]
 pub(crate) fn tool_document(
     input: Map<String, Value>,
-    meta: Map<String, Value>,
+    mut meta: Map<String, Value>,
     retryable: bool,
     approval: bool,
     operation: Write,
 ) -> laravel::Result<Document> {
+    // A related write's tool takes values for the link to the parent in `meta.pivot`.
+    let pivot = meta.remove("pivot").map(link_values).transpose()?;
     if !valid_input_names(&input) {
         return Err(laravel::abort(400));
     }
-    document_from(input, meta, retryable, approval, Some(operation))
+    let mut document = document_from(input, meta, retryable, approval, Some(operation))?;
+    document.pivot = pivot;
+    Ok(document)
+}
+
+/// The values a related write sends for the link to the parent, which must be an object.
+fn link_values(values: Value) -> laravel::Result<Map<String, Value>> {
+    match values {
+        Value::Object(values) if valid_input_names(&values) => Ok(values),
+        _ => Err(laravel::abort(400)),
+    }
 }
 
 fn valid_input_names(input: &Map<String, Value>) -> bool {

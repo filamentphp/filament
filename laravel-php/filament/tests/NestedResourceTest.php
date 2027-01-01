@@ -6,6 +6,7 @@ use Filament\Actions\Action;
 use Filament\Actions\CreateAction;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
+use Filament\Agents\ResourceTools;
 use Filament\Attribute;
 use Filament\Contracts\HasAttribute;
 use Filament\Forms\Components\TextInput;
@@ -34,7 +35,11 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\JsonSchema\JsonSchemaTypeFactory;
 use Illuminate\Support\Facades\DB;
+use Laravel\Ai\Contracts\Tool;
+use Laravel\Ai\ObjectSchema;
+use Laravel\Ai\Tools\Request as ToolRequest;
 use LogicException;
 
 use function Filament\Testing\page;
@@ -72,6 +77,21 @@ class Lesson extends Model
     public function exercises(): HasMany
     {
         return $this->hasMany(Exercise::class);
+    }
+}
+
+class TextCourse extends Course
+{
+    protected $table = 'text_courses';
+
+    protected $keyType = 'string';
+
+    public $incrementing = false;
+
+    /** @return HasMany<Lesson, $this> */
+    public function lessons(): HasMany
+    {
+        return $this->hasMany(Lesson::class, 'course_id');
     }
 }
 
@@ -243,6 +263,68 @@ it('refuses a lesson under the wrong course, a missing course or a course the us
         if (isset($request['lessons'])) {
             expect(array_map(intval(...), array_column($response->json('records'), 'key')))->toBe($request['lessons'], $request['name']);
         }
+    }
+});
+
+it('offers agent tools that read and create lessons only under the course they name, as the API does', function (): void {
+    registerPanel($this->courses, $this->lessons, $this->exercises);
+    $cases = json_decode(file_get_contents(__DIR__ . '/../../../conformance/agent-tools.json'), true, flags: JSON_THROW_ON_ERROR)['nested'];
+    $tools = collect(ResourceTools::make($cases['resources'])->getTools($cases['panel']))->keyBy(static fn (Tool $tool): string => $tool->name());
+    $call = static fn (string $tool, array $arguments): array => json_decode((string) $tools[$tool]->handle(new ToolRequest($arguments)), true, flags: JSON_THROW_ON_ERROR);
+
+    foreach ($cases['arguments'] as $case) {
+        expect(array_keys(new ObjectSchema($tools[$case['tool']]->schema(new JsonSchemaTypeFactory))->toSchema()['properties']))->toBe($case['properties']);
+    }
+
+    foreach ($cases['calls'] as $case) {
+        $result = $call($case['tool'], $case['arguments']);
+
+        expect(isset($case['path']) ? $result : $result['errors'][0]['status'])
+            ->toBe(isset($case['path']) ? $this->getJson($case['path'], ['Accept' => JsonApi::MEDIA_TYPE])->json() : (string) $case['status']);
+    }
+
+    foreach ($cases['creates'] as $case) {
+        $result = $call('lessons_create', $case['arguments']);
+
+        expect(isset($case['status']) ? $result['errors'][0]['status'] : $result['meta']['outcome'])->toBe(isset($case['status']) ? (string) $case['status'] : 'success')
+            ->and(Lesson::where('title', $case['arguments']['attributes']['title'])->value('course_id'))->toBe($case['course'] ?? null);
+    }
+});
+
+it('refuses agent tool writes with a string parent key that is not a path segment', function (): void {
+    DB::statement('create table text_courses (id text primary key, name text)');
+    DB::table('text_courses')->insert([['id' => 'north', 'name' => 'North'], ['id' => 'north/branch', 'name' => 'Branch'], ['id' => '', 'name' => 'Empty']]);
+    $courses = Resource::make(TextCourse::class)->slug('courses');
+    $lessons = Resource::make(Lesson::class)->slug('lessons')
+        ->parentResource($courses->asParent()->relationship('lessons')->inverseRelationship('course'))
+        ->attributes([ResourceAttribute::make('title')])
+        ->actions([CreateAction::make()])
+        ->api(Api::make()->create());
+    registerPanel($courses, $lessons);
+    $tool = ResourceTools::make(['lessons' => ['create']])->getTools('admin')[0];
+    $call = static fn (string $course): array => json_decode((string) $tool->handle(new ToolRequest(['course' => $course, 'attributes' => ['title' => 'Tools']])), true, flags: JSON_THROW_ON_ERROR);
+    $count = Lesson::count();
+
+    foreach (['north/branch', ''] as $course) {
+        expect($call($course)['errors'][0]['status'])->toBe('404')
+            ->and(Lesson::count())->toBe($count);
+    }
+
+    expect($call('north')['meta']['outcome'])->toBe('success')
+        ->and(Lesson::where('title', 'Tools')->value('course_id'))->toBe('north');
+});
+
+it('requires both ancestors when agent tools read a nested exercise', function (): void {
+    $this->exercises->attributes([ResourceAttribute::make('prompt')])->api(Api::make());
+    registerPanel($this->courses, $this->lessons, $this->exercises);
+    $tool = ResourceTools::make(['exercises' => ['read']])->getTools('admin')[0];
+    $schema = new ObjectSchema($tool->schema(new JsonSchemaTypeFactory))->toSchema();
+    expect(array_keys($schema['properties']))->toBe(['course', 'lesson', 'key', 'fields']);
+
+    foreach ([[1, 11], [2, 11], [2, 21], [1, 21]] as [$course, $lesson]) {
+        $arguments = ['course' => (string) $course, 'lesson' => (string) $lesson, 'key' => '111'];
+        $result = json_decode((string) $tool->handle(new ToolRequest($arguments)), true, flags: JSON_THROW_ON_ERROR);
+        expect($result)->toBe($this->getJson("/api/admin/courses/{$course}/lessons/{$lesson}/exercises/111", ['Accept' => JsonApi::MEDIA_TYPE])->json());
     }
 });
 
@@ -418,6 +500,16 @@ it('passes the verified course to a nested data source and refuses a source that
     $this->get('/api/admin/courses/3/notes')->assertForbidden();
     $this->call('POST', '/api/admin/courses/1/notes', server: ['CONTENT_TYPE' => JsonApi::MEDIA_TYPE], content: '{"data":{"type":"notes","attributes":{"body":"Install PHP"}}}')->assertCreated();
     expect($notes['n3']['course'])->toBe(1);
+
+    $tools = collect(ResourceTools::make(['notes' => ['list', 'create']])->getTools('admin'))->keyBy(static fn (Tool $tool): string => $tool->name());
+
+    foreach (['1', '2', '1'] as $course) {
+        $result = json_decode((string) $tools['notes_list']->handle(new ToolRequest(['course' => $course])), true, flags: JSON_THROW_ON_ERROR);
+        expect($result)->toBe($this->getJson("/api/admin/courses/{$course}/notes", ['Accept' => JsonApi::MEDIA_TYPE])->assertOk()->json());
+    }
+
+    $result = json_decode((string) $tools['notes_create']->handle(new ToolRequest(['course' => '2', 'attributes' => ['body' => 'Tools']])), true, flags: JSON_THROW_ON_ERROR);
+    expect($result['meta']['outcome'])->toBe('success')->and($notes['n3']['course'])->toBe(2);
 
     $courses = $this->courses;
     $unscoped = Resource::fromSource(DataSource::make('notes')->records(static fn (): array => $notes))->parentResource($courses);

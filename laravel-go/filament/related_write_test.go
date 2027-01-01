@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	gocmp "github.com/google/go-cmp/cmp"
+
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/agents"
@@ -60,9 +62,15 @@ func TestRelatedWritesUseOnlyNestedRoutesAndTheChildReadIdentifier(t *testing.T)
 			client.Do(writeRequest("PATCH", path+"/"+id, edit)).AssertNotFound()
 			client.Do(writeRequest("DELETE", path+"/"+id, stale)).AssertNotFound()
 			client.AssertDatabaseCount("link_members", 0)
+			// Agent tools read and write the same records under the team that they name.
 			ctx := auth.WithUser(client.Context(), &projectUser{ID: 1})
-			if _, err := agents.NewResourceTools().Resource("members", "list", "update").Tools(ctx, "staff"); err == nil || !strings.Contains(err.Error(), `agent tools can't use nested resource "members"`) {
-				t.Fatalf("got %v, want agent tools refused on a nested resource", err)
+			tools, err := agents.NewResourceTools().Resource("members", "list", "update").Tools(ctx, "staff")
+			if err != nil {
+				t.Fatal(err)
+			}
+			output, _ := newToolRunner(client).run(ctx, t, tools, "members_list", map[string]any{"link_team": "7"})
+			if diff := gocmp.Diff(client.WithHeader("Accept", apiMediaType).Get(path).JSON[map[string]any](), output); diff != "" {
+				t.Errorf("members_list (-api +tool):\n%s", diff)
 			}
 		})
 	}

@@ -88,6 +88,14 @@ class ResourceTools
 
             $resource = $panel->getResource($slug);
             $api = $panel->getResourceToolApi($slug);
+
+            // A nested resource's tools take each ancestor's key as an argument named after its route parameter.
+            foreach (array_keys($resource->getParentRouteParameters($panel)) as $parameter) {
+                if (in_array($parameter, ResourceTool::ARGUMENTS, true)) {
+                    throw new LogicException("The agent tools on [{$slug}] can't take the parent argument [{$parameter}], because another argument has that name. Set `inverseRelationship()` on its parent registration.");
+                }
+            }
+
             // A data source decides which operations exist, as it does for the API.
             $source = $resource->getSource();
 

@@ -317,11 +317,6 @@ trait HasResourceApi
     {
         $resource = $this->getResource($slug);
 
-        // A tool has no argument for a parent record, so a nested resource's records stay behind its parent's pages and API.
-        if ($resource->isNested()) {
-            throw new LogicException("Agent tools can't use nested resource [{$slug}], because a tool has no parent record.");
-        }
-
         if (! $resource->hasDeclaredAttributes()) {
             throw new LogicException("Agent tools on resource [{$slug}] need declared attributes.");
         }
@@ -337,11 +332,15 @@ trait HasResourceApi
     public function getResourceToolAction(string $slug, string $operation): CreateAction | EditAction
     {
         $class = $operation === 'create' ? CreateAction::class : EditAction::class;
-        $action = $this->resolveWriteAction($this->getResource($slug), $slug, $operation, $class, 'agent tool');
+        $resource = $this->getResource($slug);
+        $action = $this->resolveWriteAction($resource, $slug, $operation, $class, 'agent tool');
+        $registration = $action->getParentRelationship()?->registration;
+        $hasParentArgument = ($registration !== null) && $this->hasRegisteredResource($registration->getParentResource($this))
+            && array_key_exists($registration->getParentRouteParameterName($this), $resource->getParentRouteParameters($this));
 
-        // The API nests these writes under the parent record, which a tool has no argument for.
-        if ($action->getParentRelationship() !== null) {
-            throw new LogicException("The [{$operation}] agent tool on [{$slug}] can't run an action that belongs to a parent resource.");
+        // As in the API, the write runs under the parent record, which the tool takes as an argument.
+        if (($action->getParentRelationship() !== null) && ! $hasParentArgument) {
+            throw new LogicException("The [{$operation}] agent tool on [{$slug}] can't run an action that belongs to a parent resource the tool has no argument for.");
         }
 
         return $action;

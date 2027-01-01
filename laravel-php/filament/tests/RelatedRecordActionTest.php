@@ -35,15 +35,24 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\Pivot;
+use Illuminate\JsonSchema\JsonSchemaTypeFactory;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
+use Laravel\Ai\Contracts\Tool;
+use Laravel\Ai\ObjectSchema;
+use Laravel\Ai\Tools\Request as ToolRequest;
 use LogicException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 class Team extends Model
 {
     public $timestamps = false;
+
+    public function organization(): BelongsTo
+    {
+        return $this->belongsTo(Organization::class);
+    }
 
     public function members(): BelongsToMany
     {
@@ -271,11 +280,17 @@ it('rejects a flat API endpoint for an action that requires a parent', function 
     Panel::make('admin')->resources([$this->teams, $this->members])->register();
 })->throws(LogicException::class, 'Enable the write on the related resource API');
 
-it('refuses agent tools for a resource that requires a parent', function (): void {
-    $this->members->parentResource($this->teams)->attributes([Attribute::make('name')])->actions([CreateAction::make()]);
+it('refuses an agent tool write whose action belongs to a parent the tool has no argument for', function (): void {
+    $this->members->attributes([Attribute::make('name')])->actions([CreateAction::make()->relationship(static fn () => Team::findOrFail(7)->reports())]);
     Panel::make('admin')->resources([$this->teams, $this->members])->register();
     ResourceTools::make(['members' => ['list', 'create']])->getTools('admin');
-})->throws(LogicException::class, "Agent tools can't use nested resource [members], because a tool has no parent record.");
+})->throws(LogicException::class, "The [create] agent tool on [members] can't run an action that belongs to a parent resource the tool has no argument for.");
+
+it('refuses a parent argument that another agent tool argument already uses', function (): void {
+    $this->members->parentResource($this->teams->asParent()->relationship('members')->inverseRelationship('page'))->attributes([Attribute::make('name')]);
+    Panel::make('admin')->resources([$this->teams, $this->members])->register();
+    ResourceTools::make(['members' => ['read']])->getTools('admin');
+})->throws(LogicException::class, "The agent tools on [members] can't take the parent argument [page]");
 
 it('uses the registered parent policy for a class declaration outside a panel request', function (): void {
     $teams = new class(Team::class) extends Resource {};
@@ -438,6 +453,30 @@ it('keeps children of a shared parent within the current tenant', function (): v
         'component' => 'form', 'method' => 'submit', 'state' => ['name' => 'Bea'], 'arguments' => (object) [],
     ]]])->assertOk()->assertJsonPath('result.completion.close', true);
     expect(Team::findOrFail(7)->members()->where('name', 'Bea')->sole()->organization_id)->toBe(2);
+});
+
+it('keeps nested agent tools inside the tenant of their parent', function (): void {
+    $this->actingAs(new Manager(['id' => 1]));
+    DB::statement('create table organizations (id integer primary key, slug text)');
+    DB::table('organizations')->insert([['id' => 1, 'slug' => 'north'], ['id' => 2, 'slug' => 'south']]);
+    DB::statement('alter table teams add column organization_id integer');
+    DB::table('teams')->where('id', 7)->update(['organization_id' => 1]);
+    DB::table('teams')->where('id', 12)->update(['organization_id' => 2]);
+    Member::forceCreate(['team_id' => 7, 'name' => 'Ada']);
+    Member::forceCreate(['team_id' => 12, 'name' => 'Bea']);
+    $this->members->parentResource($this->teams->asParent()->relationship('reports'))
+        ->scopeToTenant(false)->attributes([Attribute::make('name')])->actions([CreateAction::make()])->api(Api::make()->create());
+    Panel::make('staff')->tenant(Organization::class)->resources([$this->teams, $this->members])->register();
+
+    foreach ([1 => '7', 2 => '12'] as $tenant => $team) {
+        $tools = collect(ResourceTools::make(['members' => ['list', 'create']])->getTools('staff', Organization::findOrFail($tenant)))->keyBy(static fn (Tool $tool): string => $tool->name());
+        $call = static fn (string $tool, array $arguments): array => json_decode((string) $tools[$tool]->handle(new ToolRequest($arguments)), true, flags: JSON_THROW_ON_ERROR);
+        expect($call('members_list', ['team' => $team])['data'])->toHaveCount(1);
+        $otherTeam = $team === '7' ? '12' : '7';
+        expect($call('members_list', ['team' => $otherTeam])['errors'][0]['status'])->toBe('404')
+            ->and($call('members_create', ['team' => $otherTeam, 'attributes' => ['name' => 'Outside']])['errors'][0]['status'])->toBe('404')
+            ->and(Member::where('name', 'Outside')->exists())->toBeFalse();
+    }
 });
 
 it('keeps a single parent link when the form also selects the parent', function (): void {
@@ -841,6 +880,108 @@ it('returns the saved link’s role from nested API writes', function (): void {
     Team::findOrFail(12)->members()->attach($member, $pivot['create']);
     $write('PATCH', "12/members/{$member->id}", ['id' => (string) $member->id, 'attributes' => ['name' => 'Bea'], 'meta' => ['pivot' => $pivot['edit']]])->assertOk()
         ->assertJsonPath('data.meta.pivot', $pivot['edit']);
+});
+
+it('reads each team’s role for a member through nested agent tools as the nested API does', function (): void {
+    $read = $this->case['pivot']['read'];
+    $this->members->parentResource($this->teams->asParent()->relationship('members')->allowPivotAttributes([MembershipAttribute::Role]))->attributes([Attribute::make('name')])->api();
+    Panel::make('staff')->resources([$this->members, $this->teams])->register();
+    $member = Member::forceCreate(['name' => 'Ada']);
+    $outsider = Member::forceCreate(['name' => 'Bea']);
+
+    foreach ($read['links'] as $link) {
+        Team::findOrFail($link['parent'])->members()->attach($member, $link['pivot']);
+    }
+
+    $tools = collect(ResourceTools::make(['members' => ['read', 'list']])->getTools('staff'))->keyBy(static fn (Tool $tool): string => $tool->name());
+    $call = static fn (Tool $tool, array $arguments): array => json_decode((string) $tool->handle(new ToolRequest($arguments)), true, flags: JSON_THROW_ON_ERROR);
+    $get = fn (string $path): array => $this->getJson("/api/staff/teams/{$path}", ['Accept' => JsonApi::MEDIA_TYPE])->json();
+
+    expect(array_keys(new ObjectSchema($tools['members_read']->schema(new JsonSchemaTypeFactory))->toSchema()['properties']))->toBe(['team', 'key', 'fields'])
+        ->and(new ObjectSchema($tools['members_list']->schema(new JsonSchemaTypeFactory))->toSchema()['properties']['team'])->toEqual(['type' => 'string', 'description' => 'The key of the team this member belongs to.']);
+
+    // The same tools read under one team, then another, then the first again.
+    foreach ([...$read['links'], $read['links'][0]] as $link) {
+        $team = (string) $link['parent'];
+        expect($call($tools['members_list'], ['team' => $team]))->toBe($get("{$team}/members"))
+            ->and($call($tools['members_list'], ['team' => $team])['data'][0]['meta']['pivot'])->toBe($link['pivot'])
+            ->and($call($tools['members_read'], ['team' => $team, 'key' => (string) $member->id, 'fields' => ['members' => []]]))->toBe($get("{$team}/members/{$member->id}?fields[members]="));
+    }
+
+    $this->teams->authorizeRecordUsing(static fn (Team $record): bool => $record->id !== $read['links'][1]['parent']);
+
+    foreach ([['7', $outsider->id, '404'], ['99', $member->id, '404'], ['12', $member->id, '403']] as [$team, $key, $status]) {
+        expect($call($tools['members_read'], ['team' => $team, 'key' => (string) $key]))->toBe($get("{$team}/members/{$key}"))
+            ->and($get("{$team}/members/{$key}")['errors'][0]['status'])->toBe($status);
+    }
+
+    expect($call($tools['members_read'], ['team' => '7/', 'key' => (string) $member->id]))->toBe(['errors' => [['status' => '404', 'title' => 'Not Found']]])
+        ->and($call($tools['members_list'], []))->toBe(['errors' => [['status' => '404', 'title' => 'Not Found']]])
+        ->and($call($tools['members_list'], ['team' => 7]))->toBe(['errors' => [['status' => '400', 'title' => 'Bad Request']]]);
+
+    // A page that verified its own team keeps it on the request, which a tool call under another team must not reuse.
+    $this->teams->authorizeRecordUsing(static fn (): bool => true);
+    request()->attributes->set('filament.parentRecords', [spl_object_id($this->members) => Team::findOrFail($read['links'][0]['parent'])]);
+    $list = ResourceTools::make(['members' => ['list']])->getTools('staff')[0];
+    expect($call($list, ['team' => (string) $read['links'][1]['parent']])['data'][0]['meta']['pivot'])->toBe($read['links'][1]['pivot']);
+});
+
+it('creates and edits a member’s role on one team through nested agent tools as the nested API does', function (): void {
+    $pivot = $this->case['pivot'];
+    $this->members->parentResource($this->teams->asParent()->relationship('members')->allowPivotAttributes([MembershipAttribute::Role]))->attributes([Attribute::make('name')])->actions([
+        CreateAction::make()
+            ->allowPivotAttributes([MembershipAttribute::Role]),
+        EditAction::make()
+            ->allowPivotAttributes([MembershipAttribute::Role]),
+    ])->api(static fn (Api $api) => $api->create()->update());
+    Panel::make('staff')->resources([$this->members, $this->teams])->register();
+    $tools = static fn () => collect(ResourceTools::make(['members' => ['create', 'update']])->getTools('staff'))->keyBy(static fn (Tool $tool): string => $tool->name());
+    $call = fn (string $tool, array $arguments): array => json_decode((string) $tools()[$tool]->handle(new ToolRequest($arguments)), true, flags: JSON_THROW_ON_ERROR);
+    $write = fn (string $method, string $path, array $data): array => $this->call($method, '/api/staff/teams/' . $path, server: ['CONTENT_TYPE' => JsonApi::MEDIA_TYPE], content: json_encode(['data' => ['type' => 'members', ...$data]]))->json();
+    $schema = new ObjectSchema($tools()['members_create']->schema(new JsonSchemaTypeFactory))->toSchema();
+
+    expect(array_keys($schema['properties']))->toBe(['team', 'attributes', 'meta'])
+        ->and($schema['required'])->toContain('team', 'attributes')
+        ->and($schema['properties']['meta']['properties']['pivot']['properties']['role']['enum'])->toContain('manager', 'contributor', 'viewer')
+        ->and(array_keys(new ObjectSchema($tools()['members_update']->schema(new JsonSchemaTypeFactory))->toSchema()['properties']))->toBe(['team', 'key', 'attributes', 'meta']);
+
+    foreach ($pivot['invalid'] as $values) {
+        expect($call('members_create', ['team' => '7', 'attributes' => ['name' => 'Ada'], 'meta' => ['pivot' => $values]]))
+            ->toBe($write('POST', '7/members', ['attributes' => ['name' => 'Ada'], 'meta' => ['pivot' => $values]]));
+    }
+
+    expect($call('members_create', ['team' => '7', 'attributes' => ['name' => 'Ada', 'pivot' => $pivot['create']]])['errors'][0]['source']['pointer'])->toBe('/data/attributes/pivot');
+
+    foreach ([['pivot' => 'manager'], ['pivot' => ['manager']], ['pivot' => $pivot['create'], 'role' => 'manager']] as $meta) {
+        expect($call('members_create', ['team' => '7', 'attributes' => ['name' => 'Ada'], 'meta' => $meta]))->toEqual(['meta' => ['outcome' => 'rejected'], 'errors' => [['status' => '400', 'title' => 'Bad Request']]]);
+    }
+
+    expect($call('members_create', ['attributes' => ['name' => 'Ada'], 'meta' => ['pivot' => $pivot['create']]])['errors'][0]['status'])->toBe('404')
+        ->and(Member::count())->toBe(0);
+
+    $created = $call('members_create', ['team' => '7', 'attributes' => ['name' => 'Ada'], 'meta' => ['pivot' => $pivot['create']]]);
+    $member = Team::findOrFail(7)->members()->sole();
+    expect($created['meta']['outcome'])->toBe('success')
+        ->and($created['data']['meta']['pivot'])->toBe($pivot['create']);
+    Team::findOrFail(12)->members()->attach($member, $pivot['create']);
+    $update = static fn (string $team, array $meta = [], string $name = 'Bea'): array => ['team' => $team, 'key' => (string) $member->id, 'attributes' => ['name' => $name], ...($meta === [] ? [] : ['meta' => $meta])];
+
+    expect($call('members_update', $update('12', ['pivot' => $pivot['edit']]))['data']['meta']['pivot'])->toBe($pivot['edit'])
+        ->and($call('members_update', $update('7', name: 'Cy'))['meta']['outcome'])->toBe('success')
+        ->and(DB::table('member_team')->orderBy('team_id')->pluck('role', 'team_id')->all())->toBe([7 => $pivot['create']['role'], 12 => $pivot['edit']['role']]);
+
+    $outsider = Member::forceCreate(['name' => 'Dee']);
+    expect($call('members_update', [...$update('12'), 'key' => (string) $outsider->id]))->toBe($write('PATCH', "12/members/{$outsider->id}", ['id' => (string) $outsider->id, 'attributes' => ['name' => 'Bea']]));
+
+    $this->actingAs(new GenericUser(['id' => 3]));
+    expect($call('members_update', $update('7', ['pivot' => $pivot['edit']], 'Dee')))
+        ->toBe($write('PATCH', "7/members/{$member->id}", ['id' => (string) $member->id, 'attributes' => ['name' => 'Dee'], 'meta' => ['pivot' => $pivot['edit']]]))
+        ->and($call('members_update', $update('7', ['pivot' => $pivot['edit']], 'Dee'))['errors'][0])->toMatchArray(['detail' => 'Role locked.', 'source' => ['pointer' => '/data/meta/pivot/role']]);
+
+    $this->teams->authorizeRecordUsing(static fn (Team $record): bool => $record->id !== 12);
+    expect($call('members_update', $update('12', ['pivot' => $pivot['create']], 'Dee'))['errors'][0]['status'])->toBe('403')
+        ->and($member->refresh()->name)->toBe('Cy')
+        ->and(DB::table('member_team')->orderBy('team_id')->pluck('role', 'team_id')->all())->toBe([7 => $pivot['create']['role'], 12 => $pivot['edit']['role']]);
 });
 
 it('allows readable pivot attributes only on declared columns of a many-to-many relationship', function (): void {

@@ -121,7 +121,7 @@ impl SourceResource {
                 if let Some(name) = name {
                     query = query.list(name);
                 }
-                let selected = query.source_selection(None, None).await?;
+                let selected = query.source_description(None, None).await?;
                 (selected.fields, Some((selected.list, selected.mode)))
             }
         };

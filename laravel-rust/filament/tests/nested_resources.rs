@@ -2,6 +2,9 @@
 //! `conformance/nested-resources.json`.
 #![cfg(feature = "database")]
 
+#[cfg(feature = "agents")]
+#[path = "common/agent_tools.rs"]
+mod agent_tools;
 mod common;
 #[path = "common/user.rs"]
 mod user;
@@ -23,6 +26,8 @@ use laravel::Application;
 use laravel::auth::{self, Access};
 use laravel::db::{self, values};
 use laravel::hash::PasswordHash;
+#[cfg(feature = "agents")]
+use laravel::http::{Request, Response};
 use laravel::model::{BelongsTo, BelongsToMany, HasMany, HasOne, model};
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
@@ -201,12 +206,30 @@ async fn seed() -> laravel::Result<()> {
 }
 
 async fn app(panel: Panel) -> laravel::Result<Application> {
-    let app = common::configure([panel])
+    let app = common::configure([panel]);
+    #[cfg(feature = "agents")]
+    let app = app.with_routing(|routing, _| {
+        routing.web(|route| {
+            route.post("/assistant", assistant);
+        });
+    });
+    let app = app
         .with_migrations(migrations())
         .with_migrations(receipts())
         .create();
     app.scope(seed).await?;
     Ok(app)
+}
+
+#[cfg(feature = "agents")]
+async fn assistant(request: Request) -> laravel::Result<Response> {
+    agent_tools::handle(request, "admin").await
+}
+
+#[cfg(feature = "agents")]
+async fn tenant_assistant(request: Request) -> laravel::Result<Response> {
+    let tenant = Organization::find_or_fail(1).await?;
+    agent_tools::handle(request, ("app", &tenant)).await
 }
 
 #[laravel::test]
@@ -799,9 +822,18 @@ async fn a_tenant_panel_refuses_a_parent_of_another_tenant() -> laravel::Result<
             providers.add(panel);
         })
         .with_migrations(migrations())
-        .with_migrations(receipts())
-        .create();
+        .with_migrations(receipts());
+    #[cfg(feature = "agents")]
+    let app = app.with_routing(|routing, _| {
+        routing.web(|route| {
+            route.post("/assistant", tenant_assistant);
+        });
+    });
+    let app = app.create();
     app.scope(seed).await?;
+
+    #[cfg(feature = "agents")]
+    tenant_parent_tools(&app).await;
 
     let response = app
         .get("/app/north/courses/1/lessons/11/edit")
@@ -850,6 +882,40 @@ async fn a_tenant_panel_refuses_a_parent_of_another_tenant() -> laravel::Result<
         .len();
     assert_eq!(listed, 2);
     Ok(())
+}
+
+#[cfg(feature = "agents")]
+async fn tenant_parent_tools(app: &Application) {
+    // Membership in both tenants must not let a parent argument change the tool's tenant.
+    let member = Viewer {
+        memberships: vec![1, 2],
+        ..viewer()
+    };
+    for (course, expected) in [
+        ("1", json!(["11", "12"])),
+        ("2", Value::Null),
+        ("1", json!(["11", "12"])),
+    ] {
+        let result = app
+            .post("/assistant")
+            .acting_as(&member)
+            .json(json!({"resources":{"lessons":["list"]}, "tool":"lessons_list", "arguments":{"course":course}}))
+            .await
+            .assert_ok()
+            .json()["result"]
+            .clone();
+        if expected.is_null() {
+            assert_eq!(result["errors"][0]["status"], "404", "{result}");
+        } else {
+            let ids: Vec<&Value> = result["data"]
+                .as_array()
+                .unwrap_or_else(|| panic!("{result}"))
+                .iter()
+                .map(|lesson| &lesson["id"])
+                .collect();
+            assert_eq!(json!(ids), expected, "{result}");
+        }
+    }
 }
 
 #[laravel::test]
@@ -928,6 +994,11 @@ async fn a_nested_data_source_reads_and_writes_under_the_verified_parent() -> la
             .await
             .assert_status(status);
     }
+    #[cfg(feature = "agents")]
+    {
+        nested_source_tools(&app).await;
+        assert_eq!(notes.lock().unwrap()["n3"], (2, "Install Rust".to_owned()));
+    }
     app.post("/api/admin/courses/1/notes")
         .acting_as(&viewer())
         .header("Content-Type", MEDIA_TYPE)
@@ -936,6 +1007,114 @@ async fn a_nested_data_source_reads_and_writes_under_the_verified_parent() -> la
         .await
         .assert_status(201);
     assert_eq!(notes.lock().unwrap()["n3"].0, 1);
+    Ok(())
+}
+
+#[cfg(feature = "agents")]
+async fn nested_source_tools(app: &Application) {
+    let ask = async |input: Value| {
+        app.post("/assistant")
+            .acting_as(&viewer())
+            .json(input)
+            .await
+            .assert_ok()
+            .json()
+    };
+    let resources = json!({"notes":["list", "create"]});
+    // Describing the source must not need the parent that only a later call supplies.
+    let offered = ask(json!({"resources":resources})).await;
+    let tools = offered["tools"].as_array().unwrap();
+    assert_eq!(tools.len(), 2, "{offered}");
+    for name in ["notes_list", "notes_create"] {
+        let tool = tools.iter().find(|tool| tool["name"] == name).unwrap();
+        assert_eq!(tool["parameters"]["properties"]["course"]["type"], "string");
+        assert!(
+            tool["parameters"]["required"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("course"))
+        );
+    }
+    for (course, expected) in [("1", "n1"), ("2", "n2"), ("1", "n1")] {
+        let result =
+            ask(json!({"resources":resources, "tool":"notes_list", "arguments":{"course":course}}))
+                .await;
+        let records = result["result"]["data"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{result}"));
+        assert_eq!(records.len(), 1, "{result}");
+        assert_eq!(records[0]["id"], expected, "{result}");
+    }
+    for (arguments, status) in [
+        (json!({}), "404"),
+        (json!({"course":"3"}), "403"),
+        (json!({"course":"9"}), "404"),
+    ] {
+        let result =
+            ask(json!({"resources":resources, "tool":"notes_list", "arguments":arguments})).await;
+        assert_eq!(result["result"]["errors"][0]["status"], status, "{result}");
+    }
+    let created = ask(json!({"resources":resources, "tool":"notes_create", "arguments":{"course":"2", "attributes":{"body":"Install Rust"}}})).await;
+    assert_eq!(created["result"]["meta"]["outcome"], "success", "{created}");
+}
+
+#[cfg(feature = "agents")]
+#[laravel::test]
+async fn exercise_agent_tools_verify_both_parent_arguments() -> laravel::Result<()> {
+    let courses = courses();
+    let lessons = lessons(&courses);
+    let exercises = Resource::<_, Viewer>::new(Exercise::query)
+        .parent_resource(lessons.as_parent().relationship(Lesson::exercises))
+        .attributes([Attribute::new(Exercise::prompt)])
+        .api(Api::new())
+        .table(|table| table.columns([TextColumn::new(Exercise::prompt)]));
+    let app = app(Panel::new("admin")
+        .resources([courses])
+        .resources([lessons])
+        .resources([exercises]))
+    .await?;
+    seed_exercises(&app, cases()["exercises"].as_array().unwrap().iter()).await?;
+    let ask = async |input: Value| {
+        app.post("/assistant")
+            .acting_as(&viewer())
+            .json(input)
+            .await
+            .assert_ok()
+            .json()
+    };
+    let resources = json!({"exercises":["list", "read"]});
+    let offered = ask(json!({"resources":resources})).await;
+    let tools = offered["tools"].as_array().unwrap();
+    assert_eq!(tools.len(), 2, "{offered}");
+    for tool in tools {
+        for parent in ["course", "lesson"] {
+            assert_eq!(
+                tool["parameters"]["properties"][parent]["type"], "string",
+                "{tool}"
+            );
+            assert!(
+                tool["parameters"]["required"]
+                    .as_array()
+                    .unwrap()
+                    .contains(&json!(parent)),
+                "{tool}"
+            );
+        }
+    }
+    for (course, lesson, exercise) in [("1", "11", "111"), ("2", "21", "211"), ("1", "11", "111")] {
+        let listed = ask(json!({"resources":resources, "tool":"exercises_list", "arguments":{"course":course, "lesson":lesson}})).await;
+        let records = listed["result"]["data"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{listed}"));
+        assert_eq!(records.len(), 1, "{listed}");
+        assert_eq!(records[0]["id"], exercise, "{listed}");
+        let read = ask(json!({"resources":resources, "tool":"exercises_read", "arguments":{"course":course, "lesson":lesson, "key":exercise}})).await;
+        assert_eq!(read["result"]["data"]["id"], exercise, "{read}");
+    }
+    for tool in ["exercises_list", "exercises_read"] {
+        let refused = ask(json!({"resources":resources, "tool":tool, "arguments":{"course":"2", "lesson":"11", "key":"111"}})).await;
+        assert_eq!(refused["result"]["errors"][0]["status"], "404", "{refused}");
+    }
     Ok(())
 }
 
@@ -1334,7 +1513,7 @@ mod collaboration {
 
     #[cfg(feature = "agents")]
     mod agents {
-        use filament::agents::Agent;
+        use filament::agents::{Agent, ResourceTools};
         use laravel::ai::{self, Agent as LaravelAgent, Reply, Tool, ToolOutput, Tools};
         use laravel::config::ai::Ai;
 
@@ -1349,6 +1528,27 @@ mod collaboration {
         impl LaravelAgent for Tutor {
             fn instructions(&self) -> String {
                 "Answer questions about the lesson.".to_owned()
+            }
+        }
+
+        /// Records each step, so a test can read what its resource tools returned.
+        #[derive(Clone, Default)]
+        struct Librarian {
+            steps: Arc<Mutex<Vec<ai::PendingStep>>>,
+        }
+
+        #[ai::agent(max_steps = 5)]
+        impl LaravelAgent for Librarian {
+            fn instructions(&self) -> String {
+                "Answer questions about the lessons.".to_owned()
+            }
+
+            fn prepare_step(
+                &self,
+                step: ai::PendingStep,
+            ) -> impl Future<Output = laravel::Result<ai::PendingStep>> {
+                self.steps.lock().unwrap().push(step.clone());
+                std::future::ready(Ok(step))
             }
         }
 
@@ -1463,6 +1663,93 @@ mod collaboration {
                 }
                 fake.assert_prompted_times::<Tutor>(3);
                 assert_eq!(*seen.lock().unwrap(), ["Rust", "Rust", "Rust"]);
+                Ok::<_, laravel::Error>(())
+            })
+            .await
+        }
+
+        #[laravel::test]
+        async fn a_page_agents_resource_tools_read_under_the_course_they_name_and_not_the_pages()
+        -> laravel::Result<()> {
+            let librarian = Librarian::default();
+            let courses = Resource::<_, User>::new(Course::query)
+                .pages([("edit", EditRecord::route("/{record}/edit"))]);
+            let lessons = Resource::<_, User>::new(Lesson::query)
+                .parent_resource(courses.as_parent().relationship(Course::lessons))
+                .table(|table| table.columns([TextColumn::new(Lesson::title)]))
+                .attributes([Attribute::new(Lesson::title)])
+                .pages([
+                    ("index", ListRecords::route("/")),
+                    ("edit", EditRecord::route("/{record}/edit")),
+                ]);
+            let agent = Agent::new(librarian.clone())
+                .resource_tools(ResourceTools::new().resource("lessons", ["list"]));
+            let app = user::configure([])
+                .with_env("BCRYPT_ROUNDS", "4")
+                .with_migrations(users())
+                .with_migrations(migrations())
+                .with_migrations(discussions())
+                .with_migrations(conversations())
+                .with_config(|config, _| {
+                    config.set(Ai::default());
+                })
+                .with_providers(move |providers| {
+                    providers.add(
+                        Panel::new("admin")
+                            .login::<User>()
+                            .can_access_panel(|_: &User| true)
+                            .agent(agent)
+                            .resources([courses])
+                            .resources([lessons]),
+                    );
+                })
+                .create();
+            app.scope(async || {
+                seed().await?;
+                let alice = create!(User {
+                    name: "Alice",
+                    email: "alice@example.com",
+                    password: "password"
+                })
+                .await?;
+                let fake = ai::fake().prevent_stray_prompts().script::<Librarian>([
+                    Reply::call("lessons_list", json!({"course":"1"})),
+                    Reply::text("Done"),
+                ]);
+                // The page verifies the second course, which a call under the first must not reuse.
+                let page = visit(&app, &alice, "/admin/courses/2/lessons/21/edit").await;
+                let tool = page.agent["source"]["choices"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|choice| choice["field"] == "lessons_list")
+                    .unwrap()["key"]
+                    .clone();
+                let mut arguments = json!({"question":"Which lessons?", "choices":[tool]});
+                arguments["source"] = page.agent["source"]["key"].clone();
+                send(&app, &alice, &page, arguments).await;
+                fake.assert_tool_called::<Librarian>("lessons_list");
+                let output = librarian
+                    .steps
+                    .lock()
+                    .unwrap()
+                    .last()
+                    .unwrap()
+                    .response_messages
+                    .iter()
+                    .flat_map(ai::Message::tool_results_iter)
+                    .find(|result| result.name == "lessons_list")
+                    .unwrap()
+                    .output
+                    .as_text();
+                let document: Value = serde_json::from_str(&output)?;
+                let keys: Vec<&Value> = document["data"]
+                    .as_array()
+                    .unwrap_or_else(|| panic!("{document}"))
+                    .iter()
+                    .map(|lesson| &lesson["id"])
+                    .collect();
+                assert_eq!(keys, [&json!("11"), &json!("12")], "{document}");
                 Ok::<_, laravel::Error>(())
             })
             .await

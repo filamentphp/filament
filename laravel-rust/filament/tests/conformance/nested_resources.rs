@@ -134,10 +134,16 @@ fn panel(searchable: bool) -> Panel {
 }
 
 async fn app(searchable: bool) -> laravel::Result<(Application, Value)> {
-    let app = common::configure([panel(searchable)])
-        .with_migrations(migrations())
-        .with_migrations(receipts())
-        .create();
+    seeded(
+        common::configure([panel(searchable)])
+            .with_migrations(migrations())
+            .with_migrations(receipts())
+            .create(),
+    )
+    .await
+}
+
+async fn seeded(app: Application) -> laravel::Result<(Application, Value)> {
     let cases = cases();
     let seeded = cases.clone();
     app.scope(async move || {
@@ -439,6 +445,107 @@ async fn nested_global_search_stays_under_the_current_parent() -> laravel::Resul
                 .collect();
             assert_eq!(&Value::Array(results), lessons, "{path}");
         }
+    }
+    Ok(())
+}
+
+#[cfg(feature = "agents")]
+async fn assistant(request: laravel::http::Request) -> laravel::Result<laravel::http::Response> {
+    super::agent_tools::handle(request, "admin").await
+}
+
+#[cfg(feature = "agents")]
+#[laravel::test]
+async fn nested_agent_tools_read_and_create_lessons_only_under_the_course_they_name()
+-> laravel::Result<()> {
+    let (app, _) = seeded(
+        common::configure([panel(false)])
+            .with_routing(|routing, _| {
+                routing.web(|route| {
+                    route.post("/assistant", assistant);
+                });
+            })
+            .with_migrations(migrations())
+            .with_migrations(receipts())
+            .create(),
+    )
+    .await?;
+    let tools: Value =
+        serde_json::from_str(include_str!("../../../../conformance/agent-tools.json"))
+            .expect("agent tool cases");
+    let cases = &tools["nested"];
+    assert_eq!(cases["panel"], "admin");
+    let resources = &cases["resources"];
+    let ask = async |input: Value| {
+        app.post("/assistant")
+            .acting_as(&viewer())
+            .json(input)
+            .await
+            .assert_ok()
+            .json()
+    };
+    let call = async |tool: &Value, arguments: &Value| {
+        ask(json!({"resources":resources, "tool":tool, "arguments":arguments})).await["result"]
+            .clone()
+    };
+
+    let offered = ask(json!({"resources":resources})).await;
+    for case in cases["arguments"].as_array().unwrap() {
+        let tool = offered["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|tool| tool["name"] == case["tool"])
+            .expect("offered tool");
+        let properties: Vec<&String> = tool["parameters"]["properties"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .collect();
+        assert_eq!(json!(properties), case["properties"], "{case}");
+    }
+
+    for case in cases["calls"].as_array().unwrap() {
+        let result = call(&case["tool"], &case["arguments"]).await;
+        match case.get("path").and_then(Value::as_str) {
+            Some(path) => {
+                let expected = app
+                    .get(path)
+                    .acting_as(&viewer())
+                    .header("Accept", MEDIA_TYPE)
+                    .await
+                    .json();
+                assert_eq!(result, expected, "{case}");
+            }
+            None => assert_eq!(
+                result["errors"][0]["status"],
+                case["status"].to_string(),
+                "{case}"
+            ),
+        }
+    }
+
+    for case in cases["creates"].as_array().unwrap() {
+        let result = call(&json!("lessons_create"), &case["arguments"]).await;
+        match case.get("status") {
+            Some(status) => assert_eq!(result["errors"][0]["status"], status.to_string(), "{case}"),
+            None => assert_eq!(result["meta"]["outcome"], "success", "{case}"),
+        }
+        let title = case["arguments"]["attributes"]["title"].as_str().unwrap();
+        let course = app
+            .scope(async move || {
+                Lesson::query()
+                    .filter(Lesson::title.eq(title))
+                    .first()
+                    .await
+                    .map(|lesson| lesson.map(|lesson| lesson.course_id))
+            })
+            .await?;
+        assert_eq!(
+            course.map_or(Value::Null, Value::from),
+            case.get("course").cloned().unwrap_or(Value::Null),
+            "{case}"
+        );
     }
     Ok(())
 }

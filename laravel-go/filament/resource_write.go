@@ -50,16 +50,9 @@ func (a resourceAPI) writeInput(r *web.Request, document map[string]any, related
 	var pivot *pivotInput
 	if meta, present := data["meta"]; present && related {
 		settings, _ := meta.(map[string]any)
-		values, ok := settings[pivotState].(map[string]any)
-		if !ok || len(settings) != 1 {
+		var ok bool
+		if pivot, ok = apiPivotInput(settings[pivotState]); !ok || len(settings) != 1 {
 			return nil, nil, http.StatusBadRequest
-		}
-		pivot = &pivotInput{values: values, supplied: true, direct: true}
-		for name := range values {
-			if !validAPIInputName(name) {
-				return nil, nil, http.StatusBadRequest
-			}
-			pivot.paths = append(pivot.paths, relatedPivotPath(name))
 		}
 		delete(data, "meta")
 	}
@@ -73,6 +66,25 @@ func (a resourceAPI) writeInput(r *web.Request, document map[string]any, related
 	}
 
 	return input, pivot, 0
+}
+
+// apiPivotInput reads the values that a related write sends for the link to
+// the parent in meta.pivot, which agent tools share with the API. It reports
+// false unless they are an object of valid names.
+func apiPivotInput(value any) (*pivotInput, bool) {
+	values, ok := value.(map[string]any)
+	if !ok {
+		return nil, false
+	}
+	pivot := &pivotInput{values: values, supplied: true, direct: true}
+	for name := range values {
+		if !validAPIInputName(name) {
+			return nil, false
+		}
+		pivot.paths = append(pivot.paths, relatedPivotPath(name))
+	}
+
+	return pivot, true
 }
 
 func validAPIInputName(name string) bool {

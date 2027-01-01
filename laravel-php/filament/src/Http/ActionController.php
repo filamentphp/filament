@@ -169,36 +169,43 @@ class ActionController
             $input[$field] = static::toArrays($value);
         }
 
-        if ($isRelated && array_key_exists('pivot', $input)) {
-            return self::response(['meta' => ['outcome' => 'rejected'], 'errors' => [[
-                'status' => '422', 'detail' => Localization::get('filament-actions::action.validation.unexpected_input'), 'source' => ['pointer' => '/data/attributes/pivot'],
-            ]]], 422);
-        }
+        $pivotInput = $pivot === null ? null : static::toArrays($pivot);
 
-        if ($pivot !== null) {
-            $input['pivot'] = [];
-
-            foreach (get_object_vars($pivot) as $field => $value) {
-                if (! is_string($field) || is_numeric($field) || blank($field)) {
-                    abort(400);
-                }
-
-                $input['pivot'][$field] = static::toArrays($value);
-            }
-        }
-
-        return self::run($action, app(Context::class, ['request' => $request]), $resource, $slug, $api, $operation, $recordKey, $input, $identifier, $requestId, $approvalId);
+        return self::run($action, app(Context::class, ['request' => $request]), $resource, $slug, $api, $operation, $recordKey, $input, $identifier, $requestId, $approvalId, is_array($pivotInput) ? $pivotInput : null);
     }
 
     /**
      * Runs an action or resource write with input already read from a request.
      *
      * @param  array<string, mixed>  $input
+     * @param  array<array-key, mixed> | null  $pivot  The values a related write sends for the link to the parent, apart from the record's attributes.
      *
      * @internal
      */
-    public static function run(Action $action, Context $context, Resource $resource, string $slug, Api $api, ?string $operation, int | string | null $recordKey, array $input, ?string $identifier, ?string $requestId, ?string $approvalId): JsonResponse
+    public static function run(Action $action, Context $context, Resource $resource, string $slug, Api $api, ?string $operation, int | string | null $recordKey, array $input, ?string $identifier, ?string $requestId, ?string $approvalId, ?array $pivot = null): JsonResponse
     {
+        if (($operation !== null) && ($action->getParentRelationship() !== null)) {
+            if (array_key_exists('pivot', $input)) {
+                return self::response(['meta' => ['outcome' => 'rejected'], 'errors' => [[
+                    'status' => '422', 'detail' => Localization::get('filament-actions::action.validation.unexpected_input'), 'source' => ['pointer' => '/data/attributes/pivot'],
+                ]]], 422);
+            }
+
+            if ($pivot !== null) {
+                $input['pivot'] = [];
+
+                foreach ($pivot as $field => $value) {
+                    if (! is_string($field) || is_numeric($field) || blank($field)) {
+                        abort(400);
+                    }
+
+                    $input['pivot'][$field] = $value;
+                }
+            }
+        } elseif ($pivot !== null) {
+            abort(400);
+        }
+
         $started = false;
 
         try {

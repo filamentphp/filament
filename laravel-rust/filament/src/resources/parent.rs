@@ -11,6 +11,7 @@ use laravel::model::{Model, Relation};
 use laravel::routing::RouteModel;
 use laravel::str::Str;
 use laravel::url::RouteParam;
+use laravel_http::routing::parse_params;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
@@ -371,6 +372,14 @@ pub(crate) struct Ancestor {
     pub(crate) resource: ParentResource,
 }
 
+#[cfg(feature = "agents")]
+impl Ancestor {
+    /// The ancestor resource's model label, such as `course`.
+    pub(crate) fn model_label(&self, context: &Context) -> laravel::Result<String> {
+        self.resource.definition.model_label(context)
+    }
+}
+
 /// The parent model's relationship to the nested records, with its model types erased.
 pub(super) trait NestedRelationship<M>: Send + Sync {
     fn name(&self) -> &'static str;
@@ -509,6 +518,10 @@ trait ParentDefinition: Send + Sync {
     /// The parent resource's breadcrumb label, as the panel registered it.
     fn breadcrumb(&self, context: &Context) -> laravel::Result<String>;
 
+    /// The parent resource's model label, as the panel registered it.
+    #[cfg(feature = "agents")]
+    fn model_label(&self, context: &Context) -> laravel::Result<String>;
+
     /// Whether another participant may view the parent resource and `record`.
     #[cfg(feature = "agents")]
     fn allows<'a>(
@@ -575,19 +588,18 @@ where
             let caller = Self::access(&resource)(context).await?;
             let access = &*caller;
             resource.authorize_view_any(access).await?;
-            let request = context.request();
-            let value = request.route(parameter).or_abort(404)?.to_owned();
+            let value = route_value(context, parameter).or_abort(404)?;
+            let parameters = [(parameter.to_owned(), value.clone())];
             let record = if api {
-                let key = request
-                    .route_as::<<P as Model>::Key>(parameter)
+                let key = parse_params::<<P as Model>::Key>(&parameters, |error| error.to_string())
                     .ok()
                     .or_abort(404)?;
                 resource.scoped(access, Some(&key))?.find(key).await?
             } else {
-                let key = request
-                    .route_as::<<P as RouteModel>::Key>(parameter)
-                    .ok()
-                    .or_abort(404)?;
+                let key =
+                    parse_params::<<P as RouteModel>::Key>(&parameters, |error| error.to_string())
+                        .ok()
+                        .or_abort(404)?;
                 let column = db::col(format!("{}.{}", P::META.table, P::META.route_key));
                 resource
                     .scoped(access, None)?
@@ -619,6 +631,14 @@ where
         Ok(context
             .resource_by_identity::<P, A>(&self.identity)?
             .breadcrumb_label())
+    }
+
+    #[cfg(feature = "agents")]
+    fn model_label(&self, context: &Context) -> laravel::Result<String> {
+        Ok(context
+            .resource_by_identity::<P, A>(&self.identity)?
+            .get_model_label()
+            .to_owned())
     }
 
     #[cfg(feature = "agents")]
@@ -743,6 +763,39 @@ impl OriginParents {
     }
 }
 
+tokio::task_local! {
+    /// The parent keys an agent tool call names, by route parameter, in place of the request's.
+    static TOOL_PARENTS: Arc<[(String, String)]>;
+}
+
+/// Runs an agent tool call as the nested API request for the parents its arguments name, with
+/// parents verified for this call alone, so calls under different parents never share one.
+#[cfg(feature = "agents")]
+pub(crate) async fn with_tool_parents<F: Future>(
+    keys: Vec<(String, String)>,
+    future: F,
+) -> F::Output {
+    TOOL_PARENTS
+        .scope(keys.into(), with_origin_parents(future))
+        .await
+}
+
+/// Whether an agent tool call names the parents, so the request's page doesn't.
+pub(crate) fn names_tool_parents() -> bool {
+    TOOL_PARENTS.try_with(|_| ()).is_ok()
+}
+
+/// The value that names the ancestor's record: the tool call's key, or the route parameter's.
+fn route_value(context: &Context, parameter: &str) -> Option<String> {
+    TOOL_PARENTS
+        .try_with(|keys| {
+            keys.iter()
+                .find(|(name, _)| name == parameter)
+                .map(|(_, value)| value.clone())
+        })
+        .unwrap_or_else(|_| context.request().route(parameter).map(str::to_owned))
+}
+
 fn current(identity: &Arc<()>) -> Option<VerifiedParent> {
     let parents = verified_parents()?;
     let parents = parents.0.lock().expect("verified parents");
@@ -771,7 +824,7 @@ pub(crate) async fn resolve(
     api: bool,
 ) -> laravel::Result<()> {
     for ancestor in ancestors {
-        let value = context.request().route(&ancestor.parameter).or_abort(404)?;
+        let value = route_value(context, &ancestor.parameter).or_abort(404)?;
         if let Some(verified) = current(&ancestor.resource.identity) {
             // One request never mixes the records of two parents.
             if verified.value != value {

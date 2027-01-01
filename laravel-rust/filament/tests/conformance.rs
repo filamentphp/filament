@@ -3,6 +3,9 @@
 
 #[path = "conformance/actions.rs"]
 mod actions;
+#[cfg(feature = "agents")]
+#[path = "common/agent_tools.rs"]
+mod agent_tools;
 #[path = "conformance/charts.rs"]
 mod charts;
 mod common;

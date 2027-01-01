@@ -219,7 +219,15 @@ The resource must [declare its attributes](../resources/api#enabling-the-api). T
 
 On a resource backed by a [data source](../resources/data-sources), tools offer only what the source supports. Asking for a write the source doesn't define, or a read it can't serve, is a configuration error.
 
-Create and update tools run the resource's registered `CreateAction` or `EditAction` straight away, with the same authorization, validation, [stale record checks](../resources/api#rejecting-stale-records) and approvals as the API. Like the API, a tool never requests approval, so when the create action requires it, a call succeeds only with an approved request's `meta.approvalId`. Filament offers a tool only while the user may view or create records, and checks access again on every call. A [nested resource](../resources/nesting) can't offer any tool, and neither can a resource whose create or edit action belongs to a [parent resource](../actions/relationships#sharing-related-actions-across-interfaces), since a tool has no argument for the parent record. To let the agent suggest changes for someone else to apply instead, [propose them from a task](#proposing-changes-for-review).
+Create and update tools run the resource's registered `CreateAction` or `EditAction` straight away, with the same authorization, validation, [stale record checks](../resources/api#rejecting-stale-records) and approvals as the API. Like the API, a tool never requests approval, so when the create action requires it, a call succeeds only with an approved request's `meta.approvalId`. Filament offers a tool only while the user may view or create records, and checks access again on every call. To let the agent suggest changes for someone else to apply instead, [propose them from a task](#proposing-changes-for-review).
+
+On a [nested resource](../resources/nesting), each tool also takes the key of each parent record, named after its route parameter, such as `project`. A call reads and writes only that parent's records, with the same checks as the nested API. Create and update tools take the values their actions allow for the link to the parent, such as a member's role, in `meta.pivot`, as the API [sends](../actions/relationships#sending-pivot-attributes-through-the-api) them, and returned records carry them as the API [reads](../actions/relationships#reading-pivot-attributes-through-the-api) them:
+
+```json
+{ "project": "42", "key": "7", "attributes": {}, "meta": { "pivot": { "role": "manager" } } }
+```
+
+An action with its own [`relationship()`](../actions/relationships#creating-related-records) can't back a create or update tool, since the tool has no argument for its parent record.
 
 Each call runs the panel's shared `middleware()`, access check, tenant check and `tenantMiddleware()`, but not `apiMiddleware()`. Keep business restrictions in policies or shared middleware.
 

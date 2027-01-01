@@ -311,6 +311,8 @@ Send pivot values in `data.meta.pivot`, not in `data.attributes`:
 
 Send this body to `PATCH /api/staff/projects/42/members/7`, or leave out `data.id` and send it to `POST /api/staff/projects/42/members`. Errors point to the value, such as `/data/meta/pivot/role`. An edit that sends pivot values for a user linked to the project more than once fails without writing.
 
+[Resource tools](../panels/agents#offering-resource-tools) on the nested resource take the same values in `meta.pivot`.
+
 ## Reading pivot attributes through the API
 
 To read pivot values from the nested [resource API](../resources/api), allow them on the parent registration. This list is separate from the actions' `allowPivotAttributes()`, so a create or edit response shows a value only when the registration allows it too:

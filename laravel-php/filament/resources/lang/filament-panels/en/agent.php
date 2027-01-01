@@ -76,6 +76,10 @@ return [
         'named_list' => 'List :label: :list',
         'create' => 'Create :label',
         'update' => 'Update :label',
+        'parent' => 'Name the parent record by key in :arguments.',
+        'parents' => 'Name the parent records by key in :arguments.',
+        'parent_key' => 'The key of the :parent this :child belongs to.',
+        'pivot' => 'Values for the link to the parent record, such as a role.',
     ],
     'suggestion' => [
         'review' => 'Review suggestion',

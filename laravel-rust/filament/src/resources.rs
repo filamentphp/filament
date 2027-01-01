@@ -114,14 +114,14 @@ pub(crate) use display::{Aggregate, DisplayPlan, DisplaySource, Relationships};
 #[cfg(feature = "database")]
 pub use pagination::RecordPage;
 pub(crate) use pagination::{CursorScope, Pagination};
-#[cfg(all(feature = "database", feature = "agents"))]
-pub(crate) use parent::OriginParents;
 #[cfg(feature = "database")]
 pub(crate) use parent::{
     Ancestor, breadcrumbs as parent_breadcrumbs, current_route_key as current_parent_route_key,
-    parent_title, resolve as resolve_parents, resolve_page as resolve_parent_page, verified_parent,
-    with_origin_parents,
+    names_tool_parents, parent_title, resolve as resolve_parents,
+    resolve_page as resolve_parent_page, verified_parent, with_origin_parents,
 };
+#[cfg(all(feature = "database", feature = "agents"))]
+pub(crate) use parent::{OriginParents, with_tool_parents};
 #[cfg(feature = "database")]
 pub use parent_resource_registration::ParentResourceRegistration;
 #[cfg(feature = "database")]
