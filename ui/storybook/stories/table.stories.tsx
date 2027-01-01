@@ -3643,3 +3643,116 @@ export const ColorsArabic: Story = {
         </TranslationProvider>
     ),
 }
+
+/** Active projects are featured, paused projects aren't and archived projects have no value. */
+function ternaryRecords(
+    selection: Selection,
+    labels = {
+        featured: 'Featured',
+        all: 'All',
+        yes: 'Yes',
+        no: 'No',
+    },
+): TableProps {
+    const featured = (project: Project) =>
+        ({ active: true, paused: false, archived: null })[project.status]
+    const chosen = selection.filters?.featured
+    const result = page(
+        { ...selection, filters: {} },
+        chosen === '1' || chosen === '0'
+            ? projects.filter(
+                  (project) => featured(project) === (chosen === '1'),
+              )
+            : projects,
+    )
+
+    return {
+        ...result,
+        filtersLayout: 'above_content',
+        filters: [
+            select('featured', labels.featured, {
+                // Integer-like keys would sort "0" first, so list the options in order.
+                options: [
+                    { value: '1', label: labels.yes },
+                    { value: '0', label: labels.no },
+                ],
+                placeholder: labels.all,
+            }),
+        ],
+        appliedFilters: selection.filters ?? {},
+    }
+}
+
+/** A ternary filter offers true, false and all, and names the chosen option in its indicator. */
+export const TernaryFilter: Story = {
+    parameters: {
+        server: (({ arguments: selection }) => ({
+            result: ternaryRecords(selection as unknown as Selection),
+        })) satisfies Server,
+    },
+    render: () => (
+        <SchemaStory
+            wide
+            schema={[
+                table(
+                    ternaryRecords({
+                        ...firstPage,
+                        filters: { featured: '1' },
+                    }),
+                ),
+            ]}
+        />
+    ),
+}
+
+const arabicTernaryLabels = {
+    featured: 'مميّز',
+    all: 'الكل',
+    yes: 'نعم',
+    no: 'لا',
+}
+
+export const TernaryFilterArabic: Story = {
+    globals: { direction: 'rtl' },
+    parameters: {
+        server: (({ arguments: selection }) => ({
+            result: ternaryRecords(
+                selection as unknown as Selection,
+                arabicTernaryLabels,
+            ),
+        })) satisfies Server,
+    },
+    render: () => (
+        <TranslationProvider
+            locale="ar"
+            direction="rtl"
+            translations={{
+                'filament-tables::table.filters.heading': 'عوامل التصفية',
+                'filament-forms::components.select.actions.clear.label':
+                    'مسح :label',
+                'filament-tables::table.filters.actions.apply.label':
+                    'تطبيق عوامل التصفية',
+                'filament-tables::table.filters.actions.reset.label':
+                    'إعادة تعيين',
+                'filament-tables::table.filters.actions.remove.indicator_label':
+                    'إزالة عامل التصفية :indicator',
+                'filament::components/pagination.fields.records_per_page.label':
+                    'لكل صفحة',
+                'filament::components/pagination.overview':
+                    'عرض :first إلى :last من :total نتيجة',
+            }}
+        >
+            <SchemaStory
+                wide
+                schema={[
+                    table(
+                        ternaryRecords(
+                            { ...firstPage, filters: { featured: '0' } },
+                            arabicTernaryLabels,
+                        ),
+                    ),
+                ]}
+            />
+        </TranslationProvider>
+    ),
+}

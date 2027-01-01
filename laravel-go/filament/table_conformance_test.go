@@ -523,7 +523,7 @@ func tableFiltersConformancePage() *filament.Page {
 			Columns(tables.NewTextColumn("status"), tables.NewTextColumn("channel")).
 			Filters([]filament.ListFilter{
 				filters.NewSelectFilter("status").Options([][2]string{{"open", "Open"}, {"closed", "Closed"}}).Default("open"),
-				filters.NewSelectFilter("channel").Options([][2]string{{"online", "Online"}, {"store", "Store"}}),
+				filters.NewSelectFilter("channel").Label("Sales channel").Options([][2]string{{"online", "Online"}, {"store", "Store"}}),
 			}).FiltersLayout(filament.FiltersLayoutAboveContent).
 			FiltersFormColumns(filament.Columns{"md": 2, "xl": 3}).DeferFilters(false).HiddenFilterIndicators(true).
 			FiltersTriggerAction(func(action *filament.Action) {
@@ -575,6 +575,31 @@ func tableSelectFiltersConformancePage() *filament.Page {
 				}
 
 				return records, nil
+			}),
+	))
+}
+
+func tableTernaryConformancePage() *filament.Page {
+	return filament.NewPage("table-ternary").Content(filament.NewSchema(
+		tables.NewTable().Key("users").
+			Columns(tables.NewTextColumn("is_featured"), tables.NewTextColumn("email_verified_at")).
+			Filters([]filament.ListFilter{
+				filters.NewTernaryFilter("is_featured").Label("Featured"),
+				filters.NewTernaryFilter("email_verified_at").Nullable().
+					Label("Email verification").Placeholder("All users").TrueLabel("Verified users").FalseLabel("Not verified users"),
+			}).
+			// The record key lists each filter value as the records callback receives it.
+			Records(func(_ *filament.Context, options filament.ListOptions) ([]filament.Record, error) {
+				var values []string
+				for _, name := range slices.Sorted(maps.Keys(options.Filters)) {
+					values = append(values, fmt.Sprint(name, "=", options.Filters[name].(bool)))
+				}
+				key := strings.Join(values, "&")
+				if key == "" {
+					key = "none"
+				}
+
+				return []filament.Record{{Key: key, Attributes: map[string]any{}}}, nil
 			}),
 	))
 }

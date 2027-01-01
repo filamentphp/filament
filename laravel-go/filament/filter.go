@@ -70,6 +70,16 @@ func relationshipFilterQuery(filter ListFilter) any {
 	return fields.RelationshipFilterQuery(filter)
 }
 
+// ternaryOf returns the settings of a filters.TernaryFilter. A narrowed
+// filter compares as its source does.
+func ternaryOf(filter ListFilter) (fields.Ternary, bool) {
+	if restricted, ok := filter.(restrictedFilter); ok {
+		filter = restricted.ListFilter
+	}
+
+	return fields.TernaryFilter(filter)
+}
+
 type namedFilter interface {
 	ListFilter
 	condition() *Filter
@@ -227,6 +237,15 @@ func checkFilterModels[T any](filters []ListFilter) error {
 		if query := relationshipFilterQuery(filter); query != nil {
 			if _, ok := query.(func(context.Context, *model.Builder[T], any) (*model.Builder[T], error)); !ok {
 				return fmt.Errorf("filament: the %q filter's relationship must belong to the list's %s model", filter.Name(), reflect.TypeFor[T]())
+			}
+		}
+		if ternary, ok := ternaryOf(filter); ok {
+			for _, callback := range []any{ternary.True, ternary.False, ternary.Blank, ternary.Base} {
+				switch callback.(type) {
+				case nil, func(context.Context, *model.Builder[T]) *model.Builder[T]:
+				default:
+					return fmt.Errorf("filament: the %q filter's query must use the list's %s model", filter.Name(), reflect.TypeFor[T]())
+				}
 			}
 		}
 		named, ok := filter.(namedFilter)

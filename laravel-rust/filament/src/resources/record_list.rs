@@ -33,7 +33,7 @@ use laravel::validation::InvalidInput;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-use super::filters::{BaseFilter, FilterDefaults, Filters, SelectFilter};
+use super::filters::{BaseFilter, FilterDefaults, Filters, SelectFilter, choice, choice_text};
 #[cfg(feature = "database")]
 use super::pages::ListTab;
 #[cfg(feature = "database")]
@@ -1060,6 +1060,16 @@ impl<A> ResolvedList<A> {
                     };
                     resolved
                 }
+                BaseFilter::Ternary(filter) => {
+                    if table && defaults {
+                        value = filter.default_state(access);
+                    }
+                    let Some(raw) = &value else { continue };
+                    let resolved = choice(raw).ok_or_else(invalid)?;
+                    // The table's select holds the same text as its options.
+                    value = Some(choice_text(resolved));
+                    Value::Bool(resolved)
+                }
                 BaseFilter::Filter(filter) if filter.has_form() => {
                     if !table && value.is_none() {
                         continue;
@@ -1146,6 +1156,8 @@ impl<A> ResolvedList<A> {
                 BaseFilter::Text(filter) | BaseFilter::Select(SelectFilter(filter)) => {
                     filter.attribute_case()
                 }
+                // Custom queries still need the caller to view the attribute.
+                BaseFilter::Ternary(filter) => filter.attribute_case(),
                 BaseFilter::Filter(_) => None,
             };
             if let Some(case) = case
@@ -1480,11 +1492,25 @@ impl<M: Model, A> Paginate<'_, M, A> {
                 query = query.order_by(qualified(field.name).order(Direction::Asc));
             }
         }
-        for filter in list
-            .filters
-            .iter_mut()
-            .filter_map(BaseFilter::comparison_mut)
-        {
+        for filter in &mut list.filters {
+            if let BaseFilter::Ternary(filter) = filter {
+                if let Some(comparison) = filter.comparison()
+                    && let Some(&Value::Bool(value)) = list.values.get(filter.name())
+                {
+                    let field = column(comparison.attribute_name())?;
+                    let column = qualified(field.name);
+                    query = query.filter(match (filter.is_nullable(), value) {
+                        (false, value) => column.eq(db::expr(value)),
+                        (true, true) => column.is_not_null(),
+                        (true, false) => column.is_null(),
+                    });
+                    required.push(field.field);
+                }
+                continue;
+            }
+            let Some(filter) = filter.comparison_mut() else {
+                continue;
+            };
             let Some(value) = list.applied.get(filter.name()) else {
                 continue;
             };
@@ -1825,13 +1851,27 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
         let active: Vec<_> = list
             .filters
             .iter()
-            .filter_map(|filter| match filter {
-                BaseFilter::Filter(filter) => Some((filter, list.values.get(filter.name())?)),
-                BaseFilter::QueryBuilder(builder) => {
-                    Some((builder.filter.as_ref(), list.values.get(builder.name())?))
+            .flat_map(|filter| match filter {
+                BaseFilter::Filter(filter) => {
+                    vec![(filter, list.values.get(filter.name()))]
                 }
-                _ => None,
+                BaseFilter::QueryBuilder(builder) => {
+                    vec![(builder.filter.as_ref(), list.values.get(builder.name()))]
+                }
+                // A blank choice runs the blank query, with no value. The base query is a
+                // separate condition without a `query()` callback.
+                BaseFilter::Ternary(filter) => {
+                    let value = list.values.get(filter.name());
+                    let choice = value.and_then(Value::as_bool);
+                    [filter.base_condition(choice), filter.query(choice)]
+                        .into_iter()
+                        .flatten()
+                        .map(|condition| (condition, Some(value.unwrap_or(&Value::Null))))
+                        .collect()
+                }
+                _ => Vec::new(),
             })
+            .filter_map(|(filter, value)| Some((filter, value?)))
             .collect();
         let mut base = scope.clone();
         let mut base_modified = false;

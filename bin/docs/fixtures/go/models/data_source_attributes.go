@@ -27,3 +27,11 @@ var CountryAttributes = []filament.HasAttribute{CountryName, CountryRegion}
 func (a CountryAttribute) Attribute() *filament.Attribute {
 	return filament.NewAttribute(string(a))
 }
+
+type UserAttribute string
+
+const UserEmailVerifiedAt UserAttribute = "email_verified_at"
+
+func (a UserAttribute) Attribute() *filament.Attribute {
+	return filament.NewAttribute(string(a))
+}

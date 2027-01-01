@@ -488,6 +488,10 @@ func openAPIParameters(ctx context.Context, path, slug string, names, sorts []st
 
 			continue
 		}
+		if _, ok := ternaryOf(filter); ok {
+			query("filter["+filter.Name()+"]", map[string]any{"type": "boolean"})
+			continue
+		}
 		if condition, ok := filter.(*Filter); ok {
 			name := "filter[" + condition.name + "]"
 			if condition.form == nil {

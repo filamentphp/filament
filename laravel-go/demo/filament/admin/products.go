@@ -15,6 +15,7 @@ import (
 	"go.laravel.com/auth"
 	"go.laravel.com/date"
 	"go.laravel.com/db"
+	"go.laravel.com/lang"
 	"go.laravel.com/model"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
@@ -180,6 +181,9 @@ func products() *filament.Resource[models.Product] {
 			filters.NewFilter("available").Label("In stock").Query[models.Product](func(_ context.Context, query *model.Builder[models.Product]) *model.Builder[models.Product] {
 				return query.Where("stock", ">", 0)
 			}),
+			filters.NewTernaryFilter("is_featured").Label(func(ctx context.Context) (string, error) { return lang.Get(ctx, "Featured"), nil }),
+			filters.NewTernaryFilter("published").Attribute("published_at").Nullable().
+				Label(func(ctx context.Context) (string, error) { return lang.Get(ctx, "Published"), nil }),
 			filters.NewQueryBuilder().Constraints(
 				filters.NewTextConstraint("name"),
 				filters.NewNumberConstraintFromAttribute(ProductPrice),

@@ -470,6 +470,13 @@ func init() {
 
 		return cloneSelectOptions(options.value)
 	}
+	fields.AttributeLabel = func(attribute any) (string, bool) {
+		if label := attribute.(*Attribute).label; label != nil {
+			return label.Value()
+		}
+
+		return "", false
+	}
 }
 
 func attributeText(ctx *Context, setting *Prop[string]) (*string, error) {

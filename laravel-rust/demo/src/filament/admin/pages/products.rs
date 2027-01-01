@@ -11,7 +11,7 @@ use filament::infolists::TextEntry;
 use filament::query_builder::{
     BooleanConstraint, DateConstraint, NumberConstraint, TextConstraint,
 };
-use filament::resources::filters::{Filter, QueryBuilder};
+use filament::resources::filters::{Filter, QueryBuilder, TernaryFilter};
 use filament::resources::{Record, Resource};
 use filament::schemas::{Breakpoint, Grid, Section, Stat, Timeline};
 use filament::tables::TextColumn;
@@ -20,7 +20,7 @@ use laravel::db::Builder;
 use laravel::numeric::Decimal;
 use laravel::time::civil::Date;
 use laravel::validation::Rule;
-use laravel::{Enum, OrAbort};
+use laravel::{Enum, OrAbort, lang};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -220,6 +220,12 @@ pub fn resource_and_page() -> (Arc<Resource<Product, User>>, Page) {
                         Filter::new("available").label("In stock").query(
                             |_, query: Builder<Product>, _| query.filter(Product::stock.gt(0)),
                         ),
+                        TernaryFilter::new(Product::is_featured)
+                            .label(|_: Context| async { Ok(lang::get!("Featured")) }),
+                        TernaryFilter::new("published")
+                            .attribute(Product::published_at)
+                            .nullable()
+                            .label(|_: Context| async { Ok(lang::get!("Published")) }),
                         QueryBuilder::new().constraints([
                             TextConstraint::new(Product::name),
                             NumberConstraint::from_attribute(ProductAttribute::Price),

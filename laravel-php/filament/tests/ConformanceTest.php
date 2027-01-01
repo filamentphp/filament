@@ -83,6 +83,7 @@ use Filament\Resources\Attribute;
 use Filament\Resources\DataSource;
 use Filament\Resources\Filters\QueryBuilder;
 use Filament\Resources\Filters\SelectFilter;
+use Filament\Resources\Filters\TernaryFilter;
 use Filament\Resources\Record;
 use Filament\Resources\RecordList;
 use Filament\Resources\Resource;
@@ -1045,7 +1046,7 @@ class ConformanceFixture
                     ->columns([TextColumn::make('status'), TextColumn::make('channel')])
                     ->filters([
                         SelectFilter::make('status')->options(['open' => 'Open', 'closed' => 'Closed'])->default('open'),
-                        SelectFilter::make('channel')->options(['online' => 'Online', 'store' => 'Store']),
+                        SelectFilter::make('channel')->label('Sales channel')->options(['online' => 'Online', 'store' => 'Store']),
                     ], layout: FiltersLayout::AboveContent)
                     ->filtersFormColumns(['md' => 2, 'xl' => 3])
                     ->filtersTriggerAction(static fn (Action $action): Action => $action->button()->label('Refine')->modal(Modal::make()->slideOver()))
@@ -1109,6 +1110,17 @@ class ConformanceFixture
                         ->flatMap(static fn (array $rule): array => $rule['rules'] ?? [$rule])
                         ->mapWithKeys(static fn (array $rule): array => [$rule['operator'] . '|' . implode('|', array_map(json_encode(...), $rule['settings'] ?? [])) => []])
                         ->all()),
+            ]),
+            Page::make('table-ternary')->content([
+                Table::make()->key('users')
+                    ->columns([TextColumn::make('is_featured'), TextColumn::make('email_verified_at')])
+                    ->filters([
+                        TernaryFilter::make('is_featured')->label('Featured'),
+                        TernaryFilter::make('email_verified_at')->nullable()
+                            ->label('Email verification')->placeholder('All users')->trueLabel('Verified users')->falseLabel('Not verified users'),
+                    ])
+                    // The record key lists each filter value as the records callback receives it.
+                    ->records(static fn (array $filters): array => [collect($filters)->sortKeys()->map(static fn (bool $value, string $name): string => $name . '=' . ($value ? 'true' : 'false'))->implode('&') ?: 'none' => []]),
             ]),
             Page::make('numbers')->title('Numbers')->content([static::recordingForm('numbers', [
                 TextInput::make('quantity')->integer()->minValue(1)->maxValue(100),

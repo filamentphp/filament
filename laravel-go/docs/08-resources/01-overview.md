@@ -352,6 +352,8 @@ func ProjectList() *filament.RecordList {
 
 By default, text and select filters use the attribute of the same name. In this example, `cost` filters `budget`. Use `WithoutAttribute()` to restore the original mapping. A record must match every supplied filter. To choose several options or related records, see [select filters](../tables/select-filters).
 
+Tables label each filter from its name. Use `Label()` to change it, such as `filters.NewSelectFilter("status").Label("Stage")`. For true, false and all choices, use a [ternary filter](../tables/ternary-filters).
+
 Use [a named condition](../tables/filters) instead to apply a query when the caller enables a filter or supplies validated form fields. These filters don't require a matching readable attribute.
 
 Filament checks text and JSON numbers against the numeric model field after `ResolveValue()` runs. If `budget` is an integer, `abc` and `1.5` return `InvalidSelection("filters.cost")` unless your filter converts them to valid integers.

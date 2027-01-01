@@ -226,6 +226,12 @@ impl<A> From<bool> for Rule<A, bool> {
     }
 }
 
+impl<A> From<bool> for Rule<A, Option<bool>> {
+    fn from(value: bool) -> Self {
+        Self(Box::new(move |_| Some(value)), Some(Some(value)))
+    }
+}
+
 impl<A> From<String> for Rule<A, String> {
     fn from(value: String) -> Self {
         let fixed = value.clone();

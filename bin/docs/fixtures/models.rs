@@ -20,6 +20,7 @@ pub struct User {
     pub can_view_orders: bool,
     pub can_change_totals: bool,
     pub prefers_dark: bool,
+    pub email_verified_at: Option<Timestamp>,
     #[serde(skip)]
     pub password: PasswordHash,
     #[serde(skip)]
@@ -126,6 +127,19 @@ impl Attributes for ProjectAttribute {
         match self {
             Self::Name => Attribute::new(Project::name).sortable(true),
             Self::CreatedAt => Attribute::new(Project::created_at).sortable(true),
+        }
+    }
+}
+
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize, laravel::Enum)]
+pub enum UserAttribute {
+    EmailVerifiedAt,
+}
+
+impl Attributes for UserAttribute {
+    fn attribute(self) -> Attribute {
+        match self {
+            Self::EmailVerifiedAt => Attribute::new(User::email_verified_at),
         }
     }
 }

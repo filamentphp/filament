@@ -291,6 +291,8 @@ For a typed `SelectFilter`, option keys must deserialize to the column's type. U
 
 Use `attribute()` to target another attribute. Here, callers can filter by `cost` when the resource makes `budget` readable. Use `without_attribute()` to restore the attribute and type inferred by `new()`.
 
+Tables label each filter from its name. Use `label()` to change it, such as `SelectFilter::new(Project::status).label("Stage")`. For true, false and all choices, use a [ternary filter](../tables/ternary-filters).
+
 After `paginate()`, request a declared filter by name, such as `.filter(Project::status, "open")` or `.filter("status", "open")`. For a filter with a different name, use that name, such as `.filter("cost", 100)`. Records must match every supplied filter. To filter by primary key, declare it as a readable attribute too.
 
 Callers can sort by any `sortable(true)` attribute or named sort. Use `sorts()` to limit those choices, `sorts([])` to offer none or `without_sorts()` to restore the inherited choices.

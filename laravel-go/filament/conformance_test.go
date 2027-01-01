@@ -856,6 +856,7 @@ func conformanceFixture() *filament.Panel {
 		colorColumnsConformancePage(),
 		tableFiltersConformancePage(),
 		tableSelectFiltersConformancePage(),
+		tableTernaryConformancePage(),
 		tableDatesConformancePage(),
 		tableBooleansConformancePage(),
 		tableNumbersConformancePage(),

@@ -6,13 +6,14 @@ use crate::common;
 use std::sync::{Arc, Mutex};
 
 use filament::actions::Action;
+use filament::resources::filters::TernaryFilter;
 use filament::resources::{Record, RecordList, Resource};
 use filament::tables::{
     Direction, PaginationMode, ReorderRecordsTrigger, ReorderingIndicator, Table, TextColumn,
 };
 use filament::{Attribute, Attributes, Context, Page, Panel};
 use laravel::auth::{Access, Authenticatable, RememberToken};
-use laravel::db::{self, values};
+use laravel::db::{self, Builder, values};
 use laravel::hash::PasswordHash;
 use laravel::model::{Users, model};
 use laravel::pagination::Paginator;
@@ -246,6 +247,37 @@ async fn a_single_move_can_reorder_more_than_the_request_value_limit() -> larave
     let mut expected = (1..=1001).collect::<Vec<_>>();
     expected.rotate_left(1);
     assert_eq!(app.scope(positions).await?, json!(expected));
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_ternary_filters_blank_query_preserves_the_positions_it_hides() -> laravel::Result<()> {
+    let oak = |_: &Context, query: Builder<Task>| query.filter(Task::name.like("Oak%"));
+    let table = tasks().filters([TernaryFilter::new("oak")
+        .queries(oak, |_, query: Builder<Task>| {
+            query.filter(!Task::name.like("Oak%"))
+        })
+        .blank_query(oak)]);
+    let app = table_app(Panel::new("admin").pages([Page::new("settings").content([table])]));
+    app.scope(seed).await?;
+    let call = |method, arguments| {
+        app.post(common::PAGE)
+            .acting_as(&editor())
+            .json(common::call("table", method, arguments, json!({})))
+    };
+    let response = call("getRecords", json!({"reordering":true}))
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(keys(&response), json!(["13", "11", "14"]));
+    let token = response["result"]["reorderToken"].clone();
+    call(
+        "reorderTable",
+        json!({"reordering":true,"movedKey":"13","toIndex":2,"reorderToken":token}),
+    )
+    .await
+    .assert_ok();
+    assert_eq!(app.scope(positions).await?, json!([4, 6, 12, 8, 5]));
     Ok(())
 }
 

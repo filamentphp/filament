@@ -22,6 +22,8 @@ use Filament\Resources\Filters\BaseFilter;
 use Filament\Resources\Filters\Filter;
 use Filament\Resources\Filters\QueryFilter;
 use Filament\Resources\Filters\SelectFilter;
+use Filament\Resources\Filters\TernaryFilter;
+use Filament\Resources\Filters\TextFilter;
 use Filament\Resources\InvalidSelection;
 use Filament\Resources\ListFilters;
 use Filament\Resources\ListSelection;
@@ -2555,8 +2557,8 @@ class Table extends Component
             }
 
             $fields[] = match (true) {
-                $filter instanceof QueryFilter => $filter->getFormField(),
-                $filter instanceof SelectFilter => $filter->getFormField(),
+                $filter instanceof QueryFilter, $filter instanceof SelectFilter, $filter instanceof TernaryFilter => $filter->getFormField(),
+                $filter instanceof TextFilter => TextInput::make($filter->getName())->label($filter->getLabel()),
                 default => TextInput::make($filter->getName()),
             };
         }

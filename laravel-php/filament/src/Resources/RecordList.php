@@ -9,6 +9,7 @@ use Filament\Resources\Filters\Filter;
 use Filament\Resources\Filters\QueryBuilder;
 use Filament\Resources\Filters\QueryFilter;
 use Filament\Resources\Filters\SelectFilter;
+use Filament\Resources\Filters\TernaryFilter;
 use Filament\Resources\Filters\TextFilter;
 use Filament\Tables\Enums\PaginationMode;
 use Filament\Tables\Grouping\Group;
@@ -590,6 +591,21 @@ class RecordList
                 continue;
             }
 
+            if (($source instanceof TernaryFilter) !== ($filter instanceof TernaryFilter)) {
+                continue;
+            }
+
+            // A named condition keeps the resource list's definition, as a `Filter` does.
+            if ($source instanceof TernaryFilter && $filter instanceof TernaryFilter && ($source->hasCustomQueries() || $filter->hasCustomQueries() || $source->hasBaseQueryModificationCallback() || $filter->hasBaseQueryModificationCallback())) {
+                $restricted[] = $source;
+
+                continue;
+            }
+
+            if ($source instanceof TernaryFilter && $filter instanceof TernaryFilter && ($source->isNullable() !== $filter->isNullable())) {
+                continue;
+            }
+
             if ($source instanceof QueryFilter || $filter instanceof QueryFilter) {
                 if (($source instanceof Filter && $filter instanceof Filter) || ($source instanceof QueryBuilder && $filter instanceof QueryBuilder)) {
                     $restricted[] = $source;
@@ -822,10 +838,11 @@ class RecordList
                 throw new LogicException("Filter [{$filter->getName()}] must use a data source attribute.");
             }
 
-            // A filter built from an attribute also needs the caller to view it without a record. A relationship
-            // filter isn't one attribute, so it checks each related record instead.
+            // A filter built from an attribute also needs the caller to view it without a record, even with custom queries. A
+            // relationship filter isn't one attribute, so it checks each related record instead.
             $isAvailable = ($filter instanceof Filter)
                 || (($filter instanceof SelectFilter) && $filter->hasRelationship())
+                || ($filter instanceof TernaryFilter && $filter->hasCustomQueries() && $filter->canViewAttribute())
                 || (isset($attributes[$filter->getAttribute()]) && ((! $filter instanceof TextFilter) || $filter->canViewAttribute()));
 
             if ($isAvailable) {
@@ -894,6 +911,11 @@ class RecordList
                 }
 
                 throw new InvalidSelection('filters.' . $name);
+            }
+
+            // The table's select holds the same text as its options.
+            if (is_bool($value) && ($filter instanceof TernaryFilter)) {
+                $filters[$name] = $value ? '1' : '0';
             }
 
             $values[$name] = $value;

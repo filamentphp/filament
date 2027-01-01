@@ -4,6 +4,7 @@ mod filter;
 mod filter_form;
 mod indicator;
 mod query_builder;
+mod ternary_filter;
 
 #[cfg(feature = "database")]
 use std::any::{Any, TypeId};
@@ -36,6 +37,8 @@ pub use filter::Filter;
 pub(crate) use filter_form::{FilterForm, InitialFilters, sent_input};
 pub use indicator::Indicator;
 pub use query_builder::QueryBuilder;
+pub use ternary_filter::TernaryFilter;
+pub(crate) use ternary_filter::{choice, choice_text};
 
 #[derive(Debug)]
 pub(crate) enum FilterDefaults {
@@ -224,6 +227,7 @@ pub struct TextFilter<A> {
     attribute: Option<FilterAttribute>,
     #[cfg(feature = "database")]
     api_attribute: Option<FilterAttribute>,
+    label: Option<Prop<String>>,
     default: Option<Arc<FilterDefault<A>>>,
     options: Option<OptionRule<A>>,
     api_options: Option<OptionRule<A>>,
@@ -271,6 +275,7 @@ impl<A> TextFilter<A> {
             attribute: None,
             #[cfg(feature = "database")]
             api_attribute: None,
+            label: None,
             default: None,
             options: None,
             api_options: None,
@@ -288,13 +293,24 @@ impl<A> TextFilter<A> {
     }
 
     /// Matches the attribute that `case` describes, as [`TextFilter::new()`] does with its name
-    /// or typed column.
+    /// or typed column, labelled with its fixed label.
     #[must_use]
     pub fn from_attribute(case: impl Attributes) -> Self {
         let attribute = case.attribute();
         let mut filter = Self::new(attribute.filter_attribute());
+        filter.label = fixed_label(&attribute);
         filter.attribute_case = Some(Arc::new(attribute));
         filter
+    }
+
+    /// Sets the field label, which the filter indicator also shows.
+    ///
+    /// # Panics
+    /// Panics for a form expression. Use fixed text or a context callback.
+    #[must_use]
+    pub fn label(mut self, label: impl Into<Prop<String>>) -> Self {
+        self.label = Some(filter_text(label));
+        self
     }
 
     /// The attribute definition [`TextFilter::from_attribute()`] built the filter from, or
@@ -406,7 +422,11 @@ impl<A> TextFilter<A> {
             if let Some(options) = self.options(access)?.map(|options| options.to_vec()) {
                 self.select_field().options(options).into()
             } else {
-                TextInput::new(self.name()).into()
+                match &self.label {
+                    Some(label) => TextInput::new(self.name()).label(label.clone()),
+                    None => TextInput::new(self.name()),
+                }
+                .into()
             },
         )
     }
@@ -420,6 +440,10 @@ impl<A> TextFilter<A> {
             .unwrap_or_else(|| Select::new(self.name()))
             .placeholder(placeholder(&self.multiple))
             .multiple(self.multiple.clone());
+        let select = match &self.label {
+            Some(label) => select.label(label.clone()),
+            None => select,
+        };
         #[cfg(feature = "database")]
         if self.relationship.is_some() {
             let empty_option = self.empty_relationship_option.then(|| {
@@ -629,6 +653,7 @@ impl<A> Clone for TextFilter<A> {
             attribute: self.attribute,
             #[cfg(feature = "database")]
             api_attribute: self.api_attribute,
+            label: self.label.clone(),
             default: self.default.clone(),
             options: self.options.clone(),
             api_options: self.api_options.clone(),
@@ -644,6 +669,12 @@ impl<A> Clone for TextFilter<A> {
             empty_relationship_option_label: self.empty_relationship_option_label.clone(),
         }
     }
+}
+
+// A label callback or expression takes form context, which filtering a list doesn't have.
+fn fixed_label(attribute: &Attribute) -> Option<Prop<String>> {
+    let label = attribute.label.as_ref()?.value()?;
+    Some(Prop::fixed(label.clone()))
 }
 
 /// A key and label or one of an enum's variants for [`SelectFilter::options`].
@@ -905,6 +936,7 @@ impl<A> SelectFilter<A> {
             .cloned()
             .collect();
         let mut filter = Self::new(attribute.filter_attribute()).options(options);
+        filter.0.label = fixed_label(&attribute);
         filter.0.attribute_case = Some(Arc::new(attribute));
         filter
     }
@@ -926,6 +958,15 @@ impl<A> SelectFilter<A> {
     #[must_use]
     pub fn attribute(self, name: impl Into<FilterAttribute>) -> Self {
         Self(self.0.attribute(name))
+    }
+
+    /// Sets the field label, which the filter indicator also shows.
+    ///
+    /// # Panics
+    /// Panics for a form expression. Use fixed text or a context callback.
+    #[must_use]
+    pub fn label(self, label: impl Into<Prop<String>>) -> Self {
+        Self(self.0.label(label))
     }
 
     /// Restores the attribute and value type inferred by `new()`.
@@ -996,6 +1037,8 @@ pub enum BaseFilter<A> {
     Text(TextFilter<A>),
     /// An exact match limited to select options.
     Select(SelectFilter<A>),
+    /// A choice between true, false and all records.
+    Ternary(TernaryFilter<A>),
 }
 
 impl<A> BaseFilter<A> {
@@ -1006,17 +1049,19 @@ impl<A> BaseFilter<A> {
             Self::Filter(filter) => filter.name(),
             Self::QueryBuilder(filter) => filter.name(),
             Self::Text(filter) | Self::Select(SelectFilter(filter)) => filter.name(),
+            Self::Ternary(filter) => filter.name(),
         }
     }
 
-    /// The attribute match of a text or select filter. A relationship filter matches related
-    /// records instead.
+    /// The attribute match of a text, select or ternary filter. A relationship filter matches
+    /// related records instead, and a ternary filter with custom queries has none.
     pub(crate) fn comparison(&self) -> Option<&TextFilter<A>> {
         match self {
             Self::Filter(_) | Self::QueryBuilder(_) => None,
             Self::Text(filter) | Self::Select(SelectFilter(filter)) => {
                 (!filter.is_relationship()).then_some(filter)
             }
+            Self::Ternary(filter) => filter.comparison(),
         }
     }
 
@@ -1026,6 +1071,7 @@ impl<A> BaseFilter<A> {
             Self::Text(filter) | Self::Select(SelectFilter(filter)) => {
                 (!filter.is_relationship()).then_some(filter)
             }
+            Self::Ternary(filter) => filter.comparison_mut(),
         }
     }
 }
@@ -1037,6 +1083,7 @@ impl<A> Clone for BaseFilter<A> {
             Self::QueryBuilder(filter) => Self::QueryBuilder(filter.clone()),
             Self::Text(filter) => Self::Text(filter.clone()),
             Self::Select(filter) => Self::Select(filter.clone()),
+            Self::Ternary(filter) => Self::Ternary(filter.clone()),
         }
     }
 }
@@ -1062,6 +1109,12 @@ impl<A> From<TextFilter<A>> for BaseFilter<A> {
 impl<A> From<SelectFilter<A>> for BaseFilter<A> {
     fn from(filter: SelectFilter<A>) -> Self {
         Self::Select(filter)
+    }
+}
+
+impl<A> From<TernaryFilter<A>> for BaseFilter<A> {
+    fn from(filter: TernaryFilter<A>) -> Self {
+        Self::Ternary(filter)
     }
 }
 
@@ -1123,6 +1176,13 @@ impl<A> Filters<A> {
             if std::mem::discriminant(source) != std::mem::discriminant(filter) {
                 return Err(unsupported());
             }
+            // The records callback reads a ternary value as filled or as a stored boolean.
+            if let (BaseFilter::Ternary(choice), BaseFilter::Ternary(original)) =
+                (&*filter, &*source)
+                && (choice.needs_model_query() || choice.is_nullable() != original.is_nullable())
+            {
+                return Err(unsupported());
+            }
             if let (Some(choice), Some(original)) =
                 (filter.comparison_mut(), source.comparison_mut())
             {
@@ -1176,6 +1236,24 @@ impl<A> Filters<A> {
                 {
                     return matches!(filter, BaseFilter::Select(_))
                         .then(|| BaseFilter::Select(relationship.clone()));
+                }
+                if let BaseFilter::Ternary(source) = source {
+                    let BaseFilter::Ternary(mut filter) = filter else {
+                        return None;
+                    };
+                    if source.filter.attribute_name() != filter.filter.attribute_name() {
+                        return None;
+                    }
+                    // A named condition keeps the resource list's definition, as a `Filter` does.
+                    if source.needs_model_query() || filter.needs_model_query() {
+                        return Some(BaseFilter::Ternary(source.clone()));
+                    }
+                    if source.is_nullable() != filter.is_nullable() {
+                        return None;
+                    }
+                    filter.filter.attribute =
+                        Some(source.filter.attribute.unwrap_or(source.filter.name));
+                    return Some(BaseFilter::Ternary(filter));
                 }
                 let (
                     Some(source),
@@ -1270,4 +1348,14 @@ where
             })),
         }
     }
+}
+
+/// Filter text that the browser also shows in filter indicators, outside the filter form.
+pub(crate) fn filter_text(text: impl Into<Prop<String>>) -> Prop<String> {
+    let text = text.into();
+    assert!(
+        !text.is_expression(),
+        "filter labels do not support form expressions"
+    );
+    text
 }

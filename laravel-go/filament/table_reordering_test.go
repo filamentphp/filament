@@ -11,6 +11,7 @@ import (
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/filters"
 	"github.com/filamentphp/filament-laravel-go/schemas"
 	"github.com/filamentphp/filament-laravel-go/tables"
 	gocmp "github.com/google/go-cmp/cmp"
@@ -135,6 +136,24 @@ func TestTableReorderingSharesTheScopedReorderingCases(t *testing.T) {
 			client.PostJSON(methodsURL, request).AssertConflict()
 		})
 	}
+}
+
+func TestTableReorderingPreservesPositionsHiddenByATernaryFiltersBlankQuery(t *testing.T) {
+	oak := func(_ context.Context, query *model.Builder[tenantProject]) *model.Builder[tenantProject] {
+		return query.Where("name", "like", "Oak%")
+	}
+	table := tables.NewTable().Query[tenantProject](model.Query[tenantProject]().WhereEq("owner_id", 7)).
+		Columns(tables.NewTextColumn("name")).Reorderable("position").
+		Filters([]filament.ListFilter{filters.NewTernaryFilter("oak").Queries(oak, func(_ context.Context, query *model.Builder[tenantProject]) *model.Builder[tenantProject] {
+			return query.Where("name", "not like", "Oak%")
+		}).BlankQuery(oak)})
+	client := newPage(t, table).ActingAs(&projectUser{ID: 1})
+	seedOrder(t, client, reorderingCases(t).Records)
+	arguments := map[string]any{"reordering": true}
+	token := reorderToken(t, client.PostJSON(methodsURL, call("table", "getRecords", arguments, nil)), "13", "11", "14")
+	save := map[string]any{"reordering": true, "movedKey": "13", "toIndex": 2, "reorderToken": token}
+	client.PostJSON(methodsURL, call("table", "reorderTable", save, nil)).AssertOK()
+	assertPositions(t, client, []int{4, 6, 12, 8, 5})
 }
 
 func TestTableReorderingIgnoresDefaultAndRequestedGroupsUntilReorderingEnds(t *testing.T) {

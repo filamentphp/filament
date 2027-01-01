@@ -6,6 +6,7 @@ import (
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/internal/fields"
 	"github.com/filamentphp/filament-laravel-go/internal/keys"
 )
 
@@ -14,6 +15,7 @@ type TextFilter struct {
 	name          string
 	attribute     string
 	attributeCase filament.HasAttribute
+	label         func(context.Context) (string, error)
 	defaultState  func(context.Context) (string, error)
 }
 
@@ -29,10 +31,11 @@ func NewTextFilter(name string) *TextFilter {
 	return &TextFilter{name: name, attribute: name}
 }
 
-// NewTextFilterFromAttribute filters the case's attribute and keeps the case.
+// NewTextFilterFromAttribute filters the case's attribute, keeps the case and
+// takes its fixed label.
 func NewTextFilterFromAttribute(attributeCase filament.HasAttribute) *TextFilter {
 	filter := NewTextFilter(attributeCase.Attribute().Name())
-	filter.attributeCase = attributeCase
+	filter.fromAttribute(attributeCase)
 
 	return filter
 }
@@ -43,6 +46,13 @@ func (f *TextFilter) AttributeCase() filament.HasAttribute { return f.attributeC
 
 // Name returns the key callers pass in [filament.ListOptions.Filters].
 func (f *TextFilter) Name() string { return f.name }
+
+// Label replaces the label of the filter's field.
+func (f *TextFilter) Label[V string | func(context.Context) (string, error)](label V) *TextFilter {
+	f.label = textSetting(label)
+
+	return f
+}
 
 // Attribute changes which column this filter compares.
 func (f *TextFilter) Attribute(column string) *TextFilter {
@@ -104,11 +114,53 @@ func (f *TextFilter) ResolveValue(_ context.Context, value any) (any, error) {
 
 // ForTable returns the context for ResolveValue and the filter's local input.
 func (f *TextFilter) ForTable(ctx context.Context) (context.Context, filament.Field, error) {
-	return ctx, forms.NewTextInput(f.name), nil
+	label, err := f.fieldLabel(ctx)
+	if err != nil {
+		return ctx, nil, err
+	}
+	input := forms.NewTextInput(f.name)
+	if label != "" {
+		input.Label(label)
+	}
+
+	return ctx, input, nil
 }
 
 // Clone returns a copy for a list to customize.
 func (f *TextFilter) Clone() filament.ListFilter { return new(*f) }
+
+// A label callback or expression takes form context, which filtering a list doesn't have.
+func (f *TextFilter) fromAttribute(attributeCase filament.HasAttribute) {
+	f.attributeCase = attributeCase
+	if label, ok := fields.AttributeLabel(attributeCase.Attribute()); ok {
+		f.Label(label)
+	}
+}
+
+// fieldLabel returns the label set by Label, or an empty string for the
+// field's default label.
+func (f *TextFilter) fieldLabel(ctx context.Context) (string, error) {
+	if f.label == nil {
+		return "", nil
+	}
+
+	return f.label(ctx)
+}
+
+func textSetting[V string | func(context.Context) (string, error)](setting V) func(context.Context) (string, error) {
+	switch value := any(setting).(type) {
+	case func(context.Context) (string, error):
+		if value == nil {
+			panic("filament: a filter text setting takes a callback, not nil")
+		}
+
+		return value
+	case string:
+		return func(context.Context) (string, error) { return value, nil }
+	}
+
+	return nil
+}
 
 func defaultCallback[V string | int | int64](resolve func(context.Context) (V, error)) func(context.Context) (string, error) {
 	if resolve == nil {

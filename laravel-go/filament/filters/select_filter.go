@@ -64,7 +64,7 @@ func NewSelectFilter(name string) *SelectFilter {
 func NewSelectFilterFromAttribute(attributeCase filament.HasAttribute) *SelectFilter {
 	attribute := attributeCase.Attribute()
 	filter := NewSelectFilter(attribute.Name())
-	filter.attributeCase = attributeCase
+	filter.fromAttribute(attributeCase)
 	if options, ok := fields.AttributeOptions(attribute).([]forms.SelectOption); ok {
 		filter.Options(options)
 	} else {
@@ -78,6 +78,13 @@ func NewSelectFilterFromAttribute(attributeCase filament.HasAttribute) *SelectFi
 	}
 
 	return filter
+}
+
+// Label replaces the label of the filter's select.
+func (f *SelectFilter) Label[V string | func(context.Context) (string, error)](label V) *SelectFilter {
+	f.TextFilter.Label(label)
+
+	return f
 }
 
 // Attribute changes which column this filter compares.
@@ -429,6 +436,13 @@ func (f *SelectFilter) selectField(ctx context.Context) (*forms.Select, error) {
 		placeholder = "filament-tables::table.filters.multi_select.placeholder"
 	}
 	field := forms.NewSelect(f.name).Placeholder(localization.Get(ctx, placeholder))
+	label, err := f.fieldLabel(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if label != "" {
+		field.Label(label)
+	}
 	// A relationship would otherwise choose multiple from its kind.
 	if multiple || f.relationship != nil {
 		field.Multiple(multiple)

@@ -533,6 +533,7 @@ fn fixture() -> Panel {
         tables::dates(),
         tables::booleans(),
         tables::numbers(),
+        tables::ternary(),
         tables::text_columns(),
         tables::column_layout(),
         tables::icon_columns(),

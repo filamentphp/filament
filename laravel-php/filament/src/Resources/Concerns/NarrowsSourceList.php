@@ -7,6 +7,7 @@ use Filament\Resources\Attribute;
 use Filament\Resources\Filters\BaseFilter;
 use Filament\Resources\Filters\QueryFilter;
 use Filament\Resources\Filters\SelectFilter;
+use Filament\Resources\Filters\TernaryFilter;
 use Filament\Resources\Filters\TextFilter;
 use Filament\Resources\Filters\TrashedFilter;
 use Filament\Resources\RecordList;
@@ -207,7 +208,7 @@ trait NarrowsSourceList
             foreach ($filters as $filter) {
                 $name = $filter->getName();
 
-                if ($filter instanceof TrashedFilter || ($filter instanceof QueryFilter && ($filter->hasBaseQueryModificationCallback() || $filter != (clone $filter)->query(null)))) {
+                if ($filter instanceof TrashedFilter || ($filter instanceof TernaryFilter && ($filter->hasCustomQueries() || $filter->hasBaseQueryModificationCallback())) || ($filter instanceof QueryFilter && ($filter->hasBaseQueryModificationCallback() || $filter != (clone $filter)->query(null)))) {
                     throw new LogicException("Filter [{$name}] requires an Eloquent query.");
                 }
 
@@ -215,6 +216,11 @@ trait NarrowsSourceList
 
                 if ($list->isSourceList && ($source != $filter)) {
                     if (! $source instanceof TextFilter || ! $filter instanceof TextFilter || ($filter->getAttribute() !== $source->getAttribute()) || ($filter->getAttributeCase() !== $source->getAttributeCase())) {
+                        throw new LogicException("The data source list does not support filter [{$name}].");
+                    }
+
+                    // The records callback reads a ternary value as filled or as a stored boolean.
+                    if ((($source instanceof TernaryFilter) !== ($filter instanceof TernaryFilter)) || ($source instanceof TernaryFilter && $filter instanceof TernaryFilter && ($source->isNullable() !== $filter->isNullable()))) {
                         throw new LogicException("The data source list does not support filter [{$name}].");
                     }
 

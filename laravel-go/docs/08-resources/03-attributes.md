@@ -140,7 +140,7 @@ Fields get the attribute's label and rules, and selects, radios, checkbox lists 
 
 Columns and entries get the attribute's label, and columns get its `Sortable()` setting, including a callback. Text columns and entries use [enum options](enums) to display stored keys with their labels, colors and icons. [Select columns](../tables/select-column) also use the attribute's options, reading the fields in `DependsOn()` from each record.
 
-Text filters get only the case's name. Select filters also get its fixed options or, when none are set, the model field type's `Options()`. Options callbacks and expressions aren't copied, so call `Options()` on the filter instead.
+Text, select and [ternary](../tables/ternary-filters) filters get the case's name and fixed text label. Select filters also get its fixed options or, when none are set, the model field type's `Options()`. Options callbacks and expressions aren't copied, so call `Options()` on the filter instead.
 
 A [named condition](../tables/filters) isn't one attribute, so `NewFilter()` has no `…FromAttribute()` constructor. `NewTextInput()` and the other constructors that take a name never read an attribute, even one with the same name.
 

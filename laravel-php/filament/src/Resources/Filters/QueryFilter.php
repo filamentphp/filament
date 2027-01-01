@@ -5,6 +5,7 @@ namespace Filament\Resources\Filters;
 use Closure;
 use Filament\Forms\Components\Field;
 use Filament\Resources\Concerns\EvaluatesResourceCallbacks;
+use Filament\Resources\Filters\Concerns\HasBaseQuery;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Arr;
@@ -15,10 +16,9 @@ use LogicException;
 abstract class QueryFilter extends BaseFilter
 {
     use EvaluatesResourceCallbacks;
+    use HasBaseQuery;
 
     protected ?Closure $modifyQueryUsing = null;
-
-    protected ?Closure $modifyBaseQueryUsing = null;
 
     protected ?Closure $indicateUsing = null;
 
@@ -81,37 +81,6 @@ abstract class QueryFilter extends BaseFilter
         }
 
         return $indicators;
-    }
-
-    public function baseQuery(?Closure $callback): static
-    {
-        return $this->modifyBaseQueryUsing($callback);
-    }
-
-    public function modifyBaseQueryUsing(?Closure $callback): static
-    {
-        $this->modifyBaseQueryUsing = $callback;
-
-        return $this;
-    }
-
-    public function hasBaseQueryModificationCallback(): bool
-    {
-        return $this->modifyBaseQueryUsing !== null;
-    }
-
-    /**
-     * @param  Builder<Model>  $query
-     * @param  array<array-key, mixed>  $data
-     * @return Builder<Model>
-     */
-    public function applyToBaseQuery(Builder $query, array $data = []): Builder
-    {
-        if ($this->modifyBaseQueryUsing !== null) {
-            $this->evaluate($this->modifyBaseQueryUsing, ['filter' => $this, 'query' => $query, 'data' => $data, 'state' => $data]);
-        }
-
-        return $query;
     }
 
     public function query(?Closure $callback): static

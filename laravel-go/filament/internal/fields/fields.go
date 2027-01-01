@@ -106,6 +106,27 @@ var RelationshipFilterQuery = func(filter any) any { return nil }
 // a list of options. Package filters sets it when imported.
 var SelectFilterMultiple = func(ctx context.Context, filter any) (bool, error) { return false, nil }
 
+// Ternary holds the settings of a filters.TernaryFilter that package filament
+// applies. True, False, Blank and Base are its query callbacks, and True is nil
+// unless Queries replaced the attribute's condition.
+type Ternary struct {
+	Nullable                 bool
+	True, False, Blank, Base any
+}
+
+// NeedsModelQuery reports whether custom or base queries need a model query,
+// so the filter keeps the resource list's definition and a data source can't use it.
+func (t Ternary) NeedsModelQuery() bool { return t.True != nil || t.Base != nil }
+
+// TernaryFilter returns the settings of a filters.TernaryFilter, or false for
+// another filter. Package filters sets it when imported.
+var TernaryFilter = func(filter any) (Ternary, bool) { return Ternary{}, false }
+
+// AttributeLabel returns the fixed label of attribute, a *filament.Attribute,
+// or false when it has none or it's a callback or expression. Package
+// filament sets it.
+var AttributeLabel func(attribute any) (string, bool)
+
 // IsLocked reports whether the server prevents editing a rendered ResolvedField,
 // as opposed to a disabled expression the browser can reevaluate.
 var IsLocked func(field any) bool

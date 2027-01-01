@@ -15,6 +15,7 @@ use Filament\Resources\Attribute;
 use Filament\Resources\Filters\Filter;
 use Filament\Resources\Filters\QueryBuilder;
 use Filament\Resources\Filters\SelectFilter;
+use Filament\Resources\Filters\TernaryFilter;
 use Filament\Resources\ListSelection;
 use Filament\Resources\Resource;
 use Filament\Tables\Columns\Summarizers\Average;
@@ -291,7 +292,7 @@ class OpenApiController
                 continue;
             }
 
-            $schema = ['type' => $filter instanceof Filter ? 'boolean' : 'string'];
+            $schema = ['type' => ($filter instanceof Filter) || ($filter instanceof TernaryFilter) ? 'boolean' : 'string'];
             $source = $selection->sourceFilters[$filter->getName()] ?? null;
             $options = null;
             $multiple = ($filter instanceof SelectFilter) && $filter->isMultiple();

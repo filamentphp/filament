@@ -21,6 +21,7 @@ use Filament\QueryBuilder\Constraints\TextConstraint;
 use Filament\Resources\Attribute;
 use Filament\Resources\Filters\Filter;
 use Filament\Resources\Filters\QueryBuilder;
+use Filament\Resources\Filters\TernaryFilter;
 use Filament\Resources\RecordList;
 use Filament\Resources\Resource;
 use Filament\Tables\Columns\Summarizers\Range;
@@ -29,6 +30,7 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Container\Attributes\CurrentUser;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\Lang;
 
 class ProductResource extends Resource
 {
@@ -58,6 +60,8 @@ class ProductResource extends Resource
             }),
         ])->filters([
             Filter::make('available')->label('In stock')->query(static fn (Builder $query): Builder => $query->where('stock', '>', 0)),
+            TernaryFilter::make('is_featured')->label(static fn (): string => Lang::string('Featured')),
+            TernaryFilter::make('published')->attribute('published_at')->nullable()->label(static fn (): string => Lang::string('Published')),
             QueryBuilder::make()->constraints([
                 TextConstraint::make('name'),
                 NumberConstraint::fromAttribute(ProductAttribute::Price),

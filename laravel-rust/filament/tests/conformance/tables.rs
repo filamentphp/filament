@@ -4,7 +4,7 @@ use filament::actions::{Action, ActionGroup, ActionGroupItem};
 use filament::forms::{Form, Radio, Select, SelectOption, SelectOptions, TextInput};
 use filament::infolists::TextEntry;
 use filament::query_builder::{BooleanConstraint, DateConstraint, NumberConstraint};
-use filament::resources::filters::{QueryBuilder, SelectFilter};
+use filament::resources::filters::{QueryBuilder, SelectFilter, TernaryFilter};
 use filament::resources::{
     Attribute as ResourceAttribute, AttributeName, DataSource, Record, RecordList, Resource,
 };
@@ -644,7 +644,9 @@ pub(super) fn filters() -> Page {
             SelectFilter::new("status")
                 .options([("open", "Open"), ("closed", "Closed")])
                 .default("open"),
-            SelectFilter::new("channel").options([("online", "Online"), ("store", "Store")]),
+            SelectFilter::new("channel")
+                .label("Sales channel")
+                .options([("online", "Online"), ("store", "Store")]),
         ])
         .filters_layout(FiltersLayout::AboveContent)
         .filters_form_columns([(Breakpoint::Md, 2), (Breakpoint::Xl, 3)])
@@ -824,6 +826,38 @@ pub(super) fn numbers() -> Page {
                     Record::new(key, Vec::<(String, Value)>::new())
                 })
                 .collect::<Vec<_>>())
+        })])
+}
+pub(super) fn ternary() -> Page {
+    Page::new("table-ternary").content([Table::new()
+        .key("users")
+        .columns([
+            TextColumn::new("is_featured"),
+            TextColumn::new("email_verified_at"),
+        ])
+        .filters([
+            TernaryFilter::new("is_featured").label("Featured"),
+            TernaryFilter::new("email_verified_at")
+                .nullable()
+                .label("Email verification")
+                .placeholder("All users")
+                .true_label("Verified users")
+                .false_label("Not verified users"),
+        ])
+        // The record key lists each filter value as the records callback receives it.
+        .records(|_, options| async move {
+            let mut values: Vec<_> = options
+                .filters
+                .iter()
+                .map(|(name, value)| format!("{name}={value}"))
+                .collect();
+            values.sort();
+            let key = if values.is_empty() {
+                "none".to_owned()
+            } else {
+                values.join("&")
+            };
+            Ok(vec![Record::new(key, Vec::<(String, Value)>::new())])
         })])
 }
 

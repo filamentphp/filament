@@ -104,7 +104,7 @@ For [enum attributes](enums), text entries and columns use each case's label, co
 
 Columns and entries get the attribute's label, and columns are sortable when the attribute is `sortable()`. A sorting callback isn't copied, so call `sortable()` on the column instead. [Select columns](../tables/select-column) also use the attribute's options, reading the fields in `dependsOn()` from each record.
 
-Text filters get only the case's name. Select filters also inherit an enum class or a fixed list of enum cases, text labels or `SelectOption` objects, leaving out disabled options. Options callbacks and expressions aren't copied, so call `options()` on the filter instead.
+Text, select and [ternary](../tables/ternary-filters) filters get the case's name and fixed text label. Select filters also inherit an enum class or a fixed list of enum cases, text labels or `SelectOption` objects, leaving out disabled options. Options callbacks and expressions aren't copied, so call `options()` on the filter instead.
 
 A [named condition](../tables/filters) isn't one attribute, so `Filter` has no `fromAttribute()`. `make()` never reads an attribute, even one with the same name.
 

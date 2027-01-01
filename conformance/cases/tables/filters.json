@@ -69,6 +69,16 @@
                                     "props": {
                                         "$etc": true,
                                         "filtersLayout": "above_content",
+                                        "filters": [
+                                            {
+                                                "$etc": true,
+                                                "props": { "$etc": true, "name": "status", "label": "Status" }
+                                            },
+                                            {
+                                                "$etc": true,
+                                                "props": { "$etc": true, "name": "channel", "label": "Sales channel" }
+                                            }
+                                        ],
                                         "filtersFormColumns": {
                                             "md": 2,
                                             "xl": 3

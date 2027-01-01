@@ -255,10 +255,13 @@ func (r RecordList) sourceFilters(ctx context.Context, inherited []ListFilter, d
 		if relationshipFilterQuery(filter) != nil {
 			return nil, fmt.Errorf("filament: the %q filter's relationship requires a model query", filter.Name())
 		}
+		ternary, isTernary := ternaryOf(filter)
 		if named, ok := filter.(namedFilter); ok {
 			if named.condition().query != nil || named.condition().baseQuery != nil {
 				return nil, fmt.Errorf("filament: filter %q requires a model query", filter.Name())
 			}
+		} else if isTernary && ternary.NeedsModelQuery() {
+			return nil, fmt.Errorf("filament: filter %q requires a model query", filter.Name())
 		} else if !declared[filter.Column()] {
 			return nil, fmt.Errorf("filament: unknown data source filter attribute %q", filter.Column())
 		}
@@ -267,6 +270,10 @@ func (r RecordList) sourceFilters(ctx context.Context, inherited []ListFilter, d
 		}
 		index := slices.IndexFunc(inherited, func(original ListFilter) bool { return original.Name() == filter.Name() })
 		if index < 0 || inherited[index].Column() != filter.Column() || !reflect.DeepEqual(filterAttributeCase(inherited[index]), filterAttributeCase(filter)) || reflect.TypeOf(inherited[index]) != reflect.TypeOf(filter) {
+			return nil, fmt.Errorf("filament: unsupported data source filter %q", filter.Name())
+		}
+		// The records callback reads a ternary value as filled or as a stored boolean.
+		if source, _ := ternaryOf(inherited[index]); isTernary && source.Nullable != ternary.Nullable {
 			return nil, fmt.Errorf("filament: unsupported data source filter %q", filter.Name())
 		}
 		// Use the same choices to validate the declaration, describe controls and check input.

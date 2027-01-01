@@ -23,6 +23,8 @@ use crate::panel::tenancy::Verified;
 #[cfg(feature = "database")]
 use crate::persistence::{model::uses_model_connection, save_record_order};
 use crate::props::Prop;
+#[cfg(feature = "database")]
+use crate::resources::filters::BaseFilter;
 use crate::resources::{AttributeName, IntoDefaultSort, ResolvedList, Rule, invalid_selection};
 #[cfg(feature = "database")]
 use crate::resources::{ListQuery, Resource, attribute_value};
@@ -358,8 +360,13 @@ impl<A> Table<A> {
             || list.search.search.is_some()
             || !list.search.column_searches.is_empty();
         #[cfg(feature = "database")]
-        let partial =
-            partial || scope.0.is_some() || scope.1.first().is_some_and(|(_, name)| name.is_some());
+        let partial = partial
+            || scope.0.is_some()
+            || scope.1.first().is_some_and(|(_, name)| name.is_some())
+            // A ternary filter's blank query hides records without a value.
+            || list.filters.iter().any(|filter| {
+                matches!(filter, BaseFilter::Ternary(ternary) if ternary.query(None).is_some())
+            });
         let binding = serde_json::to_vec(&(
             "filament.tableReordering",
             context.panel_id(),

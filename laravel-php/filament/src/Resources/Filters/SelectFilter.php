@@ -282,6 +282,7 @@ class SelectFilter extends TextFilter
         $multiple = $this->isMultiple();
         $field = $this->hasRelationship() ? RelationshipSelect::make($this->getName()) : Select::make($this->getName());
         $field
+            ->label($this->getLabel())
             ->placeholder(Localization::get($multiple ? 'filament-tables::table.filters.multi_select.placeholder' : 'filament-tables::table.filters.select.placeholder'))
             ->multiple($multiple)
             ->selectablePlaceholder($this->canSelectPlaceholder())

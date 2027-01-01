@@ -176,6 +176,16 @@ namespace App\Enums {
             return Attribute::make($this);
         }
     }
+
+    enum UserAttribute: string implements HasAttribute
+    {
+        case EmailVerifiedAt = 'email_verified_at';
+
+        public function getAttribute(): Attribute
+        {
+            return Attribute::make($this);
+        }
+    }
 }
 
 namespace App\Data {

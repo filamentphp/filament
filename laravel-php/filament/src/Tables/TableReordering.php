@@ -4,6 +4,8 @@ namespace Filament\Tables;
 
 use Filament\Attribute;
 use Filament\Context;
+use Filament\Resources\Filters\BaseFilter;
+use Filament\Resources\Filters\TernaryFilter;
 use Filament\Resources\ListSelection;
 use Filament\Resources\Record;
 use Filament\Resources\Resource;
@@ -53,7 +55,9 @@ class TableReordering
         $filters = $selection->values;
         ksort($filters);
         $model = reset($models);
-        $this->partial = $this->paginated || $filters || $selection->appliedSearch() || $tab !== null || $list !== null;
+        // A ternary filter's blank query hides records without a value.
+        $hidesRecords = array_any($selection->filters, static fn (BaseFilter $filter, string $name): bool => $filter instanceof TernaryFilter && $filter->hasBlankQuery() && ! isset($filters[$name]));
+        $this->partial = $this->paginated || $filters || $hidesRecords || $selection->appliedSearch() || $tab !== null || $list !== null;
         $this->token = hash_hmac('sha256', serialize([
             $scope, $context->request->path(), $context->getContainer(), $context->getResolvedComponent()?->key,
             $this->source instanceof Resource ? $this->source->getSlug() : null,

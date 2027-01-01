@@ -151,7 +151,7 @@ Columns and entries get the attribute's label, and columns are sortable when the
 
 Text columns and text entries use the attribute's [enum variants](enums#displaying-enum-values) to label each value. For a list, set `.options(ShippingStatus::VARIANTS)` on the attribute.
 
-Text filters get only the attribute's field name, and select filters also get its options when they're a fixed list of string or integer values without groups, leaving out disabled options. Options callbacks and expressions aren't copied, so call `options()` on the filter instead.
+Text, select and [ternary](../tables/ternary-filters) filters get the attribute's field name and fixed label, and select filters also get its options when they're a fixed list of string or integer values without groups, leaving out disabled options. Options callbacks and expressions aren't copied, so call `options()` on the filter instead.
 
 A [named condition](../tables/filters) isn't one attribute, so `Filter` has no `from_attribute()`. A model column keeps its typed binding, as it does when you pass it to `new()`, and `new()` never reads an attribute, even one with the same name.
 

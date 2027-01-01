@@ -490,7 +490,7 @@ pub struct Select {
     pub(super) selectable_placeholder: Prop<bool>,
     item_count: ItemCount,
     pub(super) messages: Messages,
-    boolean_labels: Option<(Prop<String>, Prop<String>)>,
+    pub(crate) boolean_labels: Option<(Prop<String>, Prop<String>)>,
     batch_labels: Option<BatchLabelsFn>,
 }
 

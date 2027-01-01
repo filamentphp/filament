@@ -21,7 +21,7 @@ fn featured() -> Filter<User> {
 
 Pass filters to a table's `filters()`, such as `table.filters([featured()])`. To mix filter types, pass a tuple, such as `table.filters((featured(), TextFilter::new(Project::status)))`.
 
-To match an attribute exactly, use [a `TextFilter`](../resources/overview#filtering-and-sorting-a-list) or a [`SelectFilter`](select-filters) instead. A named condition doesn't depend on a readable attribute, so only register it for callers who may filter by it.
+To match an attribute exactly, use [a `TextFilter`](../resources/overview#filtering-and-sorting-a-list) or a [`SelectFilter`](select-filters) instead. To choose between true, false and all records, use a [ternary filter](ternary-filters). A named condition doesn't depend on a readable attribute, so only register it for callers who may filter by it.
 
 Use the [query builder](query-builder) to let users combine rules with AND and OR.
 

@@ -87,6 +87,15 @@ type relationshipCondition struct {
 	value any
 }
 
+// ternaryCondition is a ternary filter's choice: its custom query, or a
+// comparison of column with true or false.
+type ternaryCondition struct {
+	column      string
+	nullable    bool
+	value       bool
+	query, base any
+}
+
 type listSort struct {
 	name  string
 	query any
@@ -531,9 +540,17 @@ func (r *RecordList) resolvedFilters(ctx context.Context) ([]ListFilter, error) 
 			_, condition := filter.(namedFilter)
 			_, sourceBuilder := original.(*QueryBuilder)
 			_, builder := filter.(*QueryBuilder)
-			if sourceCondition && condition && sourceBuilder == builder {
+			sourceTernary, isSourceTernary := ternaryOf(original)
+			ternary, isTernary := ternaryOf(filter)
+			switch {
+			case isSourceTernary != isTernary:
+			// A named condition keeps the resource list's definition, as a Filter does.
+			case isTernary && (sourceTernary.NeedsModelQuery() || ternary.NeedsModelQuery()):
 				selected = append(selected, original)
-			} else if !sourceCondition && !condition {
+			case isTernary && sourceTernary.Nullable != ternary.Nullable:
+			case sourceCondition && condition && sourceBuilder == builder:
+				selected = append(selected, original)
+			case !sourceCondition && !condition:
 				selected = append(selected, restrictedFilter{original, filter})
 			}
 		}
@@ -617,6 +634,7 @@ type resolvedList struct {
 	sizes              []int
 	conditions         []listCondition
 	relationships      []relationshipCondition // Relationship select filters match records with their own queries.
+	ternaries          []ternaryCondition
 	controls           []Component
 	active             []activeFilter
 	appliedFilters     map[string]any
@@ -799,10 +817,14 @@ func (r *RecordList) resolveFilters(ctx context.Context, selection *resolvedList
 		if relationship && read.checkModel == nil {
 			return fmt.Errorf("filament: the %q filter's relationship requires a model query", filter.Name())
 		}
+		if ternary, ok := ternaryOf(filter); ok && ternary.True != nil {
+			condition = true
+		}
 		if field, ok := selection.fields[filter.Column()]; !condition && !relationship && (!ok || field.related != nil) {
 			continue
 		}
-		if !condition && !relationship {
+		// A filter built from an attribute needs the caller to view it, even with custom queries.
+		if !relationship {
 			denial, err := attributeDenial(ctx, filterAttributeCase(filter), false, nil)
 			if err != nil {
 				return err
@@ -868,7 +890,12 @@ func (r *RecordList) resolveFilters(ctx context.Context, selection *resolvedList
 			}
 			selection.controls = append(selection.controls, field)
 		}
+		ternary, isTernary := ternaryOf(filter)
 		if !requested {
+			if isTernary && ternary.True != nil && ternary.Blank != nil {
+				selection.ternaries = append(selection.ternaries, ternaryCondition{query: ternary.Blank, base: ternary.Base})
+			}
+
 			continue
 		}
 		value, err := filter.ResolveValue(filterContext, input)
@@ -879,6 +906,27 @@ func (r *RecordList) resolveFilters(ctx context.Context, selection *resolvedList
 			}
 
 			return err
+		}
+		if isTernary {
+			choice := ternaryCondition{column: filter.Column(), nullable: ternary.Nullable, value: value.(bool)}
+			if ternary.True != nil {
+				choice = ternaryCondition{query: ternary.False}
+				if value.(bool) {
+					choice.query = ternary.True
+				}
+			}
+			choice.base = ternary.Base
+			selection.ternaries = append(selection.ternaries, choice)
+			selection.options.Filters[name] = value
+			if read.controls {
+				// The table's select holds the same text as its options.
+				selection.appliedFilters[name] = map[bool]string{true: "1", false: "0"}[value.(bool)]
+			}
+			if read.activeFilters != nil {
+				read.activeFilters[name] = listCondition{filter.Column(), value}
+			}
+
+			continue
 		}
 		if read.controls {
 			selection.appliedFilters[name] = input
@@ -1179,6 +1227,12 @@ func (s *resolvedList) filteredQuery[T any](ctx context.Context, query *model.Bu
 			return nil, err
 		}
 	}
+	for _, ternary := range s.ternaries {
+		source, err = activeFilter{}.apply(ctx, source, ternary.base)
+		if err != nil {
+			return nil, err
+		}
+	}
 	var builders []activeFilter
 	for _, active := range s.active {
 		if active.builder != nil && active.filter.query == nil {
@@ -1186,6 +1240,12 @@ func (s *resolvedList) filteredQuery[T any](ctx context.Context, query *model.Bu
 			continue
 		}
 		source, err = active.apply(ctx, source, active.filter.query)
+		if err != nil {
+			return nil, err
+		}
+	}
+	for _, ternary := range s.ternaries {
+		source, err = activeFilter{}.apply(ctx, source, ternary.query)
 		if err != nil {
 			return nil, err
 		}
@@ -1212,7 +1272,7 @@ func (s *resolvedList) filteredQuery[T any](ctx context.Context, query *model.Bu
 			return nil, errors.New("filament: a relationship filter must belong to the list model")
 		}
 	}
-	if len(s.conditions)+len(relationships) > 0 || s.options.Search != nil || len(s.options.ColumnSearches) > 0 {
+	if len(s.conditions)+len(relationships)+len(s.ternaries) > 0 || s.options.Search != nil || len(s.options.ColumnSearches) > 0 {
 		// Apply filters to every branch of a source query containing OR.
 		query = query.Scope(func(query *model.Builder[T]) *model.Builder[T] {
 			for _, condition := range s.conditions {
@@ -1225,6 +1285,17 @@ func (s *resolvedList) filteredQuery[T any](ctx context.Context, query *model.Bu
 			for index, apply := range relationships {
 				if query, err = apply(ctx, query, s.relationships[index].value); err != nil {
 					return query
+				}
+			}
+			for _, ternary := range s.ternaries {
+				switch {
+				case ternary.query != nil:
+				case !ternary.nullable:
+					query = query.WhereEq(ternary.column, ternary.value)
+				case ternary.value:
+					query = query.WhereNotNull(ternary.column)
+				default:
+					query = query.WhereNull(ternary.column)
 				}
 			}
 

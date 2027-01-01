@@ -3997,6 +3997,10 @@ impl<'a, A> Display<'a, A> {
                     fields.push(filter.field(access)?);
                     continue;
                 }
+                BaseFilter::Ternary(filter) => {
+                    fields.push(filter.field());
+                    continue;
+                }
                 BaseFilter::QueryBuilder(filter) => {
                     filter
                         .render(context, access, value, &mut fields, &mut indicators)

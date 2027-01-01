@@ -585,6 +585,12 @@ pub(super) async fn parameters<A>(
                 condition_parameters(&mut parameters, &filter, context).await?;
                 continue;
             }
+            BaseFilter::Ternary(_) => {
+                parameters.push(json!({
+                    "name": format!("filter[{name}]"), "in": "query", "schema": {"type": "boolean"},
+                }));
+                continue;
+            }
             BaseFilter::Text(filter) | BaseFilter::Select(SelectFilter(filter)) => filter,
         };
         let input = binding(&filter);

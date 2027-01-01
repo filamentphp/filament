@@ -478,6 +478,7 @@ impl Paginate<'_, Record<String>, Context> {
                 .comparison()
                 .is_some_and(|comparison| unknown(comparison.attribute_name()))
                 || matches!(filter,super::BaseFilter::Filter(filter) if filter.query.is_some() || filter.base_query.is_some())
+                || matches!(filter, super::BaseFilter::Ternary(filter) if filter.needs_model_query())
             {
                 return Err(unsupported());
             }

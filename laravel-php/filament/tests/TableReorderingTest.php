@@ -10,6 +10,7 @@ use Filament\Forms\Components\Repeater;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Resources\Filters\Filter;
+use Filament\Resources\Filters\TernaryFilter;
 use Filament\Resources\Record;
 use Filament\Resources\RecordList;
 use Filament\Resources\Resource;
@@ -130,6 +131,17 @@ it('rejects ambiguous slots, forged keys and changes to the original filter befo
     Task::whereKey(14)->update(['position' => 8]);
     $token = $this->postJson($this->url, $read)->assertOk()->json('result.reorderToken');
     $this->postJson($this->url, $this->save + ['arguments' => $arguments + ['movedKey' => '14', 'toIndex' => 0, 'reorderToken' => $token]])->assertUnprocessable();
+});
+
+it('preserves positions hidden by a ternary filter\'s blank query', function (): void {
+    $oak = static fn (Builder $query): Builder => $query->where('name', 'like', 'Oak%');
+    $table = $this->table->filters([TernaryFilter::make('oak')->queries($oak, static fn (Builder $query): Builder => $query->where('name', 'not like', 'Oak%'), $oak)]);
+    Panel::make('admin')->pages([Page::make('tasks')->content([$table])])->register();
+    $arguments = ['reordering' => true];
+    $token = $this->postJson($this->url, $this->read + ['arguments' => $arguments])->assertOk()
+        ->assertJsonPath('result.records.*.key', ['13', '11', '14'])->json('result.reorderToken');
+    $this->postJson($this->url, $this->save + ['arguments' => $arguments + ['movedKey' => '13', 'toIndex' => 2, 'reorderToken' => $token]])->assertOk();
+    expect(Task::orderBy('id')->pluck('position')->all())->toBe([4, 6, 12, 8, 5]);
 });
 
 it('rechecks resource permissions on the locked page and rolls back a failing hook', function (): void {

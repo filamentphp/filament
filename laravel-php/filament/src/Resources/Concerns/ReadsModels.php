@@ -8,6 +8,7 @@ use Filament\Resources\Filters\Filter;
 use Filament\Resources\Filters\QueryBuilder;
 use Filament\Resources\Filters\QueryFilter;
 use Filament\Resources\Filters\SelectFilter;
+use Filament\Resources\Filters\TernaryFilter;
 use Filament\Resources\Filters\TrashedFilter;
 use Filament\Resources\InvalidSelection;
 use Filament\Resources\ListSelection;
@@ -407,23 +408,34 @@ trait ReadsModels
     private function applyListFilters(Builder $query, ListSelection $selection, bool $validateInput): void
     {
         foreach ($selection->filters as $name => $filter) {
-            if (! isset($selection->values[$name]) || ! ($filter instanceof QueryFilter) || ! $filter->hasBaseQueryModificationCallback()) {
+            $isTernary = $filter instanceof TernaryFilter;
+
+            // A ternary filter's base query runs with its condition, including a blank query when no choice is selected.
+            if (! ($filter instanceof QueryFilter || $isTernary) || ! $filter->hasBaseQueryModificationCallback() || (! isset($selection->values[$name]) && ! ($isTernary && $filter->hasBlankQuery()))) {
                 continue;
             }
 
-            $value = $selection->values[$name];
+            $value = $selection->values[$name] ?? null;
+            $data = $isTernary ? ['value' => is_bool($value) ? $value : null] : (is_array($value) ? $value : ['isActive' => $value]);
             // Eloquent groups the `orWhere()` clauses of each scope without discarding its joins.
             $scope ??= clone $query;
-            $scope = $scope->withGlobalScope('filament.filter', static function (Builder $query) use ($filter, $value): void {
+            $scope = $scope->withGlobalScope('filament.filter', static function (Builder $query) use ($filter, $data): void {
                 // @phpstan-ignore filament.directQuery (Only detach this one-shot filter before a callback reads the scoped builder. Tenant restrictions remain on the outer query.)
                 $query->withoutGlobalScope('filament.filter');
-                $filter->applyToBaseQuery($query, is_array($value) ? $value : ['isActive' => $value]);
+                $filter->applyToBaseQuery($query, $data);
             })->applyScopes();
         }
 
         foreach ($selection->filters as $name => $filter) {
             // A blank `TrashedFilter` excludes deleted records even on a `withTrashed()` source.
-            if (! isset($selection->values[$name]) && ! ($filter instanceof TrashedFilter)) {
+            if (! isset($selection->values[$name]) && ! ($filter instanceof TrashedFilter) && ! ($filter instanceof TernaryFilter && $filter->hasBlankQuery())) {
+                continue;
+            }
+
+            if ($filter instanceof TernaryFilter) {
+                $value = $selection->values[$name] ?? null;
+                ($scope ?? $query)->where(static fn (Builder $query): Builder => $filter->apply($query, is_bool($value) ? $value : null));
+
                 continue;
             }
 

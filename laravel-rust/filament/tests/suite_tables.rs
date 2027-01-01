@@ -26,4 +26,6 @@ mod source;
 mod table_reordering;
 mod table_summaries;
 mod tables;
+#[cfg(feature = "database")]
+mod ternary_filters;
 mod testing_tables;

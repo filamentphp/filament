@@ -606,7 +606,7 @@ func resolveTableSelection[T any](ctx *Context) (*Resource[T], *RecordSelection[
 		}
 		if !settings.clear && !settings.pageOnly {
 			// Keep exact keys across filter and search edits, but never relax the list or tab.
-			current.conditions, current.active = nil, nil
+			current.conditions, current.ternaries, current.active = nil, nil, nil
 			current.options.Search, current.options.ColumnSearches = nil, nil
 		}
 

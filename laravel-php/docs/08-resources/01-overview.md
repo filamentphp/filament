@@ -341,6 +341,8 @@ public function configureList(RecordList $list): RecordList
 
 By default, `TextFilter` and `SelectFilter` use the attribute of the same name. In this example, `cost` filters `budget`. A record must match every supplied filter. To choose several options or related records, see [select filters](../tables/select-filters). For a named condition or several fields, use [a custom filter](../tables/filters).
 
+Tables label each filter from its name. Use `label()` to change it, such as `SelectFilter::make('status')->label('Stage')`. For true, false and all choices, use a [ternary filter](../tables/ternary-filters).
+
 For free-form filters on numeric columns, tables and the API check the value against the database column type. For example, if `budget` is an integer, `filter[cost]=abc` returns `400` from the API. Use a `SelectFilter` for a fixed set of choices to avoid a column lookup.
 
 You may also pass a collection of labels keyed by value or an enum class to `options()`. To load options when a caller uses the filter, a table displays it or Filament generates an OpenAPI document, pass a callback such as `static fn () => Status::pluck('name', 'id')` for a `Status` model.

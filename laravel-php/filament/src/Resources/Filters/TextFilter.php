@@ -16,15 +16,36 @@ class TextFilter extends BaseFilter
 
     protected ?string $attribute = null;
 
+    /** @var string | Closure(mixed ...): (string | null) | null */
+    protected string | Closure | null $label = null;
+
     /** @var string | int | BackedEnum | Closure(mixed ...): (string | int | BackedEnum | null) | null */
     protected string | int | BackedEnum | Closure | null $defaultState = null;
 
     public static function fromAttribute(HasAttribute $case): static
     {
-        $filter = static::make($case->getAttribute()->getName());
+        $attribute = $case->getAttribute();
+        $filter = static::make($attribute->getName());
         $filter->attributeCase = $case;
 
+        // A label callback or expression takes form context, which filtering a list doesn't have.
+        if (is_string($label = $attribute->getLabel())) {
+            $filter->label($label);
+        }
+
         return $filter;
+    }
+
+    public function label(string | Closure | null $label): static
+    {
+        $this->label = $label;
+
+        return $this;
+    }
+
+    public function getLabel(): ?string
+    {
+        return $this->label instanceof Closure ? $this->evaluate($this->label, ['filter' => $this]) : $this->label;
     }
 
     public function attribute(?string $name): static

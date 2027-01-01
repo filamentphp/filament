@@ -19,7 +19,7 @@ Table::make()
     ]);
 ```
 
-To match an attribute exactly, use [a `TextFilter`](../resources/overview#filtering-and-sorting-a-list) or a [`SelectFilter`](select-filters) instead. A named condition doesn't depend on a readable attribute, so only register it for callers who may filter by it.
+To match an attribute exactly, use [a `TextFilter`](../resources/overview#filtering-and-sorting-a-list) or a [`SelectFilter`](select-filters) instead. To choose between true, false and all records, use a [ternary filter](ternary-filters). A named condition doesn't depend on a readable attribute, so only register it for callers who may filter by it.
 
 To let users combine conditions with AND and OR, add a [query builder](query-builder) to the table.
 

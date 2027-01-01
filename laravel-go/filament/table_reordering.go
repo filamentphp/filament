@@ -354,7 +354,8 @@ func (r *tableReordering) capture(ctx *Context, table *Table, page *selectedTabl
 		}
 	}
 	options := page.selection.options
-	r.partial = r.paginated || list != "" || tab != "" || len(options.Filters) > 0 || options.Search != nil || len(options.ColumnSearches) > 0
+	// A ternary filter's blank query hides records without a value.
+	r.partial = r.paginated || list != "" || tab != "" || len(options.Filters) > 0 || len(page.selection.ternaries) > 0 || options.Search != nil || len(options.ColumnSearches) > 0
 	window, err := json.Marshal([]any{
 		ctx.where.container, memoOf(ctx).surfacePath, slug, list, tab, r.column, r.direction, r.paginated, options.Page, options.PerPage,
 		options.Filters, options.Search, options.ColumnSearches, page.identities, r.slots, r.versions,
