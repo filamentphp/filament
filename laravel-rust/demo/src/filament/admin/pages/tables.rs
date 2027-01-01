@@ -7,13 +7,13 @@ use filament::resources::filters::{QueryBuilder, SelectFilter};
 use filament::resources::{AttributeName, Record, Resource};
 use filament::schemas::{Method, Section, Text};
 use filament::tables::{
-    ColorColumn, Column, ColumnGroup, Direction, IconColumn, ListOptions, Table, TextColumn,
+    ColorColumn, Column, ColumnGroup, Direction, IconColumn, ListOptions, SelectColumn, Table,
+    TextColumn,
 };
-use filament::{Color, Context, Heroicon, Page};
+use filament::{Color, Context, Page};
 use laravel::OrAbort;
 use laravel::pagination::Paginator;
 use laravel::session::Session;
-use laravel::str::Str;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -21,6 +21,9 @@ use crate::models::{Project, Task};
 
 /// The session key of the statuses changed from the table, by project key.
 const STATUSES: &str = "project-statuses";
+
+/// The session key of the priorities changed from the table, by project key.
+const PRIORITIES: &str = "project-priorities";
 
 const PROJECTS: [(&str, &str, &str, &str, &str, bool, &str); 11] = [
     (
@@ -172,25 +175,19 @@ pub fn page(projects: &Resource<Project, Session>) -> Page {
                     .searchable(true)
                     .searchable_is_individual(true)
                     .url("/admin/teams"),
-                IconColumn::new("priority")
-                    .icon(|context: Context| async move {
-                        Ok(match context.column_state().as_str() {
-                            Some("high") => Heroicon::ArrowUp,
-                            Some("low") => Heroicon::ArrowDown,
-                            _ => Heroicon::Minus,
-                        }
-                        .into())
-                    })
-                    .color(|context: Context| async move {
-                        Ok(match context.column_state().as_str() {
-                            Some("high") => Color::Danger,
-                            Some("low") => Color::Gray,
-                            _ => Color::Warning,
-                        })
-                    })
-                    .tooltip(|context: Context| async move {
-                        let priority = context.column_state().as_str().unwrap_or_default();
-                        Ok(format!("{} priority", priority.upper_first()))
+                SelectColumn::new("priority")
+                    .options([("low", "Low"), ("normal", "Normal"), ("high", "High")])
+                    .native(false)
+                    .selectable_placeholder(false)
+                    .update_state_using(|context, state: String| async move {
+                        let record = context.subject::<Record<String>>()?.or_abort(404)?;
+                        let session = context.request().session()?;
+                        let mut priorities = session
+                            .get::<BTreeMap<String, String>>(PRIORITIES)
+                            .unwrap_or_default();
+                        priorities.insert(record.key.clone(), state);
+                        session.put(PRIORITIES, priorities);
+                        Ok(())
                     })
                     .toggleable(true),
                 IconColumn::new("pinned")
@@ -315,15 +312,18 @@ async fn load_projects(
     context: Context,
     options: ListOptions,
 ) -> laravel::Result<Paginator<Record<String>>> {
-    let statuses = context
-        .request()
-        .session()?
+    let session = context.request().session()?;
+    let statuses = session
         .get::<BTreeMap<String, String>>(STATUSES)
+        .unwrap_or_default();
+    let priorities = session
+        .get::<BTreeMap<String, String>>(PRIORITIES)
         .unwrap_or_default();
     let mut projects = PROJECTS
         .into_iter()
         .map(|(key, name, status, team, priority, pinned, color)| {
             let status = statuses.get(key).map_or(status, String::as_str);
+            let priority = priorities.get(key).map_or(priority, String::as_str);
             (key, name, status, team, priority, pinned, color)
         })
         .filter(|(_, name, _, team, ..)| {

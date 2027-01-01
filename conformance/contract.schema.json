@@ -6227,6 +6227,92 @@
                     "properties": {
                         "type": {
                             "type": "string",
+                            "const": "select-column"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "realtime": {
+                            "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
+                        },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
+                        "props": {
+                            "$ref": "#/definitions/SelectColumnProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
                             "const": "unordered-list"
                         },
                         "key": {
@@ -15892,6 +15978,183 @@
             "additionalProperties": false,
             "description": "One swatch of a `color-column`. The value is plain text, which the browser paints only when it is a literal CSS color."
         },
+        "SelectColumnProps": {
+            "type": "object",
+            "properties": {
+                "placeholder": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "native": {
+                    "type": "boolean",
+                    "description": "Use the browser's single select when the options don't require the enhanced control."
+                },
+                "loadingPlaceholder": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Text in place of the chosen option or placeholder while the enhanced control loads."
+                },
+                "searchable": {
+                    "type": "boolean",
+                    "description": "Whether the user can filter the options by typing."
+                },
+                "searchesServer": {
+                    "type": "boolean",
+                    "description": "Whether a server method supplies options instead of local filtering."
+                },
+                "searchesPages": {
+                    "type": "boolean",
+                    "description": "Whether `optionsPage` loads options on open and on search, with null for browsing."
+                },
+                "options": {
+                    "type": "array",
+                    "items": {
+                        "anyOf": [
+                            {
+                                "$ref": "#/definitions/SelectOption"
+                            },
+                            {
+                                "$ref": "#/definitions/SelectOptionGroup"
+                            }
+                        ]
+                    },
+                    "description": "The full local list, or the initial options shown while a server search is empty."
+                },
+                "optionLabels": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/TextContent"
+                    },
+                    "description": "Labels of chosen values, using the ID itself for unresolved remote choices."
+                },
+                "searchDebounce": {
+                    "$ref": "#/definitions/SelectSearchDebounce",
+                    "description": "How long typing must pause before a server search runs."
+                },
+                "optionsLimit": {
+                    "$ref": "#/definitions/SelectOptionsLimit",
+                    "description": "The most matching options the list shows while the user can filter it, per page for paginated searches. Chosen values keep their labels."
+                },
+                "searchLabels": {
+                    "type": "boolean",
+                    "description": "Whether filtering `options` matches their labels, ignoring case and accents."
+                },
+                "searchValues": {
+                    "type": "boolean",
+                    "description": "Whether filtering `options` matches their values, ignoring case and accents."
+                },
+                "wrapOptionLabels": {
+                    "type": "boolean",
+                    "description": "Whether long option labels wrap onto more lines instead of being truncated."
+                },
+                "selectablePlaceholder": {
+                    "type": "boolean",
+                    "description": "Whether a single select has a button that returns it to nothing chosen. Clearing a required select still fails on submit."
+                },
+                "noOptionsMessage": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Shown when the select has no options. `null` keeps the English text, as for each message and label below."
+                },
+                "noSearchResultsMessage": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Shown when no option matches the search."
+                },
+                "searchPrompt": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Shown before the user types when there are no initial options."
+                },
+                "searchingMessage": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Shown while a server search loads."
+                },
+                "disabled": {
+                    "type": "boolean"
+                },
+                "tooltip": {
+                    "type": "string"
+                },
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes"
+                },
+                "extraInputAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes"
+                },
+                "state": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                }
+            },
+            "required": [
+                "disabled",
+                "loadingPlaceholder",
+                "native",
+                "noOptionsMessage",
+                "noSearchResultsMessage",
+                "optionLabels",
+                "options",
+                "optionsLimit",
+                "placeholder",
+                "searchDebounce",
+                "searchLabels",
+                "searchPrompt",
+                "searchValues",
+                "searchable",
+                "searchesServer",
+                "searchingMessage",
+                "selectablePlaceholder",
+                "state",
+                "wrapOptionLabels"
+            ],
+            "additionalProperties": false,
+            "description": "A single select that saves its row when changed. Remote options come from the table's `searchTableColumnOptions` method for the row, as a select field's `search` or `optionsPage` method would return them."
+        },
+        "SelectOptionGroup": {
+            "type": "object",
+            "properties": {
+                "label": {
+                    "type": "string"
+                },
+                "options": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/SelectOption"
+                    }
+                }
+            },
+            "required": [
+                "label",
+                "options"
+            ],
+            "additionalProperties": false,
+            "description": "Options shown together under a label. Groups don't nest."
+        },
+        "SelectSearchDebounce": {
+            "type": "integer",
+            "description": "Milliseconds.",
+            "minimum": 0
+        },
+        "SelectOptionsLimit": {
+            "type": "integer",
+            "minimum": 1
+        },
         "UnorderedListProps": {
             "type": "object",
             "properties": {
@@ -20150,35 +20413,6 @@
             "additionalProperties": false,
             "description": "The `props` of a `select` component."
         },
-        "SelectOptionGroup": {
-            "type": "object",
-            "properties": {
-                "label": {
-                    "type": "string"
-                },
-                "options": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/SelectOption"
-                    }
-                }
-            },
-            "required": [
-                "label",
-                "options"
-            ],
-            "additionalProperties": false,
-            "description": "Options shown together under a label. Groups don't nest."
-        },
-        "SelectSearchDebounce": {
-            "type": "integer",
-            "description": "Milliseconds.",
-            "minimum": 0
-        },
-        "SelectOptionsLimit": {
-            "type": "integer",
-            "minimum": 1
-        },
         "ModalTableSelectFieldProps": {
             "type": "object",
             "properties": {
@@ -21536,6 +21770,7 @@
                             "checkbox-column",
                             "icon-column",
                             "color-column",
+                            "select-column",
                             "unordered-list",
                             "form",
                             "text-input",
@@ -22982,6 +23217,9 @@
                 "color-column": {
                     "$ref": "#/definitions/ColorColumnProps"
                 },
+                "select-column": {
+                    "$ref": "#/definitions/SelectColumnProps"
+                },
                 "unordered-list": {
                     "$ref": "#/definitions/UnorderedListProps"
                 },
@@ -23118,6 +23356,7 @@
                 "checkbox-column",
                 "icon-column",
                 "color-column",
+                "select-column",
                 "unordered-list",
                 "form",
                 "text-input",

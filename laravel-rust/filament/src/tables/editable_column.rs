@@ -13,7 +13,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
 use super::column::Cell;
-use crate::forms::{CallbackFuture, Field, FieldName, Form};
+use crate::forms::{CallbackFuture, Field, FieldName, Form, FormState, Hidden};
 #[cfg(feature = "database")]
 use crate::models::TenantOwnership;
 #[cfg(feature = "database")]
@@ -25,18 +25,24 @@ use crate::resources::Record;
 #[cfg(feature = "database")]
 use crate::resources::{ListQuery, Resource, Selectable};
 use crate::schemas::{Component, Inner, Node};
+use crate::tree::{Inherited, OwnFlags, RememberKey};
 use crate::{Attribute, Context, Subject};
 
 type Hook = Arc<dyn Fn(Context) -> CallbackFuture<()> + Send + Sync>;
 
 pub(super) struct EditableColumn<F = Component> {
     pub(super) field: F,
+    /// The field's own props that the cell shows, leaving out its wrapper.
+    pub(super) props: &'static [&'static str],
     pub(super) disabled: Prop<bool>,
     pub(super) authorization: Option<Prop<Access>>,
     pub(super) tooltip: Option<Prop<String>>,
     pub(super) before: Option<Hook>,
     pub(super) update: Option<Hook>,
     pub(super) after: Option<Hook>,
+    /// Identifies, in a request, the chosen values of the page's cells, for a field that labels
+    /// them with one lookup.
+    pub(super) page: Option<Arc<u8>>,
 }
 
 impl<F: Field> EditableColumn<F> {
@@ -48,12 +54,14 @@ impl<F: Field> EditableColumn<F> {
         };
         Self {
             field: make(name),
+            props: &[],
             disabled: false.into(),
             authorization: None,
             tooltip: None,
             before: None,
             update: None,
             after: None,
+            page: None,
         }
     }
 
@@ -61,12 +69,14 @@ impl<F: Field> EditableColumn<F> {
         self.field.base_mut().set_label(cell.label.clone());
         cell.editable = Some(Box::new(EditableColumn {
             field: self.field.into(),
+            props: self.props,
             disabled: self.disabled,
             authorization: self.authorization,
             tooltip: self.tooltip,
             before: self.before,
             update: self.update,
             after: self.after,
+            page: self.page,
         }));
     }
 
@@ -160,10 +170,29 @@ impl EditableColumn {
             || !self.access(cell, context, row).await?.allowed();
         node.props.insert("disabled".to_owned(), disabled.into());
         let field = self.field();
-        let here = context.with_state(Map::from_iter([(
-            field.name().to_owned(),
+        let here = context.with_state(self.cell_state(
+            cell,
+            context,
+            row,
             context.column_state().clone(),
-        )]));
+        )?);
+        if !self.props.is_empty() {
+            let resolved = field
+                .resolve(
+                    &here,
+                    here.state(),
+                    field.name(),
+                    &Inherited::default(),
+                    &OwnFlags::default(),
+                )
+                .await?;
+            let mut props = field.props(&here, &resolved).await?.values;
+            for &name in self.props {
+                if let Some(value) = props.remove(name) {
+                    node.props.insert(name.to_owned(), value);
+                }
+            }
+        }
         if let Some(tooltip) = &self.tooltip {
             node.props
                 .insert("tooltip".to_owned(), tooltip.resolve(&here).await?.into());
@@ -180,16 +209,112 @@ impl EditableColumn {
         Ok(())
     }
 
+    /// The cell's form state: its own value, then the record's values of the fields its
+    /// attribute depends on.
+    fn cell_state(
+        &self,
+        cell: &Cell,
+        context: &Context,
+        row: &Row,
+        state: Value,
+    ) -> laravel::Result<Map<String, Value>> {
+        let mut values = Map::from_iter([(self.field().name().to_owned(), state)]);
+        let dependencies = cell
+            .attribute_case
+            .as_ref()
+            .map_or(&[][..], |attribute| attribute.dependencies.as_slice());
+        if !dependencies.is_empty() {
+            let mut record = (row.values)(context)?;
+            for name in dependencies {
+                values
+                    .entry(name.clone())
+                    .or_insert_with(|| record.remove(name).unwrap_or_default());
+            }
+        }
+        Ok(values)
+    }
+
+    /// Notes the chosen values of the page's `cells`, by the values of the fields the attribute
+    /// depends on, so the field can label them with one lookup.
+    pub(super) async fn prepare_cells(
+        &self,
+        cell: &Cell,
+        cells: &[(Context, Row)],
+    ) -> laravel::Result<()> {
+        let (Some(page), Some((context, _))) = (&self.page, cells.first()) else {
+            return Ok(());
+        };
+        let mut pages: Vec<(RememberKey, Vec<String>)> = Vec::new();
+        for (here, row) in cells {
+            let Value::String(value) = here.column_state() else {
+                continue;
+            };
+            if value.is_empty() {
+                continue;
+            }
+            let mut dependencies = self.cell_state(cell, here, row, Value::Null)?;
+            // Keeps the dependencies in the attribute's order, as the field's lookup reads them.
+            dependencies.shift_remove(self.field().name());
+            let key = page_key(page, dependencies);
+            match pages.iter_mut().find(|(kept, _)| *kept == key) {
+                Some((_, values)) if values.contains(value) => {}
+                Some((_, values)) => values.push(value.clone()),
+                None => pages.push((key, vec![value.clone()])),
+            }
+        }
+        for (key, values) in pages {
+            context
+                .memo()
+                .remember(key, &FormState::default(), || async { Ok(values) })
+                .await?;
+        }
+        Ok(())
+    }
+
+    /// Whether the field has a method that loads options from the server.
+    pub(super) fn searches_options(&self) -> bool {
+        let methods = self.field().methods();
+        methods.contains_key("optionsPage") || methods.contains_key("search")
+    }
+
+    /// Runs the field's `optionsPage` or `search` method for the cell's row.
+    pub(super) async fn search_options(
+        &self,
+        cell: &Cell,
+        context: &Context,
+        row: &Row,
+        arguments: Map<String, Value>,
+    ) -> laravel::Result<Value> {
+        let methods = self.field().methods();
+        let method = methods
+            .get("optionsPage")
+            .or_else(|| methods.get("search"))
+            .or_abort(404)?;
+        let state = self.cell_state(cell, context, row, context.column_state().clone())?;
+        Ok(method
+            .call(context.with_state(state), arguments)
+            .await?
+            .result)
+    }
+
     pub(super) async fn save(
         &self,
+        cell: &Cell,
         context: &Context,
         row: Row,
         input: Value,
     ) -> laravel::Result<()> {
         let name = self.field().name();
-        let form = Form::new("cell")
-            .subject(row.subject)
-            .schema([self.field.clone()]);
+        let input = self.cell_state(cell, context, &row, input)?;
+        // The record fills the fields the attribute depends on, never the browser.
+        let mut schema = vec![self.field.clone()];
+        schema.extend(
+            input
+                .keys()
+                .filter(|key| *key != name)
+                .map(|key| Hidden::new(key).submitted(false).into()),
+        );
+        let form = Form::new("cell").subject(row.subject).schema(schema);
         let form = if let Some(update) = &self.update {
             let hooks = (self.before.clone(), Arc::clone(update), self.after.clone());
             form.submit_using(move |context, _: Value| {
@@ -208,11 +333,19 @@ impl EditableColumn {
         } else {
             (row.persist.or_abort(403)?)(form, self, context)?
         };
-        let input = Map::from_iter([(name.to_owned(), input)]);
         form.submit_once(&context.for_filters(), "cell", &input)
             .await?;
         Ok(())
     }
+}
+
+/// Keys the chosen values of a page's cells of the column `page` identifies, whose attribute's
+/// dependencies have the values `dependencies`.
+pub(super) fn page_key(page: &Arc<u8>, dependencies: Map<String, Value>) -> RememberKey {
+    (
+        Arc::as_ptr(page) as usize,
+        format!("select-column-page\0{}", Value::Object(dependencies)),
+    )
 }
 
 // A failed hook or refresh must not turn a completed write into a retryable validation error.
@@ -230,11 +363,18 @@ pub(super) struct Row {
     pub(super) selectable: Option<bool>,
     edit: Access,
     persist: Option<Persist>,
+    /// The attributes of the row's subject, for the fields an attribute depends on.
+    values: fn(&Context) -> laravel::Result<Map<String, Value>>,
     #[cfg(feature = "database")]
     primary_key: Option<&'static str>,
 }
 
 impl Row {
+    /// Fails unless the user may edit the row's record.
+    pub(super) fn authorize_edit(&self) -> laravel::Result<()> {
+        self.edit.clone().authorize()
+    }
+
     #[cfg(feature = "database")]
     pub(super) async fn models<M: Model + Serialize, A: Sync + 'static>(
         context: &Context,
@@ -299,6 +439,7 @@ impl Row {
             };
             rows.push(Some(Self {
                 persist: uses_model_connection(&model).then_some(persist::<M>),
+                values: model_values::<M>,
                 subject: match resource {
                     Some(resource) => Subject::instance(model).for_resource(&resource.identity),
                     None => Subject::instance(model),
@@ -318,6 +459,11 @@ impl Row {
             selectable: None,
             edit: Access::allow(),
             persist: None,
+            values: |context| {
+                Ok(context
+                    .subject::<Record<String>>()?
+                    .map_or_default(|record| record.attributes.clone()))
+            },
             #[cfg(feature = "database")]
             primary_key: None,
         }
@@ -340,6 +486,25 @@ impl Row {
     fn can_persist(&self, _: &Cell, _: &dyn Field) -> bool {
         false
     }
+}
+
+#[cfg(feature = "database")]
+/// The model's columns, as the database stores them, so serialization settings such as
+/// `#[serde(skip)]` don't hide a field an attribute depends on.
+fn model_values<M: Model>(context: &Context) -> laravel::Result<Map<String, Value>> {
+    let Some(model) = context.subject::<M>()? else {
+        return Ok(Map::new());
+    };
+    M::META
+        .columns
+        .iter()
+        .map(|column| {
+            Ok((
+                column.field.to_owned(),
+                crate::resources::attribute_value((column.value)(&model))?,
+            ))
+        })
+        .collect()
 }
 
 #[cfg(feature = "database")]
@@ -378,6 +543,19 @@ impl From<bool> for Prop<Access> {
 
 macro_rules! editable_column_builders {
     ($type:ident, $field:ident, $state:ty, $kind:literal) => {
+        editable_column_builders!(@methods $type, $field, $kind, [], $state, []);
+        crate::column_builders!(@placeholder $type);
+
+        impl<A> From<$type<A>> for Column<A> {
+            fn from(mut column: $type<A>) -> Self {
+                column.edit.build(&mut column.column.cell);
+                column.column
+            }
+        }
+    };
+    // The hooks take `$state`, with the generic parameters `$generic`. A column's own settings,
+    // `$extra`, start from their defaults.
+    (@methods $type:ident, $field:ident, $kind:literal, [$($generic:tt)*], $state:ty, [$($extra:ident),*]) => {
         crate::column_builders!(@methods $type);
 
         impl<A> $type<A> {
@@ -388,6 +566,7 @@ macro_rules! editable_column_builders {
                 Self {
                     column: Column::custom(attribute.column_name(), $kind),
                     edit: EditableColumn::new(&attribute, $field::new),
+                    $($extra: Default::default(),)*
                 }
             }
 
@@ -403,7 +582,7 @@ macro_rules! editable_column_builders {
                         async move { attribute.resolve_rules(&context).await }
                     });
                 }
-                Self { column, edit }
+                Self { column, edit, $($extra: Default::default(),)* }
             }
 
             /// Disables changes while the condition holds.
@@ -498,7 +677,7 @@ macro_rules! editable_column_builders {
 
             /// Runs after validation, before the write.
             #[must_use]
-            pub fn before_state_updated<Fut>(mut self, hook: impl Fn(Context, $state) -> Fut + Send + Sync + 'static) -> Self
+            pub fn before_state_updated<$($generic)* Fut>(mut self, hook: impl Fn(Context, $state) -> Fut + Send + Sync + 'static) -> Self
             where Fut: Future<Output = laravel::Result<()>> + Send + 'static {
                 self.edit.before = Some(self.edit.hook(hook));
                 self
@@ -513,7 +692,7 @@ macro_rules! editable_column_builders {
 
             /// Replaces the default model write with this callback.
             #[must_use]
-            pub fn update_state_using<Fut>(mut self, update: impl Fn(Context, $state) -> Fut + Send + Sync + 'static) -> Self
+            pub fn update_state_using<$($generic)* Fut>(mut self, update: impl Fn(Context, $state) -> Fut + Send + Sync + 'static) -> Self
             where Fut: Future<Output = laravel::Result<()>> + Send + 'static {
                 self.edit.update = Some(self.edit.hook(update));
                 self
@@ -528,7 +707,7 @@ macro_rules! editable_column_builders {
 
             /// Runs only after a successful save, before the row is refreshed.
             #[must_use]
-            pub fn after_state_updated<Fut>(mut self, hook: impl Fn(Context, $state) -> Fut + Send + Sync + 'static) -> Self
+            pub fn after_state_updated<$($generic)* Fut>(mut self, hook: impl Fn(Context, $state) -> Fut + Send + Sync + 'static) -> Self
             where Fut: Future<Output = laravel::Result<()>> + Send + 'static {
                 self.edit.after = Some(self.edit.hook(hook));
                 self
@@ -539,13 +718,6 @@ macro_rules! editable_column_builders {
             pub fn without_after_state_updated(mut self) -> Self {
                 self.edit.after = None;
                 self
-            }
-        }
-
-        impl<A> From<$type<A>> for Column<A> {
-            fn from(mut column: $type<A>) -> Self {
-                column.edit.build(&mut column.column.cell);
-                column.column
             }
         }
     };

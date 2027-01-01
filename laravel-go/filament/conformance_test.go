@@ -843,6 +843,7 @@ func conformanceFixture() *filament.Panel {
 			forms.NewDateTimePicker("gap").Timezone("America/New_York").MaxDate("2026-03-08T02:30"),
 		))),
 		approvalConformancePage(),
+		ticketDeskConformancePage(),
 		tableHeaderConformancePage(),
 		recordActionsConformancePage(),
 		cellTargetsConformancePage(),

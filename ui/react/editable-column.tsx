@@ -40,6 +40,12 @@ interface Cell {
     busy: boolean
     edit?: Edit
     save: (column: string, input: FormValue, label: string) => Promise<void>
+    /** Runs the column's option search for this row. */
+    searchOptions: <Result>(
+        column: string,
+        search: Record<string, unknown>,
+        signal: AbortSignal,
+    ) => Promise<Result>
     /** The cell's content is inside its own link or action button, so it must not render other controls. */
     target?: boolean
     /** Runs the row's URL or action, for content raised above the row's button. Absent when a click shouldn't reach the row. */
@@ -57,7 +63,7 @@ export function useEditableRow(
     replace: (row: Row | null, announce?: string, reload?: boolean) => void,
 ) {
     const t = useTranslations()
-    const { read } = useComponentMethod(componentKey)
+    const { read, call } = useComponentMethod(componentKey)
     const request = useRef<AbortController | null>(null)
     const [last, setLast] = useState<Edit>()
     const edit = last?.record === record ? last : undefined
@@ -167,10 +173,22 @@ export function useEditableRow(
         }
     }
 
-    return { busy: edit?.pending !== undefined, edit, save }
+    function searchOptions<Result>(
+        column: string,
+        search: Record<string, unknown>,
+        signal: AbortSignal,
+    ) {
+        return call<Result>(
+            'searchTableColumnOptions',
+            { ...selection, key: record.key, column, arguments: search },
+            signal,
+        )
+    }
+
+    return { busy: edit?.pending !== undefined, edit, save, searchOptions }
 }
 
-interface ControlProps {
+export interface ControlProps {
     className: string
     'aria-label': string
     'aria-busy'?: boolean

@@ -52,6 +52,17 @@ func NewSelectOptionGroup(label string, options ...SelectOption) SelectOption {
 	return SelectOption{Label: label, Options: append([]SelectOption{}, options...)}
 }
 
+// optionLabelsFunc looks up the options that label chosen values.
+type optionLabelsFunc = func(ctx *filament.Context, values []string) ([]SelectOption, error)
+
+func init() {
+	fields.WrapLabelLookup = func(field, wrap any) {
+		if s := field.(*Select); s.optionLabels != nil {
+			s.optionLabels = wrap.(func(optionLabelsFunc) optionLabelsFunc)(s.optionLabels)
+		}
+	}
+}
+
 // Select is a field for choosing one option, or several with
 // [Select.Multiple]. Options can be fixed, depend on other fields' values, or
 // come from a server search as the user types. Options that depend on another

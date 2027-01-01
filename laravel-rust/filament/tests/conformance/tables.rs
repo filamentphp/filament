@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex};
 
 use filament::actions::{Action, ActionGroup, ActionGroupItem};
-use filament::forms::{Form, Radio, Select, TextInput};
+use filament::forms::{Form, Radio, Select, SelectOption, SelectOptions, TextInput};
 use filament::infolists::TextEntry;
 use filament::query_builder::{BooleanConstraint, DateConstraint, NumberConstraint};
 use filament::resources::filters::{QueryBuilder, SelectFilter};
@@ -12,7 +12,7 @@ use filament::schemas::{Breakpoint, HeadingLevel, Method, Modal, Span, Text};
 use filament::tables::{
     CheckboxColumn, ColorColumn, Column, ColumnGroup, Direction, Filters, FiltersLayout, Grid,
     Group, HeaderActions, HeaderActionsPosition, Heading, IconColumn, Pagination, Panel,
-    RecordActionsPosition, Split, Stack, Table, TextColumn, Toolbar, ToolbarActions,
+    RecordActionsPosition, SelectColumn, Split, Stack, Table, TextColumn, Toolbar, ToolbarActions,
 };
 use filament::{
     Attribute, Attributes, Color, Context, FontFamily, FontWeight, HasLabel, Heroicon,
@@ -259,6 +259,90 @@ pub(super) fn approvals() -> Page {
         ))
         .records(move |_, _| {
             let records = reports.lock().unwrap().clone();
+            async move { Ok(records) }
+        })])
+}
+
+pub(super) fn ticket_desk() -> Page {
+    const AGENTS: [(&str, &str); 3] = [("1", "Ada"), ("2", "Grace"), ("3", "Linus")];
+    let tickets = Arc::new(Mutex::new(vec![
+        Record::new(
+            "t1".to_owned(),
+            [
+                ("subject", json!("Refund")),
+                ("status", json!("open")),
+                ("agent", json!("1")),
+            ],
+        ),
+        Record::new(
+            "t2".to_owned(),
+            [
+                ("subject", json!("Login")),
+                ("status", json!("closed")),
+                ("agent", Value::Null),
+            ],
+        ),
+    ]));
+    let save = |name: &'static str| {
+        let tickets = Arc::clone(&tickets);
+        move |context: Context, state: Option<String>| {
+            let tickets = Arc::clone(&tickets);
+            async move {
+                let record = context.subject::<Record<String>>()?.or_abort(404)?;
+                let mut tickets = tickets.lock().unwrap();
+                let ticket = tickets
+                    .iter_mut()
+                    .find(|ticket| ticket.key == record.key)
+                    .unwrap();
+                ticket.attributes[name] = json!(state);
+                Ok(())
+            }
+        }
+    };
+    Page::new("ticket-desk").content([Table::new()
+        .key("tickets")
+        .columns((
+            TextColumn::new("subject"),
+            SelectColumn::new("status")
+                .options([
+                    ("open", "Open"),
+                    ("pending", "Pending"),
+                    ("closed", "Closed"),
+                ])
+                .disable_option_when(|_, value, _| async move { Ok(value == "closed") })
+                .selectable_placeholder(false)
+                .disabled(|context: Context| async move {
+                    let record = context.subject::<Record<String>>()?.or_abort(404)?;
+                    Ok(record.attributes["status"] == "closed")
+                })
+                .update_state_using(save("status")),
+            SelectColumn::new("agent")
+                .searchable_options(true)
+                .options(SelectOptions::remote(
+                    |_, search: Option<String>| async move {
+                        let search = search.map(|search| search.to_lowercase());
+                        Ok(AGENTS
+                            .into_iter()
+                            .filter(|(_, name)| {
+                                search
+                                    .as_ref()
+                                    .is_none_or(|search| name.to_lowercase().contains(search))
+                            })
+                            .map(SelectOption::from)
+                            .collect())
+                    },
+                ))
+                .get_option_labels_using(|_, values: Vec<String>| async move {
+                    Ok(AGENTS
+                        .into_iter()
+                        .filter(|(value, _)| values.iter().any(|chosen| chosen == value))
+                        .map(SelectOption::from)
+                        .collect())
+                })
+                .update_state_using(save("agent")),
+        ))
+        .records(move |_, _| {
+            let records = tickets.lock().unwrap().clone();
             async move { Ok(records) }
         })])
 }

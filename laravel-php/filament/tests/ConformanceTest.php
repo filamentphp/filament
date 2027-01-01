@@ -130,6 +130,7 @@ use Filament\Tables\Columns\Column;
 use Filament\Tables\Columns\ColumnGroup;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\Layout;
+use Filament\Tables\Columns\SelectColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Components\Filters;
 use Filament\Tables\Components\HeaderActions;
@@ -985,7 +986,7 @@ class ConformanceFixture
                     ])
                     ->recordUrl(static fn (Record $record): string => '/orders/' . $record->key),
             ]),
-            static::approvalPage(),
+            static::approvalPage(), static::ticketDeskPage(),
             Page::make('table-layout')->content([
                 Table::make()->key('projects')->columnManager()->columns([
                     Layout\Split::make([
@@ -1629,6 +1630,38 @@ class ConformanceFixture
             static::tabsPage(),
             static::fieldWrapperPage(),
             static::entryWrapperPage(),
+        ]);
+    }
+
+    protected static function ticketDeskPage(): Page
+    {
+        $tickets = new ArrayObject([
+            't1' => ['subject' => 'Refund', 'status' => 'open', 'agent' => '1'],
+            't2' => ['subject' => 'Login', 'status' => 'closed', 'agent' => null],
+        ]);
+        $agents = ['1' => 'Ada', '2' => 'Grace', '3' => 'Linus'];
+
+        return Page::make('ticket-desk')->content([
+            Table::make()->key('tickets')
+                ->columns([
+                    TextColumn::make('subject'),
+                    SelectColumn::make('status')
+                        ->options(['open' => 'Open', 'pending' => 'Pending', 'closed' => 'Closed'])
+                        ->disableOptionWhen(static fn (string $value): bool => $value === 'closed')
+                        ->selectablePlaceholder(false)
+                        ->disabled(static fn (Record $record): bool => $record->attributes['status'] === 'closed')
+                        ->updateStateUsing(static function (Record $record, string $state) use ($tickets): void {
+                            $tickets[$record->key]['status'] = $state;
+                        }),
+                    SelectColumn::make('agent')
+                        ->searchableOptions()
+                        ->options(static fn (?string $search): array => array_filter($agents, static fn (string $name): bool => $search === null || stripos($name, $search) !== false))
+                        ->getOptionLabelsUsing(static fn (array $values): array => array_intersect_key($agents, array_flip($values)))
+                        ->updateStateUsing(static function (Record $record, ?string $state) use ($tickets): void {
+                            $tickets[$record->key]['agent'] = $state;
+                        }),
+                ])
+                ->records(static fn (): array => $tickets->getArrayCopy()),
         ]);
     }
 

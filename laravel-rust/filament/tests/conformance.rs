@@ -527,6 +527,7 @@ fn fixture() -> Panel {
         tables::record_actions(),
         tables::cell_targets(),
         tables::approvals(),
+        tables::ticket_desk(),
         tables::filters(),
         tables::select_filters(),
         tables::dates(),

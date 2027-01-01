@@ -957,6 +957,7 @@ macro_rules! column_header_builders {
 macro_rules! column_builders {
     ($type:ident) => {
         $crate::column_builders!(@methods $type);
+        $crate::column_builders!(@placeholder $type);
         $crate::column_builders!(@click $type);
 
         impl<A> From<$type<A>> for $crate::tables::Column<A> {
@@ -1172,7 +1173,11 @@ macro_rules! column_builders {
                 self.column = self.column.default(state);
                 self
             }
-
+        }
+    };
+    // A select column's placeholder is its select's.
+    (@placeholder $type:ident) => {
+        impl<A> $type<A> {
             /// Shows this text while the cell has no value. Empty text shows none.
             #[must_use]
             pub fn placeholder(

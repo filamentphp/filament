@@ -589,6 +589,13 @@ func (t *Table) Validate() error {
 			return err
 		}
 	}
+	for _, column := range t.columns {
+		if editable, ok := column.(editableColumn); ok {
+			if err := editable.validateField(); err != nil {
+				return err
+			}
+		}
+	}
 	if t.query != nil {
 		return t.checkFilters(t.defaults.filters)
 	}
@@ -686,6 +693,9 @@ func (t *Table) Methods() map[string]Method {
 	}
 	if !t.relationshipReadOnly && t.hasEditableColumns() {
 		methods["updateTableColumnState"] = Method{isolated: true, call: t.updateTableColumnState}
+	}
+	if !t.relationshipReadOnly && t.hasOptionSearchColumns() {
+		methods["searchTableColumnOptions"] = Method{call: t.searchTableColumnOptions}
 	}
 	if t.reorderColumn != nil {
 		methods["reorderTable"] = Method{isolated: true, call: t.reorderTable}
@@ -1408,6 +1418,42 @@ func (p *selectedTablePage) visibleColumns() []visibleColumn {
 	return visible
 }
 
+// prepareEditableCells gives each editable column the cells of the page it
+// may show, before the rows render.
+func prepareEditableCells(heres []*Context, selected *selectedTablePage, visible []visibleColumn) error {
+	for _, column := range visible {
+		editable, ok := column.Column.(editableColumn)
+		if !ok || !editable.searchesOptions() {
+			continue
+		}
+		settings := column.columnBase()
+		cells := []preparedCell{}
+		for index, here := range heres {
+			if here == nil {
+				continue
+			}
+			display := selected.selection.recordFor(selected.rows[index], settings.name)
+			readable, err := editable.canRead(here, display)
+			if err != nil {
+				return err
+			}
+			if !readable {
+				continue
+			}
+			cell, err := settings.cell(here, column.Column, display, column.options)
+			if err != nil {
+				return err
+			}
+			cells = append(cells, preparedCell{here: here, state: cell.Props.(map[string]any)["state"]})
+		}
+		if err := editable.prepareCells(cells); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
 func (t *Table) renderRecord(ctx, here *Context, selected *selectedTablePage, index int, visible []visibleColumn, loop *RowLoop) (map[string]any, error) {
 	selection := selected.selection
 	layoutContext := t.rowLayoutContext(ctx, selected, index, loop)
@@ -1593,17 +1639,23 @@ func (t *Table) props(ctx *Context, arguments tableArguments, selected *selected
 		}
 	}
 	withSubjects := selected.view != nil || selected.relatedRecordURL || (len(t.recordActions) > 0 || t.cellSubjects()) && selection.reordering == nil || manager.hasEditable
+	heres := make([]*Context, len(rows))
 	for index := range rows {
-		if t.picker != nil && records[index] == nil {
-			continue
-		}
-		var here *Context
-		if withSubjects {
-			here, err = selected.actionContext(ctx, index)
+		if withSubjects && (t.picker == nil || records[index] != nil) {
+			heres[index], err = selected.actionContext(ctx, index)
 			if err != nil {
 				return nil, err
 			}
 		}
+	}
+	if err := prepareEditableCells(heres, selected, visible); err != nil {
+		return nil, err
+	}
+	for index := range rows {
+		if t.picker != nil && records[index] == nil {
+			continue
+		}
+		here := heres[index]
 		record, err := t.renderRecord(ctx, here, selected, index, visible, newRowLoop(index, len(rows), nil))
 		if err != nil {
 			return nil, err

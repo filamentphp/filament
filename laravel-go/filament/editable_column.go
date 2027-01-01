@@ -1,12 +1,17 @@
 package filament
 
 import (
+	"encoding/json"
 	"errors"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 
+	"github.com/filamentphp/filament-laravel-go/internal/fields"
+	"github.com/filamentphp/filament-laravel-go/internal/wire"
 	"go.laravel.com/auth"
+	"go.laravel.com/db"
 	"go.laravel.com/validation"
 )
 
@@ -15,6 +20,10 @@ type editableColumn interface {
 	canRead(ctx *Context, record Record) (bool, error)
 	editableProps(ctx *Context, editor *tableEditor, props map[string]any) error
 	updateState(ctx *Context, editor *tableEditor, current, input any) error
+	validateField() error
+	prepareCells(cells []preparedCell) error
+	searchesOptions() bool
+	searchOptions(ctx *Context, editor *tableEditor, current any, arguments map[string]any) (any, error)
 }
 
 // EditableColumnBase uses a form field to display, validate and submit one cell.
@@ -26,6 +35,20 @@ type EditableColumnBase[Self, State any] struct {
 	authorize             func(*Context) error
 	tooltip               *Prop[string]
 	before, update, after func(*Context, State) error
+	// fieldProps are the field's own props each cell sends, and
+	// fieldMethods the field's methods searchTableColumnOptions may run, in
+	// order of preference.
+	fieldProps, fieldMethods []string
+}
+
+func init() {
+	fields.EditableCellField = func(column any, props, methods []string) {
+		column.(interface{ useCellField(props, methods []string) }).useCellField(props, methods)
+	}
+}
+
+func (c *EditableColumnBase[Self, State]) useCellField(props, methods []string) {
+	c.fieldProps, c.fieldMethods = slices.Clone(props), slices.Clone(methods)
 }
 
 // NewEditableColumnBase binds the cell to the named attribute. A dotted name
@@ -234,6 +257,11 @@ func (c *EditableColumnBase[Self, State]) canRead(ctx *Context, record Record) (
 }
 
 func (c *EditableColumnBase[Self, State]) editContext(ctx *Context, current any) (*Context, error) {
+	// As when a form fills the field, a number reaches BrowserState as a `json.Number`.
+	current, err := wire.Normalize(current)
+	if err != nil {
+		return nil, err
+	}
 	state, err := c.field.BrowserState(ctx.Clone(), current)
 	if err != nil {
 		return nil, err
@@ -281,7 +309,30 @@ func (c *EditableColumnBase[Self, State]) editableProps(ctx *Context, editor *ta
 	}
 	props["disabled"] = !allowed
 	field := c.field.base()
-	here := at(ctx, where{columnState: state}, NewFormState(map[string]any{field.name: state}))
+	here, err := c.cellContext(ctx, state)
+	if err != nil {
+		return err
+	}
+	if len(c.fieldProps) > 0 {
+		resolved, err := field.resolve(here, here.State)
+		if err != nil {
+			return err
+		}
+		own, err := c.field.Props(here, resolved)
+		if err != nil {
+			return err
+		}
+		settings, _ := own.(map[string]any)
+		settings, _, err = resolveProps(here, settings)
+		if err != nil {
+			return err
+		}
+		for _, name := range c.fieldProps {
+			if value, ok := settings[name]; ok {
+				props[name] = value
+			}
+		}
+	}
 	if c.tooltip != nil {
 		tooltip, err := c.tooltip.Resolve(here)
 		if err != nil {
@@ -315,14 +366,25 @@ func (c *EditableColumnBase[Self, State]) updateState(ctx *Context, editor *tabl
 	subject := &Subject{subjectType: ctx.SubjectType(), resolverType: ctx.SubjectType(), resolve: func(*Context) (any, error) {
 		return ctx.subjectInstance(), nil
 	}}
-	form := NewForm("cell").Subject(subject).Schema([]Component{c.field}).SubmitDirectly(true)
+	values, err := c.cellState(ctx, input)
+	if err != nil {
+		return err
+	}
+	schema := []Component{c.field}
+	for _, dependency := range slices.Sorted(maps.Keys(values)) {
+		if dependency != name {
+			schema = append(schema, NewHidden(dependency).Submitted(false))
+		}
+	}
+	form := NewForm("cell").Subject(subject).Schema(schema).SubmitDirectly(true)
 	form.submitUsing = func(writing *Context) (any, error) {
 		value, present := getPath(writing.State, name)
 		if !present {
 			return nil, auth.Allow(false)
 		}
+		// A field such as a select submits nil when nothing is chosen.
 		state, ok := value.(State)
-		if !ok {
+		if !ok && (value != nil || reflect.TypeFor[State]().Kind() != reflect.Interface) {
 			return nil, errors.New("filament: the field's submitted value does not match its editable column's state type")
 		}
 		writing.where.columnState = state
@@ -347,5 +409,142 @@ func (c *EditableColumnBase[Self, State]) updateState(ctx *Context, editor *tabl
 		return nil, nil
 	}
 
-	return form.submitOnce(filterContext(ctx), "cell", map[string]any{name: input})
+	return form.submitOnce(filterContext(ctx), "cell", values)
+}
+
+// preparedCell is a row's cell of an editable column on the page being
+// rendered, with the state its column cell shows.
+type preparedCell struct {
+	here  *Context
+	state any
+}
+
+// prepareCells notes the chosen values of a page's cells, grouped by the values of the fields the attribute
+// depends on, so the column can label them with one lookup.
+func (c *EditableColumnBase[Self, State]) prepareCells(cells []preparedCell) error {
+	if len(cells) == 0 {
+		return nil
+	}
+	pages := map[string][]string{}
+	for _, cell := range cells {
+		here, err := c.editContext(cell.here, cell.state)
+		if err != nil {
+			return err
+		}
+		value, ok := here.where.columnState.(string)
+		if !ok || value == "" {
+			continue
+		}
+		values, err := c.cellState(here, value)
+		if err != nil {
+			return err
+		}
+		delete(values, c.field.base().name)
+		dependencies, err := json.Marshal(values)
+		if err != nil {
+			return err
+		}
+		if page := pages[string(dependencies)]; !slices.Contains(page, value) {
+			pages[string(dependencies)] = append(page, value)
+		}
+	}
+	for dependencies, values := range pages {
+		if _, err := fields.RememberInRequest(cells[0].here, fields.PageCells{Column: c, Dependencies: dependencies}, func() (any, error) { return values, nil }); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// validateField checks the field's settings once, as the table's startup
+// checks run.
+func (c *EditableColumnBase[Self, State]) validateField() error { return c.field.Validate() }
+
+// searchesOptions reports whether the field has one of the methods
+// fieldMethods names, such as a select's search.
+func (c *EditableColumnBase[Self, State]) searchesOptions() bool {
+	methods := c.field.Methods()
+
+	return slices.ContainsFunc(c.fieldMethods, func(name string) bool {
+		_, ok := methods[name]
+
+		return ok
+	})
+}
+
+// searchOptions runs the first of the field's methods that fieldMethods names
+// for the cell, once the user may edit it.
+func (c *EditableColumnBase[Self, State]) searchOptions(ctx *Context, editor *tableEditor, current any, arguments map[string]any) (any, error) {
+	here, err := c.editContext(ctx, current)
+	if err != nil {
+		return nil, err
+	}
+	if err := c.authorizeUpdate(here, editor); err != nil {
+		return nil, err
+	}
+	methods := c.field.Methods()
+	for _, name := range c.fieldMethods {
+		if method, ok := methods[name]; ok {
+			cell, err := c.cellContext(ctx, here.where.columnState)
+			if err != nil {
+				return nil, err
+			}
+
+			return method.call(cell, arguments)
+		}
+	}
+
+	return nil, auth.DenyAsNotFound()
+}
+
+// cellContext returns the context of the cell's field, whose state is
+// cellState's.
+func (c *EditableColumnBase[Self, State]) cellContext(ctx *Context, state any) (*Context, error) {
+	values, err := c.cellState(ctx, state)
+
+	return at(ctx, where{columnState: state}, NewFormState(values)), err
+}
+
+// cellState returns the cell's form state: its own value, then the record's
+// values of the fields its attribute depends on, which option callbacks can
+// read with ctx.Get as a form's fields read them. They never come from the
+// browser.
+func (c *EditableColumnBase[Self, State]) cellState(ctx *Context, state any) (map[string]any, error) {
+	own := c.field.base().name
+	values := map[string]any{own: state}
+	attributeCase := c.AttributeCase()
+	if attributeCase == nil {
+		return values, nil
+	}
+	dependencies := slices.DeleteFunc(attributeCase.Attribute().Dependencies(), func(name string) bool { return name == own })
+	for _, name := range dependencies {
+		values[name] = nil
+	}
+	switch subject := ctx.subjectInstance().(type) {
+	case nil:
+	case *Record:
+		for _, name := range dependencies {
+			values[name] = cloneValue(subject.Attributes[name])
+		}
+	default:
+		record := reflect.Indirect(reflect.ValueOf(subject))
+		if record.Kind() != reflect.Struct {
+			break
+		}
+		for _, field := range db.Fields(record.Type()) {
+			if _, wanted := values[field.Column]; wanted && field.Column != own {
+				values[field.Column] = columnDisplayValue(record.FieldByIndex(field.Index).Interface())
+			}
+		}
+	}
+	for _, name := range dependencies {
+		value, err := wire.Normalize(values[name])
+		if err != nil {
+			return nil, err
+		}
+		values[name] = value
+	}
+
+	return values, nil
 }

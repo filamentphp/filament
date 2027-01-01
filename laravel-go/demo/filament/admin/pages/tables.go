@@ -2,7 +2,6 @@ package pages
 
 import (
 	"cmp"
-	"fmt"
 	"net/url"
 	"slices"
 	"strings"
@@ -38,7 +37,7 @@ type tableProject struct {
 	color                             string
 }
 
-// projectEditsKey stores the statuses changed in the table, by project key.
+// projectEditsKey stores the values changed in the table, by project key and field.
 const projectEditsKey = "project-edits"
 
 var projects = []tableProject{
@@ -72,31 +71,19 @@ func Tables(projectResource *filament.Resource[models.Project]) *filament.Page {
 				tables.NewTextColumn("name").Sortable(true).Searchable(true),
 				newStatusColumn("status").Toggleable(true).Action(changeStatus()),
 				tables.NewTextColumn("team").Toggleable(true).Searchable(true).SearchableIsIndividual(true).URL("/admin/teams"),
-				tables.NewIconColumn("priority").
-					Icon(func(ctx *filament.Context) (string, error) {
-						switch ctx.ColumnState() {
-						case "high":
-							return filament.HeroiconArrowUp, nil
-						case "low":
-							return filament.HeroiconArrowDown, nil
+				tables.NewSelectColumn("priority").
+					Options([][2]string{{"low", "Low"}, {"normal", "Normal"}, {"high", "High"}}).
+					Native(false).
+					SelectablePlaceholder(false).
+					UpdateStateUsing(func(ctx *filament.Context, state any) error {
+						record, err := ctx.Subject[filament.Record]()
+						if err != nil {
+							return err
 						}
+						priority, _ := state.(string)
+						saveProjectEdit(ctx, record.Key.(string), "priority", priority)
 
-						return filament.HeroiconMinus, nil
-					}).
-					Color(func(ctx *filament.Context) (filament.Color, error) {
-						switch ctx.ColumnState() {
-						case "high":
-							return filament.ColorDanger, nil
-						case "low":
-							return filament.ColorGray, nil
-						}
-
-						return filament.ColorWarning, nil
-					}).
-					Tooltip(func(ctx *filament.Context) (string, error) {
-						priority := fmt.Sprint(ctx.ColumnState())
-
-						return strings.ToUpper(priority[:1]) + priority[1:] + " priority", nil
+						return nil
 					}).
 					Toggleable(true),
 				tables.NewIconColumn("pinned").FalseColor(filament.ColorGray).Toggleable(true),
@@ -193,24 +180,32 @@ func changeStatus() *actions.Action {
 			if err != nil {
 				return nil, err
 			}
-			session := ctx.Request().Session()
-			edits, _ := session.Value[map[string]string](projectEditsKey)
-			if edits == nil {
-				edits = map[string]string{}
-			}
-			edits[record.Key.(string)] = data["status"]
-			session.Put(projectEditsKey, edits)
+			saveProjectEdit(ctx, record.Key.(string), "status", data["status"])
 
 			return nil, nil
 		})).
 		SuccessNotificationTitle("Status updated")
 }
 
+func saveProjectEdit(ctx *filament.Context, key, field, value string) {
+	session := ctx.Request().Session()
+	edits, _ := session.Value[map[string]map[string]string](projectEditsKey)
+	if edits == nil {
+		edits = map[string]map[string]string{}
+	}
+	if edits[key] == nil {
+		edits[key] = map[string]string{}
+	}
+	edits[key][field] = value
+	session.Put(projectEditsKey, edits)
+}
+
 func loadProjects(ctx *filament.Context, options filament.ListOptions) (*pagination.Paginator[filament.Record], error) {
 	edited := slices.Clone(projects)
-	edits, _ := ctx.Request().Session().Value[map[string]string](projectEditsKey)
+	edits, _ := ctx.Request().Session().Value[map[string]map[string]string](projectEditsKey)
 	for index, project := range edited {
-		edited[index].status = cmp.Or(edits[project.key], project.status)
+		edited[index].status = cmp.Or(edits[project.key]["status"], project.status)
+		edited[index].priority = cmp.Or(edits[project.key]["priority"], project.priority)
 	}
 	matches := slices.DeleteFunc(edited, func(project tableProject) bool {
 		name, team := strings.ToLower(project.name), strings.ToLower(project.team)

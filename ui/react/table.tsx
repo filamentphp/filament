@@ -1606,7 +1606,7 @@ function TableRow({
 }) {
     const t = useTranslations()
     const { key, cells, recordActions, recordAction } = record
-    const { busy, edit, save } = useEditableRow(
+    const { busy, edit, save, searchOptions } = useEditableRow(
         componentKey,
         record,
         table.columns,
@@ -1703,7 +1703,8 @@ function TableRow({
     const cellId =
         clickable &&
         first !== undefined &&
-        cells[first].type !== 'checkbox-column'
+        // An editable cell's control labels itself, so the button uses the key alone.
+        !['checkbox-column', 'select-column'].includes(cells[first].type)
             ? `${id}-cell`
             : undefined
     const activateRow = clickable
@@ -1758,6 +1759,7 @@ function TableRow({
                 value={{
                     name,
                     save,
+                    searchOptions,
                     edit,
                     busy: busy || loading,
                     label: t('filament-tables::table.columns.editable.label', {

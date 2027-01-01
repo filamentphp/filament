@@ -1957,6 +1957,27 @@ impl<A> Table<A> {
                 .methods
                 .insert("updateTableColumnState".to_owned(), edit);
         }
+        if self.columns.iter().any(|column| {
+            column
+                .cell
+                .editable
+                .as_ref()
+                .is_some_and(|edit| edit.searches_options())
+        }) {
+            let source = Arc::clone(self);
+            let search = Method::new(move |context, arguments| {
+                let table = Arc::clone(&source);
+                async move {
+                    table
+                        .search_column_options(context, arguments)
+                        .await
+                        .map_err(selection_error)
+                }
+            });
+            component
+                .methods
+                .insert("searchTableColumnOptions".to_owned(), search);
+        }
     }
 
     async fn update_column(
@@ -1967,10 +1988,60 @@ impl<A> Table<A> {
     where
         A: Send + Sync + 'static,
     {
+        let input = request.remove("input").or_abort(404)?;
+        let (column, mut arguments) = self.editable_request(request)?;
+        context.columns_layout = Some(self.has_columns_layout());
+        let context = &context;
+        let caller = self.caller(context).await?;
+        let (cell, edit, row, here) = self
+            .editable_row(context, &caller, column, &mut arguments)
+            .await?;
+        edit.access(cell, &here, &row).await?.authorize()?;
+        edit.save(cell, &here, row, input).await?;
+
+        let result = self
+            .refresh_record(context, &caller, arguments)
+            .await
+            .map_err(after_save_error)?;
+        #[cfg(feature = "database")]
+        if self.uses_link_keys() {
+            let mut result = result;
+            result["reload"] = true.into();
+            return Ok(result);
+        }
+        Ok(result)
+    }
+
+    async fn search_column_options(
+        &self,
+        mut context: Context,
+        mut request: Map<String, Value>,
+    ) -> laravel::Result<Value>
+    where
+        A: Send + Sync + 'static,
+    {
+        let options = request.remove("arguments");
+        let (column, mut arguments) = self.editable_request(request)?;
+        context.columns_layout = Some(self.has_columns_layout());
+        let context = &context;
+        let caller = self.caller(context).await?;
+        let (cell, edit, row, here) = self
+            .editable_row(context, &caller, column, &mut arguments)
+            .await?;
+        // The row's checks come first, as on save.
+        row.authorize_edit()?;
+        let Some(Value::Object(options)) = options else {
+            return Err(laravel::abort(404));
+        };
+        edit.access(cell, &here, &row).await?.authorize()?;
+        edit.search_options(cell, &here, &row, options).await
+    }
+
+    /// The editable column that `column` names and the read for the row that `key` names.
+    fn editable_request(&self, request: Map<String, Value>) -> laravel::Result<(usize, Arguments)> {
         if request.contains_key("selection") {
             return Err(laravel::abort(404));
         }
-        let input = request.remove("input").or_abort(404)?;
         let name = request
             .get("column")
             .and_then(Value::as_str)
@@ -1980,8 +2051,7 @@ impl<A> Table<A> {
             .iter()
             .position(|column| column.cell.name.name == name)
             .or_abort(404)?;
-        let cell = &self.columns[column].cell;
-        let edit = cell.editable.as_ref().or_abort(404)?;
+        self.columns[column].cell.editable.as_ref().or_abort(404)?;
         request.get("key").and_then(Value::as_str).or_abort(404)?;
         let mut arguments: Arguments = serde_json::from_value(Value::Object(request))
             .map_err(|_| invalid_selection_input("arguments"))?;
@@ -1990,11 +2060,21 @@ impl<A> Table<A> {
         // Both reads use the current layout. Only getRecords may apply new preferences.
         arguments.rendering = true;
         arguments.column_manager = None;
+        Ok((column, arguments))
+    }
 
-        context.columns_layout = Some(self.has_columns_layout());
-        let context = &context;
-        let caller = self.caller(context).await?;
-        let selection = self.select(context, &caller, &mut arguments).await?;
+    /// The editable cell of `column` in the row that `arguments` keys, in the context of the row's
+    /// subject, when the user may read it.
+    async fn editable_row(
+        &self,
+        context: &Context,
+        caller: &A,
+        column: usize,
+        arguments: &mut Arguments,
+    ) -> laravel::Result<(&Cell, &EditableColumn, Row, Context)> {
+        let cell = &self.columns[column].cell;
+        let edit = cell.editable.as_ref().or_abort(404)?;
+        let selection = self.select(context, caller, arguments).await?;
         if !selection.manager.visible.contains(&column) {
             return Err(laravel::abort(404));
         }
@@ -2014,20 +2094,7 @@ impl<A> Table<A> {
             .editable_cell(&here, index, cell, edit)
             .await?
             .or_abort(404)?;
-        edit.access(cell, &here, &row).await?.authorize()?;
-        edit.save(&here, row, input).await?;
-
-        let result = self
-            .refresh_record(context, &caller, arguments)
-            .await
-            .map_err(after_save_error)?;
-        #[cfg(feature = "database")]
-        if self.uses_link_keys() {
-            let mut result = result;
-            result["reload"] = true.into();
-            return Ok(result);
-        }
-        Ok(result)
+        Ok((cell, edit, row, here))
     }
 
     /// Searches or pages the options of a relationship filter that the caller's list offers.
@@ -3710,6 +3777,9 @@ impl<'a, A> Display<'a, A> {
         let needs_row = (!self.reordering
             && (!self.actions.is_empty() || self.table.has_cell_actions()))
             || selection.manager.has_visible_editable_columns;
+        if needs_row {
+            self.prepare_editable_cells(context, selection).await?;
+        }
         let mut rows = Vec::with_capacity(selection.records.rows.len());
         for index in 0..selection.records.rows.len() {
             let row = if needs_row {
@@ -3728,6 +3798,37 @@ impl<'a, A> Display<'a, A> {
             );
         }
         Ok(rows)
+    }
+
+    /// Gives each visible editable column that labels its page together the cells it may show,
+    /// before the rows render.
+    async fn prepare_editable_cells(
+        &self,
+        context: &Context,
+        selection: &Selection<A>,
+    ) -> laravel::Result<()> {
+        for &column in &selection.manager.visible {
+            let cell = self.cells[column];
+            let Some(edit) = cell
+                .editable
+                .as_ref()
+                .filter(|edit| edit.page.is_some() && edit.searches_options())
+            else {
+                continue;
+            };
+            let mut cells = Vec::new();
+            for index in 0..selection.records.rows.len() {
+                let Some(row) = selection.row(index) else {
+                    continue;
+                };
+                let here = row.subject.context(context, "cell").await?;
+                if let Some((here, _)) = selection.editable_cell(&here, index, cell, edit).await? {
+                    cells.push((here, row));
+                }
+            }
+            edit.prepare_cells(cell, &cells).await?;
+        }
+        Ok(())
     }
 
     #[expect(

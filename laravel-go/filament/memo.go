@@ -146,6 +146,15 @@ func (m *memo) filler(form string) func() (*FormState, error) {
 	return m.filling[form]
 }
 
+func (m *memo) recall(key any) (any, bool) {
+	if m == nil {
+		return nil, false
+	}
+	kept, ok := m.remembered[key]
+
+	return kept.value, ok
+}
+
 func (m *memo) forget() {
 	if m != nil {
 		m.fills = map[string]*FormState{}
@@ -178,4 +187,28 @@ func init() {
 
 		return value, err
 	}
+	fields.RecallInRequest = func(ctx context.Context, key any) (any, bool) {
+		return memoOf(ctx).recall(requestMemoKey{key})
+	}
+	fields.RememberInRequest = func(ctx context.Context, key any, load func() (any, error)) (any, error) {
+		memo := memoOf(ctx)
+		if memo == nil {
+			return load()
+		}
+		key = requestMemoKey{key}
+		if kept, ok := memo.remembered[key]; ok {
+			return kept.value, nil
+		}
+
+		value, err := load()
+		if err == nil {
+			memo.remembered[key] = rememberedValue{value: value}
+		}
+
+		return value, err
+	}
 }
+
+// requestMemoKey keeps what fields.RememberInRequest loads apart from what
+// fields.Remember loads for the same key.
+type requestMemoKey struct{ key any }

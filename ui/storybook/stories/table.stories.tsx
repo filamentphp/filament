@@ -616,6 +616,135 @@ export const CheckboxColumn: Story = {
     ),
 }
 
+const tickets = [
+    { key: '301', subject: 'Refund not received', status: 'open', agent: '1' },
+    { key: '302', subject: 'Cannot sign in', status: 'pending', agent: null },
+    { key: '303', subject: 'Invoice address', status: 'closed', agent: '3' },
+]
+
+const agents = [
+    { value: '1', label: 'Ada Lovelace' },
+    { value: '2', label: 'Grace Hopper' },
+    { value: '3', label: 'Alan Turing' },
+    { value: '4', label: 'Katherine Johnson' },
+]
+
+const ticketSelect = {
+    placeholder: 'Select an option',
+    native: true,
+    loadingPlaceholder: null,
+    optionLabels: {},
+    searchDebounce: 300,
+    optionsLimit: 50,
+    searchLabels: true,
+    searchValues: false,
+    wrapOptionLabels: true,
+    selectablePlaceholder: true,
+    noOptionsMessage: null,
+    noSearchResultsMessage: null,
+    searchPrompt: null,
+    searchingMessage: null,
+}
+
+function ticketRow(ticket: (typeof tickets)[number]) {
+    return {
+        key: ticket.key,
+        cells: [
+            component('text-column', { state: ticket.subject }),
+            component('select-column', {
+                ...ticketSelect,
+                state: ticket.status,
+                disabled: false,
+                searchable: false,
+                searchesServer: false,
+                selectablePlaceholder: false,
+                options: [
+                    { value: 'open', label: 'Open' },
+                    { value: 'pending', label: 'Pending' },
+                    { value: 'closed', label: 'Closed', disabled: true },
+                ],
+            }),
+            component('select-column', {
+                ...ticketSelect,
+                state: ticket.agent,
+                disabled: ticket.key === '303',
+                searchable: true,
+                searchesServer: true,
+                searchesPages: true,
+                options: [],
+                optionLabels: Object.fromEntries(
+                    agents
+                        .filter((agent) => agent.value === ticket.agent)
+                        .map((agent) => [agent.value, agent.label]),
+                ),
+            }),
+        ],
+    }
+}
+
+/** The agent select searches the server. The last ticket is closed, so its agent can't change. */
+export const SelectColumn: Story = {
+    parameters: {
+        server: (({ method, arguments: methodArguments }) => {
+            const { key, column, input } = methodArguments as {
+                key: string
+                column: string
+                input?: string | null
+                arguments?: { search: string | null; page: number }
+            }
+            const ticket = tickets.find((item) => item.key === key)
+            if (method === 'searchTableColumnOptions') {
+                const search = (
+                    methodArguments.arguments as { search: string | null }
+                ).search
+                return {
+                    result: {
+                        options: agents.filter(
+                            (agent) =>
+                                !search ||
+                                agent.label
+                                    .toLowerCase()
+                                    .includes(search.toLowerCase()),
+                        ),
+                        hasMore: false,
+                    },
+                }
+            }
+            if (!ticket) return { result: { record: null } }
+            Object.assign(ticket, { [column]: input ?? null })
+            return {
+                result: {
+                    columns: ['subject', 'status', 'agent'],
+                    record: ticketRow(ticket),
+                },
+            }
+        }) satisfies Server,
+    },
+    render: () => (
+        <SchemaStory
+            wide
+            schema={[
+                table({
+                    columns: [
+                        { name: 'subject', label: 'Subject', sortable: false },
+                        { name: 'status', label: 'Status', sortable: false },
+                        { name: 'agent', label: 'Agent', sortable: false },
+                    ],
+                    records: tickets.map(ticketRow),
+                    filters: [],
+                    sort: null,
+                    direction: 'asc',
+                    page: 1,
+                    perPage: 10,
+                    paginationPageOptions: [],
+                    total: tickets.length,
+                    hasRecordUrl: false,
+                }),
+            ]}
+        />
+    ),
+}
+
 const orderStatuses = [
     {
         value: 'pending',

@@ -1217,6 +1217,10 @@ tr.fi-ta-record:not([hidden]) {
 
 .fi-ta-editable {
     @apply relative z-1 w-fit;
+
+    &.fi-ta-select {
+        @apply w-full min-w-48;
+    }
 }
 
 /* A cell's own link or action, or content whose click must not reach the row. */

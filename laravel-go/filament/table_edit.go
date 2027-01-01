@@ -103,10 +103,69 @@ func (t *Table) hasEditableColumns() bool {
 	})
 }
 
+func (t *Table) hasOptionSearchColumns() bool {
+	return slices.ContainsFunc(t.columns, func(column Column) bool {
+		editable, ok := column.(editableColumn)
+
+		return ok && editable.searchesOptions()
+	})
+}
+
 func (t *Table) updateTableColumnState(ctx *Context, input map[string]any) (any, error) {
+	value, present := input["input"]
+	if !present {
+		return nil, auth.DenyAsNotFound()
+	}
+	cell, err := t.editableCell(ctx, input)
+	if err != nil {
+		return nil, err
+	}
+	if err := cell.column.updateState(cell.here, cell.selected.selection.editor, cell.current, value); err != nil {
+		return nil, err
+	}
+
+	result, err := t.refreshEditedRecord(ctx, cell.arguments, cell.key)
+	if err != nil {
+		return nil, unconfirmedColumnSave(ctx, cell.column.columnBase().name, err)
+	}
+	if cell.selected.selection.links != nil {
+		result["reload"] = true
+	}
+
+	return result, nil
+}
+
+// searchTableColumnOptions runs a cell's option search, such as a select
+// column's, with the arguments the field's own search method takes.
+func (t *Table) searchTableColumnOptions(ctx *Context, input map[string]any) (any, error) {
+	cell, err := t.editableCell(ctx, input)
+	if err != nil {
+		return nil, err
+	}
+	arguments, ok := input["arguments"].(map[string]any)
+	if !ok {
+		return nil, auth.DenyAsNotFound()
+	}
+
+	return cell.column.searchOptions(cell.here, cell.selected.selection.editor, cell.current, arguments)
+}
+
+// editedCell is the editable cell that a table method's key and column name.
+type editedCell struct {
+	column    editableColumn
+	here      *Context
+	current   any
+	selected  *selectedTablePage
+	arguments tableArguments
+	key       string
+}
+
+// editableCell returns the cell that key and column name, in the context of
+// its row's subject, with its displayed state, after checking the user may
+// edit the row.
+func (t *Table) editableCell(ctx *Context, input map[string]any) (*editedCell, error) {
 	key, _ := input["key"].(string)
 	name, _ := input["column"].(string)
-	value, present := input["input"]
 	var column editableColumn
 	for _, candidate := range t.columns {
 		if candidate.columnBase().name == name {
@@ -115,7 +174,7 @@ func (t *Table) updateTableColumnState(ctx *Context, input map[string]any) (any,
 			break
 		}
 	}
-	if _, bulk := input["selection"]; bulk || key == "" || column == nil || !present {
+	if _, bulk := input["selection"]; bulk || key == "" || column == nil {
 		return nil, auth.DenyAsNotFound()
 	}
 	arguments, err := decodeMethodArguments[tableArguments](ctx, input)
@@ -164,20 +223,8 @@ func (t *Table) updateTableColumnState(ctx *Context, input map[string]any) (any,
 	if err != nil {
 		return nil, err
 	}
-	current := cell.Props.(map[string]any)["state"]
-	if err := column.updateState(here, selected.selection.editor, current, value); err != nil {
-		return nil, err
-	}
 
-	result, err := t.refreshEditedRecord(ctx, arguments, key)
-	if err != nil {
-		return nil, unconfirmedColumnSave(ctx, name, err)
-	}
-	if selected.selection.links != nil {
-		result["reload"] = true
-	}
-
-	return result, nil
+	return &editedCell{column: column, here: here, current: cell.Props.(map[string]any)["state"], selected: selected, arguments: arguments, key: key}, nil
 }
 
 func unconfirmedColumnSave(ctx *Context, name string, err error) error {

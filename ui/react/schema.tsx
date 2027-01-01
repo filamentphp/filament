@@ -105,6 +105,7 @@ import { Presence, PresenceScope } from './presence'
 import { componentProps, fieldNames, renderKeys } from './schema-values'
 import { Section } from './section'
 import { convertSelectValue, SelectField } from './select'
+import { SelectColumn } from './select-column'
 import { SimpleHeader } from './simple-header'
 import { Stat } from './stat'
 import { MethodTransportContext, RefreshScopeContext } from './surface-context'
@@ -355,6 +356,7 @@ export const builtInRenderers: {
     'checkbox-column': (props) => <CheckboxColumn {...props} />,
     'icon-column': (props) => <IconColumn {...props} />,
     'color-column': (props) => <ColorColumn {...props} />,
+    'select-column': (props) => <SelectColumn {...props} />,
     inbox: (props, { schema, layout }) => (
         <Inbox {...props} schema={schema} layout={layout} />
     ),

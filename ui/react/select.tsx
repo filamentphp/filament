@@ -127,7 +127,7 @@ export interface SelectControlProps extends Omit<SelectProps, 'options'> {
     formValues?: Record<string, FormValue>
 }
 
-function SelectControl({ formValues, ...props }: SelectControlProps) {
+export function SelectControl({ formValues, ...props }: SelectControlProps) {
     const {
         native = true,
         searchable,

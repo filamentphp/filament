@@ -4392,6 +4392,13 @@ impl Memo {
         Ok(value)
     }
 
+    /// What [`Self::remember`] kept for `key` in this request, whatever the form values.
+    pub(crate) fn recall<T: Clone + 'static>(&self, key: &RememberKey) -> Option<T> {
+        lock(&self.remembered)
+            .get(key)
+            .and_then(|(_, value)| value.downcast_ref::<T>().cloned())
+    }
+
     /// The value callbacks read for `value`, at the state path `path` of the form whose absolute
     /// key is `form`.
     pub(crate) fn callback_state(&self, form: &str, path: &str, value: Value) -> Value {

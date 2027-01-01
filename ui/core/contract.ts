@@ -649,6 +649,7 @@ export interface SchemaComponentProps {
     'checkbox-column': CheckboxColumnProps
     'icon-column': IconColumnProps
     'color-column': ColorColumnProps
+    'select-column': SelectColumnProps
     'unordered-list': UnorderedListProps
     form: FormProps
     'text-input': TextInputFieldProps
@@ -1988,6 +1989,38 @@ export interface EditableColumnProps {
 
 export interface CheckboxColumnProps extends EditableColumnProps {
     state: boolean
+}
+
+/**
+ * A single select that saves its row when changed. Remote options come from the
+ * table's `searchTableColumnOptions` method for the row, as a select field's
+ * `search` or `optionsPage` method would return them.
+ */
+export interface SelectColumnProps
+    extends
+        EditableColumnProps,
+        Pick<
+            SelectFieldProps,
+            | 'placeholder'
+            | 'native'
+            | 'loadingPlaceholder'
+            | 'searchable'
+            | 'searchesServer'
+            | 'searchesPages'
+            | 'options'
+            | 'optionLabels'
+            | 'searchDebounce'
+            | 'optionsLimit'
+            | 'searchLabels'
+            | 'searchValues'
+            | 'wrapOptionLabels'
+            | 'selectablePlaceholder'
+            | 'noOptionsMessage'
+            | 'noSearchResultsMessage'
+            | 'searchPrompt'
+            | 'searchingMessage'
+        > {
+    state: string | null
 }
 
 /**

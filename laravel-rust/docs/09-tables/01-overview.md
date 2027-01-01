@@ -42,7 +42,7 @@ fn projects() -> Resource<Project, User> {
 
 This example lets every caller read all projects. [Restrict the resource](../resources/overview#restricting-records) to the records the caller may see.
 
-Use a [text column](text-column) to format values, an [icon column](icon-column) to show a status or boolean as an icon, a [color column](color-column) to show color swatches, and a [checkbox column](checkbox-column) to let users change a boolean value directly in the table.
+Use a [text column](text-column) to format values, an [icon column](icon-column) to show a status or boolean as an icon, and a [color column](color-column) to show color swatches. To let users change values directly in the table, use a [checkbox column](checkbox-column) for a boolean or a [select column](select-column) to choose from options.
 
 ## Displaying a resource table
 
@@ -1191,7 +1191,7 @@ fn notes<A>() -> TextColumn<A> {
 
 <DynamicSetting language="rust" methods="disabled_click()" expressions="none" />
 
-Editable columns, such as the [checkbox column](checkbox-column), keep their own click and don't accept `url()`, `action()` or `disabled_click()`.
+Editable columns, such as the [checkbox column](checkbox-column) and [select column](select-column), keep their own click and don't accept `url()`, `action()` or `disabled_click()`.
 
 ## Styling table rows
 

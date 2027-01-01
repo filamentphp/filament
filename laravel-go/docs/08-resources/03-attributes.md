@@ -138,7 +138,7 @@ var filter = filters.NewSelectFilterFromAttribute(models.OrderStatus)
 
 Fields get the attribute's label and rules, and selects, radios, checkbox lists and toggle buttons get the options you set with `Options()`. Without them, selects, radios, checkbox lists and toggle buttons use the options of the field's type on the form's subject, such as a type with an `Options()` method. Callbacks run for each request, as they do when you pass them to the component yourself.
 
-Columns and entries get the attribute's label, and columns get its `Sortable()` setting, including a callback. Text columns and entries use [enum options](enums) to display stored keys with their labels, colors and icons.
+Columns and entries get the attribute's label, and columns get its `Sortable()` setting, including a callback. Text columns and entries use [enum options](enums) to display stored keys with their labels, colors and icons. [Select columns](../tables/select-column) also use the attribute's options, reading the fields in `DependsOn()` from each record.
 
 Text filters get only the case's name. Select filters also get its fixed options or, when none are set, the model field type's `Options()`. Options callbacks and expressions aren't copied, so call `Options()` on the filter instead.
 
@@ -238,7 +238,7 @@ A field the caller may not view isn't sent to the browser. A field they may not 
 
 A table column leaves out the value of each record the caller may not view. When the decision denies access without a record, the table leaves out the column and its sorting, and lists leave out filters built from the attribute.
 
-A [checkbox column](../tables/checkbox-column) also checks update access before enabling the checkbox and again before saving. With `Records()`, its view and update checks can read the row with `ctx.Subject[filament.Record]()`. Read-only columns check access without a record for this source.
+A [checkbox column](../tables/checkbox-column) or [select column](../tables/select-column) also checks update access before enabling its control and again before saving. With `Records()`, its view and update checks can read the row with `ctx.Subject[filament.Record]()`. Read-only columns check access without a record for this source.
 
 The [resource API](api) checks each declared case without a record before offering search, sorting and filtering or describing it in OpenAPI. It checks the decision again for each record before returning its value. [Data sources](data-sources) also check the cases they return for each record.
 

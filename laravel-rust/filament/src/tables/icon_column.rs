@@ -180,6 +180,7 @@ impl<A> IconColumn<A> {
 }
 
 crate::column_builders!(@base IconColumn);
+crate::column_builders!(@placeholder IconColumn);
 crate::column_builders!(@click IconColumn);
 
 impl<A> From<IconColumn<A>> for Column<A> {

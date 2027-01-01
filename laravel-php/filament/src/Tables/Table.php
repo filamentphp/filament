@@ -811,6 +811,12 @@ class Table extends Component
         if ($this->query === null && ($this->tabs || $this->hasBulkActions($this->getSlots()))) {
             throw new LogicException('Bulk actions and list tabs require a table query.');
         }
+
+        foreach ($this->getColumns() as $column) {
+            if ($column instanceof EditableColumn) {
+                $column->validateField();
+            }
+        }
     }
 
     public function getMethods(): array
@@ -819,6 +825,15 @@ class Table extends Component
             ...$this->tabs === [] ? [] : ['getTabBadges' => Method::make($this->getTabBadges(...))],
             ...$this->reorderColumn === null ? [] : ['reorderTable' => Method::isolated($this->reorderTable(...))],
             ...! $this->isRelationshipReadOnly && $this->hasEditableColumns() ? ['updateTableColumnState' => Method::isolated($this->updateTableColumnState(...))] : [],
+            ...! $this->isRelationshipReadOnly && array_any($this->getColumns() ?? [], static fn (Column $column): bool => $column instanceof EditableColumn && $column->searchesOptions()) ? ['searchTableColumnOptions' => Method::make(function (Context $context, array $arguments): mixed {
+                [$column, $here, $display] = $this->editableCell($context, $arguments);
+
+                if (! is_array($arguments['arguments'] ?? null)) {
+                    abort(404);
+                }
+
+                return $column->searchOptions($here, $display, $arguments['arguments']);
+            })] : [],
             'getRecords' => Method::make(function (Context $context, array $arguments): array {
                 $result = $this->read($context, $arguments);
 
@@ -1263,31 +1278,11 @@ class Table extends Component
      */
     private function updateTableColumnState(Context $context, array $arguments): array
     {
-        $key = $arguments['key'] ?? null;
-        $name = $arguments['column'] ?? null;
-
-        if (! is_string($key) || ! is_string($name) || ! array_key_exists('input', $arguments) || array_key_exists('selection', $arguments)) {
+        if (! array_key_exists('input', $arguments)) {
             abort(404);
         }
 
-        $column = $this->getColumns()[$name] ?? null;
-
-        if (! $column instanceof EditableColumn) {
-            abort(404);
-        }
-
-        unset($arguments['columnManager']);
-        [$records, , $selection, $subjects, , , , $readOnly, $manager] = $this->selectedRecords($context, $arguments, keyed: true, rendering: true);
-        $subject = $subjects[$key] ?? abort(404);
-        $here = $context->withSubjectScope($subject);
-        abort_unless(isset($manager->visible[$name]), 404);
-        abort_if(isset($this->getHiddenColumns($context, $selection->recordFor($records[$key]))[$name]), 404);
-        $display = $selection->recordFor($records[$key], $name);
-        abort_if(isset($readOnly[$key]) || ! $column->canRead($here, $display), 404);
-
-        if ($subject->instance instanceof Model || $subject->instance instanceof Record) {
-            $subject->resource?->authorizeEdit($subject->instance);
-        }
+        [$column, $here, $display, $subject, $key, $selection] = $this->editableCell($context, $arguments);
         $column->updateState($here, $subject->resource, $display, $arguments['input']);
 
         try {
@@ -1314,6 +1309,43 @@ class Table extends Component
         } catch (Throwable $exception) {
             throw new AfterSaveException('The table row could not be refreshed after saving.', previous: $exception);
         }
+    }
+
+    /**
+     * The editable cell that `key` and `column` name, in the context of its row's subject, after checking the user may edit it.
+     *
+     * @param  array<array-key, mixed>  $arguments
+     * @return array{EditableColumn, Context, Record, SubjectScope, string, ListSelection}
+     */
+    private function editableCell(Context $context, array $arguments): array
+    {
+        $key = $arguments['key'] ?? null;
+        $name = $arguments['column'] ?? null;
+
+        if (! is_string($key) || ! is_string($name) || array_key_exists('selection', $arguments)) {
+            abort(404);
+        }
+
+        $column = $this->getColumns()[$name] ?? null;
+
+        if (! $column instanceof EditableColumn) {
+            abort(404);
+        }
+
+        unset($arguments['columnManager']);
+        [$records, , $selection, $subjects, , , , $readOnly, $manager] = $this->selectedRecords($context, $arguments, keyed: true, rendering: true);
+        $subject = $subjects[$key] ?? abort(404);
+        $here = $context->withSubjectScope($subject);
+        abort_unless(isset($manager->visible[$name]), 404);
+        abort_if(isset($this->getHiddenColumns($context, $selection->recordFor($records[$key]))[$name]), 404);
+        $display = $selection->recordFor($records[$key], $name);
+        abort_if(isset($readOnly[$key]) || ! $column->canRead($here, $display), 404);
+
+        if ($subject->instance instanceof Model || $subject->instance instanceof Record) {
+            $subject->resource?->authorizeEdit($subject->instance);
+        }
+
+        return [$column, $here, $display, $subject, $key, $selection];
     }
 
     /**
@@ -1381,6 +1413,23 @@ class Table extends Component
 
             return ['group' => $groupNumbers[$index]];
         };
+
+        foreach ($columns as $column) {
+            if ($column instanceof EditableColumn) {
+                $cells = [];
+
+                foreach ($records as $record) {
+                    $here = isset($subjects[$record->key]) ? $context->withSubjectScope($subjects[$record->key]) : null;
+                    $display = $selection->recordFor($record, $column->getName());
+
+                    if ($here !== null && $column->canRead($here, $display)) {
+                        $cells[] = [$here, $display];
+                    }
+                }
+
+                $column->prepareCells($cells);
+            }
+        }
 
         $rows = [];
 

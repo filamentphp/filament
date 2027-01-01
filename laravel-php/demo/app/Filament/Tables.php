@@ -21,6 +21,7 @@ use Filament\Schemas\Components\Text;
 use Filament\Tables\Columns\ColorColumn;
 use Filament\Tables\Columns\ColumnGroup;
 use Filament\Tables\Columns\IconColumn;
+use Filament\Tables\Columns\SelectColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Http\Request;
@@ -58,7 +59,7 @@ class Tables extends Page
                 continue;
             }
 
-            foreach (['name', 'status'] as $field) {
+            foreach (['name', 'status', 'priority'] as $field) {
                 if (is_string($changes[$field] ?? null)) {
                     $projects[$key][$field] = $changes[$field];
                 }
@@ -118,18 +119,13 @@ class Tables extends Page
                         })
                         ->successNotificationTitle('Status updated')),
                     TextColumn::make('team')->toggleable()->searchable(isIndividual: true)->url('/admin/teams'),
-                    IconColumn::make('priority')
-                        ->icon(static fn (string $state): Heroicon => match ($state) {
-                            'high' => Heroicon::ArrowUp,
-                            'low' => Heroicon::ArrowDown,
-                            default => Heroicon::Minus,
+                    SelectColumn::make('priority')
+                        ->options(['low' => 'Low', 'normal' => 'Normal', 'high' => 'High'])
+                        ->native(false)
+                        ->selectablePlaceholder(false)
+                        ->updateStateUsing(static function (Request $request, Record $record, string $state): void {
+                            $request->session()->put("project-edits.{$record->key}.priority", $state);
                         })
-                        ->color(static fn (string $state): string => match ($state) {
-                            'high' => 'danger',
-                            'low' => 'gray',
-                            default => 'warning',
-                        })
-                        ->tooltip(static fn (string $state): string => ucfirst($state) . ' priority')
                         ->toggleable(),
                     IconColumn::make('pinned')->falseColor('gray')->toggleable(),
                     ColorColumn::make('color')->toggleable()->copyable()->copyMessage('Color copied'),

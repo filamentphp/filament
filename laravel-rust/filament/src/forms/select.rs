@@ -109,6 +109,17 @@ impl SelectOptions {
     }
 }
 
+impl SelectOptions {
+    /// Replaces the starting options, keeping the search.
+    pub(crate) fn map_initial(
+        mut self,
+        map: impl FnOnce(Prop<Vec<SelectOption>>) -> Prop<Vec<SelectOption>>,
+    ) -> Self {
+        self.initial = map(self.initial);
+        self
+    }
+}
+
 impl<T: Into<Prop<Vec<SelectOption>>>> From<T> for SelectOptions {
     fn from(options: T) -> Self {
         Self {
@@ -128,8 +139,10 @@ impl fmt::Debug for SelectOptions {
     }
 }
 
-type ResolveFn =
+pub(crate) type ResolveFn =
     Arc<dyn Fn(Context, Vec<String>) -> CallbackFuture<Vec<SelectOption>> + Send + Sync>;
+
+type BatchLabelsFn = Arc<dyn Fn(ResolveFn) -> ResolveFn + Send + Sync>;
 
 /// One page of results from [`SelectOptions::paginated`].
 #[derive(Debug, Serialize)]
@@ -478,6 +491,7 @@ pub struct Select {
     item_count: ItemCount,
     pub(super) messages: Messages,
     boolean_labels: Option<(Prop<String>, Prop<String>)>,
+    batch_labels: Option<BatchLabelsFn>,
 }
 
 /// The select's own text, each Classic's English until it's set, and again when it's blank.
@@ -545,6 +559,7 @@ impl Select {
             item_count: ItemCount::default(),
             messages: Messages::default(),
             boolean_labels: None,
+            batch_labels: None,
         }
     }
 
@@ -746,6 +761,17 @@ impl Select {
     #[must_use]
     pub fn without_option_labels_using(mut self) -> Self {
         self.get_option_labels = None;
+        self
+    }
+
+    /// Replaces the label lookup, once the select is built and any relationship has set its
+    /// own, with what `batch` returns for it.
+    #[must_use]
+    pub(crate) fn batch_option_labels(
+        mut self,
+        batch: impl Fn(ResolveFn) -> ResolveFn + Send + Sync + 'static,
+    ) -> Self {
+        self.batch_labels = Some(Arc::new(batch));
         self
     }
 
@@ -1133,6 +1159,11 @@ impl Field for Select {
     fn configure(&mut self) {
         #[cfg(feature = "database")]
         self.configure_relationship();
+        if let Some(batch) = self.batch_labels.take()
+            && let Some(labels) = self.get_option_labels.take()
+        {
+            self.get_option_labels = Some(batch(labels));
+        }
         // As in Classic, a multiple select is searchable until `searchable(false)`.
         if !self.explicit_searchable && self.search.is_none() {
             self.searchable = self.multiple.clone();

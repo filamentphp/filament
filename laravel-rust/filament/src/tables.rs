@@ -14,6 +14,7 @@ mod icon_column;
 mod layout;
 mod record_actions;
 mod search;
+mod select_column;
 pub mod summarizers;
 mod table;
 mod text_column;
@@ -53,6 +54,7 @@ pub use layout::{Grid, IntoLayoutSetting, Layout, Panel, RowLoop, Split, Stack, 
 pub use record_actions::RecordActionsPosition;
 pub(crate) use record_actions::{RecordActionRequest, RecordActionSchema};
 pub use search::{IntoSearchable, IntoTableSearchable};
+pub use select_column::SelectColumn;
 #[cfg(feature = "database")]
 pub(crate) use table::TablePivot;
 pub(crate) use table::{ActionTable, TableRequest};

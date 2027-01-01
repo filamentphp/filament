@@ -29,6 +29,8 @@ mod global_search;
 mod pages;
 #[path = "resources/receipts.rs"]
 mod receipts;
+#[path = "resources/select_column.rs"]
+mod select_column;
 #[path = "resources/view.rs"]
 mod view;
 

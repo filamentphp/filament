@@ -102,7 +102,7 @@ Fields get the attribute's label and rules. Selects, radios, checkbox lists and 
 
 For [enum attributes](enums), text entries and columns use each case's label, color and icon. Select filters can infer labels and descriptions from the model's enum cast.
 
-Columns and entries get the attribute's label, and columns are sortable when the attribute is `sortable()`. A sorting callback isn't copied, so call `sortable()` on the column instead.
+Columns and entries get the attribute's label, and columns are sortable when the attribute is `sortable()`. A sorting callback isn't copied, so call `sortable()` on the column instead. [Select columns](../tables/select-column) also use the attribute's options, reading the fields in `dependsOn()` from each record.
 
 Text filters get only the case's name. Select filters also inherit an enum class or a fixed list of enum cases, text labels or `SelectOption` objects, leaving out disabled options. Options callbacks and expressions aren't copied, so call `options()` on the filter instead.
 
@@ -173,7 +173,7 @@ A field the caller may not view isn't sent to the browser. A field they may not 
 
 A table column leaves out the value of each record the caller may not view. When the decision denies access without a record, the table leaves out the column and its sorting, and lists leave out filters built from the attribute.
 
-A [checkbox column](../tables/checkbox-column) also checks update access before enabling the checkbox and again before saving. With `records()`, its view and update checks receive a `Filament\Resources\Record`. Read-only columns check access without a record for this source.
+A [checkbox column](../tables/checkbox-column) or [select column](../tables/select-column) also checks update access before enabling its control and again before saving. With `records()`, its view and update checks receive a `Filament\Resources\Record`. Read-only columns check access without a record for this source.
 
 The [resource API](api) checks each declared attribute without a record before offering search, sorting and filtering or describing it in OpenAPI. It checks the decision again for each record before returning its value. [Data sources](data-sources) also check each value they return.
 

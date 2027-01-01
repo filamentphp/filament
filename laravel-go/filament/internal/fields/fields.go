@@ -123,6 +123,34 @@ var MapExpressionResults func(expression any, convert func(any) (any, error)) er
 // filament sets it.
 var Remember = func(_ context.Context, _ any, load func() (any, error)) (any, error) { return load() }
 
+// RememberInRequest returns what load returns, loading it once per request
+// for key whatever the form values, until a submit succeeds. Package
+// filament sets it.
+var RememberInRequest = func(_ context.Context, _ any, load func() (any, error)) (any, error) { return load() }
+
+// RecallInRequest returns what RememberInRequest kept for key in this
+// request, if anything. Package filament sets it.
+var RecallInRequest = func(_ context.Context, _ any) (any, bool) { return nil, false }
+
+// PageCells keys, in a request, the chosen values of a table page's cells of
+// Column whose attribute's dependencies have the values Dependencies encodes
+// as JSON, so the column can label them with one lookup.
+type PageCells struct {
+	Column       any
+	Dependencies string
+}
+
+// WrapLabelLookup replaces a select's label lookup, if it has one, with what
+// wrap returns for it, keeping how a relationship treats its labels. Package
+// forms sets it.
+var WrapLabelLookup func(field, wrap any)
+
+// EditableCellField makes each cell of column, which embeds
+// filament.EditableColumnBase, send the props of its field named in props,
+// and lets searchTableColumnOptions run the first of the field's methods
+// named in methods. Package filament sets it.
+var EditableCellField func(column any, props, methods []string)
+
 // SiblingRepeaterItemStates returns field's value in each other item of the
 // repeater around it, keyed by the field's state path in that item, which
 // Context.Set takes with a leading "/". Hooks skip later edits in the batch.

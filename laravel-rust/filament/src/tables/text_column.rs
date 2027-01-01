@@ -161,6 +161,7 @@ impl<A> TextColumn<A> {
 }
 
 crate::column_builders!(@base TextColumn);
+crate::column_builders!(@placeholder TextColumn);
 crate::column_builders!(@click TextColumn);
 text_builders!(TextColumn<A>, A);
 

@@ -133,6 +133,7 @@ export type {
     IconColumnProps,
     ColorColumnItem,
     ColorColumnProps,
+    SelectColumnProps,
     CheckboxFieldProps,
     CheckboxListFieldProps,
     ToggleButtonsFieldProps,

@@ -1,0 +1,298 @@
+{
+    "description": "A select column shows its options in each cell, searches remote options for one row and saves only a permitted option.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/ticket-desk",
+                "json": { "component": "tickets", "method": "getRecords" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "$etc": true,
+                        "records": [
+                            {
+                                "key": "t1",
+                                "cells": [
+                                    {
+                                        "type": "text-column",
+                                        "props": { "state": "Refund" }
+                                    },
+                                    {
+                                        "type": "select-column",
+                                        "props": {
+                                            "$etc": true,
+                                            "state": "open",
+                                            "disabled": false,
+                                            "native": true,
+                                            "searchable": false,
+                                            "searchesServer": false,
+                                            "selectablePlaceholder": false,
+                                            "placeholder": "Select an option",
+                                            "options": [
+                                                {
+                                                    "value": "open",
+                                                    "label": "Open"
+                                                },
+                                                {
+                                                    "value": "pending",
+                                                    "label": "Pending"
+                                                },
+                                                {
+                                                    "value": "closed",
+                                                    "label": "Closed",
+                                                    "disabled": true
+                                                }
+                                            ]
+                                        }
+                                    },
+                                    {
+                                        "type": "select-column",
+                                        "props": {
+                                            "$etc": true,
+                                            "state": "1",
+                                            "disabled": false,
+                                            "searchable": true,
+                                            "searchesServer": true,
+                                            "options": [
+                                                {
+                                                    "value": "1",
+                                                    "label": "Ada"
+                                                },
+                                                {
+                                                    "value": "2",
+                                                    "label": "Grace"
+                                                },
+                                                {
+                                                    "value": "3",
+                                                    "label": "Linus"
+                                                }
+                                            ],
+                                            "optionLabels": { "1": "Ada" }
+                                        }
+                                    }
+                                ]
+                            },
+                            {
+                                "key": "t2",
+                                "cells": [
+                                    {
+                                        "type": "text-column",
+                                        "props": { "state": "Login" }
+                                    },
+                                    {
+                                        "type": "select-column",
+                                        "props": {
+                                            "$etc": true,
+                                            "state": "closed",
+                                            "disabled": true
+                                        }
+                                    },
+                                    {
+                                        "type": "select-column",
+                                        "props": {
+                                            "$etc": true,
+                                            "state": null,
+                                            "disabled": false,
+                                            "optionLabels": {}
+                                        }
+                                    }
+                                ]
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/ticket-desk",
+                "json": {
+                    "component": "tickets",
+                    "method": "searchTableColumnOptions",
+                    "arguments": {
+                        "key": "t2",
+                        "column": "agent",
+                        "arguments": { "search": "gr" }
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": [{ "value": "2", "label": "Grace" }]
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/ticket-desk",
+                "json": {
+                    "component": "tickets",
+                    "method": "searchTableColumnOptions",
+                    "arguments": {
+                        "key": "t1",
+                        "column": "status",
+                        "arguments": { "search": "op" }
+                    }
+                }
+            },
+            "response": { "status": 404 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/ticket-desk",
+                "json": {
+                    "component": "tickets",
+                    "method": "searchTableColumnOptions",
+                    "arguments": {
+                        "key": "t2",
+                        "column": "status",
+                        "arguments": { "search": "op" }
+                    }
+                }
+            },
+            "response": { "status": 403 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/ticket-desk",
+                "json": {
+                    "component": "tickets",
+                    "method": "updateTableColumnState",
+                    "arguments": {
+                        "key": "t1",
+                        "column": "status",
+                        "input": "archived"
+                    }
+                }
+            },
+            "response": { "status": 422 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/ticket-desk",
+                "json": {
+                    "component": "tickets",
+                    "method": "updateTableColumnState",
+                    "arguments": {
+                        "key": "t1",
+                        "column": "status",
+                        "input": "closed"
+                    }
+                }
+            },
+            "response": { "status": 422 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/ticket-desk",
+                "json": {
+                    "component": "tickets",
+                    "method": "updateTableColumnState",
+                    "arguments": {
+                        "key": "t1",
+                        "column": "agent",
+                        "input": "9"
+                    }
+                }
+            },
+            "response": { "status": 422 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/ticket-desk",
+                "json": {
+                    "component": "tickets",
+                    "method": "updateTableColumnState",
+                    "arguments": {
+                        "key": "t1",
+                        "column": "agent",
+                        "input": "2"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "columns": ["subject", "status", "agent"],
+                        "record": {
+                            "key": "t1",
+                            "cells": [
+                                {
+                                    "type": "text-column",
+                                    "props": { "state": "Refund" }
+                                },
+                                {
+                                    "type": "select-column",
+                                    "props": { "$etc": true, "state": "open" }
+                                },
+                                {
+                                    "type": "select-column",
+                                    "props": {
+                                        "$etc": true,
+                                        "state": "2",
+                                        "optionLabels": { "2": "Grace" }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/ticket-desk",
+                "json": {
+                    "component": "tickets",
+                    "method": "updateTableColumnState",
+                    "arguments": {
+                        "key": "t1",
+                        "column": "status",
+                        "input": "pending"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "columns": ["subject", "status", "agent"],
+                        "record": {
+                            "key": "t1",
+                            "cells": [
+                                {
+                                    "type": "text-column",
+                                    "props": { "state": "Refund" }
+                                },
+                                {
+                                    "type": "select-column",
+                                    "props": {
+                                        "$etc": true,
+                                        "state": "pending"
+                                    }
+                                },
+                                {
+                                    "type": "select-column",
+                                    "props": { "$etc": true, "state": "2" }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        }
+    ]
+}

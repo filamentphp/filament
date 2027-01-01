@@ -6414,3 +6414,149 @@ test('a row shows its color, stripe, description and safe attributes, and stripe
         )
     expect(striped).toEqual([false, true, false, false, true])
 })
+
+test('a select cell saves and searches for its own row without opening the row', async (context) => {
+    const select = (state) => ({
+        type: 'select-column',
+        props: {
+            state,
+            disabled: false,
+            placeholder: 'Select an option',
+            native: false,
+            loadingPlaceholder: null,
+            searchable: true,
+            searchesServer: true,
+            searchesPages: true,
+            options: [],
+            optionLabels: state
+                ? { [state]: state === '1' ? 'Ada' : 'Grace' }
+                : {},
+            searchDebounce: 0,
+            optionsLimit: 50,
+            searchLabels: true,
+            searchValues: false,
+            wrapOptionLabels: true,
+            selectablePlaceholder: true,
+            noOptionsMessage: null,
+            noSearchResultsMessage: null,
+            searchPrompt: null,
+            searchingMessage: null,
+        },
+    })
+    const row = (state) => ({
+        key: 't1',
+        hasRecordUrl: true,
+        cells: [
+            { type: 'text-column', props: { state: 'Refund' } },
+            select(state),
+        ],
+    })
+    const props = {
+        ...table.props,
+        columns: [
+            table.props.columns[0],
+            { name: 'agent', label: 'Agent', sortable: false },
+        ],
+        records: [row('1')],
+        filters: [],
+        total: 1,
+    }
+    const calls = []
+    const page = await schemaPage(
+        context,
+        [{ ...table, props }],
+        ({ method, arguments: args }) => {
+            calls.push({ method, ...args })
+            if (method === 'searchTableColumnOptions') {
+                const options = [
+                    { value: '1', label: 'Ada' },
+                    { value: '2', label: 'Grace' },
+                ].filter(
+                    ({ label }) =>
+                        !args.arguments.search ||
+                        label.toLowerCase().includes(args.arguments.search),
+                )
+                return { result: { options, hasMore: false } }
+            }
+            if (method === 'updateTableColumnState')
+                return {
+                    result: {
+                        columns: ['name', 'agent'],
+                        record: row(args.input),
+                    },
+                }
+            return { result: props }
+        },
+    )
+    const agent = page.getByRole('combobox', {
+        name: 'Agent for Refund (t1)',
+        exact: true,
+    })
+    await agent.click()
+    await page.getByRole('combobox', { name: /^Search/ }).fill('gr')
+    await page.getByRole('option', { name: 'Grace' }).click()
+    await expect(agent).toHaveText(/Grace/)
+    await expect(page.getByRole('tooltip', { name: 'Saved' })).toBeVisible()
+
+    await agent.focus()
+    await page.keyboard.press('Enter')
+    await page.getByRole('combobox', { name: /^Search/ }).fill('ad')
+    await expect(page.getByRole('option', { name: 'Ada' })).toBeVisible()
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('Enter')
+    await expect(agent).toHaveText(/Ada/)
+
+    const methods = calls.map(({ method }) => method)
+    expect(methods).not.toContain('openRecord')
+    expect(calls).toContainEqual(
+        expect.objectContaining({
+            method: 'searchTableColumnOptions',
+            key: 't1',
+            column: 'agent',
+            arguments: { search: 'gr', page: 1 },
+        }),
+    )
+    expect(
+        calls
+            .filter(({ method }) => method === 'updateTableColumnState')
+            .map(({ key, column, input }) => [key, column, input]),
+    ).toEqual([
+        ['t1', 'agent', '2'],
+        ['t1', 'agent', '1'],
+    ])
+})
+
+test('a row whose first cell is a select names its button with the key alone', async (context) => {
+    const props = {
+        ...table.props,
+        columns: [{ name: 'agent', label: 'Agent', sortable: false }],
+        records: [
+            {
+                key: 't1',
+                hasRecordUrl: true,
+                cells: [
+                    {
+                        type: 'select-column',
+                        props: {
+                            state: '1',
+                            disabled: false,
+                            native: true,
+                            options: [{ value: '1', label: 'Ada' }],
+                            optionLabels: { 1: 'Ada' },
+                            selectablePlaceholder: false,
+                        },
+                    },
+                ],
+            },
+        ],
+        filters: [],
+        total: 1,
+    }
+    const page = await schemaPage(context, [{ ...table, props }], () => ({
+        result: props,
+    }))
+    const button = page.getByRole('button', { name: /\(t1\)/ })
+    await expect(button).toHaveCount(1)
+    expect(await button.getAttribute('aria-labelledby')).not.toContain('-cell')
+    await expect(page.getByRole('combobox', { name: /Agent/ })).toHaveValue('1')
+})

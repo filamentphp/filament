@@ -10,6 +10,7 @@ use Filament\Contracts\HasAttribute;
 use Filament\Expression;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Form;
+use Filament\Forms\Components\Hidden;
 use Filament\Forms\FormState;
 use Filament\History\Change;
 use Filament\Persistence\ModelPersistence;
@@ -156,6 +157,89 @@ abstract class EditableColumn extends Column
         return $field;
     }
 
+    /**
+     * The cell's form state: its own value, then the record's values of the fields its attribute depends on.
+     *
+     * @return array<string, mixed>
+     */
+    protected function getCellState(Context $context, Field $field, mixed $state): array
+    {
+        $subject = $context->getSubject();
+        $values = [$field->getName() => $state];
+
+        // As in a form's browser state, casts such as enums and dates read as their JSON values.
+        foreach ($this->attributeCase?->getAttribute()->getDependencies() ?? [] as $name) {
+            $values[$name] = match (true) {
+                $subject instanceof Model => $subject->hasAttribute($name) ? json_decode(json_encode($subject->getAttribute($name), JSON_THROW_ON_ERROR), true) : null,
+                $subject instanceof Record => $subject->attributes[$name] ?? null,
+                default => null,
+            };
+        }
+
+        return $values;
+    }
+
+    /**
+     * The cell's field and the context inside the cell's form state.
+     *
+     * @return array{Field, Context}
+     */
+    protected function getCellField(Context $context, mixed $state): array
+    {
+        $field = $this->getField();
+
+        return [$field, $context->at(new FormState($this->getCellState($context, $field, $state)))];
+    }
+
+    /**
+     * Prepares the cells of one page before they render, such as looking up their labels together.
+     *
+     * @internal
+     *
+     * @param  list<array{Context, Record}>  $cells
+     */
+    public function prepareCells(array $cells): void {}
+
+    /**
+     * Checks the field's settings once, when the table registers.
+     *
+     * @internal
+     */
+    public function validateField(): void
+    {
+        $this->getField()->validate();
+    }
+
+    /**
+     * Whether the field has a method that loads options from the server.
+     *
+     * @internal
+     */
+    public function searchesOptions(): bool
+    {
+        $methods = $this->getField()->getMethods();
+
+        return isset($methods['optionsPage']) || isset($methods['search']);
+    }
+
+    /**
+     * Runs the field's `optionsPage` or `search` method for the cell's record.
+     *
+     * @internal
+     *
+     * @param  array<array-key, mixed>  $arguments
+     */
+    public function searchOptions(Context $context, Record $display, array $arguments): mixed
+    {
+        $state = $this->getField()->toBrowser($context, parent::getCellProps($context, $this->getState($context, $display), $display)['state']);
+        $this->getAuthorizationResponse($context, $state)->authorize();
+        [$field, $here] = $this->getCellField($context, $state);
+        $methods = $field->getMethods();
+        $method = $methods['optionsPage'] ?? $methods['search'] ?? abort(404);
+
+        return $method->call($here, array_filter($arguments, is_string(...), ARRAY_FILTER_USE_KEY), $field);
+    }
+
     public function tooltip(string | Closure | null $tooltip): static
     {
         $this->tooltip = $tooltip;
@@ -254,7 +338,7 @@ abstract class EditableColumn extends Column
         $field = $this->getField();
         $props = parent::getCellProps($context, $state, $record);
         $props['state'] = $field->toBrowser($context, $props['state']);
-        $here = $context->at(new FormState([$field->getName() => $props['state']]));
+        $here = $context->at(new FormState($this->getCellState($context, $field, $props['state'])));
         $props['disabled'] = $this->isDisabled($context, $props['state']);
 
         if (($tooltip = $here->evaluate($this->tooltip, parameters: ['column' => $this, 'record' => $here->getSubject(), 'state' => $props['state']])) !== null) {
@@ -285,7 +369,9 @@ abstract class EditableColumn extends Column
         $props = parent::getCellProps($context, $this->getState($context, $display), $display);
         $this->getAuthorizationResponse($context, $field->toBrowser($context, $props['state']))->authorize();
 
-        $form = Form::make('cell')->subject($record)->schema([$field]);
+        $state = $this->getCellState($context, $field, $input);
+        $dependencies = array_map(static fn (string $name): Hidden => Hidden::make($name)->submitted(false), array_keys(array_slice($state, 1)));
+        $form = Form::make('cell')->subject($record)->schema([$field, ...$dependencies]);
         $form->submitActionUsing(function (Context $writing, FormState $source, Tree $tree, array $submitted) use ($record, $resource, $field): Closure {
             $name = $field->getName();
             abort_unless($writing->state->has($name), 403);
@@ -319,6 +405,6 @@ abstract class EditableColumn extends Column
             return fn () => $writing->evaluate($this->afterStateUpdated, parameters: $parameters);
         });
 
-        $form->submitOnce(app(Context::class, ['request' => $context->request]), 'cell', [$field->getName() => $input]);
+        $form->submitOnce(app(Context::class, ['request' => $context->request]), 'cell', $state);
     }
 }

@@ -227,6 +227,62 @@ func approvalConformancePage() *filament.Page {
 	))
 }
 
+func ticketDeskConformancePage() *filament.Page {
+	tickets := []filament.Record{
+		{Key: "t1", Attributes: map[string]any{"subject": "Refund", "status": "open", "agent": "1"}},
+		{Key: "t2", Attributes: map[string]any{"subject": "Login", "status": "closed", "agent": nil}},
+	}
+	agents := []forms.SelectOption{
+		forms.NewSelectOption("1", "Ada"), forms.NewSelectOption("2", "Grace"), forms.NewSelectOption("3", "Linus"),
+	}
+	save := func(name string) func(*filament.Context, any) error {
+		return func(ctx *filament.Context, state any) error {
+			record, err := ctx.Subject[filament.Record]()
+			if err != nil {
+				return err
+			}
+			record.Attributes[name] = state
+
+			return nil
+		}
+	}
+
+	return filament.NewPage("ticket-desk").Content(filament.NewSchema(
+		tables.NewTable().Key("tickets").Columns(
+			tables.NewTextColumn("subject"),
+			tables.NewSelectColumn("status").
+				Options([]forms.SelectOption{
+					forms.NewSelectOption("open", "Open"),
+					forms.NewSelectOption("pending", "Pending"),
+					forms.NewSelectOption("closed", "Closed"),
+				}).
+				DisableOptionWhen(func(_ *filament.Context, value, _ string) (bool, error) { return value == "closed", nil }).
+				SelectablePlaceholder(false).
+				Disabled(func(ctx *filament.Context) (bool, error) {
+					record, err := ctx.Subject[filament.Record]()
+
+					return err == nil && record.Attributes["status"] == "closed", err
+				}).
+				UpdateStateUsing(save("status")),
+			tables.NewSelectColumn("agent").
+				SearchableOptions(true).
+				Options(func(_ *filament.Context, search *string) ([]forms.SelectOption, error) {
+					return slices.DeleteFunc(slices.Clone(agents), func(agent forms.SelectOption) bool {
+						return search != nil && !strings.Contains(strings.ToLower(agent.Label), strings.ToLower(*search))
+					}), nil
+				}).
+				GetOptionLabelsUsing(func(_ *filament.Context, values []string) ([]forms.SelectOption, error) {
+					return slices.DeleteFunc(slices.Clone(agents), func(agent forms.SelectOption) bool {
+						return !slices.Contains(values, agent.Value)
+					}), nil
+				}).
+				UpdateStateUsing(save("agent")),
+		).Records(func(*filament.Context, filament.ListOptions) ([]filament.Record, error) {
+			return tickets, nil
+		}),
+	))
+}
+
 func tableHeaderConformancePage() *filament.Page {
 	create := actions.NewAction("create").Schema([]filament.Component{forms.NewTextInput("name").Required(true)}).
 		Action(filament.NewWriteMethod(func(ctx *filament.Context, data map[string]string) (string, error) {
