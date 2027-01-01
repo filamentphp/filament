@@ -1,12 +1,10 @@
 import type { IconEntryProps } from '../../core/contract'
-import { navigationUrl } from '../action-effects'
 import { hasIcon } from '../icon'
-import { SchemaIcon } from '../schema-icon'
+import { type IconValue, IconValues } from '../icon-values'
 import { useTranslations } from '../translations'
 import {
     EntryLayout,
     EntryPlaceholder,
-    EntryValue,
     type EntryComponentProps,
 } from './entry'
 
@@ -38,7 +36,7 @@ export function IconEntry(props: EntryComponentProps & IconEntryProps) {
         )
     }
 
-    const icons = (items ?? [props]).map((item, index) => {
+    const icons = (items ?? [props]).flatMap((item): IconValue[] => {
         const { state, tooltip, boolean, size } = item
         // PHP treats the string `0` as false, too.
         const yes = !!state && state !== '0'
@@ -46,7 +44,7 @@ export function IconEntry(props: EntryComponentProps & IconEntryProps) {
         if (boolean) {
             const fallback = yes ? item.trueIcon : item.falseIcon
             if (!icon?.trim()) {
-                if (fallback === false) return null
+                if (fallback === false) return []
                 icon = fallback?.trim()
                     ? fallback
                     : yes
@@ -57,58 +55,36 @@ export function IconEntry(props: EntryComponentProps & IconEntryProps) {
                 ? (item.trueColor ?? 'success')
                 : (item.falseColor ?? 'danger')
         }
-        if (state === null || !hasIcon(icon)) return null
+        if (state === null || !hasIcon(icon)) return []
 
-        const name = boolean
-            ? yes
-                ? t('filament-infolists::components.entries.icon.true')
-                : t('filament-infolists::components.entries.icon.false')
-            : String(state)
-        const linked = navigationUrl(item.url) !== null || !!slots?.action
-        const graphic = (
-            <SchemaIcon
-                key={index}
-                icon={icon}
-                color={color ?? 'gray'}
-                size={size ?? 'lg'}
-                tooltip={linked ? null : tooltip}
-                extraAttributes={
-                    tooltip?.trim() ? undefined : { 'aria-label': name }
-                }
-            />
-        )
-
-        return linked ? (
-            <EntryValue
-                key={index}
-                content={graphic}
-                url={item.url}
-                openUrlInNewTab={openUrlInNewTab}
-                tooltip={tooltip}
-                tooltipType="label"
-                action={slots?.action}
-            />
-        ) : (
-            graphic
-        )
+        return [
+            {
+                icon,
+                color: color ?? 'gray',
+                size: size ?? 'lg',
+                tooltip,
+                url: item.url,
+                label: boolean
+                    ? yes
+                        ? t('filament-infolists::components.entries.icon.true')
+                        : t('filament-infolists::components.entries.icon.false')
+                    : String(state),
+            },
+        ]
     })
 
     return (
         <EntryLayout
             {...props}
             value={
-                <div
-                    className={[
-                        'fi-in-icon',
-                        props.wrap !== false && 'fi-wrapped',
-                        props.listWithLineBreaks &&
-                            'fi-in-icon-has-line-breaks',
-                    ]
-                        .filter(Boolean)
-                        .join(' ')}
-                >
-                    {icons}
-                </div>
+                <IconValues
+                    hook="in"
+                    items={icons}
+                    wrap={props.wrap !== false}
+                    listWithLineBreaks={!!props.listWithLineBreaks}
+                    openUrlInNewTab={openUrlInNewTab}
+                    action={slots?.action}
+                />
             }
         />
     )

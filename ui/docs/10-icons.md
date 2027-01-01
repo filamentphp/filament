@@ -362,6 +362,8 @@ The build fails if an alias is already defined. Components in your app pass icon
 | `tables::actions.group` | `heroicon-m-rectangle-stack` | Button to open grouping settings |
 | `tables::column-manager.move-down` | `heroicon-m-chevron-down` | Button to move a column down |
 | `tables::column-manager.move-up` | `heroicon-m-chevron-up` | Button to move a column up |
+| `tables::columns.icon-column.false` | `heroicon-o-x-circle` | False value in a boolean icon column |
+| `tables::columns.icon-column.true` | `heroicon-o-check-circle` | True value in a boolean icon column |
 | `tables::empty-state` | `heroicon-o-inbox` | Empty table |
 | `tables::grouping.collapse-button` | `heroicon-m-chevron-up` | Button to toggle a group of rows |
 | `tables::header-cell.sort-asc-button` | `heroicon-m-chevron-up` | Table column sorted in ascending order |

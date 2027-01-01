@@ -64,7 +64,7 @@ TextEntry::make('status')
 
 Both components also use the enum's label, color and icon without `badge()` and for each case in a list. Sorting, searching and filtering still use the stored value, `sent`.
 
-To show just the icon, use [`IconEntry::make('status')`](../infolists/icon-entry). When a text or icon entry previews an enum from a form, use `live()` on the field so the server can format the new value.
+To show just the icon, use [`IconColumn::make('status')`](../tables/icon-column) or [`IconEntry::make('status')`](../infolists/icon-entry). When a text or icon entry previews an enum from a form, use `live()` on the field so the server can format the new value.
 
 Use `color()` or `icon()` to override the enum on one component. Pass `false` to suppress a color or icon, or `null` to use the enum's setting again:
 

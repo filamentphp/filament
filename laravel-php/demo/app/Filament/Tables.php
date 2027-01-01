@@ -18,6 +18,7 @@ use Filament\Schema;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 use Filament\Tables\Columns\ColumnGroup;
+use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Http\Request;
@@ -26,17 +27,17 @@ use Illuminate\Pagination\LengthAwarePaginator;
 class Tables extends Page
 {
     private const array PROJECTS = [
-        'p1' => ['name' => 'Account migration', 'status' => 'open', 'team' => 'Platform'],
-        'p2' => ['name' => 'Brand guidelines', 'status' => 'closed', 'team' => 'Design'],
-        'p3' => ['name' => 'Customer portal', 'status' => 'open', 'team' => 'Product'],
-        'p4' => ['name' => 'Design system', 'status' => 'open', 'team' => 'Design'],
-        'p5' => ['name' => 'Email templates', 'status' => 'closed', 'team' => 'Marketing'],
-        'p6' => ['name' => 'Help centre', 'status' => 'open', 'team' => 'Support'],
-        'p7' => ['name' => 'Mobile checkout', 'status' => 'open', 'team' => 'Product'],
-        'p8' => ['name' => 'Partner directory', 'status' => 'closed', 'team' => 'Marketing'],
-        'p9' => ['name' => 'Mobile checkout', 'status' => 'open', 'team' => 'Platform'],
-        'p10' => ['name' => 'Usage reports', 'status' => 'closed', 'team' => 'Platform'],
-        'p11' => ['name' => 'Website refresh', 'status' => 'open', 'team' => 'Design'],
+        'p1' => ['name' => 'Account migration', 'status' => 'open', 'team' => 'Platform', 'priority' => 'high', 'pinned' => true],
+        'p2' => ['name' => 'Brand guidelines', 'status' => 'closed', 'team' => 'Design', 'priority' => 'low', 'pinned' => false],
+        'p3' => ['name' => 'Customer portal', 'status' => 'open', 'team' => 'Product', 'priority' => 'high', 'pinned' => true],
+        'p4' => ['name' => 'Design system', 'status' => 'open', 'team' => 'Design', 'priority' => 'normal', 'pinned' => false],
+        'p5' => ['name' => 'Email templates', 'status' => 'closed', 'team' => 'Marketing', 'priority' => 'low', 'pinned' => false],
+        'p6' => ['name' => 'Help centre', 'status' => 'open', 'team' => 'Support', 'priority' => 'normal', 'pinned' => false],
+        'p7' => ['name' => 'Mobile checkout', 'status' => 'open', 'team' => 'Product', 'priority' => 'high', 'pinned' => true],
+        'p8' => ['name' => 'Partner directory', 'status' => 'closed', 'team' => 'Marketing', 'priority' => 'low', 'pinned' => false],
+        'p9' => ['name' => 'Mobile checkout', 'status' => 'open', 'team' => 'Platform', 'priority' => 'normal', 'pinned' => false],
+        'p10' => ['name' => 'Usage reports', 'status' => 'closed', 'team' => 'Platform', 'priority' => 'low', 'pinned' => false],
+        'p11' => ['name' => 'Website refresh', 'status' => 'open', 'team' => 'Design', 'priority' => 'normal', 'pinned' => false],
     ];
 
     public function getTitle(): string
@@ -44,7 +45,7 @@ class Tables extends Page
         return 'Project tables';
     }
 
-    /** @return array<string, array{name: string, status: string, team: string}> */
+    /** @return array<string, array{name: string, status: string, team: string, priority: string, pinned: bool}> */
     private static function projects(Request $request): array
     {
         $projects = self::PROJECTS;
@@ -69,7 +70,7 @@ class Tables extends Page
      * @param  array<string, mixed>  $filters
      * @param  list<string>  $searchWords
      * @param  array<string, list<string>>  $columnSearchWords
-     * @return LengthAwarePaginator<string, array{name: string, status: string, team: string}>
+     * @return LengthAwarePaginator<string, array{name: string, status: string, team: string, priority: string, pinned: bool}>
      */
     private static function projectRecords(Request $request, array $filters, array $searchWords, array $columnSearchWords, string $sortColumn, string $sortDirection, int $page, int $recordsPerPage): LengthAwarePaginator
     {
@@ -115,6 +116,20 @@ class Tables extends Page
                         })
                         ->successNotificationTitle('Status updated')),
                     TextColumn::make('team')->toggleable()->searchable(isIndividual: true)->url('/admin/teams'),
+                    IconColumn::make('priority')
+                        ->icon(static fn (string $state): Heroicon => match ($state) {
+                            'high' => Heroicon::ArrowUp,
+                            'low' => Heroicon::ArrowDown,
+                            default => Heroicon::Minus,
+                        })
+                        ->color(static fn (string $state): string => match ($state) {
+                            'high' => 'danger',
+                            'low' => 'gray',
+                            default => 'warning',
+                        })
+                        ->tooltip(static fn (string $state): string => ucfirst($state) . ' priority')
+                        ->toggleable(),
+                    IconColumn::make('pinned')->falseColor('gray')->toggleable(),
                 ])
                 ->reorderableColumns()
                 ->searchPlaceholder('Search projects and teams')

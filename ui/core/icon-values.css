@@ -1,0 +1,72 @@
+/* Icons shared by icon entries and icon columns, under each one's hook classes. */
+:is(.fi-in-icon, .fi-ta-icon) {
+    @apply flex items-start gap-1.5;
+
+    &.fi-wrapped {
+        @apply flex-wrap;
+    }
+
+    &:is(.fi-in-icon-has-line-breaks, .fi-ta-icon-has-line-breaks) {
+        @apply flex-col;
+    }
+}
+
+.fi-in-icon {
+    .fi-align-center > & {
+        @apply justify-center;
+
+        &.fi-in-icon-has-line-breaks {
+            @apply items-center;
+        }
+    }
+
+    .fi-align-end > &,
+    .fi-align-right:dir(ltr) > &,
+    .fi-align-left:dir(rtl) > & {
+        @apply justify-end;
+
+        &.fi-in-icon-has-line-breaks {
+            @apply items-end;
+        }
+    }
+
+    .fi-align-justify > &,
+    .fi-align-between > & {
+        @apply justify-between;
+    }
+}
+
+.fi-ta-icon {
+    /* Icons stay under the row's link, so clicking them opens the row. */
+    &,
+    & .fi-ta-icon-item {
+        position: static;
+    }
+
+    /* An icon with a tooltip sits above the row's link, so it can show the tooltip. */
+    & [tabindex] {
+        @apply relative z-1;
+    }
+
+    .fi-ta-cell.fi-align-center & {
+        @apply justify-center;
+
+        &.fi-ta-icon-has-line-breaks {
+            @apply items-center;
+        }
+    }
+
+    .fi-ta-cell.fi-align-end &,
+    .fi-ta-cell.fi-align-right:dir(ltr) &,
+    .fi-ta-cell.fi-align-left:dir(rtl) & {
+        @apply justify-end;
+
+        &.fi-ta-icon-has-line-breaks {
+            @apply items-end;
+        }
+    }
+
+    .fi-ta-cell:is(.fi-align-justify, .fi-align-between) & {
+        @apply justify-between;
+    }
+}

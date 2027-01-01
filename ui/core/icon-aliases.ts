@@ -241,6 +241,8 @@ export const iconAliases = {
     'tables::column-manager.move-down': 'heroicon-m-chevron-down',
     'tables::column-manager.move-up': 'heroicon-m-chevron-up',
     'tables::columns.collapse-button': 'heroicon-m-chevron-down',
+    'tables::columns.icon-column.false': 'heroicon-o-x-circle',
+    'tables::columns.icon-column.true': 'heroicon-o-check-circle',
     'tables::empty-state': 'heroicon-o-inbox',
     'tables::grouping.collapse-button': 'heroicon-m-chevron-up',
     'tables::search-field': 'heroicon-m-magnifying-glass',

@@ -18,6 +18,7 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use super::editable_column::EditableColumn;
+use super::icon_column::IconSettings;
 use super::layout::{IntoLayoutSetting, Layout, Placement};
 use super::search::ColumnSearch;
 use super::text_column::TextSettings;
@@ -152,6 +153,7 @@ impl<A> Column<A> {
                 format: None,
                 props: None,
                 text: None,
+                icon: None,
                 editable: None,
                 click: None,
                 attribute_case: None,
@@ -422,6 +424,7 @@ pub(crate) struct Cell {
     /// Whether a relationship table's owner allows viewing this pivot column.
     pub(crate) pivot_visible: bool,
     pub(super) text: Option<Box<TextSettings>>,
+    pub(super) icon: Option<Box<IconSettings>>,
     pub(super) editable: Option<Box<EditableColumn>>,
     pub(super) click: Option<Box<CellClick>>,
     pub(super) placement: Option<Box<Placement>>,
@@ -503,9 +506,11 @@ impl Cell {
             || self.reads_record()
     }
 
-    /// Whether the text settings or the placeholder have callbacks that may read the record.
+    /// Whether the text or icon settings or the placeholder have callbacks that may read the
+    /// record.
     fn reads_record(&self) -> bool {
         self.text.as_ref().is_some_and(|text| text.uses_callbacks())
+            || self.icon.as_ref().is_some_and(|icon| icon.uses_callbacks())
             || self
                 .placeholder
                 .as_ref()
@@ -559,7 +564,7 @@ impl Cell {
     pub(super) fn enum_options(&self) -> &[SelectOption] {
         self.attribute_case
             .as_deref()
-            .filter(|_| self.kind == "text-column")
+            .filter(|_| self.kind == "text-column" || self.icon.is_some())
             .and_then(Attribute::enum_options)
             .unwrap_or_default()
     }
@@ -610,33 +615,44 @@ impl Cell {
         } else {
             context
         };
-        let mut props = if let Some(text) = &self.text {
-            if text.formatting.format.is_none() {
-                self.normalize_timestamp(&mut state);
+        let (mut props, missing) = if let Some(icon) = &self.icon {
+            match icon.render(context, state, options).await? {
+                Some(props) => (props, false),
+                None => (
+                    Map::from_iter([("items".to_owned(), Value::Array(Vec::new()))]),
+                    true,
+                ),
             }
-            text.render(context, state, options).await?
-        } else if self.kind == "text-column"
-            && let Value::Array(values) = state
-        {
-            let mut items = Vec::with_capacity(values.len());
-            for value in values.into_iter().filter(|value| !blank(value)) {
-                items.push(Value::Object(self.item(context, value, options).await?));
-            }
-            Map::from_iter([
-                ("state".to_owned(), Value::Null),
-                ("items".to_owned(), Value::Array(items)),
-            ])
         } else {
-            self.item(context, state, options).await?
-        };
-        // A text cell whose format empties a filled value shows no placeholder.
-        let missing = if self.text.is_some() {
-            props.get("state").is_none_or(Value::is_null)
-        } else {
-            props.get("state").is_none_or(blank)
+            let props = if let Some(text) = &self.text {
+                if text.formatting.format.is_none() {
+                    self.normalize_timestamp(&mut state);
+                }
+                text.render(context, state, options).await?
+            } else if self.kind == "text-column"
+                && let Value::Array(values) = state
+            {
+                let mut items = Vec::with_capacity(values.len());
+                for value in values.into_iter().filter(|value| !blank(value)) {
+                    items.push(Value::Object(self.item(context, value, options).await?));
+                }
+                Map::from_iter([
+                    ("state".to_owned(), Value::Null),
+                    ("items".to_owned(), Value::Array(items)),
+                ])
+            } else {
+                self.item(context, state, options).await?
+            };
+            // A text cell whose format empties a filled value shows no placeholder.
+            let missing = !props.contains_key("items")
+                && if self.text.is_some() {
+                    props.get("state").is_none_or(Value::is_null)
+                } else {
+                    props.get("state").is_none_or(blank)
+                };
+            (props, missing)
         };
         if missing
-            && !props.contains_key("items")
             && let Some(placeholder) = &self.placeholder
             && let Some(placeholder) = non_empty(
                 placeholder

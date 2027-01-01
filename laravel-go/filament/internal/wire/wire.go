@@ -47,6 +47,17 @@ func PositiveOrNull(number int) any {
 	return number
 }
 
+// Truthy reads a filled value as a condition: zero, empty text and "0" are false.
+func Truthy(value any) bool {
+	if number, ok := value.(json.Number); ok {
+		parsed, _ := number.Float64()
+
+		return parsed != 0
+	}
+
+	return value != "0" && !reflect.ValueOf(value).IsZero()
+}
+
 // TextOf returns a filled number or bool as text and any other value as it is.
 func TextOf(value any) any {
 	switch value := value.(type) {

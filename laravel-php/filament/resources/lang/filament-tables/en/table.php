@@ -102,6 +102,12 @@ return [
             'saving' => 'Saving…',
             'unavailable' => 'This record has changed or is no longer available. Refresh the page to continue.',
         ],
+        'icon' => [
+            'boolean' => [
+                'false' => 'No',
+                'true' => 'Yes',
+            ],
+        ],
         'text' => [
             'actions' => [
                 'collapse_list' => 'Show :count less',

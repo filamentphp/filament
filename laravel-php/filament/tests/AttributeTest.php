@@ -24,6 +24,7 @@ use Filament\Panel;
 use Filament\Resources\Filters\SelectFilter;
 use Filament\Resources\Filters\TextFilter;
 use Filament\Resources\Record;
+use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Auth\Access\Response;
@@ -186,6 +187,44 @@ it('uses the cast for display and filter choices while sorting and filtering by 
         ->assertOk()->assertJsonPath('result.total', 1)->assertJsonPath('result.records.0.cells.0.props.state', 'Payé');
     $this->postJson('/admin/orders', ['component' => 'table', 'method' => 'getRecords', 'arguments' => ['search' => 'Payé']])
         ->assertOk()->assertJsonPath('result.total', 0);
+});
+
+it('shows enum icons and the check or cross for boolean casts in an icon column', function (): void {
+    Schema::create('orders', static function (Blueprint $table): void {
+        $table->id();
+        $table->string('status');
+        $table->boolean('paid');
+    });
+    $order = new class extends Model
+    {
+        protected $table = 'orders';
+
+        protected $casts = ['status' => AttributeStatus::class, 'paid' => 'bool'];
+    };
+    $order->newQuery()->insert([['status' => 'paid', 'paid' => true], ['status' => 'pending', 'paid' => false]]);
+
+    Panel::make('admin')->pages([Page::make('orders')->content([
+        Table::make()->query($order->newQuery())
+            ->columns([
+                IconColumn::fromAttribute(OrderAttribute::Status),
+                IconColumn::make('paid'),
+                IconColumn::make('paid_at_checkout')->state(static fn (Record $record): int => $record->attributes['paid'] ? 1 : 0),
+                // A blank icon keeps the default check or cross.
+                IconColumn::make('verified')->state(true)->trueIcon(static fn (): string => ''),
+            ]),
+    ])])->register();
+
+    $page = $this->get('/admin/orders', ['X-Inertia' => 'true'])->assertOk();
+    expect($page->json('props.page.schema.0.props.records.*.cells.*.props'))->toBe([
+        ['items' => [['state' => 'Settled', 'icon' => 'heroicon-check', 'color' => 'success']]],
+        ['items' => [['state' => true, 'boolean' => true]]],
+        ['items' => []],
+        ['items' => [['state' => true, 'boolean' => true]]],
+        ['items' => []],
+        ['items' => [['state' => false, 'boolean' => true]]],
+        ['items' => []],
+        ['items' => [['state' => true, 'boolean' => true]]],
+    ]);
 });
 
 it('only offers the enum choices permitted by a custom select filter', function (): void {

@@ -1,0 +1,187 @@
+{
+    "description": "Icon columns resolve each row's icons on the server. A boolean value, or a column with `boolean()`, sends its truth so the browser supplies the check or cross, its color and its text. False shows its icon while an empty value shows the placeholder, and a hidden or missing icon leaves the cell empty without one.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/icon-columns",
+                "headers": {
+                    "X-Inertia": "true"
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "type": "table",
+                                    "props": {
+                                        "$etc": true,
+                                        "records": [
+                                            {
+                                                "key": "t-1",
+                                                "cells": [
+                                                    {
+                                                        "type": "icon-column",
+                                                        "props": {
+                                                            "items": [
+                                                                {
+                                                                    "state": true,
+                                                                    "boolean": true
+                                                                }
+                                                            ]
+                                                        }
+                                                    },
+                                                    {
+                                                        "type": "icon-column",
+                                                        "props": {
+                                                            "items": []
+                                                        }
+                                                    },
+                                                    {
+                                                        "type": "icon-column",
+                                                        "props": {
+                                                            "items": [
+                                                                {
+                                                                    "state": "high",
+                                                                    "icon": "heroicon-fire",
+                                                                    "color": "danger",
+                                                                    "size": "xl",
+                                                                    "tooltip": "High"
+                                                                }
+                                                            ]
+                                                        }
+                                                    },
+                                                    {
+                                                        "type": "icon-column",
+                                                        "props": {
+                                                            "items": [
+                                                                {
+                                                                    "state": true,
+                                                                    "boolean": true
+                                                                },
+                                                                {
+                                                                    "state": false,
+                                                                    "boolean": true
+                                                                }
+                                                            ],
+                                                            "wrap": true,
+                                                            "listWithLineBreaks": true
+                                                        }
+                                                    },
+                                                    {
+                                                        "type": "icon-column",
+                                                        "props": {
+                                                            "items": []
+                                                        }
+                                                    }
+                                                ]
+                                            },
+                                            {
+                                                "key": "t-2",
+                                                "cells": [
+                                                    {
+                                                        "type": "icon-column",
+                                                        "props": {
+                                                            "items": [
+                                                                {
+                                                                    "state": false,
+                                                                    "boolean": true
+                                                                }
+                                                            ]
+                                                        }
+                                                    },
+                                                    {
+                                                        "type": "icon-column",
+                                                        "props": {
+                                                            "items": [
+                                                                {
+                                                                    "state": false,
+                                                                    "boolean": true,
+                                                                    "icon": "heroicon-clock",
+                                                                    "color": "warning"
+                                                                }
+                                                            ]
+                                                        }
+                                                    },
+                                                    {
+                                                        "type": "icon-column",
+                                                        "props": {
+                                                            "items": [
+                                                                {
+                                                                    "state": "low",
+                                                                    "icon": "heroicon-minus",
+                                                                    "size": "lg",
+                                                                    "tooltip": "Low"
+                                                                }
+                                                            ]
+                                                        }
+                                                    },
+                                                    {
+                                                        "type": "icon-column",
+                                                        "props": {
+                                                            "items": []
+                                                        }
+                                                    },
+                                                    {
+                                                        "type": "icon-column",
+                                                        "props": {
+                                                            "items": []
+                                                        }
+                                                    }
+                                                ]
+                                            },
+                                            {
+                                                "key": "t-3",
+                                                "cells": [
+                                                    {
+                                                        "type": "icon-column",
+                                                        "props": {
+                                                            "items": []
+                                                        }
+                                                    },
+                                                    {
+                                                        "type": "icon-column",
+                                                        "props": {
+                                                            "items": []
+                                                        }
+                                                    },
+                                                    {
+                                                        "type": "icon-column",
+                                                        "props": {
+                                                            "items": [],
+                                                            "placeholder": "No priority"
+                                                        }
+                                                    },
+                                                    {
+                                                        "type": "icon-column",
+                                                        "props": {
+                                                            "items": []
+                                                        }
+                                                    },
+                                                    {
+                                                        "type": "icon-column",
+                                                        "props": {
+                                                            "items": [],
+                                                            "placeholder": "Never"
+                                                        }
+                                                    }
+                                                ]
+                                            }
+                                        ]
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        }
+    ]
+}

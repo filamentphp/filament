@@ -1004,6 +1004,103 @@ export const ColumnGroupsArabic: Story = {
     ),
 }
 
+const taskRows = [
+    {
+        key: 'TSK-7',
+        title: 'Renew the SSL certificate',
+        done: true,
+        priority: ['High', 'heroicon-fire', 'danger'],
+        checks: [true, true, false],
+        archived: false,
+    },
+    {
+        key: 'TSK-8',
+        title: 'Archive last year’s invoices',
+        done: false,
+        priority: ['Low', 'heroicon-arrow-down', undefined],
+        checks: [],
+        archived: null,
+    },
+] as const
+
+function tasks(placeholder: string): TableProps {
+    const records = taskRows.map((task) => ({
+        key: task.key,
+        // The priority cell opens its own page, so its icon names the link.
+        cellTargets: { priority: { url: true as const } },
+        cells: [
+            component('text-column', { state: task.title }),
+            component('icon-column', {
+                items: [{ state: task.done, boolean: true }],
+            }),
+            component('icon-column', {
+                items: [
+                    {
+                        state: task.priority[0],
+                        icon: task.priority[1],
+                        color: task.priority[2],
+                    },
+                ],
+            }),
+            component('icon-column', {
+                items: task.checks.map((check, index) => ({
+                    state: check,
+                    boolean: true,
+                    tooltip: `Check ${index + 1}`,
+                })),
+                wrap: true,
+            }),
+            component('icon-column', {
+                items:
+                    task.archived === null
+                        ? []
+                        : [{ state: task.archived, boolean: true, size: 'md' }],
+                ...(task.archived === null ? { placeholder } : {}),
+            }),
+        ],
+    }))
+
+    return {
+        ...firstPage,
+        columns: [
+            { name: 'title', label: 'Task', sortable: true },
+            { name: 'done', label: 'Done', sortable: true },
+            { name: 'priority', label: 'Priority', sortable: true },
+            { name: 'checks', label: 'Checks', sortable: false },
+            {
+                name: 'archived',
+                label: 'Archived',
+                sortable: false,
+                alignment: 'end',
+            },
+        ],
+        records,
+        filters: [],
+        paginationPageOptions: [],
+        hasRecordUrl: true,
+        total: records.length,
+    }
+}
+
+export const IconColumns: Story = {
+    render: () => <SchemaStory wide schema={[table(tasks('Never'))]} />,
+}
+
+export const IconColumnsArabic: Story = {
+    globals: { direction: 'rtl' },
+    render: () => (
+        <TranslationProvider
+            locale="ar"
+            translations={{
+                'filament-tables::table.columns.icon.boolean.true': 'نعم',
+                'filament-tables::table.columns.icon.boolean.false': 'لا',
+            }}
+        >
+            <SchemaStory wide schema={[table(tasks('أبداً'))]} />
+        </TranslationProvider>
+    ),
+}
+
 export const ActionsBeforeColumns: Story = {
     parameters: {
         server: ((request) => ({

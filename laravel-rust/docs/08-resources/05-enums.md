@@ -68,7 +68,7 @@ TextEntry::from_attribute(OrderAttribute::Status)
 
 `AwaitingPickup` uses the default color and no icon. Both components also use the enum's label, color and icon without `badge(true)` and for each value in a list. Sorting, searching and filtering still use the stored value, `sent`.
 
-To show just the icon, use [`IconEntry::from_attribute(OrderAttribute::Status)`](../infolists/icon-entry). When a text or icon entry previews an enum from a form, use `live(true)` on the field so the server can format the new value.
+To show just the icon, use [`IconColumn::from_attribute(OrderAttribute::Status)`](../tables/icon-column) or [`IconEntry::from_attribute(OrderAttribute::Status)`](../infolists/icon-entry). When a text or icon entry previews an enum from a form, use `live(true)` on the field so the server can format the new value.
 
 Use `color()` or `icon()` to override the enum on one component. Use `without_color()` or `without_icon()` to suppress a color or icon:
 

@@ -42,7 +42,7 @@ fn projects() -> Resource<Project, User> {
 
 This example lets every caller read all projects. [Restrict the resource](../resources/overview#restricting-records) to the records the caller may see.
 
-Use a [text column](text-column) to format values, and a [checkbox column](checkbox-column) to let users change a boolean value directly in the table.
+Use a [text column](text-column) to format values, an [icon column](icon-column) to show a status or boolean as an icon, and a [checkbox column](checkbox-column) to let users change a boolean value directly in the table.
 
 ## Displaying a resource table
 

@@ -2,6 +2,7 @@ package pages
 
 import (
 	"cmp"
+	"fmt"
 	"net/url"
 	"slices"
 	"strings"
@@ -31,23 +32,26 @@ func newStatusColumn(name string) *statusColumn {
 	return column
 }
 
-type tableProject struct{ key, name, status, team string }
+type tableProject struct {
+	key, name, status, team, priority string
+	pinned                            bool
+}
 
 // projectEditsKey stores the statuses changed in the table, by project key.
 const projectEditsKey = "project-edits"
 
 var projects = []tableProject{
-	{"p1", "Account migration", "open", "Platform"},
-	{"p2", "Brand guidelines", "closed", "Design"},
-	{"p3", "Customer portal", "open", "Product"},
-	{"p4", "Design system", "open", "Design"},
-	{"p5", "Email templates", "closed", "Marketing"},
-	{"p6", "Help centre", "open", "Support"},
-	{"p7", "Mobile checkout", "open", "Product"},
-	{"p8", "Partner directory", "closed", "Marketing"},
-	{"p9", "Mobile checkout", "open", "Platform"},
-	{"p10", "Usage reports", "closed", "Platform"},
-	{"p11", "Website refresh", "open", "Design"},
+	{"p1", "Account migration", "open", "Platform", "high", true},
+	{"p2", "Brand guidelines", "closed", "Design", "low", false},
+	{"p3", "Customer portal", "open", "Product", "high", true},
+	{"p4", "Design system", "open", "Design", "normal", false},
+	{"p5", "Email templates", "closed", "Marketing", "low", false},
+	{"p6", "Help centre", "open", "Support", "normal", false},
+	{"p7", "Mobile checkout", "open", "Product", "high", true},
+	{"p8", "Partner directory", "closed", "Marketing", "low", false},
+	{"p9", "Mobile checkout", "open", "Platform", "normal", false},
+	{"p10", "Usage reports", "closed", "Platform", "low", false},
+	{"p11", "Website refresh", "open", "Design", "normal", false},
 }
 
 func Tables(projectResource *filament.Resource[models.Project]) *filament.Page {
@@ -67,6 +71,34 @@ func Tables(projectResource *filament.Resource[models.Project]) *filament.Page {
 				tables.NewTextColumn("name").Sortable(true).Searchable(true),
 				newStatusColumn("status").Toggleable(true).Action(changeStatus()),
 				tables.NewTextColumn("team").Toggleable(true).Searchable(true).SearchableIsIndividual(true).URL("/admin/teams"),
+				tables.NewIconColumn("priority").
+					Icon(func(ctx *filament.Context) (string, error) {
+						switch ctx.ColumnState() {
+						case "high":
+							return filament.HeroiconArrowUp, nil
+						case "low":
+							return filament.HeroiconArrowDown, nil
+						}
+
+						return filament.HeroiconMinus, nil
+					}).
+					Color(func(ctx *filament.Context) (filament.Color, error) {
+						switch ctx.ColumnState() {
+						case "high":
+							return filament.ColorDanger, nil
+						case "low":
+							return filament.ColorGray, nil
+						}
+
+						return filament.ColorWarning, nil
+					}).
+					Tooltip(func(ctx *filament.Context) (string, error) {
+						priority := fmt.Sprint(ctx.ColumnState())
+
+						return strings.ToUpper(priority[:1]) + priority[1:] + " priority", nil
+					}).
+					Toggleable(true),
+				tables.NewIconColumn("pinned").FalseColor(filament.ColorGray).Toggleable(true),
 			).
 			ReorderableColumns(true).
 			SearchPlaceholder("Search projects and teams").
@@ -195,7 +227,9 @@ func loadProjects(ctx *filament.Context, options filament.ListOptions) (*paginat
 	end := min(len(matches), start+options.PerPage)
 	var rows []filament.Record
 	for _, project := range matches[start:end] {
-		rows = append(rows, filament.Record{Key: project.key, Attributes: map[string]any{"name": project.name, "status": project.status, "team": project.team}})
+		rows = append(rows, filament.Record{Key: project.key, Attributes: map[string]any{
+			"name": project.name, "status": project.status, "team": project.team, "priority": project.priority, "pinned": project.pinned,
+		}})
 	}
 
 	return pagination.New(rows, len(matches), page), nil

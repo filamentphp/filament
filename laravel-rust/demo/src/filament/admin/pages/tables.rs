@@ -6,11 +6,14 @@ use filament::query_builder::TextConstraint;
 use filament::resources::filters::{QueryBuilder, SelectFilter};
 use filament::resources::{AttributeName, Record, Resource};
 use filament::schemas::{Method, Section, Text};
-use filament::tables::{Column, ColumnGroup, Direction, ListOptions, Table, TextColumn};
-use filament::{Context, Page};
+use filament::tables::{
+    Column, ColumnGroup, Direction, IconColumn, ListOptions, Table, TextColumn,
+};
+use filament::{Color, Context, Heroicon, Page};
 use laravel::OrAbort;
 use laravel::pagination::Paginator;
 use laravel::session::Session;
+use laravel::str::Str;
 use serde::Deserialize;
 use serde_json::json;
 
@@ -19,18 +22,25 @@ use crate::models::{Project, Task};
 /// The session key of the statuses changed from the table, by project key.
 const STATUSES: &str = "project-statuses";
 
-const PROJECTS: [(&str, &str, &str, &str); 11] = [
-    ("p1", "Account migration", "open", "Platform"),
-    ("p2", "Brand guidelines", "closed", "Design"),
-    ("p3", "Customer portal", "open", "Product"),
-    ("p4", "Design system", "open", "Design"),
-    ("p5", "Email templates", "closed", "Marketing"),
-    ("p6", "Help centre", "open", "Support"),
-    ("p7", "Mobile checkout", "open", "Product"),
-    ("p8", "Partner directory", "closed", "Marketing"),
-    ("p9", "Mobile checkout", "open", "Platform"),
-    ("p10", "Usage reports", "closed", "Platform"),
-    ("p11", "Website refresh", "open", "Design"),
+const PROJECTS: [(&str, &str, &str, &str, &str, bool); 11] = [
+    ("p1", "Account migration", "open", "Platform", "high", true),
+    ("p2", "Brand guidelines", "closed", "Design", "low", false),
+    ("p3", "Customer portal", "open", "Product", "high", true),
+    ("p4", "Design system", "open", "Design", "normal", false),
+    ("p5", "Email templates", "closed", "Marketing", "low", false),
+    ("p6", "Help centre", "open", "Support", "normal", false),
+    ("p7", "Mobile checkout", "open", "Product", "high", true),
+    (
+        "p8",
+        "Partner directory",
+        "closed",
+        "Marketing",
+        "low",
+        false,
+    ),
+    ("p9", "Mobile checkout", "open", "Platform", "normal", false),
+    ("p10", "Usage reports", "closed", "Platform", "low", false),
+    ("p11", "Website refresh", "open", "Design", "normal", false),
 ];
 
 #[laravel::query]
@@ -81,6 +91,30 @@ pub fn page(projects: &Resource<Project, Session>) -> Page {
                     .searchable(true)
                     .searchable_is_individual(true)
                     .url("/admin/teams"),
+                IconColumn::new("priority")
+                    .icon(|context: Context| async move {
+                        Ok(match context.column_state().as_str() {
+                            Some("high") => Heroicon::ArrowUp,
+                            Some("low") => Heroicon::ArrowDown,
+                            _ => Heroicon::Minus,
+                        }
+                        .into())
+                    })
+                    .color(|context: Context| async move {
+                        Ok(match context.column_state().as_str() {
+                            Some("high") => Color::Danger,
+                            Some("low") => Color::Gray,
+                            _ => Color::Warning,
+                        })
+                    })
+                    .tooltip(|context: Context| async move {
+                        let priority = context.column_state().as_str().unwrap_or_default();
+                        Ok(format!("{} priority", priority.upper_first()))
+                    })
+                    .toggleable(true),
+                IconColumn::new("pinned")
+                    .false_color(Color::Gray)
+                    .toggleable(true),
             ))
             .reorderable_columns(true)
             .search_placeholder("Search projects and teams")
@@ -192,11 +226,11 @@ async fn load_projects(
         .unwrap_or_default();
     let mut projects = PROJECTS
         .into_iter()
-        .map(|(key, name, status, team)| {
+        .map(|(key, name, status, team, priority, pinned)| {
             let status = statuses.get(key).map_or(status, String::as_str);
-            (key, name, status, team)
+            (key, name, status, team, priority, pinned)
         })
-        .filter(|(_, name, _, team)| {
+        .filter(|(_, name, _, team, ..)| {
             let name = name.to_lowercase();
             let team = team.to_lowercase();
             options.search_words.iter().all(|word| {
@@ -209,7 +243,7 @@ async fn load_projects(
                 .flatten()
                 .all(|word| team.contains(&word.to_lowercase()))
         })
-        .filter(|(_, _, status, _)| {
+        .filter(|(_, _, status, ..)| {
             options
                 .filters
                 .get("status")
@@ -217,7 +251,7 @@ async fn load_projects(
         })
         .collect::<Vec<_>>();
     if options.sort.as_deref() == Some("team_then_name") {
-        projects.sort_by_key(|(key, name, _, team)| (*team, *name, *key));
+        projects.sort_by_key(|(key, name, _, team, ..)| (*team, *name, *key));
     } else {
         projects.sort_by_key(|(key, name, ..)| (*name, *key));
     }
@@ -229,13 +263,15 @@ async fn load_projects(
         .into_iter()
         .skip(((options.page - 1) * options.per_page) as usize)
         .take(options.per_page as usize)
-        .map(|(key, name, status, team)| {
+        .map(|(key, name, status, team, priority, pinned)| {
             Record::new(
                 key.to_owned(),
                 [
                     ("name", name.into()),
                     ("status", status.into()),
                     ("team", team.into()),
+                    ("priority", priority.into()),
+                    ("pinned", pinned.into()),
                 ],
             )
         })

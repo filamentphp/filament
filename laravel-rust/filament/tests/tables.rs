@@ -18,13 +18,13 @@ use filament::resources::filters::{Filter, Indicator, QueryBuilder, SelectFilter
 use filament::schemas::{Breakpoint, EmptyState, HeadingLevel, Method, Modal, Section, Span, Text};
 use filament::tables::{
     CheckboxColumn, Column, ColumnGroup, ColumnManager, Direction, FilterIndicators, Filters,
-    FiltersLayout, Grid, Grouping, HeaderActionsPosition, IntoColumns, Layout,
+    FiltersLayout, Grid, Grouping, HeaderActionsPosition, IconColumn, IntoColumns, Layout,
     RecordActionsPosition, Search, SelectionIndicator, Sorting, Split, Stack, Table, TextColumn,
     Toolbar,
 };
 use filament::{
-    Alignment, Attribute, Attributes, Color, Context, HtmlString, Page, Panel, Schema, Subject,
-    VerticalAlignment,
+    Alignment, Attribute, Attributes, Color, Context, HasLabel, HtmlString, Page, Panel, Schema,
+    Subject, VerticalAlignment,
 };
 use laravel::Enum;
 use laravel::auth::Access;
@@ -2307,6 +2307,103 @@ async fn text_column_callbacks_read_the_row_and_each_description_position_is_rep
     assert_eq!(
         cell(0, 1),
         json!({"state": "Nothing yet", "descriptionAbove": "Internal"})
+    );
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+enum PaymentStatus {
+    Paid,
+    Pending,
+}
+
+impl HasLabel for PaymentStatus {
+    fn label(&self) -> String {
+        match self {
+            Self::Paid => "Settled",
+            Self::Pending => "Awaiting payment",
+        }
+        .to_owned()
+    }
+
+    fn color(&self) -> Option<Color> {
+        matches!(self, Self::Paid).then_some(Color::Success)
+    }
+
+    fn icon(&self) -> Option<String> {
+        matches!(self, Self::Paid).then(|| "heroicon-check".to_owned())
+    }
+}
+
+#[derive(Serialize)]
+struct Payment {
+    status: PaymentStatus,
+    paid: bool,
+    paid_at_checkout: u8,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, Enum)]
+enum PaymentAttribute {
+    Status,
+}
+
+impl Attributes for PaymentAttribute {
+    fn attribute(self) -> Attribute {
+        Attribute::field("status", |payment: &Payment| &payment.status)
+    }
+}
+
+#[laravel::test]
+async fn icon_columns_show_enum_icons_and_the_check_or_cross_only_for_boolean_values() {
+    let table = Table::new()
+        .columns((
+            IconColumn::from_attribute(PaymentAttribute::Status),
+            IconColumn::new("paid"),
+            IconColumn::new("paid_at_checkout"),
+        ))
+        .records(|_, _| async {
+            let payments = [
+                ("a", PaymentStatus::Paid, true, 1),
+                ("b", PaymentStatus::Pending, false, 0),
+            ];
+            let mut records = Vec::new();
+            for (key, status, paid, paid_at_checkout) in payments {
+                let payment = Payment {
+                    status,
+                    paid,
+                    paid_at_checkout,
+                };
+                let Value::Object(attributes) = serde_json::to_value(payment)? else {
+                    unreachable!("a payment serializes as an object");
+                };
+                records.push(Record::new(key.to_owned(), attributes));
+            }
+            Ok(records)
+        });
+    let app = common::app([Panel::new("admin").pages([Page::new("settings").content([table])])]);
+    let response = app
+        .get(common::PAGE)
+        .header("X-Inertia", "true")
+        .await
+        .assert_ok()
+        .json();
+    let cells: Vec<_> = response["props"]["page"]["schema"][0]["props"]["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|record| record["cells"].as_array().unwrap())
+        .map(|cell| &cell["props"])
+        .collect();
+    assert_eq!(
+        cells,
+        [
+            &json!({"items": [{"state": "Settled", "icon": "heroicon-check", "color": "success"}]}),
+            &json!({"items": [{"state": true, "boolean": true}]}),
+            &json!({"items": []}),
+            &json!({"items": []}),
+            &json!({"items": [{"state": false, "boolean": true}]}),
+            &json!({"items": []}),
+        ]
     );
 }
 

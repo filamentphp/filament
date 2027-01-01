@@ -640,6 +640,7 @@ export interface SchemaComponentProps {
     'table-reordering-indicator': Record<string, never>
     'text-column': TextColumnProps
     'checkbox-column': CheckboxColumnProps
+    'icon-column': IconColumnProps
     'unordered-list': UnorderedListProps
     form: FormProps
     'text-input': TextInputFieldProps
@@ -2002,6 +2003,33 @@ export interface TextColumnItem {
     color?: Color
     icon?: string
     iconColor?: Color
+    tooltip?: string
+}
+
+/**
+ * A cell's icons, one for each value it displays. Without items, the cell
+ * shows its `placeholder` when it has no value, and nothing when every icon is hidden.
+ */
+export interface IconColumnProps {
+    items: IconColumnItem[]
+    /** Shown while the cell has no value. */
+    placeholder?: string
+    /** Defaults to `false`. */
+    wrap?: boolean
+    listWithLineBreaks?: boolean
+}
+
+/**
+ * One icon. A boolean item's `state` is its truth, and the browser supplies
+ * the check or cross, `success` or `danger` color and "Yes" or "No" it leaves
+ * out. Other items send their text, which names the icon unless it has a tooltip.
+ */
+export interface IconColumnItem {
+    state: string | number | boolean
+    boolean?: boolean
+    icon?: string
+    color?: Color
+    size?: IconSize
     tooltip?: string
 }
 

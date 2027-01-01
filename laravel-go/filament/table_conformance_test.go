@@ -103,6 +103,54 @@ func columnLayoutConformancePage() *filament.Page {
 	))
 }
 
+func iconColumnsConformancePage() *filament.Page {
+	high := func(ctx *filament.Context) bool { return ctx.ColumnState() == "high" }
+
+	return filament.NewPage("icon-columns").Content(filament.NewSchema(
+		tables.NewTable().Key("tasks").Columns(
+			tables.NewIconColumn("is_done"),
+			tables.NewIconColumn("is_paid").Boolean(true).WithoutTrueIcon().
+				FalseIcon(filament.HeroiconClock).FalseColor(filament.ColorWarning),
+			tables.NewIconColumn("priority").
+				Icon(func(ctx *filament.Context) (string, error) {
+					if high(ctx) {
+						return filament.HeroiconFire, nil
+					}
+
+					return filament.HeroiconMinus, nil
+				}).
+				Color(func(ctx *filament.Context) (filament.Color, error) {
+					if high(ctx) {
+						return filament.ColorDanger, nil
+					}
+
+					return "", nil
+				}).
+				Size(func(ctx *filament.Context) (filament.IconSize, error) {
+					if high(ctx) {
+						return filament.IconSizeExtraLarge, nil
+					}
+
+					return filament.IconSizeLarge, nil
+				}).
+				Tooltip(func(ctx *filament.Context) (string, error) {
+					text := fmt.Sprint(ctx.ColumnState())
+
+					return strings.ToUpper(text[:1]) + text[1:], nil
+				}).
+				Placeholder("No priority"),
+			tables.NewIconColumn("checks").Wrap(true).ListWithLineBreaks(true),
+			tables.NewIconColumn("is_archived").Boolean(false).Placeholder("Never"),
+		).Records(func(*filament.Context, filament.ListOptions) ([]filament.Record, error) {
+			return []filament.Record{
+				{Key: "t-1", Attributes: map[string]any{"is_done": true, "is_paid": 1, "priority": "high", "checks": []any{true, false, nil}, "is_archived": false}},
+				{Key: "t-2", Attributes: map[string]any{"is_done": false, "is_paid": "0", "priority": "low", "checks": []any{}, "is_archived": true}},
+				{Key: "t-3", Attributes: map[string]any{"is_done": nil, "is_paid": nil, "priority": nil, "checks": nil, "is_archived": nil}},
+			}, nil
+		}),
+	))
+}
+
 func liveTasksConformancePage() *filament.Page {
 	return filament.NewPage("live-tasks").Content(filament.NewSchema(
 		tables.NewTable().Key("tasks").SubjectKey("tasks.7").Realtime(true).

@@ -530,6 +530,7 @@ fn fixture() -> Panel {
         tables::booleans(),
         tables::text_columns(),
         tables::column_layout(),
+        tables::icon_columns(),
         timeline::page(),
         Page::new("discussions").content((
             Timeline::new().sources([

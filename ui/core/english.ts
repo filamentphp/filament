@@ -859,6 +859,8 @@ export const english: Record<string, string> = {
     "filament-tables::table.columns.editable.saved_for": ":label: Saved",
     "filament-tables::table.columns.editable.saving": "Saving…",
     "filament-tables::table.columns.editable.unavailable": "This record has changed or is no longer available. Refresh the page to continue.",
+    "filament-tables::table.columns.icon.boolean.false": "No",
+    "filament-tables::table.columns.icon.boolean.true": "Yes",
     "filament-tables::table.columns.text.actions.collapse_list": "Show :count less",
     "filament-tables::table.columns.text.actions.expand_list": "Show :count more",
     "filament-tables::table.columns.text.more_list_items": "and :count more",

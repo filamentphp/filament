@@ -860,6 +860,8 @@ return [
     'filament-tables::table.columns.editable.saved_for',
     'filament-tables::table.columns.editable.saving',
     'filament-tables::table.columns.editable.unavailable',
+    'filament-tables::table.columns.icon.boolean.false',
+    'filament-tables::table.columns.icon.boolean.true',
     'filament-tables::table.columns.text.actions.collapse_list',
     'filament-tables::table.columns.text.actions.expand_list',
     'filament-tables::table.columns.text.more_list_items',

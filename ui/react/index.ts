@@ -127,6 +127,7 @@ export type {
     RichEditorTool,
     ToolbarButtonGroup,
     CheckboxColumnProps,
+    IconColumnProps,
     CheckboxFieldProps,
     CheckboxListFieldProps,
     ToggleButtonsFieldProps,
@@ -241,6 +242,7 @@ export { useWizard, Wizard, WizardStep } from './wizard'
 export { EmptyState } from './empty-state'
 export { sanitizeRichContent } from './rich-content'
 export { TextColumn } from './table'
+export { IconColumn } from './icon-column'
 export { Text } from './text'
 export { SchemaIcon } from './schema-icon'
 export { Entry, EntryLayout } from './infolists/entry'

@@ -25,7 +25,9 @@ type Column interface {
 }
 
 // itemColumn builds its own cell from the state, such as a text column that
-// formats each item of a list. The table checks every displayed state.
+// formats each item of a list. The table checks every displayed state. A
+// cell that sends items without a state shows the placeholder when its value,
+// or every item of its list, is blank.
 type itemColumn interface {
 	CellProps(ctx *Context, state any, options []SelectOption) (map[string]any, error)
 }
@@ -637,7 +639,13 @@ func (c *columnSettings) cell(ctx *Context, column Column, record Record, option
 	}
 	// A text column sends nil only for a missing value, not for a value its format empties.
 	_, isList := props["items"]
-	if missing := props["state"] == nil || !presents && blank(props["state"]); missing && !isList {
+	missing := (props["state"] == nil || !presents && blank(props["state"])) && !isList
+	if _, hasState := props["state"]; presents && !hasState {
+		// A cell of items without a state, such as an icon column's, is
+		// missing only when its value is, not when it leaves out every item.
+		missing = blankCell(state)
+	}
+	if missing {
 		placeholder, err := c.placeholder.Resolve(here.Clone())
 		if err != nil {
 			return wireNode{}, err
@@ -672,8 +680,27 @@ func checkCellStates(column Column, props map[string]any) error {
 			}
 		}
 	}
+	if _, ok := props["state"]; !ok {
+		return nil
+	}
 
 	return check(props)
+}
+
+// blankCell reports whether a value, or every item of a list, is blank.
+func blankCell(state any) bool {
+	state = columnDisplayValue(state)
+	list := reflect.ValueOf(state)
+	if list.Kind() != reflect.Slice && list.Kind() != reflect.Array {
+		return blank(state)
+	}
+	for index := range list.Len() {
+		if !blank(columnDisplayValue(list.Index(index).Interface())) {
+			return false
+		}
+	}
+
+	return true
 }
 
 func columnDisplayValue(state any) any {

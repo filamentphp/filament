@@ -5792,6 +5792,109 @@ test('a text column copies, describes and expands its values without opening the
     await expect.poll(() => calls).toContain('openRecord')
 })
 
+test('an icon column names each icon, tells false from empty and keeps row and cell clicks apart', async (context) => {
+    const calls = []
+    const icons = (items, props = {}) => ({
+        type: 'icon-column',
+        props: { items, ...props },
+    })
+    const tasks = {
+        ...table,
+        props: {
+            ...table.props,
+            columns: [
+                { name: 'done', label: 'Done', sortable: false },
+                { name: 'priority', label: 'Priority', sortable: false },
+                {
+                    name: 'checks',
+                    label: 'Checks',
+                    sortable: false,
+                    alignment: 'center',
+                },
+                { name: 'archived', label: 'Archived', sortable: false },
+                { name: 'reviewed', label: 'Reviewed', sortable: false },
+            ],
+            records: [
+                {
+                    key: '7',
+                    cellTargets: { priority: { url: true } },
+                    cells: [
+                        icons([{ state: false, boolean: true }]),
+                        icons([
+                            {
+                                state: 'High',
+                                icon: 'heroicon-fire',
+                                color: 'danger',
+                                tooltip: 'Urgent',
+                            },
+                        ]),
+                        icons(
+                            [
+                                { state: true, boolean: true },
+                                {
+                                    state: false,
+                                    boolean: true,
+                                    tooltip: 'Failed lint',
+                                },
+                            ],
+                            { listWithLineBreaks: true },
+                        ),
+                        icons([], { placeholder: 'Never' }),
+                        // A hidden false icon leaves the cell empty, without the placeholder.
+                        icons([]),
+                    ],
+                },
+            ],
+            total: 1,
+        },
+    }
+    const page = await schemaPage(context, [tasks], (request) => {
+        calls.push([request.method, request.arguments?.column ?? null])
+        if (request.method === 'openRecord') return { result: '#task' }
+        return { result: tasks.props }
+    })
+    const row = page.getByRole('row', { name: /^Open record: No \(7\)/ })
+    const cells = row.getByRole('cell')
+    await expect(
+        row.getByRole('button', { name: 'Open record: No (7)', exact: true }),
+    ).toHaveCount(1)
+    await expect(cells.nth(0).getByRole('img', { name: 'No' })).toBeVisible()
+    await expect(cells.nth(3)).toHaveText('Never')
+    await expect(cells.nth(4)).toHaveText('')
+
+    // An icon is named by its tooltip, as in Classic, or else by its value.
+    const passed = cells.nth(2).getByRole('img', { name: 'Yes' })
+    const failed = cells.nth(2).getByRole('img', { name: 'Failed lint' })
+    // Stacked icons keep their order down the cell, centered like the column.
+    const passedBox = await passed.boundingBox()
+    expect(passedBox.y).toBeLessThan((await failed.boundingBox()).y)
+    const checksBox = await cells.nth(2).boundingBox()
+    expect(
+        Math.abs(
+            passedBox.x +
+                passedBox.width / 2 -
+                (checksBox.x + checksBox.width / 2),
+        ),
+    ).toBeLessThan(2)
+
+    // A linked cell's button reads the tooltip it can't show.
+    const link = cells.nth(1).getByRole('button')
+    await expect(link).toHaveAccessibleName('Urgent')
+    await checkAccessibility(page)
+
+    await failed.hover()
+    await expect(page.getByRole('tooltip')).toHaveText('Failed lint')
+    expect(calls).toEqual([])
+
+    // An icon with a tooltip sits above the row's link and opens the row itself.
+    await failed.click()
+    await expect.poll(() => calls).toContainEqual(['openRecord', null])
+
+    calls.length = 0
+    await link.click()
+    await expect.poll(() => calls).toContainEqual(['openRecord', 'priority'])
+})
+
 test('a stat follows the applied query of the page table and its refresh keeps the sort and filter drafts', async (context) => {
     const stat = (value) => ({
         type: 'stat',

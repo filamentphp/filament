@@ -125,6 +125,7 @@ use Filament\Tables\Actions\HeaderActionsPosition;
 use Filament\Tables\Columns\CheckboxColumn;
 use Filament\Tables\Columns\Column;
 use Filament\Tables\Columns\ColumnGroup;
+use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\Layout;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Components\Filters;
@@ -1521,6 +1522,7 @@ class ConformanceFixture
             static::textEntriesPage(),
             static::textColumnsPage(),
             static::columnLayoutPage(),
+            static::iconColumnsPage(),
             Page::make('date-entries')->content(Schema::make()->subject(['at' => '2026-03-01T01:30:45Z'])->components([
                 TextEntry::make('at')->key('date')->timezone('America/New_York')->date()->dateTimeTooltip('F Y H:i'),
                 TextEntry::make('at')->key('time')->timezone('America/New_York')->time()->dateTooltip('l j F Y'),
@@ -2092,6 +2094,30 @@ class ConformanceFixture
                 ->reorderableColumns()
                 ->records(static fn (): array => [
                     'inv-1' => ['number' => 'INV-1', 'status' => 'paid', 'subtotal' => 100, 'tax' => 20, 'total' => 120, 'risk' => 7, 'margin' => 30],
+                ]),
+        ]);
+    }
+
+    protected static function iconColumnsPage(): Page
+    {
+        return Page::make('icon-columns')->content([
+            Table::make()->key('tasks')
+                ->columns([
+                    IconColumn::make('is_done'),
+                    IconColumn::make('is_paid')->boolean()->trueIcon(false)->false(Heroicon::Clock, 'warning'),
+                    IconColumn::make('priority')
+                        ->icon(static fn (string $state): Heroicon => $state === 'high' ? Heroicon::Fire : Heroicon::Minus)
+                        ->color(static fn (string $state): ?string => $state === 'high' ? 'danger' : null)
+                        ->size(static fn (string $state): IconSize => $state === 'high' ? IconSize::ExtraLarge : IconSize::Large)
+                        ->tooltip(static fn (string $state): string => ucfirst($state))
+                        ->placeholder('No priority'),
+                    IconColumn::make('checks')->wrap()->listWithLineBreaks(),
+                    IconColumn::make('is_archived')->boolean(false)->placeholder('Never'),
+                ])
+                ->records(static fn (): array => [
+                    't-1' => ['is_done' => true, 'is_paid' => 1, 'priority' => 'high', 'checks' => [true, false, null], 'is_archived' => false],
+                    't-2' => ['is_done' => false, 'is_paid' => '0', 'priority' => 'low', 'checks' => [], 'is_archived' => true],
+                    't-3' => ['is_done' => null, 'is_paid' => null, 'priority' => null, 'checks' => null, 'is_archived' => null],
                 ]),
         ]);
     }

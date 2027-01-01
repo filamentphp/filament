@@ -1,7 +1,6 @@
 package infolists
 
 import (
-	"encoding/json"
 	"reflect"
 	"slices"
 	"strings"
@@ -224,7 +223,7 @@ func (e *IconEntry) itemProps(ctx *filament.Context, props map[string]any, state
 	}
 
 	// Only a state expression can switch the selected branch in the browser.
-	yes := live || iconTruthy(props["state"])
+	yes := live || wire.Truthy(props["state"])
 	for _, branch := range []struct {
 		name     string
 		selected bool
@@ -254,14 +253,4 @@ func (e *IconEntry) itemProps(ctx *filament.Context, props map[string]any, state
 	}
 
 	return nil
-}
-
-func iconTruthy(value any) bool {
-	if number, ok := value.(json.Number); ok {
-		parsed, _ := number.Float64()
-
-		return parsed != 0
-	}
-
-	return value != "0" && !reflect.ValueOf(value).IsZero()
 }

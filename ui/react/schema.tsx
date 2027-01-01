@@ -69,6 +69,7 @@ import { FooterAction } from './footer-action'
 import { FormTargets, FormTargetsContext } from './form-targets'
 import { HiddenField } from './hidden'
 import { Icon } from './icon'
+import { IconColumn } from './icon-column'
 import { withAttributes } from './input-attributes'
 import { ColorEntry } from './infolists/color-entry'
 import { IconEntry } from './infolists/icon-entry'
@@ -342,6 +343,7 @@ export const builtInRenderers: {
     ),
     'text-column': (props) => <TextColumn {...props} />,
     'checkbox-column': (props) => <CheckboxColumn {...props} />,
+    'icon-column': (props) => <IconColumn {...props} />,
     inbox: (props, { schema, layout }) => (
         <Inbox {...props} schema={schema} layout={layout} />
     ),

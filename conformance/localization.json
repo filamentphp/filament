@@ -9,6 +9,8 @@
             "filament-schemas::components.wizard.header.step.statuses.completed": "مكتملة",
             "filament-schemas::components.wizard.header.step.statuses.upcoming": "قادمة",
             "filament-tables::table.actions.filter.label": "عوامل التصفية",
+            "filament-tables::table.columns.icon.boolean.false": "لا",
+            "filament-tables::table.columns.icon.boolean.true": "نعم",
             "filament-tables::table.fields.search.placeholder": "بحث",
             "filament-tables::table.fields.search.column_label": "بحث في :column",
             "filament::components/pagination.actions.previous.label": "السابق"

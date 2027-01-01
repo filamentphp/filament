@@ -9,6 +9,7 @@ mod editable_column;
 mod filters;
 mod group;
 mod header;
+mod icon_column;
 mod layout;
 mod record_actions;
 mod search;
@@ -40,6 +41,7 @@ pub(crate) use filters::FilterTrigger;
 pub use filters::Filters;
 pub use group::{Group, RecordGroup};
 pub use header::HeaderActionsPosition;
+pub use icon_column::IconColumn;
 #[cfg(feature = "database")]
 pub use laravel::db::Direction;
 pub(crate) use layout::LayoutRow;

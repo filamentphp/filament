@@ -991,6 +991,30 @@ func TestTableColumnPropsReceiveTheFormattedNativeValueBeforeWireConversion(t *t
 		AssertProp("page.schema.0.props.records.0.cells.0.props.state", "9007199254740993")
 }
 
+func TestTableIconColumnsShowEnumIconsAndTheCheckOrCrossOnlyForBoolValues(t *testing.T) {
+	const status shipmentAttribute = "status"
+	client := newPage(t, tables.NewTable().Query[project](model.Query[project]()).Columns(
+		tables.NewIconColumnFromAttribute(status),
+		tables.NewIconColumn("active"),
+		tables.NewIconColumn("budget"),
+	))
+	for _, row := range []project{{ID: 1, Active: true, Status: "sent", Budget: 1}, {ID: 2, Status: "pending"}} {
+		if err := model.Create(client.Context(), &row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	none := map[string]any{"items": []any{}}
+	client.Get(editPage).AssertOK().
+		AssertProp("page.schema.0.props.records.0.cells.0.props", map[string]any{"items": []any{
+			map[string]any{"state": "Shipped", "icon": filament.HeroiconTruck, "color": "success"},
+		}}).
+		AssertProp("page.schema.0.props.records.0.cells.1.props", map[string]any{"items": []any{map[string]any{"state": true, "boolean": true}}}).
+		AssertProp("page.schema.0.props.records.0.cells.2.props", none).
+		AssertProp("page.schema.0.props.records.1.cells.0.props", none).
+		AssertProp("page.schema.0.props.records.1.cells.1.props", map[string]any{"items": []any{map[string]any{"state": false, "boolean": true}}}).
+		AssertProp("page.schema.0.props.records.1.cells.2.props", none)
+}
+
 func TestTableOpeningSkipsUnusedControlsButStillEnforcesTheMountedSorts(t *testing.T) {
 	loads := 0
 	projects := filament.NewResource[project]().Table(tables.NewTable().

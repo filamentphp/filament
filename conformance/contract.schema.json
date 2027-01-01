@@ -5957,6 +5957,92 @@
                     "properties": {
                         "type": {
                             "type": "string",
+                            "const": "icon-column"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "realtime": {
+                            "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
+                        "pageState": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The page-state paths the component's data reads, such as `pageFilters`, `chartFilters.orders::chart` or `pageTables.orders`. The browser refreshes the component when one of them changes."
+                        },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
+                        "props": {
+                            "$ref": "#/definitions/IconColumnProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
                             "const": "unordered-list"
                         },
                         "key": {
@@ -15242,6 +15328,65 @@
             ],
             "additionalProperties": false
         },
+        "IconColumnProps": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/IconColumnItem"
+                    }
+                },
+                "placeholder": {
+                    "type": "string",
+                    "description": "Shown while the cell has no value."
+                },
+                "wrap": {
+                    "type": "boolean",
+                    "description": "Defaults to `false`."
+                },
+                "listWithLineBreaks": {
+                    "type": "boolean"
+                }
+            },
+            "required": [
+                "items"
+            ],
+            "additionalProperties": false,
+            "description": "A cell's icons, one for each value it displays. Without items, the cell shows its `placeholder` when it has no value, and nothing when every icon is hidden."
+        },
+        "IconColumnItem": {
+            "type": "object",
+            "properties": {
+                "state": {
+                    "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                    ]
+                },
+                "boolean": {
+                    "type": "boolean"
+                },
+                "icon": {
+                    "type": "string"
+                },
+                "color": {
+                    "$ref": "#/definitions/Color"
+                },
+                "size": {
+                    "$ref": "#/definitions/IconSize"
+                },
+                "tooltip": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "state"
+            ],
+            "additionalProperties": false,
+            "description": "One icon. A boolean item's `state` is its truth, and the browser supplies the check or cross, `success` or `danger` color and \"Yes\" or \"No\" it leaves out. Other items send their text, which names the icon unless it has a tooltip."
+        },
         "UnorderedListProps": {
             "type": "object",
             "properties": {
@@ -20883,6 +21028,7 @@
                             "table-reordering-indicator",
                             "text-column",
                             "checkbox-column",
+                            "icon-column",
                             "unordered-list",
                             "form",
                             "text-input",
@@ -22320,6 +22466,9 @@
                 "checkbox-column": {
                     "$ref": "#/definitions/CheckboxColumnProps"
                 },
+                "icon-column": {
+                    "$ref": "#/definitions/IconColumnProps"
+                },
                 "unordered-list": {
                     "$ref": "#/definitions/UnorderedListProps"
                 },
@@ -22453,6 +22602,7 @@
                 "table-reordering-indicator",
                 "text-column",
                 "checkbox-column",
+                "icon-column",
                 "unordered-list",
                 "form",
                 "text-input",

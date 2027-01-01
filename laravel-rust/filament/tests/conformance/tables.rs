@@ -12,12 +12,12 @@ use filament::resources::{
 use filament::schemas::{Breakpoint, HeadingLevel, Method, Modal, Span, Text};
 use filament::tables::{
     CheckboxColumn, Column, ColumnGroup, Direction, Filters, FiltersLayout, Grid, Group,
-    HeaderActions, HeaderActionsPosition, Heading, Pagination, Panel, RecordActionsPosition, Split,
-    Stack, Table, TextColumn, Toolbar, ToolbarActions,
+    HeaderActions, HeaderActionsPosition, Heading, IconColumn, Pagination, Panel,
+    RecordActionsPosition, Split, Stack, Table, TextColumn, Toolbar, ToolbarActions,
 };
 use filament::{
-    Attribute, Attributes, Color, Context, FontFamily, FontWeight, HasLabel, IconPosition, Page,
-    TextSize,
+    Attribute, Attributes, Color, Context, FontFamily, FontWeight, HasLabel, Heroicon,
+    IconPosition, IconSize, Page, TextSize,
 };
 use laravel::pagination::Paginator;
 use laravel::str::Str;
@@ -796,5 +796,120 @@ pub(super) fn column_layout() -> Page {
                     ("margin", json!(30)),
                 ],
             )])
+        })])
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+enum TaskPriority {
+    High,
+    Low,
+}
+
+// A color callback can't leave a value without a color, so the enum supplies it. Its labels
+// are the stored values, which the shared case sends.
+impl HasLabel for TaskPriority {
+    fn label(&self) -> String {
+        match self {
+            Self::High => "high",
+            Self::Low => "low",
+        }
+        .to_owned()
+    }
+
+    fn color(&self) -> Option<Color> {
+        matches!(self, Self::High).then_some(Color::Danger)
+    }
+}
+
+struct Task {
+    priority: Option<TaskPriority>,
+}
+
+#[derive(Serialize, Deserialize, Enum)]
+enum TaskAttribute {
+    Priority,
+}
+
+impl Attributes for TaskAttribute {
+    fn attribute(self) -> Attribute {
+        Attribute::field("priority", |task: &Task| &task.priority).options(TaskPriority::VARIANTS)
+    }
+}
+
+pub(super) fn icon_columns() -> Page {
+    Page::new("icon-columns").content([Table::new()
+        .key("tasks")
+        .columns([
+            IconColumn::new("is_done"),
+            IconColumn::new("is_paid")
+                .boolean(true)
+                .without_true_icon()
+                .false_icon(Heroicon::Clock)
+                .false_color(Color::Warning),
+            IconColumn::from_attribute(TaskAttribute::Priority)
+                .icon(|context: Context| async move {
+                    Ok(if context.column_state() == "high" {
+                        Heroicon::Fire
+                    } else {
+                        Heroicon::Minus
+                    }
+                    .into())
+                })
+                .size(|context: Context| async move {
+                    Ok(if context.column_state() == "high" {
+                        IconSize::ExtraLarge
+                    } else {
+                        IconSize::Large
+                    })
+                })
+                .tooltip(|context: Context| async move {
+                    Ok(context
+                        .column_state()
+                        .as_str()
+                        .unwrap_or_default()
+                        .upper_first())
+                })
+                .placeholder("No priority"),
+            IconColumn::new("checks")
+                .wrap(true)
+                .list_with_line_breaks(true),
+            IconColumn::new("is_archived")
+                .boolean(false)
+                .placeholder("Never"),
+        ])
+        .records(|_, _| async {
+            Ok(vec![
+                Record::new(
+                    "t-1".to_owned(),
+                    [
+                        ("is_done", json!(true)),
+                        ("is_paid", json!(1)),
+                        ("priority", json!(TaskPriority::High)),
+                        ("checks", json!([true, false, null])),
+                        ("is_archived", json!(false)),
+                    ],
+                ),
+                Record::new(
+                    "t-2".to_owned(),
+                    [
+                        ("is_done", json!(false)),
+                        ("is_paid", json!("0")),
+                        ("priority", json!(TaskPriority::Low)),
+                        ("checks", json!([])),
+                        ("is_archived", json!(true)),
+                    ],
+                ),
+                Record::new(
+                    "t-3".to_owned(),
+                    [
+                        ("is_done", Value::Null),
+                        ("is_paid", Value::Null),
+                        ("priority", Value::Null),
+                        ("checks", Value::Null),
+                        ("is_archived", Value::Null),
+                    ],
+                ),
+            ])
         })])
 }
