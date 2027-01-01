@@ -29,20 +29,30 @@ Use `maxWidth(null)` to remove the limit. To align components in a row instead, 
 
 ## Adding a simple header
 
-Use `SimpleHeader` for a centered page heading. You may add a text logo above it with `logo()` and components below it with `schema()`:
+Use `SimpleHeader` for a centered page heading, with the panel's [logo](../panels/overview#adding-a-logo) above it. You may add components below it with `schema()`:
 
 ```php
 use Filament\Schemas\Components\SimpleHeader;
 use Filament\Schemas\Components\Text;
 
 SimpleHeader::make('Welcome back')
-    ->logo('Workspace')
     ->schema([
         Text::make('Sign in to view your projects.'),
     ]);
 ```
 
-<DynamicSetting language="php" methods="heading() logo()" expressions="browser" />
+<DynamicSetting language="php" methods="heading()" expressions="browser" />
+
+To hide the logo, pass `false` to `logo()`:
+
+```php
+use Filament\Schemas\Components\SimpleHeader;
+
+SimpleHeader::make('Create your team')
+    ->logo(false);
+```
+
+<DynamicSetting language="php" methods="logo()" expressions="browser" />
 
 ## Grouping fields in a fieldset
 

@@ -204,6 +204,12 @@ export interface Panel {
     id: string
     path: string
     brandName: string
+    /** The logo's URL, shown instead of the brand name. */
+    brandLogo?: string
+    /** The logo's URL in dark mode. */
+    darkModeBrandLogo?: string
+    /** The favicon's URL, replacing the application's on the panel's pages. */
+    favicon?: string
     notifications?: NotificationSettings
     databaseNotifications?: DatabaseNotificationsProps
     broadcastNotifications?: RealtimeSubscription
@@ -1042,10 +1048,11 @@ export interface TabProps extends TabBadgeProps {
     extraAttributes?: ExtraAttributes
 }
 
-/** A centered heading with optional logo text and a child schema for the subheading. */
+/** A centered heading with the panel's logo and a child schema for the subheading. */
 export interface SimpleHeaderProps {
     heading: string
-    logo?: string
+    /** Shows the panel's logo above the heading. */
+    logo: boolean
     extraAttributes?: ExtraAttributes
 }
 

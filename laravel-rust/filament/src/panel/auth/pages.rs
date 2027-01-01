@@ -47,6 +47,8 @@ pub struct AuthPage<Fields, Body = Form> {
     form_content_component: Arc<dyn Fn(Form) -> Form + Send + Sync>,
     content: Option<Arc<Content<Body>>>,
     pub(in crate::panel) simple: bool,
+    /// Whether the default header shows the panel's logo, before `header()` customizes it.
+    pub(in crate::panel) logo: bool,
     #[cfg(feature = "database")]
     redirect_url: Option<Prop<String>>,
 }
@@ -63,6 +65,7 @@ impl<Fields: Into<Schema> + 'static, Body: Into<Component> + 'static> AuthPage<F
             form_content_component: Arc::new(|form| form),
             content: None,
             simple: true,
+            logo: true,
             #[cfg(feature = "database")]
             redirect_url: None,
         }
@@ -139,7 +142,7 @@ impl<Fields: Into<Schema> + 'static, Body: Into<Component> + 'static> AuthPage<F
                 |prefix| Prop::translated(format!("{prefix}.heading")),
             );
         let header = SimpleHeader::new(heading)
-            .logo(|context: Context| async move { Ok(context.panel.brand_name()) })
+            .logo(self.logo)
             .schema(subheading);
         let header = (self.header)(header);
         let body = body(title);

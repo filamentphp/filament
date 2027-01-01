@@ -40,6 +40,9 @@ return [
         ],
     ],
     'direction' => 'rtl',
+    'logo' => [
+        'alt' => 'شعار :name',
+    ],
     'navigation' => [
         'label' => 'التنقل في القائمة الجانبية',
     ],

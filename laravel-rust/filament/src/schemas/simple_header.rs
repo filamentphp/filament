@@ -2,24 +2,24 @@ use super::{Component, CustomComponent};
 use crate::Context;
 use crate::props::{Prop, Props};
 
-/// A centered heading with optional logo text and a child schema for its subheading.
+/// A centered heading with the panel's logo above it and a child schema for its subheading.
 #[derive(Clone, Debug)]
 pub struct SimpleHeader {
     component: CustomComponent,
     heading: Prop<String>,
-    logo: Option<Prop<String>>,
+    logo: Prop<bool>,
 }
 
 crate::component_builders!(SimpleHeader);
 
 impl SimpleHeader {
-    /// Creates a header with a heading and no logo or subheading.
+    /// Creates a header with a heading below the panel's logo, and no subheading.
     #[must_use]
     pub fn new(heading: impl Into<Prop<String>>) -> Self {
         Self {
             component: CustomComponent::new("simple-header", ()),
             heading: heading.into(),
-            logo: None,
+            logo: true.into(),
         }
     }
 
@@ -30,17 +30,11 @@ impl SimpleHeader {
         self
     }
 
-    /// Sets the logo text above the heading.
+    /// Shows or hides the panel's logo above the heading, with a flag, a closure or an
+    /// expression.
     #[must_use]
-    pub fn logo(mut self, logo: impl Into<Prop<String>>) -> Self {
-        self.logo = Some(logo.into());
-        self
-    }
-
-    /// Removes the logo above the heading.
-    #[must_use]
-    pub fn without_logo(mut self) -> Self {
-        self.logo = None;
+    pub fn logo(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        self.logo = condition.into();
         self
     }
 }
@@ -57,11 +51,11 @@ impl From<SimpleHeader> for Component {
                 let heading = heading.clone();
                 let logo = logo.clone();
                 async move {
-                    let props = Props::new().prop("heading", &heading, &context).await?;
-                    match logo {
-                        Some(logo) => props.prop("logo", &logo, &context).await,
-                        None => Ok(props),
-                    }
+                    Props::new()
+                        .prop("heading", &heading, &context)
+                        .await?
+                        .prop("logo", &logo, &context)
+                        .await
                 }
             })
             .into()

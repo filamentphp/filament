@@ -42,7 +42,7 @@ func TestTenantRegistrationRequiresMembershipBeforeCommitAndUsesTheSavedTenant(t
 		})
 	client := newClient(t, panel).WithoutRedirects().ActingAs(&registeringMember{tenantMember: tenantMember{ID: 7}, Owned: map[int64]bool{}})
 	client.Get("/app").AssertRedirect("/app/new")
-	endpoint := client.Get("/app/new").AssertOK().AssertProp("page.title", "Create team").AssertProp("page.simple", true).AssertPropMissing("panel.tenantMenu").AssertPropMissing("page.schema.0.schema.0.schema.0.props.logo").Prop[string]("page.methodsUrl")
+	endpoint := client.Get("/app/new").AssertOK().AssertProp("page.title", "Create team").AssertProp("page.simple", true).AssertPropMissing("panel.tenantMenu").AssertProp("page.schema.0.schema.0.schema.0.props.logo", false).Prop[string]("page.methodsUrl")
 	allow = false
 	client.Get("/app").AssertNotFound()
 	client.Get("/app/new").AssertStatus(409)

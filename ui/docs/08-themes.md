@@ -142,6 +142,7 @@ Sizes default to Tailwind's `--text-*` scale. Line heights are `rem` lengths, so
 | `--fi-inset-button-size`, `--fi-inset-button-radius` | Size and rounding of square icon buttons embedded in a control or a repeater item's header, such as an input's copy button and attached actions. A select's smaller clear button keeps `--fi-small-radius` |
 | `--fi-item-padding`, `--fi-option-list-padding` | Padding in options and around option lists |
 | `--fi-field-gap`, `--fi-schema-gap`, `--fi-section-padding`, `--fi-group-spacing`, `--fi-action-gap`, `--fi-page-padding` | Layout spacing |
+| `--fi-logo-height` | Height of the panel's logo, `1.5rem` by default |
 | `--fi-sidebar-width`, `--fi-collapsed-sidebar-width` | Expanded sidebar and mobile drawer width, and the width of the desktop icon rail |
 | `--fi-content-width`, `--fi-select-max-height` | Maximum content width on ordinary panel pages and maximum select popup height |
 | `--fi-corner-radius` | Shared rounding, following `--radius-md` |
@@ -246,6 +247,7 @@ For a custom width on just one centered schema, add a class to its `Center` comp
 Each part of a component has a `fi-` class that you may style in your theme:
 
 - The panel: `.fi-layout`, `.fi-skip-link`, `.fi-topbar-ctn`, `.fi-topbar`, `.fi-topbar-start`, `.fi-logo`, `.fi-main-ctn`, `.fi-main`, `.fi-page`, `.fi-header`, `.fi-header-heading`, `.fi-header-subheading`, `.fi-header-actions-ctn` and `.fi-page-content`.
+- The brand: `.fi-logo` holds the brand name or `.fi-logo-img` images in the topbar, the mobile drawer's header and simple headers. With a dark mode logo, `.fi-logo-light` and `.fi-logo-dark` mark each appearance's logo.
 - Sidebar navigation: `.fi-sidebar`, `.fi-main-sidebar`, `.fi-sidebar-open`, `.fi-sidebar-nav`, `.fi-sidebar-nav-groups`, `.fi-sidebar-item`, `.fi-sidebar-item-btn`, `.fi-sidebar-item-icon` and `.fi-sidebar-item-label`. The desktop toggle uses `.fi-topbar-open-collapse-sidebar-btn` and `.fi-topbar-close-collapse-sidebar-btn`. The mobile drawer also uses `.fi-sidebar-header`, `.fi-sidebar-close-overlay`, `.fi-topbar-open-sidebar-btn` and `.fi-topbar-close-sidebar-btn`.
 - Sidebar groups: `.fi-sidebar-group`, `.fi-collapsible`, `.fi-sidebar-group-btn`, `.fi-sidebar-group-label`, `.fi-sidebar-group-collapse-btn`, `.fi-sidebar-group-items` and `.fi-sidebar-group-dropdown-trigger-btn`. The group menu heading uses `.fi-dropdown-header`.
 - Top navigation: `.fi-topbar-nav-groups`, `.fi-topbar-item`, `.fi-topbar-item-btn`, `.fi-topbar-item-icon`, `.fi-topbar-item-label` and `.fi-topbar-group-toggle-icon`.

@@ -141,7 +141,7 @@ func TestMultiFactorRecoveryCodesAreOnlyShownOnIssuanceAndReplacement(t *testing
 	client.Post("/staff/login", url.Values{"email": {user.Email}, "password": {"old password"}}).AssertRedirect(challengePath)
 	client.PostJSON(challengePath, multiFactorRequest("challenge", "app", "code", credentials.CurrentCode(client.Context()))).AssertOK()
 	endpoint := client.Get("/staff/profile").AssertOK().AssertProp("page.schema.1.schema.0.props.mode", "profile").Prop[string]("page.methodsUrl")
-	otherEndpoint := client.Get("/other/profile").AssertOK().AssertProp("page.schema.0.schema.1.schema.0.props.regenerableRecoveryCodes", false).Prop[string]("page.methodsUrl")
+	otherEndpoint := client.Get("/other/profile").AssertOK().AssertProp("page.schema.0.schema.0.schema.0.props.logo", false).AssertProp("page.schema.0.schema.1.schema.0.props.regenerableRecoveryCodes", false).Prop[string]("page.methodsUrl")
 	code := credentials.RecoveryCodes()[0]
 	client.PostJSON(endpoint, multiFactorRequest("view", "app", "proof", "recovery", "code", code)).AssertForbidden()
 	regenerate := multiFactorRequest("regenerate", "app", "proof", "recovery", "code", code)

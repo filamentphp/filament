@@ -84,7 +84,7 @@ func (p *Panel) SimpleProfilePage(condition bool) *Panel {
 	return p
 }
 
-func (a *PanelLogin[U]) buildProfilePage(brand string) authScreen {
+func (a *PanelLogin[U]) buildProfilePage() authScreen {
 	changingPassword := State("password").IsFilled()
 	profile := ProfilePage{
 		Name:  NewTextInput("name").Autocomplete("name").Required(true).MaxLength(255).Autofocus(true),
@@ -99,7 +99,8 @@ func (a *PanelLogin[U]) buildProfilePage(brand string) authScreen {
 			Visible(changingPassword.Or(State("email").IsNot(State("original_email")))).Submitted(false),
 		BackAction: NewAction("back").Link().Label(translated("filament-panels::auth/pages/edit-profile.actions.back.label")).URL(a.path),
 	}
-	profile.AuthFormPage = a.newAuthFormPage(brand, "profile", "filament-panels::auth/pages/edit-profile.label", profile.Name, profile.Email, profile.Password, profile.PasswordConfirmation, profile.CurrentPassword)
+	profile.AuthFormPage = a.newAuthFormPage("profile", "filament-panels::auth/pages/edit-profile.label", profile.Name, profile.Email, profile.Password, profile.PasswordConfirmation, profile.CurrentPassword)
+	profile.Header.Logo(false)
 	if len(a.pages) > 0 {
 		profile.Header.Schema(Center(NewSchema(profile.BackAction)))
 	}

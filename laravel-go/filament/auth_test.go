@@ -680,11 +680,11 @@ func TestAccountResetHandlersReplaceBothOperationsWithoutFlashingSuccess(t *test
 func TestSimpleHeadersAndCheckboxesWorkInOrdinaryForms(t *testing.T) {
 	var submitted map[string]any
 	client := newPage(t, recordingForm(&submitted).Schema(filament.NewSchema(
-		schemas.NewSimpleHeader("Updates").Logo("Workspace").WithoutLogo().Schema([]string{"Choose notifications"}),
+		schemas.NewSimpleHeader("Updates").Logo(false).Schema([]string{"Choose notifications"}),
 		forms.NewCheckbox("send_updates").Default(true),
 	)))
 	client.Get(editPage).AssertProp("page.schema.0.props.state.send_updates", true).
-		AssertPropMissing("page.schema.0.schema.0.props.logo").
+		AssertProp("page.schema.0.schema.0.props.logo", false).
 		AssertProp("page.schema.0.schema.0.schema.0.props.content", "Choose notifications")
 	assertErrors(t, submit(client, map[string]any{"send_updates": "invalid"}), "send_updates")
 	assertSubmitted(t, submit(client, map[string]any{"send_updates": false}))

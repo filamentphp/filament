@@ -14,7 +14,7 @@ type RegistrationPage struct {
 	LoginAction                                 *Action
 }
 
-func (a *PanelLogin[U]) buildRegistrationPage(brand string) authScreen {
+func (a *PanelLogin[U]) buildRegistrationPage() authScreen {
 	register := RegistrationPage{
 		Name:                 NewTextInput("name").Autocomplete("name").Required(true).MaxLength(255).Autofocus(true),
 		Email:                authEmail().MaxLength(255).Unique[U](),
@@ -22,7 +22,7 @@ func (a *PanelLogin[U]) buildRegistrationPage(brand string) authScreen {
 		PasswordConfirmation: a.passwordConfirmation(),
 		LoginAction:          a.loginAction().Label(translated("filament-panels::auth/pages/register.actions.login.label")),
 	}
-	register.AuthFormPage = a.newAuthFormPage(brand, "register", "filament-panels::auth/pages/register.title", register.Name, register.Email, register.Password, register.PasswordConfirmation)
+	register.AuthFormPage = a.newAuthFormPage("register", "filament-panels::auth/pages/register.title", register.Name, register.Email, register.Password, register.PasswordConfirmation)
 	register.Form.Persistence(NewModelPersistence[U]().
 		AuthorizeUsing(func(ctx *Context, operation PersistenceOperation) error {
 			return auth.Allow(operation == PersistenceOperationCreate && !auth.Check(ctx))

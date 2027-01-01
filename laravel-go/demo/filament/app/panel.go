@@ -106,6 +106,7 @@ func Panel(workspaces *filament.Panel, countries *filament.DataSource) *filament
 
 	return filament.NewPanel("app").
 		BrandName("App").
+		BrandLogo("/images/app-logo.svg").
 		DarkModeForced(true).
 		SidebarFullyCollapsibleOnDesktop(true).
 		UserMenuPosition(filament.UserMenuPositionSidebar).

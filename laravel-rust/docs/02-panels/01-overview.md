@@ -42,6 +42,52 @@ Panel::new("admin")
     .brand_name("Acme Admin")
 ```
 
+<DynamicSetting language="rust" methods="brand_name()" expressions="none" />
+
+## Adding a logo
+
+To show an image instead of the brand name, pass its URL to `brand_logo()`. The image's alternative text names the brand, and the brand name shows instead if the image fails to load:
+
+```rust
+use filament::Panel;
+
+Panel::new("admin")
+    .brand_logo("/images/logo.svg")
+```
+
+If you need a different logo in dark mode, pass it to `dark_mode_brand_logo()` in the same way:
+
+```rust
+use filament::Panel;
+
+Panel::new("admin")
+    .brand_logo("/images/logo.svg")
+    .dark_mode_brand_logo("/images/logo-dark.svg")
+```
+
+<DynamicSetting language="rust" methods="brand_logo() dark_mode_brand_logo()" expressions="none" />
+
+The logo is `1.5rem` high. To change its size, set `--fi-logo-height` in the [panel's theme](themes):
+
+```css
+:root {
+    --fi-logo-height: 2rem;
+}
+```
+
+## Adding a favicon
+
+To give the panel its own favicon, pass its URL to `favicon()`. Other panels and pages keep the favicon from your application's root view:
+
+```rust
+use filament::Panel;
+
+Panel::new("admin")
+    .favicon("/images/favicon.png")
+```
+
+<DynamicSetting language="rust" methods="favicon()" expressions="none" />
+
 ## Changing the path
 
 To change the panel's path, use `path()`. A panel may use the root path, `/`:

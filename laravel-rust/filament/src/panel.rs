@@ -1,6 +1,7 @@
 #[cfg(feature = "agents")]
 pub(crate) mod agent_tools;
 pub mod auth;
+mod branding;
 mod dark_mode;
 mod embedding;
 #[cfg(feature = "database")]
@@ -73,7 +74,7 @@ use crate::database_notifications::{self, Mailbox};
 use crate::error_notifications::ErrorNotifications;
 use crate::navigation::{GroupProps, Navigation, NavigationGroup, NavigationItem, setting};
 use crate::notifications::broadcast;
-use crate::page::{Page, PageProps, ResourcePage, filled};
+use crate::page::{Page, PageProps, ResourcePage};
 #[cfg(feature = "database")]
 use crate::pages::SubNavigationPosition;
 use crate::props::Prop;
@@ -154,7 +155,7 @@ impl Panel {
             settings: Settings {
                 path: normalize_path(&id),
                 id,
-                brand_name: None,
+                branding: branding::Branding::default(),
                 notifications: None,
                 error_notifications: ErrorNotifications::default(),
                 broadcasting: true.into(),
@@ -250,13 +251,6 @@ impl<User, Tenant> Panel<User, Tenant> {
     #[must_use]
     pub fn path(mut self, path: impl AsRef<str>) -> Self {
         self.settings.path = normalize_path(path.as_ref());
-        self
-    }
-
-    /// Sets the name shown at the top of the panel instead of the app's name, `APP_NAME`.
-    #[must_use]
-    pub fn brand_name(mut self, brand_name: impl Into<String>) -> Self {
-        self.settings.brand_name = filled(brand_name.into());
         self
     }
 
@@ -661,7 +655,7 @@ impl<User, Tenant> Panel<User, Tenant> {
 pub(crate) struct Settings {
     pub(crate) id: String,
     pub(crate) path: String,
-    brand_name: Option<String>,
+    branding: branding::Branding,
     notifications: Option<crate::notifications::Settings>,
     error_notifications: ErrorNotifications,
     pub(crate) broadcasting: Prop<bool>,
@@ -850,12 +844,6 @@ impl Settings {
             .await
     }
 
-    fn brand_name(&self) -> String {
-        self.brand_name
-            .clone()
-            .unwrap_or_else(|| laravel::config().app.name.clone())
-    }
-
     #[cfg_attr(
         feature = "database",
         expect(
@@ -887,7 +875,7 @@ impl Settings {
         let panel = PanelProps {
             id: self.id.clone(),
             path: path.to_owned(),
-            brand_name: self.brand_name(),
+            branding: self.branding.resolve(context).await?,
             notifications: self.notifications,
             broadcast_notifications: if show_navigation {
                 broadcast::subscription(context).await?
@@ -1890,7 +1878,8 @@ fn require_method_request(request: &Request) -> laravel::Result<()> {
 struct PanelProps {
     id: String,
     path: String,
-    brand_name: String,
+    #[serde(flatten)]
+    branding: branding::BrandingProps,
     #[serde(skip_serializing_if = "Option::is_none")]
     notifications: Option<crate::notifications::Settings>,
     #[serde(skip_serializing_if = "Option::is_none")]

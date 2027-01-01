@@ -22,9 +22,12 @@ use Filament\Navigation\NavigationItem;
 use Filament\Notifications\Notification;
 use Filament\Panel\Concerns\CanBeInspected;
 use Filament\Panel\Concerns\HasAuth;
+use Filament\Panel\Concerns\HasBrandLogo;
+use Filament\Panel\Concerns\HasBrandName;
 use Filament\Panel\Concerns\HasDarkMode;
 use Filament\Panel\Concerns\HasDataSources;
 use Filament\Panel\Concerns\HasErrorNotifications;
+use Filament\Panel\Concerns\HasFavicon;
 use Filament\Panel\Concerns\HasGlobalSearch;
 use Filament\Panel\Concerns\HasMultiFactorAuthentication;
 use Filament\Panel\Concerns\HasNotifications;
@@ -65,9 +68,12 @@ class Panel
     use HasActions;
     use HasAgent;
     use HasAuth;
+    use HasBrandLogo;
+    use HasBrandName;
     use HasDarkMode;
     use HasDataSources;
     use HasErrorNotifications;
+    use HasFavicon;
     use HasGlobalSearch;
     use HasMultiFactorAuthentication;
     use HasNotifications;
@@ -84,8 +90,6 @@ class Panel
     use HasUserMenu;
 
     protected string $path;
-
-    protected ?string $brandName = null;
 
     /** @var array<string, int | string> */
     protected array $notifications = [];
@@ -161,13 +165,6 @@ class Panel
     public function path(string $path): static
     {
         $this->path = '/' . trim($path, '/');
-
-        return $this;
-    }
-
-    public function brandName(?string $brandName): static
-    {
-        $this->brandName = $brandName;
 
         return $this;
     }
@@ -894,11 +891,6 @@ class Panel
         return $page->getAccessAuthorizationResponse();
     }
 
-    public function getBrandName(): string
-    {
-        return filled($this->brandName) ? $this->brandName : config()->string('app.name');
-    }
-
     /** @param array<string | int, NavigationGroup | string> | class-string<UnitEnum> $groups */
     public function navigationGroups(array | string $groups): static
     {
@@ -1099,6 +1091,11 @@ class Panel
             'id' => $this->id,
             'path' => $this->currentPath(),
             'brandName' => $this->getBrandName(),
+            ...array_filter([
+                'brandLogo' => $this->getBrandLogo(),
+                'darkModeBrandLogo' => $this->getDarkModeBrandLogo(),
+                'favicon' => $this->getFavicon(),
+            ]),
             ...$this->tenantMenuProps($current),
             ...($showUserMenu ? $this->userMenuProps($current) : []),
             ...($showNavigation && $this->hasTopNavigation() ? ['topNavigation' => true] : []),

@@ -138,7 +138,7 @@ it('registers the first tenant and binds its profile separately from the persona
     $url = $this->get('/app/new', ['X-Inertia' => 'true'])->assertOk()
         ->assertJsonPath('props.page.simple', true)
         ->assertJsonPath('props.page.title', 'Add team')
-        ->assertJsonMissingPath('props.page.schema.0.schema.0.schema.0.props.logo')
+        ->assertJsonPath('props.page.schema.0.schema.0.schema.0.props.logo', false)
         ->json('props.page.methodsUrl');
     $this->postJson($url, ['name' => 'North'])->assertJsonValidationErrors('slug');
     $this->postJson($url, ['name' => 'North', 'slug' => 'north', 'owner' => 99])->assertRedirect('/app/teams/north');

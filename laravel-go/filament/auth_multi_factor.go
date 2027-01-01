@@ -251,8 +251,8 @@ func (a *PanelLogin[U]) multiFactorMethodsFor(user *U) (multiFactorMethods[U], e
 	return methods, nil
 }
 
-func (a *PanelLogin[U]) multiFactorScreens(brand string) []authScreen {
-	challenge := a.newAuthPage(brand, a.multiFactor.slug("challenge"), "filament-panels::auth/pages/login.multi_factor.title", a.multiFactorComponent("challenge"))
+func (a *PanelLogin[U]) multiFactorScreens() []authScreen {
+	challenge := a.newAuthPage(a.multiFactor.slug("challenge"), "filament-panels::auth/pages/login.multi_factor.title", a.multiFactorComponent("challenge"))
 	subheading := []Component{NewText(translated("filament-panels::auth/pages/login.multi_factor.subheading"))}
 	if a.login {
 		subheading = append(subheading, a.loginAction().Visible(func(ctx *Context) (bool, error) {
@@ -265,7 +265,7 @@ func (a *PanelLogin[U]) multiFactorScreens(brand string) []authScreen {
 	}
 	screens := []authScreen{{name: "challenge", page: challenge.page}}
 	if !a.multiFactor.withoutSetup {
-		setup := a.newAuthPage(brand, a.multiFactor.slug("setup"), "filament-panels::auth/multi-factor/pages/set-up-required-multi-factor-authentication.title", a.multiFactorComponent("setup"))
+		setup := a.newAuthPage(a.multiFactor.slug("setup"), "filament-panels::auth/multi-factor/pages/set-up-required-multi-factor-authentication.title", a.multiFactorComponent("setup"))
 		setup.Header.Schema(Center(NewSchema(NewText(translated("filament-panels::auth/multi-factor/pages/set-up-required-multi-factor-authentication.subheading")))))
 		if a.multiFactor.setup != nil {
 			a.multiFactor.setup(&setup)

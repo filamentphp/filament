@@ -77,6 +77,7 @@ it('returns to the profile with its query after saving', function (): void {
 it('fills and saves an added profile field with the name without requiring a password change', function (): void {
     $hash = $this->member->getAuthPassword();
     $page = $this->get('/staff/profile', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.schema.0.schema.0.props.logo', false)
         ->assertJsonPath('props.page.schema.0.schema.0.schema.1.props.state.password', null)
         ->assertJsonPath('props.page.schema.0.schema.0.schema.1.props.state.name', 'Asha')
         ->assertJsonPath('props.page.schema.0.schema.0.schema.1.props.state.original_email', 'asha@example.com')

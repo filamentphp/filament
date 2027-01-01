@@ -8,8 +8,8 @@ use Filament\Expression;
 
 class SimpleHeader extends Component
 {
-    /** @var string | Expression<string | null> | Closure | null */
-    protected string | Expression | Closure | null $logo = null;
+    /** @var bool | Expression<bool> | Closure */
+    protected bool | Expression | Closure $hasLogo = true;
 
     /** @param string | Expression<string> | Closure $heading */
     public function __construct(
@@ -30,10 +30,10 @@ class SimpleHeader extends Component
         return $this;
     }
 
-    /** @param string | Expression<string | null> | Closure | null $logo */
-    public function logo(string | Expression | Closure | null $logo): static
+    /** @param bool | Expression<bool> | Closure $condition */
+    public function logo(bool | Expression | Closure $condition = true): static
     {
-        $this->logo = $logo;
+        $this->hasLogo = $condition;
 
         return $this;
     }
@@ -45,11 +45,9 @@ class SimpleHeader extends Component
 
     public function getProps(Context $context): array
     {
-        $logo = $context->prop('logo', $this->logo, $this);
-
         return [
             'heading' => $context->prop('heading', $this->heading, $this),
-            ...($logo === null ? [] : ['logo' => $logo]),
+            'logo' => $context->evaluateBoolean($this->hasLogo, $this, 'logo'),
         ];
     }
 }

@@ -16,13 +16,13 @@ type LoginPage struct {
 	RegisterAction, RequestPasswordResetAction *Action
 }
 
-func (a *PanelLogin[U]) buildLoginPage(brand string) authScreen {
+func (a *PanelLogin[U]) buildLoginPage() authScreen {
 	login := LoginPage{
 		Email:    authEmail().Autofocus(true),
 		Password: a.passwordInput("password").Autocomplete("current-password"),
 		Remember: NewCheckbox("remember").Label(translated("filament-panels::auth/pages/login.form.remember.label")),
 	}
-	login.AuthFormPage = a.newAuthFormPage(brand, "login", "filament-panels::auth/pages/login.title", login.Email, login.Password, login.Remember)
+	login.AuthFormPage = a.newAuthFormPage("login", "filament-panels::auth/pages/login.title", login.Email, login.Password, login.Remember)
 	login.page.isLogin = true
 	login.Form.SubmitUsing(a.authenticate)
 	login.Form.throttlesSubmission = true

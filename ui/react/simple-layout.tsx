@@ -13,7 +13,11 @@ interface SimpleLayoutProps {
 export function SimpleLayout({ panel, page, children }: SimpleLayoutProps) {
     return (
         <div className="fi-simple-layout" data-panel={panel.id}>
-            <Head title={`${page.title} - ${panel.brandName}`} />
+            <Head title={`${page.title} - ${panel.brandName}`}>
+                {panel.favicon && (
+                    <link rel="icon" href={panel.favicon} head-key="favicon" />
+                )}
+            </Head>
             {panel.userMenu && (
                 <div className="fi-simple-user-menu-ctn">
                     <UserMenu {...panel.userMenu} />

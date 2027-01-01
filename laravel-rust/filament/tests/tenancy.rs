@@ -745,6 +745,11 @@ async fn registration_requires_membership_before_commit_and_redirects_to_the_cre
         .acting_as(&user)
         .await
         .assert_redirect_to("/app/new");
+    app.get("/app/new")
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.schema.0.schema.0.props.logo", false);
     let url = methods_url(&app, "/app/new").await;
     app.post(&url)
         .acting_as(&User {

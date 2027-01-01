@@ -64,7 +64,6 @@ abstract class AuthPage extends SimplePage
 
             return filled($text) ? $text : $this->getTitle();
         })
-            ->logo($this->panel->getBrandName())
             ->schema($this->getSubheadingSchema());
     }
 

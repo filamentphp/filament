@@ -662,6 +662,7 @@ export const english: Record<string, string> = {
     "filament-panels::layout.actions.theme_switcher.label": "Theme",
     "filament-panels::layout.actions.theme_switcher.light.label": "Enable light theme",
     "filament-panels::layout.actions.theme_switcher.system.label": "Enable system theme",
+    "filament-panels::layout.logo.alt": ":name logo",
     "filament-panels::layout.navigation.label": "Sidebar navigation",
     "filament-panels::layout.skip_to_content.label": "Skip to content",
     "filament-panels::layout.sub_navigation.label": "Page navigation",

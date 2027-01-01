@@ -117,7 +117,7 @@ function account(
     }[route]
     const header = {
         type: 'simple-header',
-        props: { logo: panel.brandName, heading: title },
+        props: { logo: true, heading: title },
         schemaLayout: { alignment: 'center' },
         schema: [],
     }
@@ -1736,6 +1736,7 @@ test('a custom login schema lays out the header outside the section and keeps li
                 type: 'simple-header',
                 props: {
                     heading: 'Welcome back',
+                    logo: false,
                     extraAttributes: { id: 'welcome' },
                 },
                 schema: [text('Use your work account.')],

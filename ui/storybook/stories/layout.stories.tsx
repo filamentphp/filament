@@ -6,6 +6,10 @@ import type {
 import type { Meta, StoryObj } from '@storybook/react-vite'
 
 import { MethodsUrlContext } from '../node_modules/@filament-hq/ui/react/call-method'
+import {
+    BrandingContext,
+    Logo,
+} from '../node_modules/@filament-hq/ui/react/logo'
 import { PageHeader } from '../node_modules/@filament-hq/ui/react/page-header'
 import { PageContent } from '../node_modules/@filament-hq/ui/react/pages/page'
 import { SidebarNavigation } from '../node_modules/@filament-hq/ui/react/sidebar'
@@ -419,29 +423,74 @@ export const CustomHeader: Story = {
     ),
 }
 
+const logo = (color: string) =>
+    `data:image/svg+xml,${encodeURIComponent(
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 24"><rect width="24" height="24" rx="6" fill="#4f46e5"/><text x="32" y="17.5" font-family="system-ui, sans-serif" font-size="16" font-weight="650" fill="${color}">Acme</text></svg>`,
+    )}`
+
 /** `simple-header` heads simple pages such as sign-in, with a subheading schema. */
 export const SimpleHeader: Story = {
     render: () => (
-        <SchemaStory
-            schema={[
-                component(
-                    'simple-header',
-                    { heading: 'Sign in', logo: 'Acme' },
-                    { schema: [text('Use your work email to continue.')] },
-                ),
-                form(
-                    [
-                        textInput('email', 'Email address', { type: 'email' }),
-                        textInput('password', 'Password', {
-                            type: 'password',
-                            revealable: true,
-                        }),
-                    ],
-                    { email: '', password: '' },
-                    { submitActionLabel: 'Sign in' },
-                ),
-            ]}
-        />
+        <BrandingContext.Provider
+            value={{
+                brandName: 'Acme',
+                brandLogo: logo('#111827'),
+                darkModeBrandLogo: logo('#f9fafb'),
+            }}
+        >
+            <SchemaStory
+                schema={[
+                    component(
+                        'simple-header',
+                        { heading: 'Sign in', logo: true },
+                        { schema: [text('Use your work email to continue.')] },
+                    ),
+                    form(
+                        [
+                            textInput('email', 'Email address', {
+                                type: 'email',
+                            }),
+                            textInput('password', 'Password', {
+                                type: 'password',
+                                revealable: true,
+                            }),
+                        ],
+                        { email: '', password: '' },
+                        { submitActionLabel: 'Sign in' },
+                    ),
+                ]}
+            />
+        </BrandingContext.Provider>
+    ),
+}
+
+/**
+ * The panel's logo in the topbar: the brand name without a logo, one logo for
+ * both appearances, a logo for each appearance, and the brand name when the
+ * image fails to load.
+ */
+export const Branding: Story = {
+    render: () => (
+        <div className="story-stack">
+            {[
+                { brandName: 'Acme' },
+                { brandName: 'Acme', brandLogo: logo('#4f46e5') },
+                {
+                    brandName: 'Acme',
+                    brandLogo: logo('#111827'),
+                    darkModeBrandLogo: logo('#f9fafb'),
+                },
+                { brandName: 'Acme', brandLogo: '/missing-logo.svg' },
+            ].map((panel, index) => (
+                <div key={index} className="fi-topbar">
+                    <div className="fi-topbar-start">
+                        <a href="#home" className="fi-logo">
+                            <Logo panel={panel} />
+                        </a>
+                    </div>
+                </div>
+            ))}
+        </div>
     ),
 }
 

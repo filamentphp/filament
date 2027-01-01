@@ -43,6 +43,52 @@ filament.NewPanel("admin").
 	BrandName("Acme Admin")
 ```
 
+<DynamicSetting language="go" methods="BrandName()" expressions="none" />
+
+## Adding a logo
+
+To show an image instead of the brand name, pass its URL to `BrandLogo()`. The image's alternative text names the brand, and the brand name shows instead if the image fails to load:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewPanel("admin").
+	BrandLogo("/images/logo.svg")
+```
+
+If you need a different logo in dark mode, pass it to `DarkModeBrandLogo()` in the same way:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewPanel("admin").
+	BrandLogo("/images/logo.svg").
+	DarkModeBrandLogo("/images/logo-dark.svg")
+```
+
+<DynamicSetting language="go" methods="BrandLogo() DarkModeBrandLogo()" expressions="none" />
+
+The logo is `1.5rem` high. To change its size, set `--fi-logo-height` in the [panel's theme](themes):
+
+```css
+:root {
+    --fi-logo-height: 2rem;
+}
+```
+
+## Adding a favicon
+
+To give the panel its own favicon, pass its URL to `Favicon()`. Other panels and pages keep the favicon from your application's root view:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewPanel("admin").
+	Favicon("/images/favicon.png")
+```
+
+<DynamicSetting language="go" methods="Favicon()" expressions="none" />
+
 ## Changing the path
 
 To change the panel's path, use `Path()`. A panel may use the root path, `/`:

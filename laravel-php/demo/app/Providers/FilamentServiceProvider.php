@@ -209,6 +209,7 @@ class FilamentServiceProvider extends ServiceProvider
 
         Panel::make('app')
             ->brandName('App')
+            ->brandLogo('/images/app-logo.svg')
             ->darkMode(isForced: true)
             ->sidebarFullyCollapsibleOnDesktop()
             ->userMenu(position: UserMenuPosition::Sidebar)
@@ -413,6 +414,9 @@ class FilamentServiceProvider extends ServiceProvider
 
         Panel::make('account')
             ->brandName('Workspace')
+            ->brandLogo('/images/account-logo.svg')
+            ->darkModeBrandLogo('/images/account-logo-dark.svg')
+            ->favicon('/images/account-favicon.svg')
             ->login()
             ->multiFactorAuthentication(AppAuthentication::make()->recoverable())
             ->profile(isSimple: false)

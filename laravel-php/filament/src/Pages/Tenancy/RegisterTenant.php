@@ -10,7 +10,6 @@ use Filament\Models\Contracts\HasTenants;
 use Filament\Persistence\ModelPersistence;
 use Filament\Persistence\Operation;
 use Filament\Schema;
-use Filament\Schemas\Components\SimpleHeader;
 use Illuminate\Database\Eloquent\Model;
 
 class RegisterTenant extends TenantFormPage
@@ -33,11 +32,6 @@ class RegisterTenant extends TenantFormPage
     protected function getNameFormComponent(): TextInput
     {
         return parent::getNameFormComponent()->label(static fn (): string => Localization::get('filament-panels::pages/tenancy/register-tenant.form.name.label'));
-    }
-
-    public function getHeaderComponent(): SimpleHeader
-    {
-        return parent::getHeaderComponent()->logo(null);
     }
 
     protected function getDefaultSubheadingSchema(): Schema

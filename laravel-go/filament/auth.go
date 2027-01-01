@@ -31,7 +31,7 @@ type panelAuthentication interface {
 	protect(string) web.Middleware
 	registerMultiFactor(*laravel.Registrar) error
 	registerProfileRoutes(*routing.Router, authScreen, int64)
-	authScreens(string) ([]authScreen, func(*routing.Router, map[*Page]int64))
+	authScreens() ([]authScreen, func(*routing.Router, map[*Page]int64))
 	inspectAccess(*inspectionRun) map[string]any
 	inspectEmailVerification(*inspectionRun) map[string]any
 	inspectAs(ctx context.Context, inspection *Inspection, id string) (*Inspection, error)

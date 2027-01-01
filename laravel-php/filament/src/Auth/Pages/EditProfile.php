@@ -17,6 +17,7 @@ use Filament\Persistence\Operation;
 use Filament\Schema;
 use Filament\Schemas\Components\MultiFactorAuthentication;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\SimpleHeader;
 use Illuminate\Auth\SessionGuard;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
@@ -59,6 +60,11 @@ class EditProfile extends AuthFormPage
     public function isSimple(): bool
     {
         return $this->panel->isProfilePageSimple();
+    }
+
+    public function getHeaderComponent(): SimpleHeader
+    {
+        return parent::getHeaderComponent()->logo(false);
     }
 
     public function configureContent(Schema $schema): Schema

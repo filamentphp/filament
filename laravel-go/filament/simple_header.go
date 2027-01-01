@@ -1,14 +1,15 @@
 package filament
 
-// SimpleHeader displays a heading with optional brand text and a schema below it.
+// SimpleHeader displays a heading with the panel's logo and a schema below it.
 type SimpleHeader struct {
 	ComponentBase[*SimpleHeader]
-	heading, logo Prop[string]
+	heading Prop[string]
+	logo    Prop[bool]
 }
 
-// NewSimpleHeader returns a header with this heading.
+// NewSimpleHeader returns a header with this heading, showing the panel's logo.
 func NewSimpleHeader[V textSetting](heading V) *SimpleHeader {
-	header := &SimpleHeader{}
+	header := &SimpleHeader{logo: fixed(true)}
 	header.ComponentBase = NewComponentBase(header)
 
 	return header.Heading(heading)
@@ -21,27 +22,21 @@ func (h *SimpleHeader) Heading[V textSetting](heading V) *SimpleHeader {
 	return h
 }
 
-// Logo sets the brand text above the heading. An empty string removes it.
-func (h *SimpleHeader) Logo[V textSetting](logo V) *SimpleHeader {
-	h.logo = NewProp[string](logo)
+// Logo shows the panel's logo, or its brand name without one, above the
+// heading, as by default. Pass false to hide it.
+func (h *SimpleHeader) Logo[V flagSetting](condition V) *SimpleHeader {
+	h.logo = NewProp[bool](condition)
 
 	return h
 }
 
-// WithoutLogo removes the brand text above the heading.
-func (h *SimpleHeader) WithoutLogo() *SimpleHeader { return h.Logo("") }
-
 // Node returns the header's type.
 func (h *SimpleHeader) Node() Node { return Node{Type: "simple-header"} }
 
-// Render returns the heading and optional logo for this request.
-func (h *SimpleHeader) Render(ctx *Context) (Node, error) {
-	logo, err := h.logo.Resolve(ctx)
-	if err != nil {
-		return Node{}, err
-	}
+// Render returns the heading and whether to show the panel's logo.
+func (h *SimpleHeader) Render(*Context) (Node, error) {
 	node := h.Node()
-	node.Props = map[string]any{"heading": h.heading, "logo": OptionalProp(logo, h.logo, "")}
+	node.Props = map[string]any{"heading": h.heading, "logo": h.logo}
 
 	return node, nil
 }

@@ -50,6 +50,55 @@ Panel::make('admin')
     ->register();
 ```
 
+<DynamicSetting language="php" methods="brandName()" expressions="none" />
+
+## Adding a logo
+
+To show an image instead of the brand name, pass its URL to `brandLogo()`. The image's alternative text names the brand, and the brand name shows instead if the image fails to load:
+
+```php
+use Filament\Panel;
+
+Panel::make('admin')
+    ->brandLogo(asset('images/logo.svg'))
+    ->register();
+```
+
+If you need a different logo in dark mode, pass it to `darkModeBrandLogo()` in the same way:
+
+```php
+use Filament\Panel;
+
+Panel::make('admin')
+    ->brandLogo(asset('images/logo.svg'))
+    ->darkModeBrandLogo(asset('images/logo-dark.svg'))
+    ->register();
+```
+
+<DynamicSetting language="php" methods="brandLogo() darkModeBrandLogo()" expressions="none" />
+
+The logo is `1.5rem` high. To change its size, set `--fi-logo-height` in the [panel's theme](themes):
+
+```css
+:root {
+    --fi-logo-height: 2rem;
+}
+```
+
+## Adding a favicon
+
+To give the panel its own favicon, pass its URL to `favicon()`. Other panels and pages keep the favicon from your application's root view:
+
+```php
+use Filament\Panel;
+
+Panel::make('admin')
+    ->favicon(asset('images/favicon.png'))
+    ->register();
+```
+
+<DynamicSetting language="php" methods="favicon()" expressions="none" />
+
 ## Changing the path
 
 To change the panel's path, use `path()`. A panel may use the root path, `/`:

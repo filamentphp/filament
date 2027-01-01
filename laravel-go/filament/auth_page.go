@@ -72,28 +72,28 @@ type authScreen struct {
 
 // Build the schemas once at registration. Keep this application's mail routes
 // with the callbacks, even if another application registers the same panel.
-func (a *PanelLogin[U]) authScreens(brand string) ([]authScreen, func(*routing.Router, map[*Page]int64)) {
+func (a *PanelLogin[U]) authScreens() ([]authScreen, func(*routing.Router, map[*Page]int64)) {
 	pages := *a
 	var screens []authScreen
 	if pages.profile {
-		screens = append(screens, pages.buildProfilePage(brand))
+		screens = append(screens, pages.buildProfilePage())
 	}
 	if pages.HasMultiFactorAuthentication() {
-		screens = append(screens, pages.multiFactorScreens(brand)...)
+		screens = append(screens, pages.multiFactorScreens()...)
 	}
 	if pages.login {
-		screens = append(screens, pages.buildLoginPage(brand))
+		screens = append(screens, pages.buildLoginPage())
 		if pages.registration {
-			screens = append(screens, pages.buildRegistrationPage(brand))
+			screens = append(screens, pages.buildRegistrationPage())
 		}
 		if pages.passwordReset {
-			screens = append(screens, pages.buildRequestPasswordResetPage(brand), pages.buildResetPasswordPage(brand))
+			screens = append(screens, pages.buildRequestPasswordResetPage(), pages.buildResetPasswordPage())
 		}
 	} else if !pages.verification && !pages.HasMultiFactorAuthentication() {
 		return screens, nil
 	}
 	if pages.verification {
-		screens = append(screens, pages.buildEmailVerificationPage(brand))
+		screens = append(screens, pages.buildEmailVerificationPage())
 	}
 
 	return screens, func(route *routing.Router, uploadLimits map[*Page]int64) {
@@ -101,14 +101,14 @@ func (a *PanelLogin[U]) authScreens(brand string) ([]authScreen, func(*routing.R
 	}
 }
 
-func (p *Panel) newAuthPage(brand, path, title string, body Component) AuthPage {
+func (p *Panel) newAuthPage(path, title string, body Component) AuthPage {
 	page := NewSimplePage(path)
 	page.titleKey = title
 	account := AuthPage{page: page}
 	if prefix, found := strings.CutSuffix(title, ".title"); found {
 		account.headingKey = prefix + ".heading"
 	}
-	account.Header = NewSimpleHeader(account.defaultHeading).Logo(brand)
+	account.Header = NewSimpleHeader(account.defaultHeading)
 	account.Section = NewSection("").ExtraAttributes(map[string]string{"class": "fi-simple-page-card"}).
 		Schema(NewSchema(account.Header, body))
 	account.page.Content(NewSchema(NewCenter().MaxWidth(WidthMedium).Schema(NewSchema(account.Section))))
@@ -116,9 +116,9 @@ func (p *Panel) newAuthPage(brand, path, title string, body Component) AuthPage 
 	return account
 }
 
-func (p *Panel) newAuthFormPage(brand, path, title string, fields ...Component) AuthFormPage {
+func (p *Panel) newAuthFormPage(path, title string, fields ...Component) AuthFormPage {
 	form := NewForm("form").SubmitDirectly(true).Schema(fields)
-	account := p.newAuthPage(brand, path, title, form)
+	account := p.newAuthPage(path, title, form)
 	page := AuthFormPage{AuthPage: account, Form: form}
 	prefix, _, found := strings.Cut(title, ".")
 	if !found {

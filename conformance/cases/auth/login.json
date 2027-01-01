@@ -41,7 +41,7 @@
                                                     "type": "simple-header",
                                                     "props": {
                                                         "heading": "Sign in",
-                                                        "logo": "Staff"
+                                                        "logo": true
                                                     }
                                                 },
                                                 {

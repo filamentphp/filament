@@ -17,7 +17,7 @@ type ResetPasswordPage struct {
 	LoginAction                           *Action
 }
 
-func (a *PanelLogin[U]) buildResetPasswordPage(brand string) authScreen {
+func (a *PanelLogin[U]) buildResetPasswordPage() authScreen {
 	hasEmail := func(ctx *Context) (bool, error) {
 		return strings.TrimSpace(ctx.Request().URL.Query().Get("email")) != "", nil
 	}
@@ -41,7 +41,7 @@ func (a *PanelLogin[U]) buildResetPasswordPage(brand string) authScreen {
 			return cmp.Or(request.PathValue("token"), request.URL.Query().Get("token")), nil
 		}),
 	}
-	reset.AuthFormPage = a.newAuthFormPage(brand, resetPath, "filament-panels::auth/pages/password-reset/reset-password.title", reset.Email, reset.Password, reset.PasswordConfirmation, reset.Token)
+	reset.AuthFormPage = a.newAuthFormPage(resetPath, "filament-panels::auth/pages/password-reset/reset-password.title", reset.Email, reset.Password, reset.PasswordConfirmation, reset.Token)
 	reset.Form.SubmitActionLabel(translated("filament-panels::auth/pages/password-reset/reset-password.form.actions.reset.label")).SubmitUsing(a.resetPassword)
 	reset.Header.Schema(Center(NewSchema(reset.LoginAction)))
 	if a.resetPasswordPage != nil {

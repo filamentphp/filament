@@ -96,7 +96,7 @@ Use `WithoutMaxWidth()` to remove the limit. To align components in a row instea
 
 ## Adding a simple header
 
-Use `SimpleHeader` for a centered page heading. You may add a text logo above it with `Logo()` and components below it with `Schema()`:
+Use `SimpleHeader` for a centered page heading, with the panel's [logo](../panels/overview#adding-a-logo) above it. You may add components below it with `Schema()`:
 
 ```go
 import (
@@ -105,15 +105,23 @@ import (
 )
 
 schemas.NewSimpleHeader("Welcome back").
-	Logo("Workspace").
 	Schema([]filament.Component{
 		schemas.NewText("Sign in to view your projects."),
 	})
 ```
 
-<DynamicSetting language="go" methods="Heading() Logo()" expressions="browser" />
+<DynamicSetting language="go" methods="Heading()" expressions="browser" />
 
-Use `WithoutLogo()` to remove the logo from an existing header.
+To hide the logo, pass `false` to `Logo()`:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/schemas"
+
+schemas.NewSimpleHeader("Create your team").
+	Logo(false)
+```
+
+<DynamicSetting language="go" methods="Logo()" expressions="browser" />
 
 ## Grouping fields in a fieldset
 

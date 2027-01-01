@@ -41,7 +41,7 @@ type Panel struct {
 	actionRegistry
 	id                       string
 	path                     string
-	brandName                string
+	branding                 brandingSettings
 	readOnlyViewRelations    Prop[bool]
 	notifications            notificationSettings
 	errorNotifications       errorNotifications
@@ -134,14 +134,6 @@ func (p *Panel) Path(path string) *Panel {
 // / for the root.
 func normalizePath(path string) string {
 	return "/" + strings.Trim(path, "/")
-}
-
-// BrandName sets the name shown at the top of the panel, instead of the app's
-// name from config.App.Name.
-func (p *Panel) BrandName(brandName string) *Panel {
-	p.brandName = brandName
-
-	return p
 }
 
 // NotificationDuration sets the default popup duration in milliseconds.
@@ -421,7 +413,7 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		}
 	}
 	if p.login || p.profile || p.verification || p.HasMultiFactorAuthentication() {
-		screens, registerAuthRoutes = p.auth.authScreens(cmp.Or(p.brandName, app.Config().App.Name))
+		screens, registerAuthRoutes = p.auth.authScreens()
 	}
 	var profileScreen authScreen
 	for _, screen := range screens {
@@ -717,6 +709,9 @@ type panelProps struct {
 	ID                     string                     `json:"id"`
 	Path                   string                     `json:"path"`
 	BrandName              string                     `json:"brandName"`
+	BrandLogo              string                     `json:"brandLogo,omitempty"`
+	DarkModeBrandLogo      string                     `json:"darkModeBrandLogo,omitempty"`
+	Favicon                string                     `json:"favicon,omitempty"`
 	Notifications          notificationSettings       `json:"notifications,omitzero"`
 	DatabaseNotifications  *databaseNotificationProps `json:"databaseNotifications,omitempty"`
 	BroadcastNotifications *realtimeSubscription      `json:"broadcastNotifications,omitempty"`
@@ -755,9 +750,11 @@ func (p *Panel) renderPage(r *web.Request, page *Page, view pageView) *web.Respo
 	panel := panelProps{
 		ID:            p.id,
 		Path:          p.requestPath(ctx),
-		BrandName:     cmp.Or(p.brandName, config.From(ctx).App.Name),
 		Notifications: p.notifications,
 		Navigation:    []navigationGroup{},
+	}
+	if err := p.resolveBranding(newContext(ctx, nil), &panel); err != nil {
+		return web.Fail(err)
 	}
 	if view.current != nil {
 		panel.Navigation, err = p.navigation(ctx, view.current)

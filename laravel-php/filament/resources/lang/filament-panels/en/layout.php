@@ -40,6 +40,9 @@ return [
         ],
     ],
     'direction' => 'ltr',
+    'logo' => [
+        'alt' => ':name logo',
+    ],
     'navigation' => [
         'label' => 'Sidebar navigation',
     ],

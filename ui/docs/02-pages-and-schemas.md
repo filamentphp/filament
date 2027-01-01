@@ -10,7 +10,7 @@ Filament for Laravel PHP, Laravel Rust and Laravel Go send the same Inertia prop
 
 Every panel page renders the Inertia page `filament/Page` with these props:
 
-- `panel`: the panel's `id`, `path`, `brandName`, optional `actions` schema, optional `tenantMenu` and `agent`, and `navigation`, a list of groups. Each group has optional `key`, `label` and `icon` properties and a list of `items`.
+- `panel`: the panel's `id`, `path`, `brandName`, optional `brandLogo`, `darkModeBrandLogo` and `favicon` URLs, optional `actions` schema, optional `tenantMenu` and `agent`, and `navigation`, a list of groups. Each group has optional `key`, `label` and `icon` properties and a list of `items`.
 - `page`: the page's `title`, `heading`, optional `subheading`, `schema`, optional `schemaLayout` and `methodsUrl`.
 - `localization`: the request's `locale`, `direction` (`ltr` or `rtl`) and `translations` for browser controls. When a plural line comes from a fallback language, `pluralLocales` maps its key to that language.
 
@@ -222,7 +222,7 @@ When `panel.agent` is present, **Conversations** calls the assistant's `list` me
 
 When `page.simple` is `true`, Filament renders the schema without the topbar or page header. Both submission modes work with either layout.
 
-The `center` component centers its child schema in the available space and accepts an optional `maxWidth` from the `Width` scale. Use `simple-header` to display a `heading`, optional `logo` text and a child schema for the subheading.
+The `center` component centers its child schema in the available space and accepts an optional `maxWidth` from the `Width` scale. Use `simple-header` to display a `heading`, the panel's logo when `logo` is `true`, and a child schema for the subheading. To show the logo in your own component, render `<Logo />` from `@filament-hq/ui/react`. It displays the brand name when the panel has no logo or the image fails to load.
 
 ### Rendering multi-factor authentication
 

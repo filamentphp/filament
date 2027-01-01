@@ -64,7 +64,7 @@ fn app() -> Application {
                     })
                     .registration_page(|page| {
                         page.title("Join the team")
-                            .header(|header| header.heading("Create an account").without_logo())
+                            .header(|header| header.heading("Create an account").logo(false))
                             .form(|fields| fields.name(|name| name.label("Full name")))
                             .submit_action_label("Join")
                             .content(|header, form| (header, form.columns(2)))
@@ -1043,7 +1043,7 @@ async fn account_schemas_use_the_final_panel_path_and_keep_independent_page_sett
         .equals("page.title", "Join the team")
         .equals("page.methodsUrl", "/work/register")
         .equals("page.schema.0.props.heading", "Create an account")
-        .missing("page.schema.0.props.logo")
+        .equals("page.schema.0.props.logo", false)
         .equals("page.schema.0.schema.0.props.url", "/work/login")
         .equals("page.schema.1.props.submitActionLabel", "Join")
         .equals("page.schema.1.schemaLayout.columns.lg", 2)

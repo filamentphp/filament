@@ -175,10 +175,13 @@ func newTenantFormPage[T any](panel *Panel, slug, screen string) TenantFormPage[
 	prefix := "filament-panels::pages/tenancy/" + screen
 	name := NewTextInput("name").Label(translated(prefix + ".form.name.label")).Required(true).MaxLength(255).Autofocus(true)
 
-	return TenantFormPage[T]{
-		AuthFormPage: panel.newAuthFormPage("", slug, "", name),
+	page := TenantFormPage[T]{
+		AuthFormPage: panel.newAuthFormPage(slug, "", name),
 		Name:         name, labelKey: prefix + ".label", Persistence: NewModelPersistence[T](),
 	}
+	page.Header.Logo(false)
+
+	return page
 }
 
 func (t *TenantFormPage[T]) screen(panel *Panel, registration bool) *tenantScreen {

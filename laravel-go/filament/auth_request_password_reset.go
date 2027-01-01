@@ -16,9 +16,9 @@ type RequestPasswordResetPage struct {
 	LoginAction *Action
 }
 
-func (a *PanelLogin[U]) buildRequestPasswordResetPage(brand string) authScreen {
+func (a *PanelLogin[U]) buildRequestPasswordResetPage() authScreen {
 	request := RequestPasswordResetPage{Email: authEmail().Autofocus(true), LoginAction: a.loginAction()}
-	request.AuthFormPage = a.newAuthFormPage(brand, requestPath, "filament-panels::auth/pages/password-reset/request-password-reset.title", request.Email)
+	request.AuthFormPage = a.newAuthFormPage(requestPath, "filament-panels::auth/pages/password-reset/request-password-reset.title", request.Email)
 	request.Form.SubmitActionLabel(translated("filament-panels::auth/pages/password-reset/request-password-reset.form.actions.request.label")).SubmitUsing(a.requestPasswordReset)
 	request.Header.Schema(Center(NewSchema(request.LoginAction)))
 	if a.requestPasswordResetPage != nil {

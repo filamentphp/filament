@@ -9,6 +9,7 @@ use Filament\Context;
 use Filament\Models\Contracts\HasTenants;
 use Filament\Panel;
 use Filament\Persistence\ModelPersistence;
+use Filament\Schemas\Components\SimpleHeader;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Database\Eloquent\Model;
 use LogicException;
@@ -37,6 +38,11 @@ abstract class TenantFormPage extends AuthFormPage
     }
 
     abstract public function getLabel(): string;
+
+    public function getHeaderComponent(): SimpleHeader
+    {
+        return parent::getHeaderComponent()->logo(false);
+    }
 
     public function getTitle(): string
     {

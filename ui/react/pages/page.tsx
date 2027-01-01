@@ -17,6 +17,7 @@ import {
 import { FormTargets } from '../form-targets'
 import { sendNotification } from '../notification-queue'
 import { createLazyGroups, LazyGroupsContext } from '../lazy-content'
+import { BrandingContext } from '../logo'
 import { useRealtimeNavigation } from '../navigation-updates'
 import { Notifications } from '../notifications'
 import { PageFilters } from '../page-filters'
@@ -138,11 +139,16 @@ export default function Page({ panel, page, localization }: PageProps) {
 
     return (
         <PanelIdContext.Provider value={panel.id}>
-            <UnsavedChangesAlerts panel={panel} page={page}>
-                <AgentScope agent={panel.agent} methodsUrl={page.methodsUrl}>
-                    {layout}
-                </AgentScope>
-            </UnsavedChangesAlerts>
+            <BrandingContext.Provider value={panel}>
+                <UnsavedChangesAlerts panel={panel} page={page}>
+                    <AgentScope
+                        agent={panel.agent}
+                        methodsUrl={page.methodsUrl}
+                    >
+                        {layout}
+                    </AgentScope>
+                </UnsavedChangesAlerts>
+            </BrandingContext.Provider>
         </PanelIdContext.Provider>
     )
 }

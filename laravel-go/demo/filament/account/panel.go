@@ -11,6 +11,9 @@ import (
 func Panel() *filament.Panel {
 	return filament.NewPanel("account").
 		BrandName("Workspace").
+		BrandLogo("/images/account-logo.svg").
+		DarkModeBrandLogo("/images/account-logo-dark.svg").
+		Favicon("/images/account-favicon.svg").
 		Login[models.User]().
 		CanAccessPanel(true).
 		MultiFactorAuthentication(filament.NewAppAuthentication[models.User]().Recoverable(true)).

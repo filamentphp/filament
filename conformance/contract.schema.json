@@ -1175,6 +1175,18 @@
                 "brandName": {
                     "type": "string"
                 },
+                "brandLogo": {
+                    "type": "string",
+                    "description": "The logo's URL, shown instead of the brand name."
+                },
+                "darkModeBrandLogo": {
+                    "type": "string",
+                    "description": "The logo's URL in dark mode."
+                },
+                "favicon": {
+                    "type": "string",
+                    "description": "The favicon's URL, replacing the application's on the panel's pages."
+                },
                 "notifications": {
                     "$ref": "#/definitions/NotificationSettings"
                 },
@@ -10398,17 +10410,19 @@
                     "type": "string"
                 },
                 "logo": {
-                    "type": "string"
+                    "type": "boolean",
+                    "description": "Shows the panel's logo above the heading."
                 },
                 "extraAttributes": {
                     "$ref": "#/definitions/ExtraAttributes"
                 }
             },
             "required": [
-                "heading"
+                "heading",
+                "logo"
             ],
             "additionalProperties": false,
-            "description": "A centered heading with optional logo text and a child schema for the subheading."
+            "description": "A centered heading with the panel's logo and a child schema for the subheading."
         },
         "MultiFactorAuthenticationProps": {
             "type": "object",

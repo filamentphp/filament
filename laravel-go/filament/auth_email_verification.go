@@ -14,14 +14,14 @@ type EmailVerificationPage struct {
 	ResendAction *Action
 }
 
-func (a *PanelLogin[U]) buildEmailVerificationPage(brand string) authScreen {
+func (a *PanelLogin[U]) buildEmailVerificationPage() authScreen {
 	resend := NewAction("resend").Label(translated("filament-panels::auth/pages/email-verification/email-verification-prompt.actions.resend_notification.label")).
 		ExtraAttributes(map[string]string{"class": "fi-simple-page-action"}).
 		Action(NewWriteMethod(func(ctx *Context, _ struct{}) (any, error) {
 			return nil, a.sendVerification(ctx.Request(), auth.User[U](ctx))
 		})).SuccessNotificationTitle(translated("filament-panels::auth/pages/email-verification/email-verification-prompt.notifications.notification_resent.title"))
 	prompt := EmailVerificationPage{
-		AuthPage:     a.newAuthPage(brand, promptPath, "filament-panels::auth/pages/email-verification/email-verification-prompt.title", resend),
+		AuthPage:     a.newAuthPage(promptPath, "filament-panels::auth/pages/email-verification/email-verification-prompt.title", resend),
 		ResendAction: resend,
 	}
 	prompt.Header.Schema(Center(NewSchema(NewText(translated("filament-panels::auth/pages/email-verification/email-verification-prompt.messages.notification_sent")))))

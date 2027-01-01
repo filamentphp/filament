@@ -39,9 +39,12 @@ fields!(ProfileFields {
 
 impl Default for AuthPage<ProfileFields> {
     fn default() -> Self {
-        Self::new("filament-panels::auth/pages/edit-profile.label").submit_action_label(
-            Prop::translated("filament-panels::auth/pages/edit-profile.form.actions.save.label"),
-        )
+        let mut page = Self::new("filament-panels::auth/pages/edit-profile.label")
+            .submit_action_label(Prop::translated(
+                "filament-panels::auth/pages/edit-profile.form.actions.save.label",
+            ));
+        page.logo = false;
+        page
     }
 }
 

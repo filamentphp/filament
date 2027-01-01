@@ -23,6 +23,7 @@ import {
 import type { NavigationGroup, Panel } from '../core/contract'
 import { Dropdown } from './dropdown'
 import { Icon } from './icon'
+import { Logo } from './logo'
 import {
     isNavigationItemActive,
     NavigationMenuItems,
@@ -291,7 +292,12 @@ export function MobileSidebar({
                 }}
             >
                 <header className="fi-sidebar-header">
-                    <DialogTitle>{panel.brandName}</DialogTitle>
+                    <DialogTitle
+                        className="fi-logo"
+                        aria-label={panel.brandName}
+                    >
+                        <Logo panel={panel} />
+                    </DialogTitle>
                     <DialogClose
                         className="fi-topbar-close-sidebar-btn"
                         aria-label={t(

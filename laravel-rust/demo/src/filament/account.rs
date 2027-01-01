@@ -10,6 +10,9 @@ use crate::models::User;
 pub fn panel() -> Panel<User> {
     Panel::new("account")
         .brand_name("Workspace")
+        .brand_logo("/images/account-logo.svg")
+        .dark_mode_brand_logo("/images/account-logo-dark.svg")
+        .favicon("/images/account-favicon.svg")
         .login::<User>()
         .can_access_panel(true)
         .profile((User::name, User::email, User::email_verified_at))

@@ -58,9 +58,9 @@ impl<T: Model, const REGISTER: bool> TenantFormPage<T, REGISTER> {
             "filament-panels::pages/tenancy/register-tenant.label"
         } else {
             "filament-panels::pages/tenancy/edit-tenant-profile.label"
-        })
-        .header(SimpleHeader::without_logo);
+        });
         form.simple = REGISTER;
+        form.logo = false;
         let persistence =
             ModelPersistence::new().authorize_using(|context, operation| async move {
                 if REGISTER {

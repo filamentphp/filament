@@ -23,7 +23,7 @@
                                     "type": "simple-header",
                                     "props": {
                                         "heading": "Welcome back",
-                                        "logo": "Projects"
+                                        "logo": true
                                     }
                                 },
                                 {

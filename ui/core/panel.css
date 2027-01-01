@@ -50,7 +50,7 @@
 }
 
 .fi-logo {
-    @apply rounded-fi no-underline;
+    @apply rounded-fi inline-flex items-center no-underline;
 
     color: var(--fi-text-color);
     font-size: var(--fi-font-size-brand);
@@ -61,6 +61,27 @@
     &:focus-visible {
         outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
         outline-offset: var(--fi-focus-offset);
+    }
+}
+
+/* Only the current appearance's logo displays, so screen readers announce one. */
+.fi-logo-img {
+    @apply block w-auto max-w-full;
+
+    height: var(--fi-logo-height);
+}
+
+.fi-logo-light {
+    :where(.dark) & {
+        @apply hidden;
+    }
+}
+
+.fi-logo-dark {
+    @apply hidden;
+
+    :where(.dark) & {
+        @apply block;
     }
 }
 

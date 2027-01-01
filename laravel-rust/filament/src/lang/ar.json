@@ -1112,6 +1112,7 @@
     "filament-panels::layout.actions.theme_switcher.light.label": "تفعيل الوضع النهاري",
     "filament-panels::layout.actions.theme_switcher.system.label": "تفعيل سمة النظام",
     "filament-panels::layout.direction": "rtl",
+    "filament-panels::layout.logo.alt": "شعار :name",
     "filament-panels::layout.navigation.label": "التنقل في القائمة الجانبية",
     "filament-panels::layout.skip_to_content.label": "تخطّ إلى المحتوى",
     "filament-panels::layout.sub_navigation.label": "التنقل بين الصفحات",

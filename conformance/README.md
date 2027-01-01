@@ -54,6 +54,8 @@ The [user menu cases](user-menu.json) sign in Asha on a panel with sign-in and a
 
 The [theme mode cases](theme-mode.json) configure one signed-in panel and give the appearance its page applies before the first paint, and whether it offers the theme switcher. Without dark mode the panel stays light, forcing dark mode wins over the default, and a hidden switcher or user menu leaves only the default. The switcher appears only when it is offered, carrying the default.
 
+The [branding cases](branding.json) configure one panel and check the `brandName`, `brandLogo`, `darkModeBrandLogo` and `favicon` in its `panel` props. A setting that isn't listed in `branding` must be absent, including when it is set to an empty string.
+
 `eagerLoads` groups projects by their owning organization in ID order, but scopes projects by sponsor. The same parent organizations appear on every request. Only the shared panel loads all three projects.
 
 `modifierMatches` lists the keys that match `id = 11 OR id = 12` on the builder passed to the resource's query modifier. Check that builder independently of the final results: Filament also restricts the outer query after the callback. For new model-backed features, exercise the same operation in both tenants and include a deliberately shared control.

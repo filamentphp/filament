@@ -483,7 +483,7 @@ test('a `checkbox` updates a `simple-header` and sends booleans through a regula
                 schema: [
                     {
                         type: 'simple-header',
-                        props: { heading: 'Notifications' },
+                        props: { heading: 'Notifications', logo: false },
                         schema: [
                             {
                                 type: 'text',

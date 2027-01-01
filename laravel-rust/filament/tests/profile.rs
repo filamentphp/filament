@@ -423,6 +423,7 @@ async fn profiles_load_and_save_mapped_fields_and_keep_blank_passwords_unchanged
     let response = app.get("/staff/profile").with_cookies_from(&login).await;
     let page = response.assert_ok().assert_inertia();
     page.equals("page.simple", true)
+        .equals("page.schema.0.schema.0.schema.0.props.logo", false)
         .equals("panel.navigation", json!([]))
         .equals("panel.userMenu.before", json!([]))
         .equals("panel.userMenu.groups.0.0.props.url", "/staff/logout");

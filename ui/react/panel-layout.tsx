@@ -6,6 +6,7 @@ import { DatabaseNotifications } from './database-notifications'
 import { Dropdown } from './dropdown'
 import { GlobalSearch } from './global-search'
 import { Icon } from './icon'
+import { Logo } from './logo'
 import {
     isNavigationItemActive,
     ItemContent,
@@ -61,7 +62,11 @@ export function PanelLayout({ panel, page, children }: PanelLayoutProps) {
 
     return (
         <div className="fi-layout" data-panel={panel.id} ref={setLayout}>
-            <Head title={`${page.title} - ${panel.brandName}`} />
+            <Head title={`${page.title} - ${panel.brandName}`}>
+                {panel.favicon && (
+                    <link rel="icon" href={panel.favicon} head-key="favicon" />
+                )}
+            </Head>
             <a href="#fi-main-content" className="fi-skip-link">
                 {t('filament-panels::layout.skip_to_content.label')}
             </a>
@@ -125,7 +130,7 @@ export function PanelLayout({ panel, page, children }: PanelLayoutProps) {
                             </button>
                         )}
                         <Link href={panel.path} className="fi-logo">
-                            {panel.brandName}
+                            <Logo panel={panel} />
                         </Link>
                         {panel.tenantMenu && (
                             <Switcher
