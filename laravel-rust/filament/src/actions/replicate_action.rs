@@ -427,33 +427,6 @@ impl<M: Model + Serialize> ReplicateAction<M> {
                 }
             }
         });
-        let action = Arc::make_mut(form.action.as_mut().expect("replicate form"));
-        let parent = action.parent.clone();
-        action.parent = Some(Arc::new(move |context| {
-            let parent = parent.clone();
-            Box::pin(async move {
-                let record = context.mount_owner().subject::<M>()?.or_abort(404)?;
-                let mut context = match parent {
-                    Some(parent) => parent(context).await?,
-                    None => context,
-                };
-                context.replica_source = Some(record);
-                Ok(context)
-            })
-        }));
-        for hook in [
-            &mut action.before_fill,
-            &mut action.after_fill,
-            &mut action.before_validate,
-            &mut action.after_validate,
-        ] {
-            if let Some(callback) = hook.take() {
-                *hook = Some(Arc::new(move |context| {
-                    let callback = Arc::clone(&callback);
-                    Box::pin(async move { callback(with_source::<M>(&context)?).await })
-                }));
-            }
-        }
         self.fill_from_source(&mut form, resolve, schema.components.is_empty());
         Ok(form)
     }
@@ -497,6 +470,33 @@ impl<M: Model + Serialize> ReplicateAction<M> {
         + 'static,
         form_less: bool,
     ) {
+        let action = Arc::make_mut(form.action.as_mut().expect("replicate form"));
+        let parent = action.parent.clone();
+        action.parent = Some(Arc::new(move |context| {
+            let parent = parent.clone();
+            Box::pin(async move {
+                let record = context.mount_owner().subject::<M>()?.or_abort(404)?;
+                let mut context = match parent {
+                    Some(parent) => parent(context).await?,
+                    None => context,
+                };
+                context.replica_source = Some(record);
+                Ok(context)
+            })
+        }));
+        for hook in [
+            &mut action.before_fill,
+            &mut action.after_fill,
+            &mut action.before_validate,
+            &mut action.after_validate,
+        ] {
+            if let Some(callback) = hook.take() {
+                *hook = Some(Arc::new(move |context| {
+                    let callback = Arc::clone(&callback);
+                    Box::pin(async move { callback(with_source::<M>(&context)?).await })
+                }));
+            }
+        }
         let persistence = form.persistence.as_mut().expect("replicate mapping");
         let save = Arc::clone(&persistence.save);
         persistence.save = Arc::new(move |context, tree, submitted, conditions| {

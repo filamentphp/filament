@@ -370,7 +370,7 @@ class FilamentServiceProvider extends ServiceProvider
                         'edit' => EditRecord::route('/{record}/edit')->headerActions([
                             ReplicateAction::make()->color('gray')
                                 ->schema($projectFields())
-                                ->mutateRecordDataUsing(static fn (array $data): array => [...$data, 'name' => "{$data['name']} (copy)"]),
+                                ->mutateRecordDataUsing(static fn (array $data, Project $record): array => [...$data, 'name' => "{$record->name} (copy)"]),
                             Action::make('refresh')->label('Refresh')->color('gray')->refreshForm('edit'),
                             Action::make('summary')->label('Summary')->color('gray')
                                 ->url(static fn (Project $record): string => $projects->getUrl('summary', ['record' => $record])),

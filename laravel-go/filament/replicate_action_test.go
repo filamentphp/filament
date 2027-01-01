@@ -361,6 +361,7 @@ func TestReplicateActionFillsTheFormFromTheSourceAndCopiesTheOwnedRecordsItLists
 		})
 	client := replicaTable(t, replicate)
 	seedReplicaProject(t, client, "Plan")
+	source := replicaProjects(t, client)[0]
 	row := replicaRow(t, client, replicaPath)
 	state := openedReplicaState(t, client.PostJSON(replicaPath, openReplica(row)))
 	if diff := gocmp.Diff(map[string]any{"name": "Atlas (copy)", "slug": nil, "tasks": []any{"0"}, "tasks.0._record": nil, "tasks.0.name": "Plan"}, state); diff != "" {
@@ -371,25 +372,27 @@ func TestReplicateActionFillsTheFormFromTheSourceAndCopiesTheOwnedRecordsItLists
 	client.AssertDatabaseCount("replica_projects", 1)
 
 	state["slug"] = "atlas-copy"
-	client.PostJSON(replicaPath, submitReplica(row, state)).AssertOK().
-		AssertJSONPath("result.actionSuccess.redirectUrl", "/studio/projects/2?from=1").AssertJSONPath("notifications.0.title", "Copied Atlas")
+	response := client.PostJSON(replicaPath, submitReplica(row, state)).AssertOK().AssertJSONPath("notifications.0.title", "Copied Atlas")
+	client.AssertDatabaseCount("replica_projects", 2)
 	projects := replicaProjects(t, client)
+	replica := projects[1]
+	response.AssertJSONPath("result.actionSuccess.redirectUrl", "/studio/projects/"+strconv.FormatInt(replica.ID, 10)+"?from="+strconv.FormatInt(source.ID, 10))
 	// After reads the copy and its source.
-	if diff := gocmp.Diff([]int64{2, 1}, seen); diff != "" {
+	if diff := gocmp.Diff([]int64{replica.ID, source.ID}, seen); diff != "" {
 		t.Fatalf("After saw (-want +got):\n%s", diff)
 	}
-	if replica := projects[1]; replica.Name != "Atlas (copy)" || *replica.Slug != "atlas-copy" || replica.Status != "active" ||
-		len(replica.Tasks) != 1 || replica.Tasks[0].ID != 2 || replica.Tasks[0].Name != "Plan" {
+	if replica.Name != "Atlas (copy)" || *replica.Slug != "atlas-copy" || replica.Status != "active" ||
+		len(replica.Tasks) != 1 || replica.Tasks[0].ID == source.Tasks[0].ID || replica.Tasks[0].ProjectID != replica.ID || replica.Tasks[0].Name != "Plan" {
 		t.Fatalf("got %+v, want a copy with a new task", replica)
 	}
-	if source := projects[0]; len(source.Tasks) != 1 || source.Tasks[0].ID != 1 {
-		t.Fatalf("got %+v, want the source to keep its task", source)
+	if diff := gocmp.Diff(source.Tasks, projects[0].Tasks); diff != "" {
+		t.Fatalf("source tasks (-want +got):\n%s", diff)
 	}
 
 	// A forged selector can't move the source's task to the copy.
-	state["slug"], state["tasks.0._record"] = "atlas-forged", 1
+	state["slug"], state["tasks.0._record"] = "atlas-forged", source.Tasks[0].ID
 	client.PostJSON(replicaPath, submitReplica(row, state)).AssertOK().AssertJSONMissingPath("notifications")
-	client.AssertDatabaseCount("replica_projects", 2).AssertDatabaseHas("replica_tasks", db.Values{"id": 1, "project_id": 1})
+	client.AssertDatabaseCount("replica_projects", 2).AssertDatabaseHas("replica_tasks", db.Values{"id": source.Tasks[0].ID, "project_id": source.ID})
 }
 
 func TestReplicateActionClearsExcludedRootAttributesAtAliasedAndNestedStatePaths(t *testing.T) {
@@ -442,8 +445,10 @@ func TestReplicateActionLinksTheCopyOnlyToTheRelatedRecordsTheUserMayStillChoose
 	client := replicaTable(t, replicate)
 	project := seedReplicaProject(t, client)
 	ctx := client.Context()
-	for _, tag := range []replicaTag{{Name: "Design", Allowed: true}, {Name: "Legacy"}} {
-		if err := model.Create(ctx, &tag); err != nil {
+	tags := []replicaTag{{Name: "Design", Allowed: true}, {Name: "Legacy"}}
+	for index := range tags {
+		tag := &tags[index]
+		if err := model.Create(ctx, tag); err != nil {
 			t.Fatal(err)
 		}
 		if err := db.Table("replica_project_tags").Insert(ctx, db.Values{"project_id": project.ID, "tag_id": tag.ID}); err != nil {
@@ -452,10 +457,10 @@ func TestReplicateActionLinksTheCopyOnlyToTheRelatedRecordsTheUserMayStillChoose
 	}
 	row := replicaRow(t, client, replicaPath)
 	state := openedReplicaState(t, client.PostJSON(replicaPath, openReplica(row)))
-	if diff := gocmp.Diff([]any{"1"}, state["tags"]); diff != "" {
+	if diff := gocmp.Diff([]any{strconv.FormatInt(tags[0].ID, 10)}, state["tags"]); diff != "" {
 		t.Fatalf("tags (-want +got):\n%s", diff)
 	}
-	client.PostJSON(replicaPath, submitReplica(row, map[string]any{"tags": []any{"1", "2"}})).AssertOK().AssertJSONPathWhere("result.errors.tags", func(message string) bool { return message != "" })
+	client.PostJSON(replicaPath, submitReplica(row, map[string]any{"tags": []any{strconv.FormatInt(tags[0].ID, 10), strconv.FormatInt(tags[1].ID, 10)}})).AssertOK().AssertJSONPathWhere("result.errors.tags", func(message string) bool { return message != "" })
 	client.PostJSON(replicaPath, submitReplica(row, state)).AssertOK().AssertJSONMissingPath("result.errors").AssertJSONPath("notifications.0.title", "Replicated")
 
 	projects := replicaProjects(t, client)
@@ -686,35 +691,39 @@ func TestReplicateActionRunsWithoutAPage(t *testing.T) {
 
 			return data, nil
 		}).RunRecord[replicaProject](client.Context())
-	if err != nil || replica == nil || replica.ID != 2 || replica.Name != "Atlas II" || replica.Slug != nil || replica.Status != "active" {
+	if err != nil || replica == nil || replica.ID == 0 || replica.ID == project.ID || replica.Name != "Atlas II" || replica.Slug != nil || replica.Status != "active" {
 		t.Fatalf("got %+v, %v, want a saved copy named Atlas II without a slug", replica, err)
 	}
+	client.AssertDatabaseHas("replica_projects", db.Values{"id": replica.ID, "name": "Atlas II"})
 }
 
 func TestReplicateActionOpensTheCopyFromARecordPageWhenTheUserMayEditIt(t *testing.T) {
 	for _, test := range []struct{ canEdit, stay bool }{{true, false}, {false, false}, {true, true}} {
-		replicate := actions.NewReplicateAction().ExcludeAttributes([]string{"slug"})
-		if test.stay {
-			replicate.WithoutSuccessRedirectURL()
-		}
-		projects := filament.NewResource[replicaProject]().RecordTitleAttribute("name").
-			AuthorizeEditUsing(func(context.Context, *replicaProject) error { return auth.Allow(test.canEdit) }).
-			Form(filament.NewSchema(forms.NewTextInput("name"))).
-			Pages(map[string]*filament.Page{
-				"view": filament.NewViewRecord("/{record}").HeaderActions(replicate),
-				"edit": filament.NewEditRecord("/{record}/edit"),
-			})
-		client := newClient(t, filament.NewPanel("studio").Resources(projects)).ActingAs(&projectUser{ID: 7})
-		seedReplicaProject(t, client)
-		const path = "/studio/replica-projects/1"
-		client.Get(path).AssertOK().AssertProp("page.headerActions.0.surfaces.modal.props.heading", "Replicate Atlas")
-		response := client.PostJSON(path, call("headerActions.replicate", "applySurface", map[string]any{"surface": "modal", "key": "modal", "request": call("form", "submit", map[string]any{}, map[string]any{})}, nil)).AssertOK()
-		if test.canEdit && !test.stay {
-			response.AssertJSONPath("result.actionSuccess.redirectUrl", client.Get(path).Request.Root()+"/studio/replica-projects/2/edit")
-		} else {
-			response.AssertJSONMissingPath("result.actionSuccess.redirectUrl")
-		}
-		client.AssertDatabaseCount("replica_projects", 2)
+		t.Run("edit="+strconv.FormatBool(test.canEdit)+"/stay="+strconv.FormatBool(test.stay), func(t *testing.T) {
+			replicate := actions.NewReplicateAction().ExcludeAttributes([]string{"slug"})
+			if test.stay {
+				replicate.WithoutSuccessRedirectURL()
+			}
+			projects := filament.NewResource[replicaProject]().RecordTitleAttribute("name").
+				AuthorizeEditUsing(func(context.Context, *replicaProject) error { return auth.Allow(test.canEdit) }).
+				Form(filament.NewSchema(forms.NewTextInput("name"))).
+				Pages(map[string]*filament.Page{
+					"view": filament.NewViewRecord("/{record}").HeaderActions(replicate),
+					"edit": filament.NewEditRecord("/{record}/edit"),
+				})
+			client := newClient(t, filament.NewPanel("studio").Resources(projects)).ActingAs(&projectUser{ID: 7})
+			project := seedReplicaProject(t, client)
+			path := "/studio/replica-projects/" + strconv.FormatInt(project.ID, 10)
+			client.Get(path).AssertOK().AssertProp("page.headerActions.0.surfaces.modal.props.heading", "Replicate Atlas")
+			response := client.PostJSON(path, call("headerActions.replicate", "applySurface", map[string]any{"surface": "modal", "key": "modal", "request": call("form", "submit", map[string]any{}, map[string]any{})}, nil)).AssertOK()
+			client.AssertDatabaseCount("replica_projects", 2)
+			if test.canEdit && !test.stay {
+				replica := replicaProjects(t, client)[1]
+				response.AssertJSONPath("result.actionSuccess.redirectUrl", client.Get(path).Request.Root()+"/studio/replica-projects/"+strconv.FormatInt(replica.ID, 10)+"/edit")
+			} else {
+				response.AssertJSONMissingPath("result.actionSuccess.redirectUrl")
+			}
+		})
 	}
 }
 
@@ -762,7 +771,7 @@ func TestReplicateActionKeepsTheCopyInTheRelationshipOfARelatedRecordsPage(t *te
 	}
 
 	for _, relationship := range []string{"tasks", "tags"} {
-		path := "/studio/replica-projects/1/" + relationship
+		path := "/studio/replica-projects/" + strconv.FormatInt(project.ID, 10) + "/" + relationship
 		component := client.Get(path).AssertOK().Prop[string]("page.schema.0.key")
 		records := client.PostJSON(path, call(component, "getRecords", nil, nil)).AssertOK().JSON[map[string]any]()["result"].(map[string]any)["records"].([]any)
 		row := records[0].(map[string]any)
@@ -781,15 +790,16 @@ func TestReplicateActionKeepsTheOwnerSourceAndCopyDistinctThroughoutItsCallbacks
 		for _, customWrite := range []bool{false, true} {
 			t.Run("form="+strconv.FormatBool(withForm)+"/using="+strconv.FormatBool(customWrite), func(t *testing.T) {
 				var seen []string
+				sourceTask := replicaTask{ProjectID: 7, Name: "Plan"}
 				check := func(ctx *filament.Context, saved bool) *replicaTask {
 					t.Helper()
 					source, err := filament.ReplicaSource[replicaTask](ctx)
-					if err != nil || source == nil || source.ID != 11 || source.Name != "Plan" || source.ProjectID != 7 {
-						t.Fatalf("got source %+v, %v, want task 11 unchanged in project 7", source, err)
+					if err != nil || source == nil || source.ID != sourceTask.ID || source.Name != "Plan" || source.ProjectID != 7 {
+						t.Fatalf("got source %+v, %v, want task %d unchanged in project 7", source, err, sourceTask.ID)
 					}
 					cloned, err := filament.ReplicaSource[replicaTask](ctx.Clone())
 					if err != nil || cloned == nil || cloned.ID != source.ID {
-						t.Fatalf("got cloned source %+v, %v, want task 11", cloned, err)
+						t.Fatalf("got cloned source %+v, %v, want task %d", cloned, err, sourceTask.ID)
 					}
 					if _, err := filament.ReplicaSource[replicaProject](ctx); err == nil {
 						t.Fatal("got no error for a source with the wrong type")
@@ -872,7 +882,7 @@ func TestReplicateActionKeepsTheOwnerSourceAndCopyDistinctThroughoutItsCallbacks
 				if err := model.Create(client.Context(), &replicaProject{ID: 7, Name: "Atlas"}); err != nil {
 					t.Fatal(err)
 				}
-				if err := model.Create(client.Context(), &replicaTask{ID: 11, ProjectID: 7, Name: "Plan"}); err != nil {
+				if err := model.Create(client.Context(), &sourceTask); err != nil {
 					t.Fatal(err)
 				}
 				path := "/studio/replica-projects/7/tasks"
@@ -895,7 +905,7 @@ func TestReplicateActionKeepsTheOwnerSourceAndCopyDistinctThroughoutItsCallbacks
 					t.Fatalf("hooks (-want +got):\n%s", diff)
 				}
 				client.AssertDatabaseCount("replica_tasks", 2).
-					AssertDatabaseHas("replica_tasks", db.Values{"id": 11, "project_id": 7, "name": "Plan"}).
+					AssertDatabaseHas("replica_tasks", db.Values{"id": sourceTask.ID, "project_id": 7, "name": "Plan"}).
 					AssertDatabaseHas("replica_tasks", db.Values{"project_id": 7, "name": "Plan copy"})
 			})
 		}
@@ -1003,17 +1013,20 @@ func TestReplicateActionReplicatesAProjectFromItsEditPage(t *testing.T) {
 	if err := model.Create(ctx, &source); err != nil {
 		t.Fatal(err)
 	}
+	var sourceTasks []replicaTask
 	for _, name := range example.Source.Tasks {
-		if err := model.Create(ctx, &replicaTask{ProjectID: source.ID, Name: name}); err != nil {
+		task := replicaTask{ProjectID: source.ID, Name: name}
+		if err := model.Create(ctx, &task); err != nil {
 			t.Fatal(err)
 		}
+		sourceTasks = append(sourceTasks, task)
 	}
 	for _, body := range example.Source.Comments {
 		if err := model.Create(ctx, &replicaComment{ProjectID: source.ID, Body: body}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	const path = "/studio/replica-projects/1/edit"
+	path := "/studio/replica-projects/" + strconv.FormatInt(source.ID, 10) + "/edit"
 	const key = "headerActions.replicate"
 	client.Get(path).AssertOK().AssertProp("page.headerActions.0.props.label", example.Label).
 		AssertProp("page.headerActions.0.surfaces.modal.props.heading", example.Heading).
@@ -1043,8 +1056,10 @@ func TestReplicateActionReplicatesAProjectFromItsEditPage(t *testing.T) {
 		case "failure":
 			response.AssertJSONPath("result.outcome", test.Outcome).AssertJSONPath("result.message", example.Failure).AssertJSONMissingPath("notifications")
 		case "success":
+			client.AssertDatabaseCount("replica_projects", 2)
+			replica := replicaProjects(t, client)[1]
 			response.AssertJSONPath("notifications.0.title", example.Notification).
-				AssertJSONPath("result.actionSuccess.redirectUrl", root+"/studio/replica-projects/2/edit")
+				AssertJSONPath("result.actionSuccess.redirectUrl", root+"/studio/replica-projects/"+strconv.FormatInt(replica.ID, 10)+"/edit")
 		default:
 			t.Fatalf("unexpected case %+v", test)
 		}
@@ -1064,8 +1079,8 @@ func TestReplicateActionReplicatesAProjectFromItsEditPage(t *testing.T) {
 		!gocmp.Equal(tasks, example.Replica.Tasks) || len(comments) != len(example.Replica.Comments) {
 		t.Fatalf("got %+v, want %+v", replica, example.Replica)
 	}
-	if source := saved[0]; len(source.Tasks) != 2 || source.Tasks[0].ID != 1 || source.Tasks[1].ID != 2 {
-		t.Fatalf("got %+v, want the source's tasks unchanged", source)
+	if diff := gocmp.Diff(sourceTasks, saved[0].Tasks); diff != "" {
+		t.Fatalf("source tasks (-want +got):\n%s", diff)
 	}
 
 	denied = true

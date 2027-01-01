@@ -557,7 +557,6 @@ async fn a_replicated_nested_record_stays_under_its_parent() -> laravel::Result<
         .scope(async || {
             Lesson::query()
                 .filter(Lesson::title.eq("Syntax"))
-                .order_by(Lesson::id.asc())
                 .get()
                 .await
         })
@@ -565,7 +564,11 @@ async fn a_replicated_nested_record_stays_under_its_parent() -> laravel::Result<
         .into_iter()
         .map(|lesson| (lesson.id, lesson.course_id))
         .collect::<Vec<_>>();
-    assert_eq!(copies, [(11, 1), (22, 1)]);
+    assert_eq!(copies.len(), 2);
+    assert!(copies.contains(&(11, 1)));
+    let copy = copies.iter().find(|(id, _)| *id != 11).unwrap();
+    assert_ne!(copy.0, 11);
+    assert_eq!(copy.1, 1);
     Ok(())
 }
 

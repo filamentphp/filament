@@ -4,7 +4,7 @@
 mod common;
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
 use filament::actions::{Action, ActionFailed, ReplicateAction};
 use filament::forms::{Repeater, Select, TextInput};
@@ -61,12 +61,20 @@ struct Project {
 }
 
 #[morph]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "morph variants hold models directly, including the project with its relationships"
+)]
 enum Addressable {
     Project(Project),
     Client(Client),
 }
 
 #[morph]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "morph variants hold models directly, including the project with its relationships"
+)]
 enum Contactable {
     Project(Project),
     Client(Client),
@@ -156,13 +164,30 @@ fn table_app(
 }
 
 async fn seed() -> laravel::Result<()> {
-    db::table("projects")
-        .insert(values! {id: 1, name: "Atlas", slug: "atlas", status: "active", completed_at: "2026-12-01"})
+    let project_id = db::table("projects")
+        .insert_get_id(
+            values! {name: "Atlas", slug: "atlas", status: "active", completed_at: "2026-12-01"},
+            "id",
+        )
         .await?;
     db::table("tasks")
-        .insert(values! {id: 1, project_id: 1, name: "Plan"})
+        .insert(values! {project_id: project_id, name: "Plan"})
         .await?;
     Ok(())
+}
+
+async fn source_project() -> laravel::Result<Project> {
+    Project::query()
+        .filter(Project::slug.eq(Some("atlas".to_owned())))
+        .sole()
+        .await
+}
+
+async fn copied_project() -> laravel::Result<Project> {
+    Project::query()
+        .filter(Project::id.ne(source_project().await?.id))
+        .sole()
+        .await
 }
 
 async fn post(app: &Application, path: &str, request: Value) -> TestResponse {
@@ -181,27 +206,29 @@ async fn rows(app: &Application) -> Value {
         .take()
 }
 
-fn row_call(method: &str, arguments: Value) -> Value {
+async fn row_call(method: &str, arguments: Value) -> Value {
+    let key = source_project().await.unwrap().id.to_string();
     let mut request = common::call(
-        &common::record_action_component("projects", "1", "replicate"),
+        &common::record_action_component("projects", &key, "replicate"),
         method,
         arguments,
         json!({}),
     );
-    request["table"] = json!({"component": "projects", "key": "1"});
+    request["table"] = json!({"component": "projects", "key": key});
     request
 }
 
-fn open() -> Value {
-    row_call("prepareSurface", json!({"surface": "modal"}))
+async fn open() -> Value {
+    row_call("prepareSurface", json!({"surface": "modal"})).await
 }
 
-fn submit(state: Value) -> Value {
+async fn submit(state: Value) -> Value {
     let request = common::call("form", "submit", json!({}), state);
     row_call(
         "applySurface",
         json!({"surface": "modal", "key": "modal", "request": request}),
     )
+    .await
 }
 
 #[laravel::test]
@@ -224,17 +251,14 @@ async fn copies_a_record_without_a_form_leaving_out_excluded_attributes_and_rela
             modal["description"], "Are you sure you would like to do this?",
             "{modal}"
         );
-        post(&app, LIST, open()).await.assert_ok();
-        post(&app, LIST, submit(json!({}))).await.assert_ok();
-        let copy = Project::find_or_fail(2).await?;
+        post(&app, LIST, open().await).await.assert_ok();
+        post(&app, LIST, submit(json!({})).await).await.assert_ok();
+        let copy = copied_project().await?;
         assert_eq!(copy.name, "Atlas");
         assert_eq!(copy.slug.as_deref(), Some("atlas-copy"));
         assert_eq!(copy.status.as_deref(), Some("active"));
         assert_eq!(copy.completed_at, None);
-        assert_eq!(
-            Project::find_or_fail(1).await?.slug.as_deref(),
-            Some("atlas")
-        );
+        assert_eq!(source_project().await?.slug.as_deref(), Some("atlas"));
         assert_eq!(Task::query().count().await?, 1);
         Ok::<_, laravel::Error>(())
     })
@@ -254,12 +278,12 @@ async fn mutate_record_data_using_changes_the_copy_when_there_is_no_form() {
     let app = table_app(projects(), replicate);
     app.scope(async || {
         seed().await?;
-        post(&app, LIST, open()).await.assert_ok();
-        post(&app, LIST, submit(json!({})))
+        post(&app, LIST, open().await).await.assert_ok();
+        post(&app, LIST, submit(json!({})).await)
             .await
             .assert_ok()
             .assert_json_path("notifications.0.title", "Replicated");
-        let copy = Project::find_or_fail(2).await?;
+        let copy = copied_project().await?;
         assert_eq!(copy.slug.as_deref(), Some("Atlas-2"));
         assert_eq!(copy.status.as_deref(), Some("draft"));
         assert_eq!(copy.completed_at.as_deref(), Some("2026-12-01"));
@@ -278,7 +302,7 @@ async fn no_form_mutation_replaces_only_explicitly_supplied_excluded_attributes(
                 assert_eq!(data["name"], "Atlas");
                 assert!(!data.contains_key("slug"));
                 assert!(!data.contains_key("status"));
-                data.insert("id".to_owned(), 99.into());
+                data.insert("id".to_owned(), source_project().await?.id.into());
                 data.insert("name".to_owned(), "Atlas II".into());
                 data.insert("slug".to_owned(), "atlas-copy".into());
                 Ok(data)
@@ -291,18 +315,18 @@ async fn no_form_mutation_replaces_only_explicitly_supplied_excluded_attributes(
         let app = table_app(projects(), replicate);
         app.scope(async || {
             seed().await?;
-            post(&app, LIST, open()).await.assert_ok();
-            post(&app, LIST, submit(json!({})))
+            post(&app, LIST, open().await).await.assert_ok();
+            post(&app, LIST, submit(json!({})).await)
                 .await
                 .assert_ok()
                 .assert_json_path("notifications.0.title", "Replicated");
-            let copy = Project::find_or_fail(2).await?;
+            let copy = copied_project().await?;
             assert_eq!(copy.name, "Atlas II");
             assert_eq!(copy.slug.as_deref(), Some("atlas-copy"));
             assert_eq!(copy.status, None);
             assert_eq!(copy.completed_at.as_deref(), Some("2026-12-01"));
             assert_eq!(Project::query().count().await?, 2);
-            let source = Project::find_or_fail(1).await?;
+            let source = source_project().await?;
             assert_eq!(source.name, "Atlas");
             assert_eq!(source.slug.as_deref(), Some("atlas"));
             assert_eq!(source.status.as_deref(), Some("active"));
@@ -335,7 +359,8 @@ async fn excludes_root_attributes_at_aliased_and_nested_paths_without_removing_c
     let app = table_app(projects(), replicate);
     app.scope(async || {
         seed().await?;
-        let opened = post(&app, LIST, open()).await.assert_ok().json();
+        let original_task = Task::query().sole().await?;
+        let opened = post(&app, LIST, open().await).await.assert_ok().json();
         let mut state = opened["result"]["schema"][0]["props"]["state"].clone();
         assert!(
             state["permalink"].as_str().unwrap_or_default().is_empty(),
@@ -352,19 +377,26 @@ async fn excludes_root_attributes_at_aliased_and_nested_paths_without_removing_c
         assert_eq!(state[format!("tasks.{item}.status")], "Plan", "{state}");
         state["permalink"] = "atlas-copy".into();
         state["details.status"] = "draft".into();
-        post(&app, LIST, submit(state))
+        post(&app, LIST, submit(state).await)
             .await
             .assert_ok()
             .assert_json_path("notifications.0.title", "Replicated");
-        let copy = Project::find_or_fail(2).await?;
+        let copy = copied_project().await?;
         assert_eq!(copy.slug.as_deref(), Some("atlas-copy"));
         assert_eq!(copy.status.as_deref(), Some("draft"));
-        assert_eq!(Task::find_or_fail(2).await?.name.as_deref(), Some("Plan"));
-        assert_eq!(
-            Project::find_or_fail(1).await?.status.as_deref(),
-            Some("active")
-        );
-        assert_eq!(Task::find_or_fail(1).await?.name.as_deref(), Some("Plan"));
+        let source = source_project().await?;
+        assert_eq!(source.status.as_deref(), Some("active"));
+        let unchanged_task = Task::find_or_fail(original_task.id).await?;
+        assert_eq!(unchanged_task.project_id, Some(source.id));
+        assert_eq!(unchanged_task.name, original_task.name);
+        let copied_task = Task::query()
+            .filter(Task::project_id.eq(Some(copy.id)))
+            .sole()
+            .await?;
+        assert_ne!(copied_task.id, original_task.id);
+        assert_eq!(copied_task.name.as_deref(), Some("Plan"));
+        assert_eq!(original_task.name.as_deref(), Some("Plan"));
+        assert_eq!(Task::query().count().await?, 2);
         Ok::<_, laravel::Error>(())
     })
     .await
@@ -372,6 +404,10 @@ async fn excludes_root_attributes_at_aliased_and_nested_paths_without_removing_c
 }
 
 #[laravel::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one form submission checks source and copy context throughout the lifecycle"
+)]
 async fn fills_the_form_from_the_record_and_copies_the_owned_records_it_lists() {
     let replicate = ReplicateAction::<Project>::new()
         .schema((
@@ -383,25 +419,29 @@ async fn fills_the_form_from_the_record_and_copies_the_owned_records_it_lists() 
         ))
         .exclude_attributes(["slug"])
         .before_form_filled(|context| async move {
-            assert_eq!(context.subject::<Project>()?.unwrap().id, 1);
-            assert_eq!(context.replica_source::<Project>()?.unwrap().id, 1);
+            let source = source_project().await?;
+            assert_eq!(context.subject::<Project>()?.unwrap().id, source.id);
+            assert_eq!(context.replica_source::<Project>()?.unwrap().id, source.id);
             assert!(context.parent_subject::<Project>()?.is_none());
             assert!(context.replica_source::<Task>().is_err());
             Ok(())
         })
         .after_form_filled(|context| async move {
-            assert_eq!(context.subject::<Project>()?.unwrap().id, 1);
-            assert_eq!(context.replica_source::<Project>()?.unwrap().id, 1);
+            let source = source_project().await?;
+            assert_eq!(context.subject::<Project>()?.unwrap().id, source.id);
+            assert_eq!(context.replica_source::<Project>()?.unwrap().id, source.id);
             Ok(())
         })
         .before_form_validated(|context| async move {
-            assert_eq!(context.subject::<Project>()?.unwrap().id, 1);
-            assert_eq!(context.replica_source::<Project>()?.unwrap().id, 1);
+            let source = source_project().await?;
+            assert_eq!(context.subject::<Project>()?.unwrap().id, source.id);
+            assert_eq!(context.replica_source::<Project>()?.unwrap().id, source.id);
             Ok(())
         })
         .after_form_validated(|context| async move {
-            assert_eq!(context.subject::<Project>()?.unwrap().id, 1);
-            assert_eq!(context.replica_source::<Project>()?.unwrap().id, 1);
+            let source = source_project().await?;
+            assert_eq!(context.subject::<Project>()?.unwrap().id, source.id);
+            assert_eq!(context.replica_source::<Project>()?.unwrap().id, source.id);
             Ok(())
         })
         .mutate_record_data_using(|context, mut data| async move {
@@ -411,27 +451,33 @@ async fn fills_the_form_from_the_record_and_copies_the_owned_records_it_lists() 
             Ok(data)
         })
         .mutate_data_using(|context, data| async move {
-            assert_eq!(context.subject::<Project>()?.unwrap().id, 1);
-            assert_eq!(context.replica_source::<Project>()?.unwrap().id, 1);
+            let source = source_project().await?;
+            assert_eq!(context.subject::<Project>()?.unwrap().id, source.id);
+            assert_eq!(context.replica_source::<Project>()?.unwrap().id, source.id);
             assert!(context.parent_subject::<Project>()?.is_none());
             Ok(data)
         })
         .before(|context| async move {
-            assert_eq!(context.subject::<Project>()?.unwrap().id, 1);
-            assert_eq!(context.replica_source::<Project>()?.unwrap().id, 1);
+            let source = source_project().await?;
+            assert_eq!(context.subject::<Project>()?.unwrap().id, source.id);
+            assert_eq!(context.replica_source::<Project>()?.unwrap().id, source.id);
             assert!(context.parent_subject::<Project>()?.is_none());
             Ok(())
         })
         .before_replica_saved(|context, replica| async move {
-            assert_eq!(context.subject::<Project>()?.unwrap().id, 1);
-            assert_eq!(context.replica_source::<Project>()?.unwrap().id, 1);
+            let source = source_project().await?;
+            assert_eq!(context.subject::<Project>()?.unwrap().id, source.id);
+            assert_eq!(context.replica_source::<Project>()?.unwrap().id, source.id);
             assert!(context.parent_subject::<Project>()?.is_none());
             Ok(replica)
         })
         .after(|context, mut replica| async move {
             let source = context.replica_source::<Project>()?.unwrap();
             let copy = context.subject::<Project>()?.unwrap();
-            assert_eq!((source.id, copy.id, replica.id), (1, 2, 2));
+            assert_eq!(source.id, source_project().await?.id);
+            assert_eq!(copy.id, replica.id);
+            assert_eq!(copy.id, copied_project().await?.id);
+            assert_ne!(source.id, copy.id);
             assert!(context.parent_subject::<Project>()?.is_none());
             assert_eq!(
                 Task::query()
@@ -453,14 +499,18 @@ async fn fills_the_form_from_the_record_and_copies_the_owned_records_it_lists() 
         })
         .success_redirect_url(|context: Context| async move {
             let replica = context.subject::<Project>()?.unwrap();
-            assert_eq!(context.replica_source::<Project>()?.unwrap().id, 1);
+            assert_eq!(
+                context.replica_source::<Project>()?.unwrap().id,
+                source_project().await?.id
+            );
             assert!(context.parent_subject::<Project>()?.is_none());
             Ok(format!("{LIST}/{}", replica.id))
         });
     let app = table_app(projects(), replicate);
     app.scope(async || {
         seed().await?;
-        let opened = post(&app, LIST, open()).await.assert_ok().json();
+        let original_task = Task::query().sole().await?;
+        let opened = post(&app, LIST, open().await).await.assert_ok().json();
         let state = opened["result"]["schema"][0]["props"]["state"].clone();
         assert_eq!(state["name"], "Atlas (copy)", "{state}");
         assert!(
@@ -473,7 +523,7 @@ async fn fills_the_form_from_the_record_and_copies_the_owned_records_it_lists() 
 
         let mut draft = state.clone();
         draft["slug"] = "".into();
-        post(&app, LIST, submit(draft))
+        post(&app, LIST, submit(draft).await)
             .await
             .assert_ok()
             .assert_json_path("result.errors.slug", "The slug field is required.");
@@ -481,30 +531,34 @@ async fn fills_the_form_from_the_record_and_copies_the_owned_records_it_lists() 
 
         let mut draft = state;
         draft["slug"] = "atlas-copy".into();
-        post(&app, LIST, submit(draft))
-            .await
-            .assert_ok()
-            .assert_json_path("notifications.0.title", "Copied 1 to 2")
-            .assert_json_path("result.actionSuccess.redirectUrl", format!("{LIST}/2"));
-        let copy = Project::find_or_fail(2).await?;
+        let response = post(&app, LIST, submit(draft).await).await;
+        response.assert_ok();
+        let copy = copied_project().await?;
+        let source = source_project().await?;
+        response
+            .assert_json_path(
+                "notifications.0.title",
+                format!("Copied {} to {}", source.id, copy.id),
+            )
+            .assert_json_path(
+                "result.actionSuccess.redirectUrl",
+                format!("{LIST}/{}", copy.id),
+            );
         assert_eq!(copy.name, "Atlas (copy)");
         assert_eq!(copy.slug.as_deref(), Some("atlas-copy"));
         assert_eq!(copy.status.as_deref(), Some("Copied Atlas"));
-        let source = Project::find_or_fail(1).await?;
         assert_eq!(source.name, "Atlas");
         assert_eq!(source.status.as_deref(), Some("active"));
-        let tasks = Task::query().order_by(Task::id.asc()).get().await?;
-        let tasks = tasks
-            .iter()
-            .map(|task| (task.id, task.project_id, task.name.clone()))
-            .collect::<Vec<_>>();
-        assert_eq!(
-            tasks,
-            [
-                (1, Some(1), Some("Plan".to_owned())),
-                (2, Some(2), Some("Plan".to_owned()))
-            ]
-        );
+        let unchanged_task = Task::find_or_fail(original_task.id).await?;
+        assert_eq!(unchanged_task.project_id, Some(source.id));
+        assert_eq!(unchanged_task.name, original_task.name);
+        let copied_task = Task::query()
+            .filter(Task::project_id.eq(Some(copy.id)))
+            .sole()
+            .await?;
+        assert_ne!(copied_task.id, original_task.id);
+        assert_eq!(copied_task.name.as_deref(), Some("Plan"));
+        assert_eq!(Task::query().count().await?, 2);
         Ok::<_, laravel::Error>(())
     })
     .await
@@ -521,6 +575,7 @@ async fn links_the_copy_only_to_the_related_records_the_user_may_still_choose() 
     let app = table_app(projects(), replicate);
     app.scope(async || {
         seed().await?;
+        let source = source_project().await?;
         db::table("tags")
             .insert([
                 values! {id: 1, name: "Design", allowed: true},
@@ -529,19 +584,19 @@ async fn links_the_copy_only_to_the_related_records_the_user_may_still_choose() 
             .await?;
         db::table("project_tag")
             .insert([
-                values! {project_id: 1, tag_id: 1},
-                values! {project_id: 1, tag_id: 2},
+                values! {project_id: source.id, tag_id: 1},
+                values! {project_id: source.id, tag_id: 2},
             ])
             .await?;
-        let opened = post(&app, LIST, open()).await.assert_ok().json();
+        let opened = post(&app, LIST, open().await).await.assert_ok().json();
         let state = opened["result"]["schema"][0]["props"]["state"].clone();
         assert_eq!(state["tags"], json!(["1"]), "{state}");
-        let forged = post(&app, LIST, submit(json!({"tags": ["1", "2"]})))
+        let forged = post(&app, LIST, submit(json!({"tags": ["1", "2"]})).await)
             .await
             .assert_ok()
             .json();
         assert!(forged["result"]["errors"]["tags"].is_string(), "{forged}");
-        post(&app, LIST, submit(state))
+        post(&app, LIST, submit(state).await)
             .await
             .assert_ok()
             .assert_json_missing_path("result.errors");
@@ -551,8 +606,8 @@ async fn links_the_copy_only_to_the_related_records_the_user_may_still_choose() 
                 .count()
                 .await
         };
-        assert_eq!(links(2).await?, 1);
-        assert_eq!(links(1).await?, 2);
+        assert_eq!(links(copied_project().await?.id).await?, 1);
+        assert_eq!(links(source.id).await?, 2);
         Ok::<_, laravel::Error>(())
     })
     .await
@@ -610,12 +665,12 @@ async fn rejects_dynamic_linked_layouts_when_opening_and_before_saving() {
         app.scope(async || {
             seed().await?;
             db::table("clients").insert(values! {id: 1, name: "Acme"}).await?;
-            Project::find_or_fail(1).await?.update().client_id(Some(1)).await?;
+            source_project().await?.update().client_id(Some(1)).await?;
             let request = if linked_on_open || linked_after_mutation {
-                open()
+                open().await
             } else {
-                post(&app, LIST, open()).await.assert_ok();
-                submit(json!({"edit_client": "yes", "client.name": "Changed"}))
+                post(&app, LIST, open().await).await.assert_ok();
+                submit(json!({"edit_client": "yes", "client.name": "Changed"})).await
             };
             let response = post(&app, LIST, request).await;
             if linked_on_open || linked_after_mutation {
@@ -628,7 +683,7 @@ async fn rejects_dynamic_linked_layouts_when_opening_and_before_saving() {
             }
             assert_eq!(Project::query().count().await?, 1);
             assert_eq!(Client::find_or_fail(1).await?.name, "Acme");
-            assert_eq!(Project::find_or_fail(1).await?.client_id, Some(1));
+            assert_eq!(source_project().await?.client_id, Some(1));
             Ok::<_, laravel::Error>(())
         })
         .await
@@ -675,17 +730,17 @@ async fn rejects_dynamic_morph_links_in_their_collection_item_context() {
             seed().await?;
             let name = if linked_on_open { "Edit owner" } else { "Ada" };
             db::table("contacts")
-                .insert(values! {id: 1, contactable_type: "project", contactable_id: 1, name: name})
+                .insert(values! {id: 1, contactable_type: "project", contactable_id: source_project().await?.id, name: name})
                 .await?;
             let request = if linked_on_open {
-                open()
+                open().await
             } else {
-                let opened = post(&app, LIST, open()).await.assert_ok().json();
+                let opened = post(&app, LIST, open().await).await.assert_ok().json();
                 let mut state = opened["result"]["schema"][0]["props"]["state"].clone();
                 let item = state["contacts"][0].as_str().unwrap().to_owned();
                 state[format!("contacts.{item}.name")] = "Edit owner".into();
                 state[format!("contacts.{item}.contactable.name")] = "Changed".into();
-                submit(state)
+                submit(state).await
             };
             let response = post(&app, LIST, request).await;
             if linked_on_open {
@@ -697,7 +752,7 @@ async fn rejects_dynamic_morph_links_in_their_collection_item_context() {
                     .assert_json_missing_path("notifications");
             }
             assert_eq!(Project::query().count().await?, 1);
-            assert_eq!(Project::find_or_fail(1).await?.name, "Atlas");
+            assert_eq!(source_project().await?.name, "Atlas");
             assert_eq!(Contact::query().count().await?, 1);
             assert_eq!(Contact::find_or_fail(1).await?.name, name);
             Ok::<_, laravel::Error>(())
@@ -708,7 +763,12 @@ async fn rejects_dynamic_morph_links_in_their_collection_item_context() {
 }
 
 #[laravel::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "the same related-page request checks both owned and many-to-many copies"
+)]
 async fn keeps_the_copy_in_the_relationship_of_a_related_records_page() {
+    static SOURCE_TASK_ID: AtomicU64 = AtomicU64::new(0);
     let tasks = Resource::<_, Editor>::new(Task::query)
         .table(|table| table.columns([TextColumn::new(Task::name)]));
     let tags = Resource::<_, Editor>::new(Tag::query)
@@ -723,22 +783,34 @@ async fn keeps_the_copy_in_the_relationship_of_a_related_records_page() {
                     table.record_actions([ReplicateAction::<Task>::new()
                         .schema([TextInput::new(Task::name)])
                         .before_form_filled(|context| async move {
-                            assert_eq!(context.subject::<Task>()?.unwrap().id, 1);
-                            assert_eq!(context.replica_source::<Task>()?.unwrap().id, 1);
-                            assert_eq!(context.parent_subject::<Project>()?.unwrap().id, 1);
+                            let source = Task::query().sole().await?;
+                            assert_eq!(context.subject::<Task>()?.unwrap().id, source.id);
+                            assert_eq!(context.replica_source::<Task>()?.unwrap().id, source.id);
+                            assert_eq!(
+                                context.parent_subject::<Project>()?.unwrap().id,
+                                source_project().await?.id
+                            );
                             Ok(())
                         })
                         .before_replica_saved(|context, replica| async move {
-                            assert_eq!(context.subject::<Task>()?.unwrap().id, 1);
-                            assert_eq!(context.replica_source::<Task>()?.unwrap().id, 1);
-                            assert_eq!(context.parent_subject::<Project>()?.unwrap().id, 1);
+                            let source = Task::query().sole().await?;
+                            assert_eq!(context.subject::<Task>()?.unwrap().id, source.id);
+                            assert_eq!(context.replica_source::<Task>()?.unwrap().id, source.id);
+                            assert_eq!(
+                                context.parent_subject::<Project>()?.unwrap().id,
+                                source_project().await?.id
+                            );
                             Ok(replica)
                         })
                         .after(|context, replica| async move {
+                            let source_id = SOURCE_TASK_ID.load(Ordering::SeqCst);
                             assert_eq!(context.subject::<Task>()?.unwrap().id, replica.id);
-                            assert_eq!(context.replica_source::<Task>()?.unwrap().id, 1);
-                            assert_eq!(context.parent_subject::<Project>()?.unwrap().id, 1);
-                            assert_eq!(replica.id, 2);
+                            assert_eq!(context.replica_source::<Task>()?.unwrap().id, source_id);
+                            assert_eq!(
+                                context.parent_subject::<Project>()?.unwrap().id,
+                                source_project().await?.id
+                            );
+                            assert_ne!(replica.id, source_id);
                             Ok(())
                         })])
                 })
@@ -764,14 +836,20 @@ async fn keeps_the_copy_in_the_relationship_of_a_related_records_page() {
     .create();
     app.scope(async || {
         seed().await?;
-        db::table("tags")
-            .insert(values! {id: 1, name: "Urgent", allowed: true})
-            .await?;
+        let source = source_project().await?;
+        let original_task = Task::query().sole().await?;
+        SOURCE_TASK_ID.store(original_task.id, Ordering::SeqCst);
+        let original_tag_id = u64::try_from(
+            db::table("tags")
+                .insert_get_id(values! {name: "Urgent", allowed: true}, "id")
+                .await?,
+        )
+        .unwrap();
         db::table("project_tag")
-            .insert(values! {project_id: 1, tag_id: 1})
+            .insert(values! {project_id: source.id, tag_id: original_tag_id})
             .await?;
         for relationship in ["tasks", "tags"] {
-            let path = format!("/studio/projects/1/{relationship}");
+            let path = format!("/studio/projects/{}/{relationship}", source.id);
             let rows = post(
                 &app,
                 &path,
@@ -804,14 +882,26 @@ async fn keeps_the_copy_in_the_relationship_of_a_related_records_page() {
             .into_iter()
             .map(|task| task.project_id)
             .collect::<Vec<_>>();
-        assert_eq!(owners, [Some(1), Some(1)]);
+        assert_eq!(owners, [Some(source.id), Some(source.id)]);
+        assert_eq!(
+            Task::find_or_fail(original_task.id).await?.name,
+            original_task.name
+        );
+        let copied_tag = Tag::query()
+            .filter(Tag::id.ne(original_tag_id))
+            .sole()
+            .await?;
+        assert_ne!(copied_tag.id, original_tag_id);
         let linked = db::table("project_tag")
-            .filter(db::col("project_id").eq(1))
+            .filter(db::col("project_id").eq(source.id))
             .order_by(db::col("tag_id").asc())
             .pluck::<u64>("tag_id")
             .await?;
-        assert_eq!(linked, [1, 2]);
-        assert_eq!(Tag::find_or_fail(2).await?.name, "Urgent");
+        let mut expected = [original_tag_id, copied_tag.id];
+        expected.sort_unstable();
+        assert_eq!(linked, expected);
+        assert_eq!(copied_tag.name, "Urgent");
+        assert_eq!(Tag::find_or_fail(original_tag_id).await?.name, "Urgent");
         Ok::<_, laravel::Error>(())
     })
     .await
@@ -819,6 +909,10 @@ async fn keeps_the_copy_in_the_relationship_of_a_related_records_page() {
 }
 
 #[laravel::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one submission checks both morph types, new identities and unchanged source records"
+)]
 async fn copies_owned_morph_records_as_new_records_of_the_copy() {
     let replicate = ReplicateAction::<Project>::new()
         .exclude_attributes([Project::slug])
@@ -834,32 +928,54 @@ async fn copies_owned_morph_records_as_new_records_of_the_copy() {
     let app = table_app(projects(), replicate);
     app.scope(async || {
         seed().await?;
-        // A client shares ID 1 with the project, so a copy that ignores the type fails.
+        let source = source_project().await?;
+        // The client shares the project's ID, so a copy that ignores the type fails.
         db::table("clients")
-            .insert(values! {id: 1, name: "Acme"})
+            .insert(values! {id: source.id, name: "Acme"})
             .await?;
+        let mut original_addresses = Vec::new();
         for (kind, street) in [("project", "Main Street"), ("client", "Side Street")] {
-            db::table("addresses")
-                .insert(values! {addressable_type: kind, addressable_id: 1, street: street})
+            let id = db::table("addresses")
+                .insert_get_id(
+                    values! {addressable_type: kind, addressable_id: source.id, street: street},
+                    "id",
+                )
                 .await?;
+            original_addresses.push((
+                u64::try_from(id).unwrap(),
+                kind == "project",
+                source.id,
+                street.to_owned(),
+            ));
         }
+        let mut original_contacts = Vec::new();
         for (kind, name) in [
             ("project", "Ada"),
             ("project", "Grace"),
             ("client", "Linus"),
         ] {
-            db::table("contacts")
-                .insert(values! {contactable_type: kind, contactable_id: 1, name: name})
+            let id = db::table("contacts")
+                .insert_get_id(
+                    values! {contactable_type: kind, contactable_id: source.id, name: name},
+                    "id",
+                )
                 .await?;
+            original_contacts.push((
+                u64::try_from(id).unwrap(),
+                kind == "project",
+                source.id,
+                name.to_owned(),
+            ));
         }
-        let opened = post(&app, LIST, open()).await.assert_ok().json();
+        let opened = post(&app, LIST, open().await).await.assert_ok().json();
         let state = opened["result"]["schema"][0]["props"]["state"].clone();
         assert_eq!(state["address.street"], "Main Street", "{state}");
-        post(&app, LIST, submit(state))
+        post(&app, LIST, submit(state).await)
             .await
             .assert_ok()
             .assert_json_missing_path("result.errors")
             .assert_json_path("notifications.0.title", "Replicated");
+        let copy = copied_project().await?;
         let addresses = Address::query()
             .order_by(Address::id.asc())
             .get()
@@ -874,13 +990,23 @@ async fn copies_owned_morph_records_as_new_records_of_the_copy() {
                 )
             })
             .collect::<Vec<_>>();
+        let (copied_addresses, unchanged_addresses): (Vec<_>, Vec<_>) = addresses
+            .into_iter()
+            .partition(|address| address.2 == copy.id);
+        assert_eq!(unchanged_addresses, original_addresses);
+        assert_eq!(copied_addresses.len(), 1);
+        assert!(
+            !original_addresses
+                .iter()
+                .any(|address| address.0 == copied_addresses[0].0)
+        );
         assert_eq!(
-            addresses,
-            [
-                (1, true, 1, "Main Street".to_owned()),
-                (2, false, 1, "Side Street".to_owned()),
-                (3, true, 2, "Main Street".to_owned()),
-            ]
+            (
+                copied_addresses[0].1,
+                copied_addresses[0].2,
+                copied_addresses[0].3.as_str()
+            ),
+            (true, copy.id, "Main Street")
         );
         let contacts = Contact::query()
             .order_by(Contact::id.asc())
@@ -896,16 +1022,19 @@ async fn copies_owned_morph_records_as_new_records_of_the_copy() {
                 )
             })
             .collect::<Vec<_>>();
-        assert_eq!(
-            contacts,
-            [
-                (1, true, 1, "Ada".to_owned()),
-                (2, true, 1, "Grace".to_owned()),
-                (3, false, 1, "Linus".to_owned()),
-                (4, true, 2, "Ada".to_owned()),
-                (5, true, 2, "Grace".to_owned()),
-            ]
-        );
+        let (copied_contacts, unchanged_contacts): (Vec<_>, Vec<_>) = contacts
+            .into_iter()
+            .partition(|contact| contact.2 == copy.id);
+        assert_eq!(unchanged_contacts, original_contacts);
+        let mut names = Vec::new();
+        for (id, is_project, owner, name) in copied_contacts {
+            assert!(!original_contacts.iter().any(|contact| contact.0 == id));
+            assert!(is_project);
+            assert_eq!(owner, copy.id);
+            names.push(name);
+        }
+        names.sort();
+        assert_eq!(names, ["Ada", "Grace"]);
         Ok::<_, laravel::Error>(())
     })
     .await
@@ -943,8 +1072,8 @@ async fn checks_view_create_and_replicate_access_to_the_record_on_the_server() {
                 });
             assert_eq!(available, denied == 0, "{rows}");
             let status = if denied == 0 { 200 } else { 404 };
-            post(&app, LIST, open()).await.assert_status(status);
-            post(&app, LIST, submit(json!({})))
+            post(&app, LIST, open().await).await.assert_status(status);
+            post(&app, LIST, submit(json!({})).await)
                 .await
                 .assert_status(status);
         }
@@ -963,7 +1092,7 @@ async fn authorize_replicate_using_restricts_copies() {
     let app = app(self::projects());
     app.scope(async || {
         seed().await?;
-        let mut project = Project::find_or_fail(1).await?;
+        let mut project = source_project().await?;
         assert!(projects.can_replicate(&editor(), &project).await?);
         project.status = Some("archived".to_owned());
         assert!(!projects.can_replicate(&editor(), &project).await?);
@@ -990,13 +1119,16 @@ async fn stops_the_copy_when_a_hook_halts_it() {
     let replicate = ReplicateAction::<Project>::new()
         .exclude_attributes([Project::slug])
         .before(|context| async move {
-            assert_eq!(context.subject::<Project>()?.unwrap().id, 1);
+            assert_eq!(
+                context.subject::<Project>()?.unwrap().id,
+                source_project().await?.id
+            );
             Err(context.halt_with_message("Upgrade to copy projects."))
         });
     let app = table_app(projects(), replicate);
     app.scope(async || {
         seed().await?;
-        post(&app, LIST, submit(json!({})))
+        post(&app, LIST, submit(json!({})).await)
             .await
             .assert_ok()
             .assert_json_path("result.outcome", "halt")
@@ -1016,26 +1148,31 @@ async fn using_replaces_the_insert_with_the_prepared_copy() {
         .exclude_attributes([Project::slug])
         .before_replica_saved(|_, _| async { panic!("using() replaces the insert") })
         .using(|context, replica| async move {
-            assert_eq!(context.subject::<Project>()?.unwrap().id, 1);
-            assert_eq!(context.replica_source::<Project>()?.unwrap().id, 1);
+            let source = source_project().await?;
+            assert_eq!(context.subject::<Project>()?.unwrap().id, source.id);
+            assert_eq!(context.replica_source::<Project>()?.unwrap().id, source.id);
             assert!(context.parent_subject::<Project>()?.is_none());
             replica.set(Project::status, Some("draft".to_owned())).await
         })
         .after(|context, replica| async move {
             assert_eq!(context.subject::<Project>()?.unwrap().id, replica.id);
-            assert_eq!(context.replica_source::<Project>()?.unwrap().id, 1);
+            assert_eq!(
+                context.replica_source::<Project>()?.unwrap().id,
+                source_project().await?.id
+            );
             assert!(context.parent_subject::<Project>()?.is_none());
-            assert_eq!(replica.id, 2);
+            assert_eq!(replica.id, copied_project().await?.id);
+            assert_ne!(replica.id, source_project().await?.id);
             Ok(())
         });
     let app = table_app(projects(), replicate);
     app.scope(async || {
         seed().await?;
-        post(&app, LIST, submit(json!({"name": "Orion"})))
+        post(&app, LIST, submit(json!({"name": "Orion"})).await)
             .await
             .assert_ok()
             .assert_json_path("notifications.0.title", "Replicated");
-        let copy = Project::find_or_fail(2).await?;
+        let copy = copied_project().await?;
         assert_eq!(copy.name, "Orion");
         assert_eq!(copy.slug, None);
         assert_eq!(copy.status.as_deref(), Some("draft"));
@@ -1083,7 +1220,7 @@ async fn translates_its_built_in_text() {
         app.post(LIST)
             .acting_as(&editor())
             .header("X-Locale", "ar")
-            .json(submit(json!({})))
+            .json(submit(json!({})).await)
             .await
             .assert_ok()
             .assert_json_path("notifications.0.title", "تم النسخ");
@@ -1134,7 +1271,8 @@ async fn opens_the_copy_from_a_record_page_when_the_user_may_edit_it() {
         let app = record_app(resource, replicate);
         app.scope(async || {
             seed().await?;
-            app.get("/studio/projects/1")
+            let path = format!("{LIST}/{}", source_project().await?.id);
+            app.get(&path)
                 .acting_as(&editor())
                 .await
                 .assert_ok()
@@ -1143,15 +1281,19 @@ async fn opens_the_copy_from_a_record_page_when_the_user_may_edit_it() {
                     "page.headerActions.0.surfaces.modal.props.heading",
                     "Replicate Atlas",
                 );
-            let body = post(&app, "/studio/projects/1", header_submit(json!({})))
+            let body = post(&app, &path, header_submit(json!({})))
                 .await
                 .assert_ok()
                 .json();
+            let copy = copied_project().await?;
             if can_edit && !stay {
                 let redirect = body["result"]["actionSuccess"]["redirectUrl"]
                     .as_str()
                     .unwrap_or_default();
-                assert!(redirect.ends_with("/studio/projects/2/edit"), "{body}");
+                assert!(
+                    redirect.ends_with(&format!("{LIST}/{}/edit", copy.id)),
+                    "{body}"
+                );
             } else {
                 assert!(
                     body["result"]["actionSuccess"].get("redirectUrl").is_none(),
@@ -1210,27 +1352,48 @@ async fn replicates_a_project_from_its_edit_page() {
     let app = app(resource);
     app.scope(async || {
         let source = &fixture["source"];
-        db::table("projects")
-            .insert(values! {
-                id: 1,
-                name: source["name"].as_str().unwrap(),
-                status: source["status"].as_str().unwrap(),
-                completed_at: source["completed_at"].as_str().unwrap()
-            })
-            .await?;
+        let source_id = u64::try_from(
+            db::table("projects")
+                .insert_get_id(
+                    values! {
+                        name: source["name"].as_str().unwrap(),
+                        status: source["status"].as_str().unwrap(),
+                        completed_at: source["completed_at"].as_str().unwrap()
+                    },
+                    "id",
+                )
+                .await?,
+        )
+        .unwrap();
+        let mut original_tasks = Vec::new();
         for name in source["tasks"].as_array().unwrap() {
-            db::table("tasks")
-                .insert(values! {project_id: 1, name: name.as_str().unwrap()})
+            let id = db::table("tasks")
+                .insert_get_id(
+                    values! {project_id: source_id, name: name.as_str().unwrap()},
+                    "id",
+                )
                 .await?;
+            original_tasks.push((
+                u64::try_from(id).unwrap(),
+                Some(name.as_str().unwrap().to_owned()),
+            ));
         }
+        let mut original_comments = Vec::new();
         for body in source["comments"].as_array().unwrap() {
-            db::table("comments")
-                .insert(values! {project_id: 1, body: body.as_str().unwrap()})
+            let id = db::table("comments")
+                .insert_get_id(
+                    values! {project_id: source_id, body: body.as_str().unwrap()},
+                    "id",
+                )
                 .await?;
+            original_comments.push((
+                u64::try_from(id).unwrap(),
+                Some(body.as_str().unwrap().to_owned()),
+            ));
         }
-        let path = "/studio/projects/1/edit";
+        let path = format!("{LIST}/{source_id}/edit");
         let page = app
-            .get(path)
+            .get(&path)
             .acting_as(&editor())
             .await
             .assert_ok()
@@ -1245,7 +1408,7 @@ async fn replicates_a_project_from_its_edit_page() {
             &fixture["submit"],
         );
         let open = header_call("prepareSurface", json!({"surface": "modal"}));
-        let opened = post(&app, path, open.clone()).await.assert_ok().json();
+        let opened = post(&app, &path, open.clone()).await.assert_ok().json();
         let state = opened["result"]["schema"][0]["props"]["state"].clone();
         assert_eq!(state["name"], fixture["fill"], "{state}");
         let tasks = state["tasks"]
@@ -1259,7 +1422,7 @@ async fn replicates_a_project_from_its_edit_page() {
         for case in fixture["cases"].as_array().unwrap() {
             let mut draft = state.clone();
             draft["name"] = case["name"].clone();
-            let body = post(&app, path, header_submit(draft))
+            let body = post(&app, &path, header_submit(draft))
                 .await
                 .assert_ok()
                 .json();
@@ -1284,7 +1447,15 @@ async fn replicates_a_project_from_its_edit_page() {
                     let redirect = result["actionSuccess"]["redirectUrl"]
                         .as_str()
                         .unwrap_or_default();
-                    assert!(redirect.ends_with("/studio/projects/2/edit"), "{body}");
+                    let copy = Project::query()
+                        .filter(Project::id.ne(source_id))
+                        .sole()
+                        .await?;
+                    assert_ne!(copy.id, source_id);
+                    assert!(
+                        redirect.ends_with(&format!("{LIST}/{}/edit", copy.id)),
+                        "{body}"
+                    );
                 }
                 outcome => panic!("unexpected outcome {outcome}"),
             }
@@ -1292,7 +1463,11 @@ async fn replicates_a_project_from_its_edit_page() {
         }
 
         let replica = &fixture["replica"];
-        let copy = Project::find_or_fail(2).await?;
+        let copy = Project::query()
+            .filter(Project::id.ne(source_id))
+            .sole()
+            .await?;
+        assert_ne!(copy.id, source_id);
         assert_eq!(json!(copy.name), replica["name"]);
         assert_eq!(json!(copy.status), replica["status"]);
         assert_eq!(json!(copy.completed_at), replica["completed_at"]);
@@ -1308,20 +1483,33 @@ async fn replicates_a_project_from_its_edit_page() {
                     .collect::<Vec<_>>(),
             )
         };
-        let copied = names(2)
-            .await?
+        let copied_tasks = names(copy.id).await?;
+        assert!(copied_tasks.iter().all(|(id, _)| {
+            !original_tasks
+                .iter()
+                .any(|(original_id, _)| id == original_id)
+        }));
+        let copied = copied_tasks
             .into_iter()
             .map(|(_, name)| name)
             .collect::<Vec<_>>();
         assert_eq!(json!(copied), replica["tasks"]);
-        let original = names(1)
+        assert_eq!(names(source_id).await?, original_tasks);
+        let unchanged_source = Project::find_or_fail(source_id).await?;
+        assert_eq!(json!(unchanged_source.name), source["name"]);
+        assert_eq!(json!(unchanged_source.status), source["status"]);
+        assert_eq!(json!(unchanged_source.completed_at), source["completed_at"]);
+        let unchanged_comments = Comment::query()
+            .filter(Comment::project_id.eq(Some(source_id)))
+            .order_by(Comment::id.asc())
+            .get()
             .await?
             .into_iter()
-            .map(|(id, _)| id)
+            .map(|comment| (comment.id, comment.body))
             .collect::<Vec<_>>();
-        assert_eq!(original, [1, 2]);
+        assert_eq!(unchanged_comments, original_comments);
         let comments = Comment::query()
-            .filter(Comment::project_id.eq(Some(2)))
+            .filter(Comment::project_id.eq(Some(copy.id)))
             .get()
             .await?
             .into_iter()
@@ -1331,10 +1519,10 @@ async fn replicates_a_project_from_its_edit_page() {
 
         REPLICATE.store(false, Ordering::SeqCst);
         let denied = u16::try_from(fixture["denied"].as_u64().unwrap()).unwrap();
-        post(&app, path, open).await.assert_status(denied);
+        post(&app, &path, open).await.assert_status(denied);
         let mut draft = state;
         draft["name"] = "Denied".into();
-        post(&app, path, header_submit(draft))
+        post(&app, &path, header_submit(draft))
             .await
             .assert_status(denied);
         assert_eq!(Project::query().count().await?, 2);
@@ -1371,7 +1559,7 @@ async fn runs_without_a_page() {
     let run = Action::new("run").action(Method::write(|context, _: Value| async move {
         assert!(context.replica_source::<Project>()?.is_none());
         let replicate = ReplicateAction::<Project>::new()
-            .record(Project::find_or_fail(1).await?)
+            .record(source_project().await?)
             .exclude_attributes([Project::slug])
             .mutate_record_data_using(|_, mut data| async move {
                 data.insert("name".to_owned(), "Atlas II".into());
@@ -1379,7 +1567,11 @@ async fn runs_without_a_page() {
             })
             .after(|context, replica| async move {
                 assert_eq!(context.subject::<Project>()?.unwrap().id, replica.id);
-                assert_eq!(context.replica_source::<Project>()?.unwrap().id, 1);
+                assert_eq!(
+                    context.replica_source::<Project>()?.unwrap().id,
+                    source_project().await?.id
+                );
+                assert_ne!(replica.id, source_project().await?.id);
                 assert!(context.parent_subject::<Project>()?.is_none());
                 Ok(())
             });
@@ -1395,14 +1587,11 @@ async fn runs_without_a_page() {
         let replica = Box::pin(replicate.run_standalone(&context, Map::new())).await?;
         assert!(context.replica_source::<Project>()?.is_none());
         let copy = Project::find_or_fail(replica.id).await?;
+        assert_eq!(copy.id, copied_project().await?.id);
+        assert_ne!(copy.id, source_project().await?.id);
         assert_eq!(
-            (
-                copy.id,
-                copy.name.as_str(),
-                copy.slug,
-                copy.status.as_deref()
-            ),
-            (2, "Atlas II", None, Some("active"))
+            (copy.name.as_str(), copy.slug, copy.status.as_deref()),
+            ("Atlas II", None, Some("active"))
         );
         Ok(())
     }));
@@ -1438,19 +1627,25 @@ async fn runs_the_registered_definition_with_its_resource_checks() {
         let replicate = replicate.clone();
         let projects = Arc::clone(&owner);
         async move {
+            let source = source_project().await?;
             let input = |name: &str| Map::from_iter([("name".to_owned(), json!(name))]);
-            let invalid = Box::pin(replicate.run(&projects, &context, 1, input(""))).await;
+            let invalid = Box::pin(replicate.run(&projects, &context, source.id, input(""))).await;
             assert_eq!(invalid.unwrap_err().status(), 422);
-            let missing = Box::pin(replicate.run(&projects, &context, 9, input("Orion"))).await;
+            let missing =
+                Box::pin(replicate.run(&projects, &context, source.id + 1, input("Orion"))).await;
             assert_eq!(missing.unwrap_err().status(), 404);
             ALLOWED.store(false, Ordering::SeqCst);
-            let denied = Box::pin(replicate.run(&projects, &context, 1, input("Orion"))).await;
+            let denied =
+                Box::pin(replicate.run(&projects, &context, source.id, input("Orion"))).await;
             assert_eq!(denied.unwrap_err().status(), 403);
             assert_eq!(Project::query().count().await?, 1);
             ALLOWED.store(true, Ordering::SeqCst);
-            let replica = Box::pin(replicate.run(&projects, &context, 1, input("Orion"))).await?;
-            assert_eq!((replica.id, replica.name.as_str()), (2, "Orion"));
-            let copy = Project::find_or_fail(2).await?;
+            let replica =
+                Box::pin(replicate.run(&projects, &context, source.id, input("Orion"))).await?;
+            assert_ne!(replica.id, source.id);
+            assert_eq!(replica.name, "Orion");
+            let copy = copied_project().await?;
+            assert_eq!(replica.id, copy.id);
             assert_eq!((copy.slug, copy.status.as_deref()), (None, Some("active")));
             Ok(())
         }
