@@ -1,10 +1,40 @@
 {
     "orders": [
-        { "id": 1, "number": "A-1", "status": "shipped", "total": 100, "hidden": false },
-        { "id": 2, "number": "A-2", "status": "shipped", "total": 40, "hidden": false },
-        { "id": 3, "number": "B-3", "status": "new", "total": 300, "hidden": false },
-        { "id": 4, "number": "B-4", "status": "shipped", "total": 900, "hidden": true },
-        { "id": 5, "number": "A-5", "status": "shipped", "total": 250, "hidden": false }
+        {
+            "id": 1,
+            "number": "A-1",
+            "status": "shipped",
+            "total": 100,
+            "hidden": false
+        },
+        {
+            "id": 2,
+            "number": "A-2",
+            "status": "shipped",
+            "total": 40,
+            "hidden": false
+        },
+        {
+            "id": 3,
+            "number": "B-3",
+            "status": "new",
+            "total": 300,
+            "hidden": false
+        },
+        {
+            "id": 4,
+            "number": "B-4",
+            "status": "shipped",
+            "total": 900,
+            "hidden": true
+        },
+        {
+            "id": 5,
+            "number": "A-5",
+            "status": "shipped",
+            "total": 250,
+            "hidden": false
+        }
     ],
     "table": "orders",
     "stats": ["orders::stat", "revenue::stat"],
@@ -26,7 +56,14 @@
         },
         {
             "name": "the page, sort and page size don't narrow the records",
-            "table": { "tab": "large", "filters": { "status": "shipped" }, "page": 2, "perPage": 1, "sort": "total", "direction": "desc" },
+            "table": {
+                "tab": "large",
+                "filters": { "status": "shipped" },
+                "page": 2,
+                "perPage": 1,
+                "sort": "total",
+                "direction": "desc"
+            },
             "values": ["2", "350"]
         },
         {

@@ -565,7 +565,12 @@ async fn replicates_a_workspace_project_with_a_renamed_copy_of_its_brief(
         .await
         .assert_ok()
         .assert_inertia();
-    let url = page.prop("page.methodsUrl").unwrap().as_str().unwrap().to_owned();
+    let url = page
+        .prop("page.methodsUrl")
+        .unwrap()
+        .as_str()
+        .unwrap()
+        .to_owned();
     let button = page.prop("page.headerActions.0").unwrap().clone();
     assert_eq!(button["props"]["label"], "Replicate");
     let key = button["key"].as_str().unwrap();
@@ -579,7 +584,10 @@ async fn replicates_a_workspace_project_with_a_renamed_copy_of_its_brief(
     let mut state = opened["result"]["schema"][0]["props"]["state"].clone();
     assert_eq!(state["name"], "Harbour (copy)", "{state}");
     assert_eq!(state["brief.summary"], "Open the pier", "{state}");
-    assert_eq!(opened["result"]["schema"][1]["schema"][0]["props"]["color"], "primary");
+    assert_eq!(
+        opened["result"]["schema"][1]["schema"][0]["props"]["color"],
+        "primary"
+    );
 
     state["brief.summary"] = "Open the marina".into();
     let response = app

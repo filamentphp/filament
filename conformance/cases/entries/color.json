@@ -63,7 +63,10 @@
                                         "wrap": false,
                                         "url": "/theme",
                                         "items": [
-                                            { "state": "#fff", "tooltip": "Light" },
+                                            {
+                                                "state": "#fff",
+                                                "tooltip": "Light"
+                                            },
                                             { "state": "", "tooltip": "Unset" },
                                             {
                                                 "state": "hsl(210 50% 40%)",
@@ -91,10 +94,16 @@
                                                 "state": {
                                                     "entryState": [
                                                         { "state": "accent" },
-                                                        { "value": "rgb(4, 5, 6)" }
+                                                        {
+                                                            "value": "rgb(4, 5, 6)"
+                                                        }
                                                     ]
                                                 },
-                                                "copyable": { "filled": { "state": "accent" } }
+                                                "copyable": {
+                                                    "filled": {
+                                                        "state": "accent"
+                                                    }
+                                                }
                                             }
                                         },
                                         {
