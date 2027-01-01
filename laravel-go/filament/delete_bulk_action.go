@@ -398,7 +398,8 @@ func deleteSelectedKeys[T any](ctx *Context, selection *RecordSelection[T], quer
 				matching[key] = true
 			}
 			if len(found) > 0 {
-				deleted, err := query.WhereIn(column, found).Reorder().Delete(transaction)
+				// tenantquery:allow model.Query: Delete only the scoped, locked keys without MySQL's self-referencing subqueries.
+				deleted, err := model.Query[T]().WhereIn(column, found).Delete(transaction)
 				if err != nil {
 					return nil, err
 				}

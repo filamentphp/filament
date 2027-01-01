@@ -338,11 +338,15 @@ func TestDeleteBulkActionWithoutFetchingSelectedRecordsRequiresAReasonAndDeletes
 	if err := conflicting.Validate(); err == nil {
 		t.Error("accepted per-record checks with the single-query delete")
 	}
-	client := newPage(t, queryTable(actions.NewDeleteBulkAction().WithoutFetchingSelectedRecords("Projects have no observers.").ChunkSelectedRecords(2))).
-		ActingAs(&projectUser{ID: 1})
+	table := queryTable(actions.NewDeleteBulkAction().WithoutFetchingSelectedRecords("Projects have no observers.").ChunkSelectedRecords(2)).
+		Query[project](model.Query[project]().Where("name", "!=", "Hidden"))
+	client := newPage(t, table).ActingAs(&projectUser{ID: 1})
 	events := eventtest.New(client, eventtest.Only(model.Deleted[project]{}))
 	seedBulkProjects(t, client)
 	token := selectProjects(client, "table", []int64{3}, nil)
+	if _, err := db.Table("projects").WhereEq("id", 5).Update(client.Context(), db.Values{"name": "Hidden"}); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := db.Table("projects").WhereEq("id", 6).Delete(client.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -351,10 +355,10 @@ func TestDeleteBulkActionWithoutFetchingSelectedRecordsRequiresAReasonAndDeletes
 			{Key: "1", Status: "completed"},
 			{Key: "2", Status: "completed"},
 			{Key: "4", Status: "completed"},
-			{Key: "5", Status: "completed"},
+			{Key: "5", Status: "rejected"},
 			{Key: "6", Status: "rejected"},
 		})
-	if diff := gocmp.Diff([]int64{3}, remainingProjects(t, client)); diff != "" {
+	if diff := gocmp.Diff([]int64{3, 5}, remainingProjects(t, client)); diff != "" {
 		t.Errorf("remaining (-want +got): %s", diff)
 	}
 	events.AssertNotDispatched[model.Deleted[project]]()
