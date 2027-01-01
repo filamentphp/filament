@@ -80,7 +80,9 @@ class TernaryFilter extends TextFilter
     public function nullable(): static
     {
         $this->isNullable = true;
-        $this->trueQuery = $this->falseQuery = $this->blankQuery = null;
+        $this->trueQuery = null;
+        $this->falseQuery = null;
+        $this->blankQuery = null;
 
         return $this;
     }
@@ -89,7 +91,9 @@ class TernaryFilter extends TextFilter
     public function boolean(): static
     {
         $this->isNullable = false;
-        $this->trueQuery = $this->falseQuery = $this->blankQuery = null;
+        $this->trueQuery = null;
+        $this->falseQuery = null;
+        $this->blankQuery = null;
 
         return $this;
     }

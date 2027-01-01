@@ -47,7 +47,8 @@ class ListSummaries
             $rows->whereIn($key, (clone $records)->toBase()->reorder()->select($key));
         } else {
             $rows = clone $records;
-            $rows->getQuery()->reorder()->limit = $rows->getQuery()->offset = null;
+            $rows->getQuery()->reorder()->limit = null;
+            $rows->getQuery()->offset = null;
         }
 
         $rows->select($rows->qualifyColumn('*'));

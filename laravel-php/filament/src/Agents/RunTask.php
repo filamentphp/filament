@@ -44,7 +44,8 @@ class RunTask implements ShouldBeEncrypted, ShouldQueue
 
     public function handle(): void
     {
-        $task = $this->task = $this->fresh();
+        $task = $this->fresh();
+        $this->task = $task;
 
         // A delayed or redelivered job cannot claim a later question.
         if ($task->status !== 'queued' || $task->revision !== $this->run || ! $task->save('running')) {
@@ -200,7 +201,9 @@ class RunTask implements ShouldBeEncrypted, ShouldQueue
             }
 
             $task->results[$call['id']] = ['arguments' => $arguments, 'outcome' => $outcome];
-            $task->confirmation = $task->decision = $task->approval = null;
+            $task->confirmation = null;
+            $task->decision = null;
+            $task->approval = null;
             array_shift($task->pending);
         }
 
@@ -279,7 +282,8 @@ class RunTask implements ShouldBeEncrypted, ShouldQueue
         $id = $response->conversationId ?? abort(409);
         abort_if($task->sdk !== null && $task->sdk !== $id, 409);
         $task->sdk = $id;
-        $task->answers = $task->results = [];
+        $task->answers = [];
+        $task->results = [];
         abort_if($response->steps->contains(static fn (Step $step): bool => $step->providerToolCalls !== []) ||
             $response->toolResults->contains(static fn (ToolResult $result): bool => ! $result->successful()), 409);
 

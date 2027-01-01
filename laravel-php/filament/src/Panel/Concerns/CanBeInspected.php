@@ -196,7 +196,8 @@ trait CanBeInspected
             $owners["pages.{$page->getSlug()}"] = $page;
         }
 
-        $tools = $locations = [];
+        $tools = [];
+        $locations = [];
 
         foreach ($owners as $location => $owner) {
             $agent = $owner->getAgent();

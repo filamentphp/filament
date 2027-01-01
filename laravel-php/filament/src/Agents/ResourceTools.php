@@ -79,7 +79,8 @@ class ResourceTools
     public function resolve(Context $context, ?Closure $scope = null): array
     {
         $panel = Panel::fromRequest($context->request);
-        $tools = $names = [];
+        $tools = [];
+        $names = [];
 
         foreach ($this->resources as $slug => $operations) {
             if (! is_string($slug) || ! preg_match('/\A[a-zA-Z0-9_-]+\z/', $slug) || ! is_array($operations) || ! array_is_list($operations) || ! array_all($operations, static fn (mixed $operation): bool => in_array($operation, self::OPERATIONS, true)) || count(array_unique(array_filter($operations, is_string(...)))) !== count($operations)) {
