@@ -56,7 +56,7 @@ try {
             }
         }
     }
-} catch (Throwable $exception) {
+} catch (Throwable) {
 }
 
 if ($laravelVersion !== null && version_compare($laravelVersion, '11.28.0', '<')) {
