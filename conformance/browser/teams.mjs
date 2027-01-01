@@ -36,7 +36,9 @@ for (const [implementation, origin] of origins) {
         await page.getByLabel('Password', { exact: true }).fill('password')
         await page.getByRole('button', { name: 'Sign in' }).click()
         await expect(
-            page.getByText('These credentials do not match our records.').first(),
+            page
+                .getByText('These credentials do not match our records.')
+                .first(),
         ).toBeVisible()
         await page.goto(url)
         await expect(page).toHaveURL(new URL('/admin/login', origin).href)

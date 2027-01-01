@@ -37,7 +37,7 @@ class SpatieTagsInput extends TagsInput implements Association
         $relationship = (in_array(HasTags::class, class_uses_recursive($parent), true) && method_exists($parent, 'tags')) ? $parent->tags() : null;
 
         if (! $relationship instanceof BelongsToMany) {
-            throw new LogicException('A Spatie tags input requires a model that uses the `Spatie\Tags\HasTags` trait.');
+            throw new LogicException('A Spatie tags input requires a model that uses the `' . HasTags::class . '` trait.');
         }
 
         if (! $this->isAnyTagTypeAllowed($context)) {
@@ -194,7 +194,7 @@ class SpatieTagsInput extends TagsInput implements Association
     protected static function tagClass(mixed $class): string
     {
         if (! is_string($class) || ! is_a($class, Tag::class, true)) {
-            throw new LogicException('The tag model must extend `Spatie\Tags\Tag`.');
+            throw new LogicException('The tag model must extend `' . Tag::class . '`.');
         }
 
         return $class;
