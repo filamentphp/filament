@@ -247,6 +247,7 @@ it('rejects an expression that returns a non-boolean in a dormant branch', funct
                 'validated' => $owner->isValidated($context),
                 'showAllValidationMessages' => $owner->shouldShowAllValidationMessages($context),
                 'partiallyRenderAfterStateUpdated' => $owner->getComponentsToPartiallyRenderAfterStateUpdated($context),
+                'nestedRecursiveRule', 'nestedRecursiveRules' => $owner->getNestedRecursiveValidationRules($context),
                 default => $owner->getRules($context),
             };
         }
