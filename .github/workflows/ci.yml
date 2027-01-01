@@ -549,6 +549,8 @@ jobs:
           key: ${{ hashFiles('laravel-rust/rust-toolchain.toml') }}
           # The SQLite job builds everything the database jobs build, and more.
           save-if: ${{ matrix.db == 'sqlite' }}
+          # Its compiled dependencies stay valid when a test fails, which would otherwise leave the cache stale.
+          cache-on-failure: true
       - name: Set up Node.js
         if: matrix.db == 'sqlite'
         # zizmor: ignore[cache-poisoning]
@@ -585,12 +587,24 @@ jobs:
         with:
           persist-credentials: false
       - name: Set up Go
-        # zizmor: ignore[cache-poisoning]
+        id: go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           # The Filament module's `toolchain` line pins Go.
           go-version-file: laravel-go/filament/go.mod
-          cache-dependency-path: laravel-go/*/go.sum
+          # The steps below cache Go, so that only the SQLite job saves it.
+          cache: false
+      - name: Restore the Go caches
+        id: go-cache
+        # zizmor: ignore[cache-poisoning]
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: &go-cache-paths |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+            ~/.cache/golangci-lint
+          key: go-${{ runner.os }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('laravel-go/*/go.sum') }}
+          restore-keys: go-${{ runner.os }}-${{ steps.go.outputs.go-version }}-
       - name: Set up Node.js
         if: matrix.db == 'sqlite'
         # zizmor: ignore[cache-poisoning]
@@ -601,6 +615,14 @@ jobs:
           cache-dependency-path: laravel-go/demo/package-lock.json
       - name: Check Laravel Go
         run: bin/check laravel-go --db "$DB" --install ${{ needs.changes.outputs.examples_only == 'true' && '--examples-only' || '' }}
+      - name: Save the Go caches
+        # The SQLite job also builds the linters, so its caches cover every Go job. Its compiled
+        # dependencies stay valid when a test fails.
+        if: ${{ !cancelled() && matrix.db == 'sqlite' && steps.go-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: *go-cache-paths
+          key: ${{ steps.go-cache.outputs.cache-primary-key }}
       - name: Test Teams in Chromium
         if: matrix.db == 'sqlite' && needs.changes.outputs.teams == 'true'
         run: .github/scripts/test-teams.sh Go
