@@ -358,7 +358,7 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
 
             try {
                 $action = $this->getMountedAction();
-            } catch (ActionNotResolvableException $exception) {
+            } catch (ActionNotResolvableException) {
                 $action = null;
             } finally {
                 $this->isResolvingActionToMount = false;
