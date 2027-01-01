@@ -9,7 +9,7 @@
     },
     "require-dev": {
         "anourvalar/eloquent-serialize": "^1.3.6",
-        "chillerlan/php-qrcode": "^5.0",
+        "chillerlan/php-qrcode": "^5.0|^6.0",
         "danharrin/date-format-converter": "^0.3.1",
         "filament/support": "*",
         "larastan/larastan": "^3.0",
@@ -28,7 +28,7 @@
         "phpstan/extension-installer": "^1.1",
         "phpstan/phpstan": "^2.4",
         "pragmarx/google2fa": "^8.0|^9.0",
-        "pragmarx/google2fa-qrcode": "^3.0|^4.0",
+        "pragmarx/google2fa-qrcode": "^4.0",
         "rector/rector": "^2.9.7",
         "spatie/laravel-google-fonts": "^1.5",
         "spatie/laravel-medialibrary": "^11.21",
@@ -36,7 +36,7 @@
         "spatie/laravel-tags": "^4.2",
         "staudenmeir/belongs-to-through": "^2.5",
         "staudenmeir/eloquent-has-many-deep": "^1.7",
-        "symplify/monorepo-builder": "^11.0",
+        "symplify/monorepo-builder": "^12.7",
         "ueberdosis/tiptap-php": "^2.2.1"
     },
     "autoload": {
