@@ -8,6 +8,8 @@ return [
 
     'breadcrumb' => "Ko'rish",
 
+    'navigation_label' => "Ko'rish",
+
     'content' => [
 
         'tab' => [

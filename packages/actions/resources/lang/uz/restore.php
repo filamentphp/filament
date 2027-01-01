@@ -56,6 +56,18 @@ return [
                 'title' => 'Qayta tiklandi',
             ],
 
+            'restored_partial' => [
+                'title' => ':total tadan :count tasi qayta tiklandi',
+                'missing_authorization_failure_message' => ":count ta yozuvni qayta tiklashga ruxsatingiz yo'q.",
+                'missing_processing_failure_message' => ":count ta yozuvni qayta tiklab bo'lmadi.",
+            ],
+
+            'restored_none' => [
+                'title' => "Qayta tiklab bo'lmadi",
+                'missing_authorization_failure_message' => ":count ta yozuvni qayta tiklashga ruxsatingiz yo'q.",
+                'missing_processing_failure_message' => ":count ta yozuvni qayta tiklab bo'lmadi.",
+            ],
+
         ],
 
     ],

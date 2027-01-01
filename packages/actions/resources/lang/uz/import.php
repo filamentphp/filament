@@ -34,7 +34,7 @@ return [
         'actions' => [
 
             'download_example' => [
-                'label' => "Na'muna CSV faylni yuklab oling",
+                'label' => 'Namuna CSV faylni yuklab oling',
             ],
 
             'import' => [
@@ -54,7 +54,7 @@ return [
             'actions' => [
 
                 'download_failed_rows_csv' => [
-                    'label' => "Muvaffaqiyatsiz satr haqida ma'lumotni yuklab oling|Muvaffaqiyatsiz qatorlar haqida ma'lumotni yuklab oling",
+                    'label' => "{1} Muvaffaqiyatsiz satr haqida ma'lumotni yuklab oling|[2,*] Muvaffaqiyatsiz satrlar haqida ma'lumotni yuklab oling",
                 ],
 
             ],

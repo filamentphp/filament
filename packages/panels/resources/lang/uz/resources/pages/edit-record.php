@@ -8,6 +8,8 @@ return [
 
     'breadcrumb' => 'Tahrirlash',
 
+    'navigation_label' => 'Tahrirlash',
+
     'form' => [
 
         'actions' => [

@@ -16,6 +16,18 @@ return [
 
                 'label' => 'Ustunlar',
 
+                'actions' => [
+
+                    'select_all' => [
+                        'label' => 'Barchasini belgilash',
+                    ],
+
+                    'deselect_all' => [
+                        'label' => 'Barchasini belgilamaslik',
+                    ],
+
+                ],
+
                 'form' => [
 
                     'is_enabled' => [
@@ -65,6 +77,11 @@ return [
         'max_rows' => [
             'title' => 'Export qilish uchun juda katta',
             'body' => "Bir vaqtning o'zida :count satrdan ortiq eksport qila olmaysiz.",
+        ],
+
+        'no_columns' => [
+            'title' => 'Ustunlar tanlanmagan',
+            'body' => 'Iltimos, export qilish uchun kamida bitta ustunni tanlang.',
         ],
 
         'started' => [

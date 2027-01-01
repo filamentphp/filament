@@ -45,6 +45,30 @@ return [
 
     ],
 
+    'multi_factor' => [
+
+        'heading' => 'Shaxsingizni tasdiqlang',
+
+        'subheading' => 'Tizimga kirishni davom ettirish uchun shaxsingizni tasdiqlashingiz kerak.',
+
+        'form' => [
+
+            'provider' => [
+                'label' => 'Qanday tasdiqlashni xohlaysiz?',
+            ],
+
+            'actions' => [
+
+                'authenticate' => [
+                    'label' => 'Kirishni tasdiqlash',
+                ],
+
+            ],
+
+        ],
+
+    ],
+
     'messages' => [
 
         'failed' => "Siz kiritgan foydalanuvchi nomi yoki parol noto'g'ri.",

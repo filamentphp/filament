@@ -8,6 +8,8 @@ return [
 
         'heading' => 'Bildirishnomalar',
 
+        'unread_label' => "O'qilmagan bildirishnoma",
+
         'actions' => [
 
             'clear' => [
