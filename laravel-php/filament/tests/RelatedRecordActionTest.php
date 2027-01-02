@@ -512,7 +512,7 @@ it('keeps a single link when `using()` creates through a many-to-many relationsh
 it('rolls back the new record and its link when the after hook fails', function (): void {
     $create = $this->members->parentResource($this->teams)->actions([
         CreateAction::make()
-            ->after(static function (Team $ownerRecord, Member $record): void {
+            ->after(static function (Team $ownerRecord, Member $record): never {
                 expect($ownerRecord->members()->sole()->is($record))->toBeTrue();
 
                 throw new ActionFailed('Rejected');

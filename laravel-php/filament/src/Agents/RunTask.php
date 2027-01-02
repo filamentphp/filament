@@ -241,7 +241,7 @@ class RunTask implements ShouldBeEncrypted, ShouldQueue
             $reads[$item] = fn (): mixed => $this->current($context)->values[$key];
         }
 
-        if ($reads) {
+        if ($reads !== []) {
             $tools[] = new ReadContext($reads);
         }
 

@@ -64,6 +64,9 @@ function orders(): Table
         ->columns([TextColumn::make('status'), TextColumn::make('amount'), TextColumn::make('placed_on')]);
 }
 
+/**
+ * @param  array<string, mixed>  $summary
+ */
 function values(array $summary): array
 {
     return array_map(static fn (array $values): array => array_map(static fn (array $value): string | array | null => $value['state'] ?? $value['range'], $values), $summary['columns']);

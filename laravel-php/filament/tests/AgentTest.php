@@ -131,6 +131,9 @@ class RenameProject
 {
     public array $calls = [];
 
+    /**
+     * @param  array<string, mixed>  $data
+     */
     public function __invoke(Project $record, Member $user, array $data): void
     {
         $this->calls[] = [$record->getKey(), $user->name, $data];
@@ -157,6 +160,9 @@ class MiddlewareAssistant extends ProjectAssistant implements HasMiddleware
 
 class ReadProjectName
 {
+    /**
+     * @param  array<string, mixed>  $data
+     */
     public function __invoke(Member $user, array $data): string
     {
         abort_unless($user->name === 'Alice', 403);

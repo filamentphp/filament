@@ -21,7 +21,7 @@ trait HasFavicon
     {
         $url = app(Context::class)->evaluate($this->favicon);
 
-        if (! ($url === null || is_string($url))) {
+        if ($url !== null && ! is_string($url)) {
             throw new LogicException('The favicon must be a URL.');
         }
 
