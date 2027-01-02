@@ -28,7 +28,7 @@ class RecordList
     use Concerns\NarrowsSourceList;
     use Concerns\SummarizesRecords;
 
-    private ?RecordList $defaults = null;
+    private ?self $defaults = null;
 
     private bool $inferredDefaults = false;
 
