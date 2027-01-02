@@ -96,13 +96,30 @@ export default function tagsInputFormComponent({
             },
             ['x-on:paste']() {
                 this.$nextTick(() => {
-                    if (splitKeys.length === 0) {
+                    const splitDelimiters = splitKeys
+                        .map((key) => {
+                            if (key === 'Tab') {
+                                return '\t'
+                            }
+
+                            if (key === 'Enter') {
+                                return '\n'
+                            }
+
+                            return typeof key === 'string' &&
+                                [...key].length === 1
+                                ? key
+                                : null
+                        })
+                        .filter((key) => key !== null)
+
+                    if (splitDelimiters.length === 0) {
                         this.createTag()
 
                         return
                     }
 
-                    const pattern = splitKeys
+                    const pattern = splitDelimiters
                         .map((key) =>
                             key.replace(/[/\-\\^$*+?.()|[\]{}]/g, '\\$&'),
                         )
