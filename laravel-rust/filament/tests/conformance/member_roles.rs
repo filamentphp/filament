@@ -122,7 +122,8 @@ fn roles() -> CheckboxList {
         .pivot_data(json!({ "source": "form" }))
 }
 
-/// Every link as `member/role: source`, in member then role order.
+/// Every link as `member/role: source`, in member then role order. Members are numbered in creation
+/// order, since MySQL and MariaDB don't roll back the keys of rolled-back inserts.
 fn links() -> Text {
     Text::new(|_: Context| async {
         let links = Link::query()
@@ -133,9 +134,23 @@ fn links() -> Text {
         if links.is_empty() {
             return Ok("No links".to_owned());
         }
+        let members = Member::query().order_by(Member::id.asc()).get().await?;
+        let position = |key: u64| {
+            members
+                .iter()
+                .position(|member| member.id == key)
+                .map_or(0, |index| index + 1)
+        };
         Ok(links
             .iter()
-            .map(|link| format!("{}/{}: {}", link.member_id, link.role_id, link.source))
+            .map(|link| {
+                format!(
+                    "{}/{}: {}",
+                    position(link.member_id),
+                    link.role_id,
+                    link.source
+                )
+            })
             .collect::<Vec<_>>()
             .join(", "))
     })
