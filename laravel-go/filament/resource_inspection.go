@@ -325,8 +325,6 @@ func combineReadable(group, attribute map[string]any) map[string]any {
 // inspectPolicy describes the policy of a built-in resource action.
 func (r *Resource[T]) inspectPolicy(run *inspectionRun, ability resourceAbility) map[string]any {
 	switch {
-	case ability == abilityRelationship:
-		return run.dynamic("AuthorizeOptionUsing() callback", nil)
 	case ability == abilityEdit && r.authorizeEdit != nil:
 		return run.dynamic("AuthorizeEditUsing() callback", nil)
 	case ability == abilityView && r.authorizeRecord != nil:

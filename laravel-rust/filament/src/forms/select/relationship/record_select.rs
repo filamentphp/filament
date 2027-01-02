@@ -540,19 +540,22 @@ impl Change {
             .iter()
             .find(|field| field.name == title)
             .expect("title column");
-        let authorize = settings
-            .authorize
-            .as_ref()
-            .and_then(|callback| callback.downcast_ref::<Authorize<N>>())
-            .expect("checked authorization");
+        let authorize = settings.authorize.as_ref().map(|callback| {
+            callback
+                .downcast_ref::<Authorize<N>>()
+                .expect("checked authorization")
+        });
         let mut seen = HashSet::new();
         let mut results = Vec::new();
         let mut pages = rows.chunk::<Record<N>>(limit.unwrap_or(500));
         while let Some(records) = pages.try_next().await? {
             for record in records {
                 let id = N::META.key.get(&record.model);
-                if !seen.insert((id.clone(), record.pivot))
-                    || !authorize(context.clone(), record.model.clone())
+                if !seen.insert((id.clone(), record.pivot)) {
+                    continue;
+                }
+                if let Some(authorize) = authorize
+                    && !authorize(context.clone(), record.model.clone())
                         .await?
                         .allowed()
                 {

@@ -187,7 +187,7 @@ impl Action {
             | ResourceAbility::Edit
             | ResourceAbility::Delete
             | ResourceAbility::Replicate => child.action_parent(),
-            ResourceAbility::View | ResourceAbility::Relationship => None,
+            ResourceAbility::View | ResourceAbility::Relationship { .. } => None,
         }
     }
 

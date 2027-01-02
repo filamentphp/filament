@@ -467,7 +467,7 @@ impl Prebuilt {
                 definition.resource_ability(),
                 Some(
                     ResourceAbility::Edit
-                        | ResourceAbility::Relationship
+                        | ResourceAbility::Relationship { .. }
                         | ResourceAbility::Replicate
                 )
             );

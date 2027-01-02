@@ -1866,7 +1866,6 @@ func TestSelectFilterRelationshipMatchesOnlyTheTenantsRelatedRecords(t *testing.
 	table := tables.NewTable().Query[tenantTask](model.Query[tenantTask]()).Key("tasks").Columns(tables.NewTextColumn("id")).
 		Filters([]filament.ListFilter{filters.NewSelectFilter("project").Multiple(true).
 			Relationship[tenantTask, tenantProject]("Project", "name").
-			AuthorizeOptionUsing(func(*filament.Context, *tenantProject) error { return nil }).
 			EmptyRelationshipOption(true)})
 	panel := filament.NewPanel("app").CanAccessPanel[tenantMember](true).Tenant[organization]().
 		ScopeModelToTenantOwnershipRelationship[tenantProject]("organization").

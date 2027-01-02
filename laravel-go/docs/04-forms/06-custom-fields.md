@@ -215,7 +215,7 @@ An embedded action can use `Schema()` or `RequiresConfirmation(true)`. Use `acti
 
 ### Linking existing records
 
-To [load and save links to existing records](persistence#linking-existing-records) instead of mapping your field's name to a column, implement `Association() *filament.Association`. Return the `Association()` of a [relationship select](select#integrating-with-a-model-relationship) or [relationship checkbox list](checkbox-list#integrating-with-a-model-relationship) configured with `AuthorizeOptionUsing()`.
+To [load and save links to existing records](persistence#linking-existing-records) instead of mapping your field's name to a column, implement `Association() *filament.Association`. Return the `Association()` of a [relationship select](select#integrating-with-a-model-relationship) or [relationship checkbox list](checkbox-list#integrating-with-a-model-relationship).
 
 Delegate `Props()` to the same field for its options and selected labels, and `Methods()` for a select's server search.
 

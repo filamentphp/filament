@@ -322,8 +322,9 @@ func (c *SelectColumn) DisableOptionWhen(disable func(ctx *filament.Context, val
 
 // OptionsRelationship takes the options from the row model's belongs_to
 // relationship, with the title column as each label, as
-// [forms.Select.Relationship] does. [SelectColumn.AuthorizeOptionUsing] is
-// required.
+// [forms.Select.Relationship] does. Users may choose any record in the
+// relationship query unless [SelectColumn.AuthorizeOptionUsing] restricts
+// them.
 func (c *SelectColumn) OptionsRelationship[Parent, Related any, V string | func(*filament.Context) (string, error)](name string, title V) *SelectColumn {
 	c.selectField.Relationship[Parent, Related](name, title)
 	c.batchLabels()
@@ -352,6 +353,13 @@ func (c *SelectColumn) OptionsRelationshipModifyQueryUsing[T any](modify func(ct
 // relationship. Return an auth.Denial to omit the option.
 func (c *SelectColumn) AuthorizeOptionUsing[T any](authorize func(ctx *filament.Context, record *T) error) *SelectColumn {
 	c.selectField.AuthorizeOptionUsing(authorize)
+
+	return c
+}
+
+// WithoutAuthorizeOptionUsing removes the AuthorizeOptionUsing restriction.
+func (c *SelectColumn) WithoutAuthorizeOptionUsing() *SelectColumn {
+	c.selectField.WithoutAuthorizeOptionUsing()
 
 	return c
 }

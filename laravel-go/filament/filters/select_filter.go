@@ -154,7 +154,8 @@ func (f *SelectFilter) Multiple[V bool | func(context.Context) (bool, error)](mu
 
 // Relationship loads the options from the filtered model's belongs_to or
 // belongs_to_many relationship, labelled by the related model's title column.
-// It requires AuthorizeOptionUsing. The filter isn't tied to an attribute,
+// Users may choose any record in the relationship query unless
+// AuthorizeOptionUsing restricts them. The filter isn't tied to an attribute,
 // and matches records related to any chosen record.
 func (f *SelectFilter) Relationship[Parent, Related any, V string | func(context.Context) (string, error)](name string, title V) *SelectFilter {
 	resolveTitle := setting[string](title)

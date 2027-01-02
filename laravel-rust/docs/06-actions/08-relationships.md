@@ -184,9 +184,52 @@ For a retryable action, check the result under the same parent, for example `GET
 Use `AttachAction` and `DetachAction` to add and remove existing records on a `BelongsToMany` relationship. A record page supplies the owner of the relationship:
 
 ```rust
+use filament::Page;
 use filament::actions::{AttachAction, DetachAction};
 use filament::resources::Resource;
-use filament::{Context, Page};
+use laravel::model::{BelongsToMany, model};
+
+use crate::models::User;
+
+#[model]
+struct Project {
+    id: u64,
+    #[belongs_to_many]
+    members: BelongsToMany<User>,
+}
+
+fn projects() -> Resource<Project, User> {
+    let attach = AttachAction::new()
+        .relationship(Project::members, User::name);
+    let detach = DetachAction::new()
+        .relationship(Project::members, User::name);
+
+    let view = Page::route("/{record}")
+        .header_actions((attach, detach));
+
+    Resource::new(Project::query).pages([("view", view)])
+}
+```
+
+On a table that queries projects, use `record_actions([attach])` to attach users to the current row. On a page without a record, use `attach.record(project)` or pass `record()` a callback that returns a saved project. Neither placement requires registration.
+
+`relationship()` takes the relationship and the column to show in the searchable select. Instead of a typed column, you may pass the Rust field name as a string, even when the SQL column has a different name.
+
+Filament uses the relationship name to build the modal heading. To translate the name or use a different label, [customize the modal](modals#customizing-a-modal) with `heading()`.
+
+On a resource, the caller must be able to view and edit the project. They may then attach or detach any user in the relationship query, unless you [restrict the records they may link](#restricting-which-records-users-may-link). Use `authorize()` to decide who may run each action.
+
+A tenant-scoped resource requires a verified tenant. If a change would remove the current tenant's ownership of the parent or a selected record, Filament rolls it back.
+
+Detaching removes only the link. It doesn't require permission to delete the user. If the user no longer belongs to the project, the action reports that the record is no longer related.
+
+### Restricting which records users may link
+
+Use `authorize_option_using()` on each action to decide which users the caller may attach or detach. For example, you may allow someone to view a user but prevent them from attaching that user to a project:
+
+```rust
+use filament::Context;
+use filament::actions::{AttachAction, DetachAction};
 use laravel::model::{BelongsToMany, model};
 
 use crate::models::User;
@@ -210,34 +253,16 @@ async fn can_detach(context: Context, member: User) -> laravel::Result<bool> {
     Ok(!member.editor && can_attach(context, member).await?)
 }
 
-fn projects() -> Resource<Project, User> {
-    let attach = AttachAction::new()
-        .relationship(Project::members, User::name)
-        .authorize_option_using(can_attach);
-    let detach = DetachAction::new()
-        .relationship(Project::members, User::name)
-        .authorize_option_using(can_detach);
+let attach = AttachAction::new()
+    .relationship(Project::members, User::name)
+    .authorize_option_using(can_attach);
 
-    let view = Page::route("/{record}")
-        .header_actions((attach, detach));
-
-    Resource::new(Project::query).pages([("view", view)])
-}
+let detach = DetachAction::new()
+    .relationship(Project::members, User::name)
+    .authorize_option_using(can_detach);
 ```
 
-On a table that queries projects, use `record_actions([attach])` to attach users to the current row. On a page without a record, use `attach.record(project)` or pass `record()` a callback that returns a saved project. Neither placement requires registration.
-
-`relationship()` takes the relationship and the column to show in the searchable select. Instead of a typed column, you may pass the Rust field name as a string, even when the SQL column has a different name.
-
-Filament uses the relationship name to build the modal heading. To translate the name or use a different label, [customize the modal](modals#customizing-a-modal) with `heading()`.
-
-On a resource, the caller must be able to view the project. Use `authorize()` to restrict access to the action itself. Each action requires `authorize_option_using()` to decide which users the caller may attach or detach.
-
-Filament checks each option before showing it and checks every selected record again when the action runs, including [shared actions](overview#sharing-an-action-across-interfaces) called outside the panel.
-
-A tenant-scoped resource requires a verified tenant. If a change would remove the current tenant's ownership of the parent or a selected record, Filament rolls it back.
-
-Detaching removes only the link. It doesn't require permission to delete the user. If the user no longer belongs to the project, the action reports that the record is no longer related.
+Return `Ok(true)` or an allowed `Access`. Filament checks each option before showing it and checks every selected record again when the action runs, including [shared actions](overview#sharing-an-action-across-interfaces) called outside the panel. Use `without_authorize_option_using()` to remove the restriction.
 
 ## Attaching with pivot attributes
 
@@ -300,7 +325,6 @@ use crate::models::{MembershipAttribute, Project, User};
 
 let attach = AttachAction::new()
     .relationship(Project::members, User::name)
-    .authorize_option_using(|_, member: User| async move { Ok(member.editor) })
     .allow_pivot_attributes([MembershipAttribute::Role]);
 let picker = attach.get_record_select();
 
@@ -310,7 +334,7 @@ attach.schema([
 ])
 ```
 
-Define the role options on the attribute. A caller who can't assign roles can still attach a user without one, so check that permission in `authorize_option_using()` if every member needs a role.
+Define the role options on the attribute. A caller who can't assign roles can still attach a user without one, so check that permission in [`authorize_option_using()`](#restricting-which-records-users-may-link) if every member needs a role.
 
 Call `multiple(true)` before `get_record_select()` to apply the same validated role to every selected user. For an [API action](../resources/api#exposing-a-record-action), send `role` beside `recordId` in `meta.input`, or in the data given to `run()`. A custom `using()` callback reads the role with `context.get("role")`.
 
@@ -476,30 +500,22 @@ let associate = AssociateAction::new()
     .authorize_option_using(can_assign);
 
 let dissociate = DissociateAction::new()
-    .relationship(Project::tasks, Task::title)
-    .authorize_option_using(can_assign);
+    .relationship(Project::tasks, Task::title);
 ```
 
-A task may already belong to another project. Check whether the user may move it in `authorize_option_using()`.
+A task may already belong to another project. Check whether the user may move it in [`authorize_option_using()`](#restricting-which-records-users-may-link).
 
 ## Selecting multiple records
 
 Use `multiple(true)` to attach or associate several records at once. If any selection is invalid or a write fails, Filament rolls back the whole batch:
 
 ```rust
-use filament::Context;
 use filament::actions::AttachAction;
 
-use crate::models::{Post, Tag, User};
-
-async fn can_attach(context: Context, tag: Tag) -> laravel::Result<bool> {
-    let user = context.request().user::<User>().await?;
-    Ok(user.is_some_and(|user| user.editor) && tag.active)
-}
+use crate::models::{Post, Tag};
 
 AttachAction::new()
     .relationship(Post::tags, Tag::name)
-    .authorize_option_using(can_attach)
     .multiple(true)
 ```
 

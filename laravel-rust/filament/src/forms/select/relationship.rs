@@ -193,7 +193,19 @@ impl Select {
         self
     }
 
-    /// Builds the label from an authorized record instead of the title column.
+    /// Removes the `authorize_option_using()` restriction.
+    #[must_use]
+    pub fn without_authorize_option_using(mut self) -> Self {
+        self.relationship.without_authorize();
+        self
+    }
+
+    /// Whether `authorize_option_using()` restricts the related records.
+    pub(crate) fn restricts_options(&self) -> bool {
+        self.relationship.authorize.is_some()
+    }
+
+    /// Builds the label from a related record instead of the title column.
     #[must_use]
     pub fn get_option_label_from_record_using<N: Model, F, Fut, L>(mut self, label: F) -> Self
     where
@@ -311,7 +323,7 @@ impl Select {
     }
 }
 
-/// A field's link to authorized records. Assign [`Select::association()`] to a custom field's base.
+/// A field's link to related records. Assign [`Select::association()`] to a custom field's base.
 #[derive(Clone)]
 pub struct Association(Arc<Options>);
 
@@ -486,16 +498,6 @@ impl Association {
         let binding = &options.binding;
         let checkbox_list = matches!(options.kind, Kind::CheckboxList { .. });
         let mut problems = Vec::new();
-        if options.settings.authorize.is_none() {
-            problems.push(format!(
-                "a relationship {} requires authorize_option_using()",
-                if checkbox_list {
-                    "checkbox list"
-                } else {
-                    "select"
-                }
-            ));
-        }
         if binding.title.is_none() && options.settings.label.is_none() {
             problems.push(
                 "relationship_without_title() requires get_option_label_from_record_using()"
@@ -894,6 +896,10 @@ impl Settings {
         self.authorize = Some(Arc::new(callback));
     }
 
+    pub(in crate::forms) fn without_authorize(&mut self) {
+        self.authorize = None;
+    }
+
     pub(in crate::forms) fn label<N: Model, F, Fut, L>(&mut self, label: F)
     where
         F: Fn(Context, N) -> Fut + Send + Sync + 'static,
@@ -1194,11 +1200,10 @@ async fn collect_options<N: Model>(
     } else {
         None
     };
-    let authorize = settings
-        .authorize
-        .as_ref()
-        .and_then(|f| f.downcast_ref::<Authorize<N>>())
-        .expect("checked authorization");
+    let authorize = settings.authorize.as_ref().map(|f| {
+        f.downcast_ref::<Authorize<N>>()
+            .expect("checked authorization")
+    });
     let mut results = Vec::new();
     let mut seen = HashSet::new();
     let mut pages = query.chunk(limit.unwrap_or(500));
@@ -1208,7 +1213,9 @@ async fn collect_options<N: Model>(
             if !seen.insert(N::META.key.get(&record).clone()) {
                 continue;
             }
-            if !authorize(context.clone(), record.clone()).await?.allowed() {
+            if let Some(authorize) = authorize
+                && !authorize(context.clone(), record.clone()).await?.allowed()
+            {
                 continue;
             }
             if let Some(filter) = &filter

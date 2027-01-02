@@ -413,7 +413,7 @@ func TestCheckboxListDisablesValuesChosenInSiblingRepeaterItems(t *testing.T) {
 		AssertProp("page.schema.0.schema.0.schema.1.schema.0.props.options", []forms.SelectOption{disabled, reviewer})
 }
 
-func TestCheckboxListRelationshipSettingsRequireARelationshipAuthorizationAndABelongsToManyRelationship(t *testing.T) {
+func TestCheckboxListRelationshipSettingsRequireARelationshipAndABelongsToManyRelationship(t *testing.T) {
 	describe := func(*filament.Context, *checkboxRole) (string, error) { panic("unexpected evaluation") }
 	for setting, field := range map[string]*forms.CheckboxList{
 		"PivotData":                           forms.NewCheckboxList("roles").Options([][2]string{{"a", "A"}}).PivotData(db.Values{"source": "form"}),
@@ -430,16 +430,11 @@ func TestCheckboxListRelationshipSettingsRequireARelationshipAuthorizationAndABe
 	if err := forms.NewCheckboxList("roles").GetOptionDescriptionFromRecordUsing(describe).WithoutGetOptionDescriptionFromRecordUsing().Validate(); err != nil {
 		t.Errorf("got %v, want the removed description callback to need no relationship", err)
 	}
-	if err := forms.NewCheckboxList("roles").Relationship[checkboxMember, checkboxRole]("Roles", "name").Validate(); err == nil || !strings.Contains(err.Error(), "AuthorizeOptionUsing") {
-		t.Errorf("got %v, want missing authorization", err)
-	}
-	team := forms.NewCheckboxList("team").Relationship[checkboxMember, checkboxRole]("Team", "name").
-		AuthorizeOptionUsing(func(*filament.Context, *checkboxRole) error { return nil })
+	team := forms.NewCheckboxList("team").Relationship[checkboxMember, checkboxRole]("Team", "name")
 	if err := team.Validate(); err == nil || !strings.Contains(err.Error(), "belongs_to_many") {
 		t.Errorf("got %v, want a belongs_to relationship rejected", err)
 	}
-	untitled := forms.NewCheckboxList("roles").RelationshipWithoutTitle[checkboxMember, checkboxRole]("Roles").
-		AuthorizeOptionUsing(func(*filament.Context, *checkboxRole) error { return nil })
+	untitled := forms.NewCheckboxList("roles").RelationshipWithoutTitle[checkboxMember, checkboxRole]("Roles")
 	if err := untitled.Validate(); err == nil || !strings.Contains(err.Error(), "GetOptionLabelFromRecordUsing") {
 		t.Errorf("got %v, want a missing record label", err)
 	}
@@ -574,7 +569,6 @@ func TestRelationshipCheckboxListSubmitsTypedKeysAndUsesRecordLabelsAndDescripti
 func TestRelationshipCheckboxListScopesOptionsAndSubmittedRecordsToTheTenant(t *testing.T) {
 	modified := 0
 	field := forms.NewCheckboxList("organizations").Relationship[tenantProject, organization]("Organizations", "slug").
-		AuthorizeOptionUsing(func(*filament.Context, *organization) error { return nil }).
 		RelationshipModifyQueryUsing(func(_ *filament.Context, query *model.Builder[organization]) *model.Builder[organization] {
 			modified++
 

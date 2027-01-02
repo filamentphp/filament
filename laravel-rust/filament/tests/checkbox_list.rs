@@ -524,20 +524,6 @@ fn relationship_settings_require_a_relationship() {
 }
 
 #[laravel::test]
-async fn a_relationship_requires_authorization_and_a_belongs_to_many_relationship() {
-    let error = member_app(|| [CheckboxList::new("roles").relationship(Member::roles, Role::name)])
-        .boot()
-        .await
-        .unwrap_err();
-    assert!(
-        error
-            .to_string()
-            .contains("a relationship checkbox list requires authorize_option_using()"),
-        "{error}"
-    );
-}
-
-#[laravel::test]
 async fn an_unchanged_save_writes_pivot_data_to_visible_links_and_leaves_the_others_alone() {
     let app = member_app(|| (TextInput::new(Member::name), roles()));
     app.scope(async || {

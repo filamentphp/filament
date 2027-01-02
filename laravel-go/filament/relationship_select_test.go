@@ -473,7 +473,7 @@ func TestRelationshipSelectCustomLabelsAndHandlersCannotBypassEligibility(t *tes
 func TestRelationshipSelectRollsBackAutomaticSavesWithoutAnEnabledCustomLabel(t *testing.T) {
 	_, author, _ := relationshipSelects(t)
 	author.ManageOptionForm([]filament.Component{forms.NewTextInput("name")}).
-		AuthorizeOptionUsing(func(*filament.Context, *choiceUser) error { return nil }).
+		WithoutAuthorizeOptionUsing().
 		GetOptionLabelsUsing(func(ctx *filament.Context, values []string) ([]forms.SelectOption, error) {
 			user, err := model.Find[choiceUser](ctx, values[0])
 			if err != nil || user.Name == "Missing" {
@@ -497,7 +497,6 @@ func TestRelationshipSelectScopesOptionCreationAndEditingToTheActiveTenant(t *te
 		Project       *tenantProject `model:"belongs_to"`
 	}
 	field := forms.NewSelect("project_id").Relationship[task, tenantProject]("Project", "name").
-		AuthorizeOptionUsing(func(*filament.Context, *tenantProject) error { return nil }).
 		ManageOptionForm([]filament.Component{forms.NewTextInput("name")})
 	page := filament.NewPage("tasks").Content([]filament.Component{forms.NewForm("form").Subject(filament.NewSubject[task]()).Schema([]filament.Component{field})})
 	client := newClient(t,
@@ -939,8 +938,7 @@ func TestRelationshipSelectIsMultipleForABelongsToManyRelationshipUntilMultipleI
 	}
 	for _, mismatch := range []*forms.Select{
 		tags().Multiple(false),
-		forms.NewSelect("author_id").Multiple(true).Relationship[choicePost, choiceUser]("Author", "name").
-			AuthorizeOptionUsing(func(*filament.Context, *choiceUser) error { return nil }),
+		forms.NewSelect("author_id").Multiple(true).Relationship[choicePost, choiceUser]("Author", "name"),
 	} {
 		if err := mismatch.Validate(); err == nil || !strings.Contains(err.Error(), "Multiple must match") {
 			t.Errorf("got %v, want a Multiple mismatch", err)
@@ -977,7 +975,6 @@ func TestRelationshipSelectPreservesAnInaccessibleAuthorAndExcludedLinks(t *test
 
 func TestRelationshipSelectExcludesTheCurrentRecordAndDisabledOptions(t *testing.T) {
 	field := forms.NewSelect("parent_id").Relationship[choicePost, choicePost]("Parent", "title").RelationshipIgnoreRecord(true).
-		AuthorizeOptionUsing(func(*filament.Context, *choicePost) error { return nil }).
 		DisableOptionWhen(func(_ *filament.Context, value, _ string) (bool, error) { return value == "3", nil })
 	client := newPage(t, choiceEdit(field))
 	if err := db.Table("choice_posts").Insert(client.Context(), db.Values{"id": 1, "title": "Child"}, db.Values{"id": 2, "title": "Parent"}, db.Values{"id": 3, "title": "Unavailable"}); err != nil {
@@ -1020,11 +1017,21 @@ func TestRelationshipSelectSettingsRequireARelationshipWithoutRunningCallbacks(t
 	}
 }
 
-func TestRelationshipSelectRequiresAuthorizationAndCanRestoreTheDefaultQueryAndLabel(t *testing.T) {
-	field := forms.NewSelect("author_id").Relationship[choicePost, choiceUser]("Author", "name")
-	if err := field.Validate(); err == nil || !strings.Contains(err.Error(), "AuthorizeOptionUsing") {
-		t.Fatalf("got %v, want missing authorization", err)
+func TestRelationshipSelectOffersAndSavesEveryRelatedRecordWithoutAuthorizeOptionUsing(t *testing.T) {
+	cases, _, _ := relationshipSelects(t)
+	client := newPage(t, choiceEdit(forms.NewSelect("author_id").Relationship[choicePost, choiceUser]("Author", "name")))
+	cases.seed(t, client)
+	if err := model.Create(client.Context(), &choicePost{Title: "Post"}); err != nil {
+		t.Fatal(err)
 	}
+	optionsPage(client, methodsURL, "form.author_id", nil, 1).
+		AssertJSONPath("result.options", []forms.SelectOption{{Value: "1", Label: "Ada"}, {Value: "3", Label: "Eve"}, {Value: "2", Label: "Grace"}})
+	assertErrors(t, submitEdit(client, map[string]any{"author_id": "4"}), "author_id")
+	assertSubmitted(t, submitEdit(client, map[string]any{"author_id": "3"}))
+	client.AssertDatabaseHas("choice_posts", db.Values{"title": "Post", "author_id": 3})
+}
+
+func TestRelationshipSelectCanRestoreTheDefaultQueryAndLabel(t *testing.T) {
 	cases, author, _ := relationshipSelects(t)
 	author.RelationshipWithoutTitle[choicePost, choiceUser]("Author").WithoutGetOptionLabelFromRecordUsing()
 	if err := author.Validate(); err == nil || !strings.Contains(err.Error(), "GetOptionLabelFromRecordUsing") {
@@ -1068,11 +1075,10 @@ func TestRelationshipSelectScopesTheModifierOptionsAndSubmittedRecordsToTheTenan
 
 		return query.WhereEq("id", 1).OrWhereEq("id", 2).Union(model.Query[organization]())
 	}
-	authorize := func(*filament.Context, *organization) error { return nil }
 	field := forms.NewSelect("organization_id").Relationship[tenantProject, organization]("Organization", "slug").
-		AuthorizeOptionUsing(authorize).RelationshipModifyQueryUsing(modify)
+		RelationshipModifyQueryUsing(modify)
 	picker := forms.NewModalTableSelect("organization_id").Relationship[tenantProject, organization]("Organization", "slug").
-		AuthorizeOptionUsing(authorize).RelationshipModifyQueryUsing(modify).TableConfiguration(tables.NewTable().Columns(tables.NewTextColumn("slug")))
+		RelationshipModifyQueryUsing(modify).TableConfiguration(tables.NewTable().Columns(tables.NewTextColumn("slug")))
 	policy := filament.NewModelPersistence[tenantProject]().AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil })
 	page := filament.NewPage("projects").Content([]filament.Component{
 		forms.NewForm("form").Persistence(policy).Schema(filament.NewSchema(field)),
@@ -1126,7 +1132,7 @@ func TestRelationshipSelectCannotRemoveTheOwningTenantOnCreateOrEdit(t *testing.
 	policy := filament.NewModelPersistence[tenantProject]().AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).
 		AfterCreate(after).AfterUpdate(after)
 	fields := []filament.Component{forms.NewTextInput("name"), forms.NewSelect("organizations").Multiple(true).
-		Relationship[tenantProject, organization]("Organizations", "slug").AuthorizeOptionUsing(func(*filament.Context, *organization) error { return nil })}
+		Relationship[tenantProject, organization]("Organizations", "slug")}
 	edit := filament.NewSubject[tenantProject]().ResolveUsing(func(ctx *filament.Context) (*tenantProject, error) {
 		project, err := model.Query[tenantProject]().First(ctx)
 

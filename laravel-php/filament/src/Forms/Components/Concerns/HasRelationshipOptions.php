@@ -88,9 +88,21 @@ trait HasRelationshipOptions
         return $this;
     }
 
+    /**
+     * @internal Never call or override this method. It is not part of the public API and may change in minor and patch releases.
+     */
+    public function hasAuthorizeOptionUsingCallback(): bool
+    {
+        return $this->authorizeOptionUsing !== null;
+    }
+
     public function canUseOption(Context $context, Model $record): bool
     {
-        $decision = $this->evaluate($this->authorizeOptionUsing ?? throw new LogicException('A relationship select requires authorizeOptionUsing().'), $context, [
+        if ($this->authorizeOptionUsing === null) {
+            return true;
+        }
+
+        $decision = $this->evaluate($this->authorizeOptionUsing, $context, [
             'ownerRecord' => $context->getSubject(),
             'record' => $record,
         ]);

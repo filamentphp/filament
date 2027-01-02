@@ -21,6 +21,7 @@ type RecordSelect struct {
 	PivotAttributes                     any
 	ValidatePivotData                   func(ctx context.Context, join any, data map[string]any) (db.Values, error)
 	Related                             reflect.Type
+	AuthorizesOptions                   bool
 	Change                              func(ctx context.Context, data map[string]any, using any) (func() error, error)
 }
 

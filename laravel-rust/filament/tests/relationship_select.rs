@@ -1618,9 +1618,7 @@ async fn a_live_change_updates_search_and_options_together_without_a_browser_exp
 async fn a_persisted_belongs_to_requires_the_matching_typed_foreign_key() {
     for field in [Select::new("author_id"), Select::new(Post::parent_id)] {
         let app = edit_app(
-            Form::new("settings").schema([field
-                .relationship(Post::author, "name")
-                .authorize_option_using(|_, _: User| async { Ok(true) })]),
+            Form::new("settings").schema([field.relationship(Post::author, "name")]),
         );
         app.scope(async || {
             seed().await.unwrap();
@@ -1643,8 +1641,7 @@ async fn the_last_relationship_replaces_the_query_ignore_and_title_settings() {
         .relationship(Post::parent, |_| async { Ok(Post::author_id.into()) })
         .without_get_option_label_from_record_using()
         .force_search_case_insensitive(false)
-        .force_search_case_insensitive(true)
-        .authorize_option_using(|_, _: Post| async { Ok(true) });
+        .force_search_case_insensitive(true);
     let app = edit_app(Form::new("settings").schema([field]));
     app.scope(async || {
         seed().await.unwrap();
@@ -1727,7 +1724,6 @@ fn relationship_settings_require_a_relationship_without_evaluating_callbacks() {
 async fn a_relationship_without_a_title_requires_a_record_label() {
     let field = Select::new(Post::author_id)
         .relationship_without_title(Post::author)
-        .authorize_option_using(|_, _: User| async { Ok(true) })
         .get_option_label_from_record_using(|_, _: User| async { Ok("label") })
         .without_get_option_label_from_record_using();
     let error = edit_app(Form::new("settings").schema([field]))
@@ -1751,8 +1747,7 @@ async fn an_explicit_multiple_setting_must_match_the_relationship() {
             .multiple(false),
         Select::new(Post::author_id)
             .multiple(true)
-            .relationship(Post::author, User::name)
-            .authorize_option_using(|_, _: User| async { Ok(true) }),
+            .relationship(Post::author, User::name),
     ] {
         let error = edit_app(Form::new("settings").schema([mismatch]))
             .boot()
@@ -1763,19 +1758,37 @@ async fn an_explicit_multiple_setting_must_match_the_relationship() {
 }
 
 #[laravel::test]
-async fn a_relationship_requires_explicit_authorization() {
-    let form = Form::new("settings")
-        .schema([Select::new(Post::author_id).relationship(Post::author, User::name)]);
-    let error =
-        common::configure([Panel::new("admin").pages([Page::new("settings").content([form])])])
-            .create()
-            .boot()
-            .await
-            .unwrap_err();
-    assert!(
-        error.to_string().contains("authorize_option_using"),
-        "{error}"
+async fn every_related_record_is_offered_and_saved_without_authorize_option_using() {
+    let app = edit_app(
+        Form::new("settings")
+            .schema([Select::new(Post::author_id).relationship(Post::author, User::name)]),
     );
+    app.scope(async || {
+        seed().await.unwrap();
+        Post::create().author_id(1).await.unwrap();
+        let request = options_page("settings.author_id", Value::Null, 1, json!({}));
+        assert_eq!(
+            app.post(METHODS).json(request).await.assert_ok().json()["result"]["options"],
+            json!([
+                {"value": "1", "label": "Ada"},
+                {"value": "3", "label": "Eve"},
+                {"value": "2", "label": "Grace"},
+            ])
+        );
+        app.post(METHODS)
+            .json(common::submit(json!({"author_id": "4"})))
+            .await
+            .assert_errors(&["author_id"]);
+        app.post(METHODS)
+            .json(common::submit(json!({"author_id": "3"})))
+            .await
+            .assert_submitted();
+        assert_eq!(
+            Post::query().first_or_fail().await.unwrap().author_id,
+            Some(3)
+        );
+    })
+    .await;
 }
 
 #[laravel::test]
@@ -1909,9 +1922,7 @@ async fn a_relationship_filter_matches_any_authorized_choice_or_records_without_
 #[laravel::test]
 async fn a_relationship_filter_requires_a_model_query() {
     for (filters, status) in [(true, 500), (false, 200)] {
-        let author = SelectFilter::new("author")
-            .relationship(Post::author, User::name)
-            .authorize_option_using(|_, _: User| async { Ok(true) });
+        let author = SelectFilter::new("author").relationship(Post::author, User::name);
         let title = SelectFilter::new("title").options([("Oak", "Oak")]);
         let table = Table::new()
             .key("posts")

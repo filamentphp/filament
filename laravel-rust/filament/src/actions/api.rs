@@ -483,6 +483,7 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Exposed<M, A> {
                         request.identifier.as_deref(),
                         async |parent| {
                             resource.authorize_view(&user, &parent).await?;
+                            resource.authorize_edit(&user, &parent).await?;
                             let bound = context.for_record(Some(parent));
                             if !action.is_authorized(&bound).await? {
                                 return Err(laravel::abort(403));

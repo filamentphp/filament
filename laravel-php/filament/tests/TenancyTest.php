@@ -329,7 +329,7 @@ it('matches a relationship filter against only the tenant’s related records', 
     DB::statement('create table assignments (id integer primary key, project_id integer)');
     DB::table('assignments')->insert([['id' => 1, 'project_id' => 11], ['id' => 2, 'project_id' => 12], ['id' => 3, 'project_id' => null]]);
     $table = Table::make()->key('assignments')->query(Assignment::query())->columns([TextColumn::make('project_id')])->filters([
-        SelectFilter::make('project')->multiple()->relationship('project', 'name', hasEmptyOption: true)->authorizeOptionUsing(static fn (): bool => true),
+        SelectFilter::make('project')->multiple()->relationship('project', 'name', hasEmptyOption: true),
     ]);
     Panel::make('app')->tenant(Organization::class, 'slug')->resources([Resource::make(Project::class)])->pages([Page::make('assignments')->content([$table])])->register();
     $url = $this->get('/app/north/assignments', ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
@@ -1641,7 +1641,7 @@ it('scopes relationship select queries, search and submissions to the current te
                 $observed[] = $query->clone()->whereKey(11)->orWhere('id', 12)->orderBy('id')->pluck('id')->all();
 
                 return $query->whereKey(11)->orWhere('id', '>', 11)->union(Project::query());
-            })->authorizeOptionUsing(static fn (): bool => true),
+            }),
         ]),
     ]);
     Panel::make('app')->tenant(Organization::class, 'slug')->scopeModelToTenant(Project::class, 'organization')->pages([$page])->register();
@@ -1694,13 +1694,13 @@ it('scopes the relationship action query and every write, including replacement 
     DB::table('projects')->insert($this->tenancy['projects']);
     $observed = [];
     $organizations = Resource::make(Organization::class)->scopeToTenant(false)->actions([
-        AttachAction::make()->relationship('collaborations', 'id')->authorizeOptionUsing(static fn (): bool => true)
+        AttachAction::make()->relationship('collaborations', 'id')
             ->recordSelectOptionsQuery(static function (Builder $query) use (&$observed): Builder {
                 $observed = $query->whereKey(11)->orWhere('id', 12)->orderBy('id')->pluck('id')->all();
 
                 return Project::query();
             }),
-        DetachAction::make()->relationship('collaborations', 'id')->authorizeOptionUsing(static fn (): bool => true),
+        DetachAction::make()->relationship('collaborations', 'id'),
     ]);
     $page = Page::make('projects')->content([
         Action::make('link')->action(static function () use ($organizations): void {
@@ -1741,7 +1741,7 @@ it('rejects dissociating a project from its current tenant', function (): void {
     DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer)');
     DB::table('projects')->insert($this->tenancy['projects']);
     $organizations = Resource::make(Organization::class)->actions([
-        DissociateAction::make()->relationship('projects', 'id')->authorizeOptionUsing(static fn (): bool => true),
+        DissociateAction::make()->relationship('projects', 'id'),
     ]);
     Panel::make('app')->tenant(Organization::class, 'slug')->scopeModelToTenant(Project::class, 'organization')->resources([$organizations])
         ->pages([Page::make('projects')->content([
@@ -2050,8 +2050,7 @@ it('scopes relationship checkbox list options and submissions to the current ten
                     $modified++;
 
                     return $query->union(Organization::query());
-                })
-                ->authorizeOptionUsing(static fn (): bool => true),
+                }),
         ]),
     ]);
     Panel::make('app')->tenant(Organization::class)->scopeModelToTenant(Organization::class)->pages([$page])->register();
@@ -2084,7 +2083,7 @@ it('rolls back a selection that would remove the current tenant membership', fun
     Panel::make('app')->tenant(Organization::class)->scopeModelToTenant(Project::class, 'organizations')
         ->pages([Page::make('projects')->content([
             Form::make('project')->subject(static fn (): Project | string => Project::first() ?? Project::class)
-                ->schema([TextInput::make('name'), Select::make('organizations')->multiple()->relationship(titleAttribute: 'slug')->authorizeOptionUsing(static fn (): bool => true)])
+                ->schema([TextInput::make('name'), Select::make('organizations')->multiple()->relationship(titleAttribute: 'slug')])
                 ->persistence(ModelPersistence::make()->authorizeUsing(static fn (): bool => true)),
         ])])->register();
 

@@ -300,16 +300,13 @@ Filament keeps inline formatting and CSS classes but removes links. Escape user 
 Use `relationship()` to load and save the options of a `BelongsToMany` relationship on the form's [subject](subjects). The `titleAttribute` supplies each option's label:
 
 ```php
-use App\Models\Role;
 use Filament\Forms\Components\CheckboxList;
-use Illuminate\Support\Facades\Gate;
 
 CheckboxList::make('roles')
-    ->relationship(titleAttribute: 'name')
-    ->authorizeOptionUsing(static fn (Role $record): bool => Gate::allows('assign', $record));
+    ->relationship(titleAttribute: 'name');
 ```
 
-The model method must declare its relationship return type. If you omit `name`, Filament uses the field name. `authorizeOptionUsing()` is required. Return `true` or an allowed authorization response for each record the user may choose. Filament lists only the records the user may choose and checks them again when saving.
+The model method must declare its relationship return type. If you omit `name`, Filament uses the field name. Users may choose any record in the relationship query unless you [restrict the options](#restricting-which-records-users-may-choose).
 
 With [model persistence](persistence), Filament loads the checked records and saves the links when creating or updating the parent. Filament only changes links within the query that the user may manage, so links the user can't see stay unchanged. Use `submitted(false)` to leave the relationship unchanged.
 
@@ -322,19 +319,32 @@ You may use callbacks for `name` and `titleAttribute`. Only return trusted relat
 Use `modifyQueryUsing` to filter or order the options:
 
 ```php
-use App\Models\Role;
 use Filament\Forms\Components\CheckboxList;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Support\Facades\Gate;
 
 CheckboxList::make('roles')
     ->relationship(
         name: 'roles',
         titleAttribute: 'name',
         modifyQueryUsing: static fn (Builder $query) => $query->where('active', true)->orderBy('name'),
-    )
+    );
+```
+
+### Restricting which records users may choose
+
+Use `authorizeOptionUsing()` to decide which related records each user may choose. Return `true` or an allowed authorization response for the `$record`. Filament lists only those records and checks the checked records again when saving:
+
+```php
+use App\Models\Role;
+use Filament\Forms\Components\CheckboxList;
+use Illuminate\Support\Facades\Gate;
+
+CheckboxList::make('roles')
+    ->relationship(titleAttribute: 'name')
     ->authorizeOptionUsing(static fn (Role $record): bool => Gate::allows('assign', $record));
 ```
+
+The callback may also receive the form's subject as `$ownerRecord`. Pass `null` to remove the restriction.
 
 ### Customizing the relationship option labels
 
@@ -343,11 +353,9 @@ Use `getOptionLabelFromRecordUsing()` to build each label from the related recor
 ```php
 use App\Models\Role;
 use Filament\Forms\Components\CheckboxList;
-use Illuminate\Support\Facades\Gate;
 
 CheckboxList::make('roles')
     ->relationship(name: 'roles')
-    ->authorizeOptionUsing(static fn (Role $record): bool => Gate::allows('assign', $record))
     ->getOptionLabelFromRecordUsing(static fn (Role $record): string => ucfirst($record->name));
 ```
 
@@ -358,11 +366,9 @@ Use `getOptionDescriptionFromRecordUsing()` to show a description from each rela
 ```php
 use App\Models\Role;
 use Filament\Forms\Components\CheckboxList;
-use Illuminate\Support\Facades\Gate;
 
 CheckboxList::make('roles')
     ->relationship(titleAttribute: 'name')
-    ->authorizeOptionUsing(static fn (Role $record): bool => Gate::allows('assign', $record))
     ->getOptionDescriptionFromRecordUsing(static fn (Role $record): string => $record->description);
 ```
 
@@ -373,13 +379,10 @@ CheckboxList::make('roles')
 Use `pivotData()` to set extra columns on each checked link, including existing links:
 
 ```php
-use App\Models\User;
 use Filament\Forms\Components\CheckboxList;
-use Illuminate\Support\Facades\Gate;
 
 CheckboxList::make('members')
     ->relationship(titleAttribute: 'name')
-    ->authorizeOptionUsing(static fn (User $record): bool => Gate::allows('invite', $record))
     ->pivotData(['role' => 'editor']);
 ```
 

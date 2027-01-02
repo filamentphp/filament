@@ -194,10 +194,11 @@ func (c *CheckboxList) FixIndistinctState[V bool | func(ctx *filament.Context) (
 func (c *CheckboxList) DependsOnSiblingItems() bool { return c.disabling.siblings }
 
 // Relationship lists the records of the parent's belongs_to_many
-// relationship as options and saves the checked links. Set
-// AuthorizeOptionUsing even when the relationship has a scope. The list shows
-// up to 100 authorized options. With more, the field is disabled and saving
-// leaves its links unchanged. The title column can vary by context.
+// relationship as options and saves the checked links. Users may choose any
+// record in the relationship query unless AuthorizeOptionUsing restricts them.
+// The list shows up to 100 options. With more, the field is
+// disabled and saving leaves its links unchanged. The title column can vary by
+// context.
 func (c *CheckboxList) Relationship[Parent, Related any, V string | func(*filament.Context) (string, error)](name string, title V) *CheckboxList {
 	name = db.ColumnName(cmp.Or(name, c.stateName))
 	fields.DefaultLabelFrom(c, name)
@@ -212,8 +213,10 @@ func (c *CheckboxList) Relationship[Parent, Related any, V string | func(*filame
 		if setupError != nil {
 			return setupError
 		}
-		if authorize, ok := r.authorize.(func(*filament.Context, *Related) error); !ok || authorize == nil {
-			return fmt.Errorf("filament: a relationship checkbox list requires AuthorizeOptionUsing for %s", reflect.TypeFor[Related]())
+		if r.authorize != nil {
+			if authorize, ok := r.authorize.(func(*filament.Context, *Related) error); !ok || authorize == nil {
+				return errors.New("filament: AuthorizeOptionUsing must use the related model")
+			}
 		}
 		if column, fixed := r.title.Value(); fixed && column == "" && r.label == nil {
 			return errors.New("filament: a relationship checkbox list requires a title column or GetOptionLabelFromRecordUsing")

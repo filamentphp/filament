@@ -124,23 +124,19 @@ Use `AttachAction` and `DetachAction` to add and remove existing records on a `B
 
 ```php
 use App\Models\Project;
-use App\Models\User;
 use Filament\Actions\AttachAction;
 use Filament\Actions\DetachAction;
 use Filament\Resources\Pages\Page;
 use Filament\Resources\Resource;
-use Illuminate\Support\Facades\Gate;
 
 $projects = Resource::make(Project::class)
     ->pages([
         'view' => Page::route('/{record}')
             ->headerActions([
                 AttachAction::make()
-                    ->relationship('members', 'name')
-                    ->authorizeOptionUsing(static fn (Project $subject, User $record) => Gate::inspect('attachMember', [$subject, $record])),
+                    ->relationship('members', 'name'),
                 DetachAction::make()
-                    ->relationship('members', 'name')
-                    ->authorizeOptionUsing(static fn (Project $subject, User $record) => Gate::inspect('detachMember', [$subject, $record])),
+                    ->relationship('members', 'name'),
             ]),
     ]);
 ```
@@ -149,13 +145,33 @@ $projects = Resource::make(Project::class)
 
 Filament uses the relationship name to build the modal heading. To translate the name or use a different label, [customize the modal](modals#customizing-a-modal) with `heading()`.
 
-The caller must be able to view the project. Use `authorizeOptionUsing()` on each action to decide which users they may attach or detach. For example, you may allow someone to view a user but prevent them from attaching that user to a project.
-
-Filament checks each option before showing it and checks every selected record again when the action runs, including [shared actions](overview#sharing-an-action-across-interfaces) called outside the panel.
+The caller must be able to view and edit the project. They may then attach or detach any user in the relationship query, unless you [restrict the records they may link](#restricting-which-records-users-may-link). Use [`authorize()`](overview#authorizing-and-controlling-execution) to decide who may run each action.
 
 If a change would remove the current tenant's ownership of the parent or a selected record, Filament rolls it back.
 
 Detaching removes only the link. It doesn't require permission to delete the user. If the user no longer belongs to the project, the action reports that the record is no longer related.
+
+### Restricting which records users may link
+
+Use `authorizeOptionUsing()` on each action to decide which users the caller may attach or detach. For example, you may allow someone to view a user but prevent them from attaching that user to a project:
+
+```php
+use App\Models\Project;
+use App\Models\User;
+use Filament\Actions\AttachAction;
+use Filament\Actions\DetachAction;
+use Illuminate\Support\Facades\Gate;
+
+AttachAction::make()
+    ->relationship('members', 'name')
+    ->authorizeOptionUsing(static fn (Project $subject, User $record) => Gate::inspect('attachMember', [$subject, $record]));
+
+DetachAction::make()
+    ->relationship('members', 'name')
+    ->authorizeOptionUsing(static fn (Project $subject, User $record) => Gate::inspect('detachMember', [$subject, $record]));
+```
+
+Return `true` or an allowed authorization response. Filament checks each option before showing it and checks every selected record again when the action runs, including [shared actions](overview#sharing-an-action-across-interfaces) called outside the panel. Pass `null` to remove the restriction.
 
 ## Attaching with pivot attributes
 
@@ -192,15 +208,11 @@ Pass the attribute to `allowPivotAttributes()` and add its field alongside the r
 
 ```php
 use App\Enums\MembershipAttribute;
-use App\Models\Project;
-use App\Models\User;
 use Filament\Actions\AttachAction;
 use Filament\Forms\Components\Select;
-use Illuminate\Support\Facades\Gate;
 
 $attach = AttachAction::make()
     ->relationship('members', 'name')
-    ->authorizeOptionUsing(static fn (Project $subject, User $record) => Gate::inspect('attachMember', [$subject, $record]))
     ->allowPivotAttributes([MembershipAttribute::Role]);
 
 $attach->schema([
@@ -209,7 +221,7 @@ $attach->schema([
 ]);
 ```
 
-Define the role options on the attribute. A caller who can't assign roles can still attach a user without one, so check that permission in `authorizeOptionUsing()` if every member needs a role.
+Define the role options on the attribute. A caller who can't assign roles can still attach a user without one, so check that permission in [`authorizeOptionUsing()`](#restricting-which-records-users-may-link) if every member needs a role.
 
 Call `multiple()` before `getRecordSelect()` to apply the same validated role to every selected user. For an [API action](../resources/api#exposing-a-record-action), send `role` beside `recordId` in `meta.input`, or in the data given to `run()`. A custom `using()` callback reads the role from `$data['role']`.
 
@@ -363,25 +375,20 @@ AssociateAction::make()
     ->authorizeOptionUsing(static fn (Project $subject, Task $record) => Gate::inspect('associateTask', [$subject, $record]));
 
 DissociateAction::make()
-    ->relationship('tasks', 'title')
-    ->authorizeOptionUsing(static fn (Project $subject, Task $record) => Gate::inspect('dissociateTask', [$subject, $record]));
+    ->relationship('tasks', 'title');
 ```
 
-A task may already belong to another project. Check whether the user may move it in `authorizeOptionUsing()`.
+A task may already belong to another project. Check whether the user may move it in [`authorizeOptionUsing()`](#restricting-which-records-users-may-link).
 
 ## Selecting multiple records
 
 Use `multiple()` to attach or associate several records at once. If any selection is invalid or a write fails, Filament rolls back the whole batch:
 
 ```php
-use App\Models\Project;
-use App\Models\User;
 use Filament\Actions\AttachAction;
-use Illuminate\Support\Facades\Gate;
 
 AttachAction::make()
     ->relationship('members', 'name')
-    ->authorizeOptionUsing(static fn (Project $subject, User $record) => Gate::inspect('attachMember', [$subject, $record]))
     ->multiple();
 ```
 
@@ -400,15 +407,11 @@ If the relationship filters pivot rows, use `withPivotValue('role', 'editor')` t
 Use `recordSelectOptionsQuery()` to restrict the records available to attach or associate. The callback may also receive `?string $search`. Filament passes `null` when resolving selected labels and checking a submission:
 
 ```php
-use App\Models\Project;
-use App\Models\User;
 use Filament\Actions\AttachAction;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Support\Facades\Gate;
 
 AttachAction::make()
     ->relationship('members', 'name')
-    ->authorizeOptionUsing(static fn (Project $subject, User $record) => Gate::inspect('attachMember', [$subject, $record]))
     ->recordSelectOptionsQuery(static fn (Builder $query) => $query->where('active', true))
     ->preloadRecordSelect();
 ```
@@ -418,14 +421,10 @@ AttachAction::make()
 By default, Filament searches the title attribute. Use `recordSelectSearchColumns()` to search other columns. Pass `false` to `forceSearchCaseInsensitive()` to use your database's `LIKE` behavior, which may still ignore case:
 
 ```php
-use App\Models\Project;
-use App\Models\User;
 use Filament\Actions\AttachAction;
-use Illuminate\Support\Facades\Gate;
 
 AttachAction::make()
     ->relationship('members', 'name')
-    ->authorizeOptionUsing(static fn (Project $subject, User $record) => Gate::inspect('attachMember', [$subject, $record]))
     ->recordSelectSearchColumns(['name', 'email'])
     ->forceSearchCaseInsensitive(false);
 ```
@@ -437,15 +436,12 @@ AttachAction::make()
 Use `recordTitle()` to change the option labels and `recordSelect()` to configure the [select](../forms/select). When supplying your own `schema()`, include `$action->getRecordSelect()` in it:
 
 ```php
-use App\Models\Project;
 use App\Models\User;
 use Filament\Actions\AttachAction;
 use Filament\Forms\Components\Select;
-use Illuminate\Support\Facades\Gate;
 
 AttachAction::make()
     ->relationship('members', 'name')
-    ->authorizeOptionUsing(static fn (Project $subject, User $record) => Gate::inspect('attachMember', [$subject, $record]))
     ->recordTitle(static fn (User $record): string => "{$record->name} ({$record->email})")
     ->recordSelect(static fn (Select $select) => $select->optionsLimit(20));
 ```

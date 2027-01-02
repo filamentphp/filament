@@ -136,6 +136,47 @@ import (
 	"app/models"
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
+)
+
+type Project struct {
+	ID      int64
+	Members []models.User `model:"belongs_to_many"`
+}
+
+var attach = actions.NewAttachAction().
+	Relationship[Project, models.User]("Members", "name")
+
+var detach = actions.NewDetachAction().
+	Relationship[Project, models.User]("Members", "name")
+
+func Projects() *filament.Resource[Project] {
+	return filament.NewResource[Project]().
+		Pages(map[string]*filament.Page{
+			"view": filament.NewResourcePage("/{record}").
+				HeaderActions(attach, detach),
+		})
+}
+```
+
+`Relationship()` takes the relationship field name and the column to show in the searchable select.
+
+Filament uses the relationship name to build the modal heading. To translate the name or use a different label, [customize the modal](modals#customizing-a-modal) with `Heading()`.
+
+On a resource, Filament checks that the caller may view and edit the parent project. Without a resource, use `AuthorizeUsing()` to check access to the project. The caller may then attach or detach any user in the relationship query, unless you [restrict the records they may link](#restricting-which-records-users-may-link).
+
+If a change would remove the current tenant's ownership of the parent or a selected record, Filament rolls it back.
+
+Detaching removes only the link. It doesn't require permission to delete the user. If the user no longer belongs to the project, the action reports that the record is no longer related.
+
+### Restricting which records users may link
+
+Use `AuthorizeOptionUsing()` on each action to decide which users the caller may attach or detach. For example, you may allow someone to view a user but prevent them from attaching that user to a project:
+
+```go
+import (
+	"app/models"
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
 	"go.laravel.com/auth"
 )
 
@@ -160,29 +201,9 @@ var detach = actions.NewDetachAction().
 		}
 		return auth.Allow(auth.User[models.User](ctx).IsAdmin && user.ID != project.OwnerID)
 	})
-
-func Projects() *filament.Resource[Project] {
-	return filament.NewResource[Project]().
-		Pages(map[string]*filament.Page{
-			"view": filament.NewResourcePage("/{record}").
-				HeaderActions(attach, detach),
-		})
-}
 ```
 
-`Relationship()` takes the relationship field name and the column to show in the searchable select. Use `ctx.Subject[Project]()` to access the parent.
-
-Filament uses the relationship name to build the modal heading. To translate the name or use a different label, [customize the modal](modals#customizing-a-modal) with `Heading()`.
-
-On a resource, Filament checks that the caller may view the parent project. Without a resource, use `AuthorizeUsing()` to check access to the project.
-
-Viewing a user doesn't grant permission to attach or detach them. Set `AuthorizeOptionUsing()` separately on each action.
-
-Filament checks each option before showing it and checks every selected record again when the action runs, including [shared actions](overview#sharing-an-action-across-interfaces) called outside the panel.
-
-If a change would remove the current tenant's ownership of the parent or a selected record, Filament rolls it back.
-
-Detaching removes only the link. It doesn't require permission to delete the user. If the user no longer belongs to the project, the action reports that the record is no longer related.
+Return `nil` to allow the user or an `*auth.Denial` to exclude them, and use `ctx.Subject[Project]()` to access the parent. Filament checks each option before showing it and checks every selected record again when the action runs, including [shared actions](overview#sharing-an-action-across-interfaces) called outside the panel. Use `WithoutAuthorizeOptionUsing()` to remove the restriction.
 
 ## Attaching with pivot attributes
 
@@ -244,14 +265,10 @@ import (
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/forms"
-	"go.laravel.com/auth"
 )
 
 var attach = actions.NewAttachAction().
 	Relationship[models.Project, models.User]("Members", "name").
-	AuthorizeOptionUsing(func(ctx *filament.Context, user *models.User) error {
-		return auth.Allow(user.HasVerifiedEmail())
-	}).
 	AllowPivotAttributes(models.MembershipRole)
 
 attach.Schema(filament.NewSchema(
@@ -260,7 +277,7 @@ attach.Schema(filament.NewSchema(
 ))
 ```
 
-Define the role options on the attribute. A caller who can't assign roles can still attach a user without one, so check that permission in `AuthorizeOptionUsing()` if every member needs a role.
+Define the role options on the attribute. A caller who can't assign roles can still attach a user without one, so check that permission in [`AuthorizeOptionUsing()`](#restricting-which-records-users-may-link) if every member needs a role.
 
 Call `Multiple(true)` before `GetRecordSelect()` to apply the same validated role to every selected user. For an [API action](../resources/api#exposing-a-record-action), send `role` beside `recordId` in `meta.input`, or in the data given to `RunRelationship()`. A custom `Using()` callback reads the role with `ctx.Get("role")`.
 
@@ -435,14 +452,11 @@ filament.NewResource[Project]().
 				return auth.Allow(auth.User[models.User](ctx).IsAdmin && task.ProjectID == nil)
 			}),
 		actions.NewDissociateAction().
-			Relationship[Project, Task]("Tasks", "title").
-			AuthorizeOptionUsing(func(ctx *filament.Context, task *Task) error {
-				return auth.Allow(auth.User[models.User](ctx).IsAdmin)
-			}),
+			Relationship[Project, Task]("Tasks", "title"),
 	)
 ```
 
-A task may already belong to another project. Check whether the user may move it in `AuthorizeOptionUsing()`.
+A task may already belong to another project. Check whether the user may move it in [`AuthorizeOptionUsing()`](#restricting-which-records-users-may-link).
 
 ## Selecting multiple records
 
@@ -451,18 +465,11 @@ Use `Multiple(true)` to attach or associate several records at once. If any sele
 ```go
 import (
 	"app/models"
-	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
-	"go.laravel.com/auth"
 )
-
-func canAttach(ctx *filament.Context, user *models.User) error {
-	return auth.Allow(auth.User[models.User](ctx).IsAdmin && user.HasVerifiedEmail())
-}
 
 actions.NewAttachAction().
 	Relationship[models.Project, models.User]("Members", "name").
-	AuthorizeOptionUsing(canAttach).
 	Multiple(true)
 ```
 
@@ -485,15 +492,11 @@ import (
 	"app/models"
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
-	"go.laravel.com/auth"
 	"go.laravel.com/model"
 )
 
 actions.NewAttachAction().
 	Relationship[models.Project, models.User]("Members", "name").
-	AuthorizeOptionUsing(func(ctx *filament.Context, user *models.User) error {
-		return auth.Allow(auth.User[models.User](ctx).IsAdmin)
-	}).
 	RecordSelectOptionsQuery(func(ctx *filament.Context, query *model.Builder[models.User], search *string) *model.Builder[models.User] {
 		return query.WhereNotNull("email_verified_at")
 	}).
@@ -507,16 +510,11 @@ By default, Filament searches the title column and ignores case. Use `RecordSele
 ```go
 import (
 	"app/models"
-	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
-	"go.laravel.com/auth"
 )
 
 actions.NewAttachAction().
 	Relationship[models.Project, models.User]("Members", "name").
-	AuthorizeOptionUsing(func(ctx *filament.Context, user *models.User) error {
-		return auth.Allow(auth.User[models.User](ctx).IsAdmin)
-	}).
 	RecordSelectSearchColumns([]string{"name", "email"}).
 	ForceSearchCaseInsensitive(false)
 ```
@@ -533,14 +531,10 @@ import (
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/forms"
-	"go.laravel.com/auth"
 )
 
 var attach = actions.NewAttachAction().
 	Relationship[models.Project, models.User]("Members", "name").
-	AuthorizeOptionUsing(func(ctx *filament.Context, user *models.User) error {
-		return auth.Allow(auth.User[models.User](ctx).IsAdmin)
-	}).
 	RecordTitle(func(ctx *filament.Context, user *models.User) (string, error) {
 		return user.Name + " (" + user.Email + ")", nil
 	}).
@@ -571,7 +565,7 @@ Use `Using()` to replace the write for each authorized record. The callback rece
 
 ## Running a relationship action outside the panel
 
-Without a resource, supply the owner with `Record()` and check access to it with `AuthorizeUsing()`. Call `RunRecord[Project](ctx, map[string]any{"recordId": "42"})` to run the action with `AuthorizeOptionUsing()` checks for each selected user.
+Without a resource, supply the owner with `Record()` and check access to it with `AuthorizeUsing()`. Call `RunRecord[Project](ctx, map[string]any{"recordId": "42"})` to run the action, with any [`AuthorizeOptionUsing()`](#restricting-which-records-users-may-link) checks for each selected user.
 
 Call `attach.RunRelationship(ctx, projects, projectID, map[string]any{"recordId": "42"})` on the registered action or the button returned by `actions.Lookup()`. Use `RunRelationshipWithReadIdentifier()` to check a previous read of the parent.
 

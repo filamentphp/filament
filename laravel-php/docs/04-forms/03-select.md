@@ -394,33 +394,27 @@ Every branch reaches the browser, so don't put options the user mustn't see in a
 Use `relationship()` to get options from a `BelongsTo` relationship on the form's [subject](subjects). The `titleAttribute` supplies each option's label:
 
 ```php
-use App\Models\User;
 use Filament\Forms\Components\Select;
-use Illuminate\Support\Facades\Gate;
 
 Select::make('author_id')
-    ->relationship(name: 'author', titleAttribute: 'name')
-    ->authorizeOptionUsing(static fn (User $record): bool => Gate::allows('assign', $record));
+    ->relationship(name: 'author', titleAttribute: 'name');
 ```
 
-The model method must declare its relationship return type. `authorizeOptionUsing()` is required. Return `true` or an allowed authorization response for each record the user may choose. Filament checks this when displaying options and looks up the selected records again when saving. Filament loads the options a page at a time as the user scrolls, using the JavaScript select. [`optionsLimit()`](#limiting-the-number-of-options) sets the page size.
+The model method must declare its relationship return type. Users may choose any record in the relationship query unless you [restrict the options](#restricting-which-records-users-may-choose). Filament loads the options a page at a time as the user scrolls, using the JavaScript select. [`optionsLimit()`](#limiting-the-number-of-options) sets the page size.
 
 With [model persistence](persistence), Filament loads the current selection and saves the foreign key when creating or updating the parent. Use a nullable foreign key to allow clearing the link without deleting the related record. Use `submitted(false)` to leave the relationship unchanged.
 
-If the current record falls outside the options query or the user may not choose it, the select appears empty. Submitting the form cannot clear or replace that link.
+If the current record falls outside the options query or `authorizeOptionUsing()` rejects it, the select appears empty. Submitting the form cannot clear or replace that link.
 
 You may use callbacks for `name` and `titleAttribute`. Only return trusted relationship and column names, never raw form values.
 
 When the model method declares a `BelongsToMany` return type, Filament makes the select multiple. If you omit `name`, Filament uses the field name:
 
 ```php
-use App\Models\Tag;
 use Filament\Forms\Components\Select;
-use Illuminate\Support\Facades\Gate;
 
 Select::make('tags')
-    ->relationship(titleAttribute: 'name')
-    ->authorizeOptionUsing(static fn (Tag $record): bool => Gate::allows('attach', $record));
+    ->relationship(titleAttribute: 'name');
 ```
 
 Filament only changes links within the query that the user may manage. To clear those links, submit `[]`. When editing an existing record, `null` leaves the links unchanged.
@@ -432,13 +426,10 @@ You can select up to 100 records, even when search is off. If the user can manag
 `searchable()` searches the title column. Pass an array to search other columns instead:
 
 ```php
-use App\Models\User;
 use Filament\Forms\Components\Select;
-use Illuminate\Support\Facades\Gate;
 
 Select::make('author_id')
     ->relationship(name: 'author', titleAttribute: 'name')
-    ->authorizeOptionUsing(static fn (User $record): bool => Gate::allows('assign', $record))
     ->searchable(['name', 'email']);
 ```
 
@@ -455,13 +446,10 @@ Searches ignore case by default. Use `forceSearchCaseInsensitive(false)` to foll
 A searchable relationship select starts without options. Use `preload()` to list them before the user searches and when they clear the search:
 
 ```php
-use App\Models\User;
 use Filament\Forms\Components\Select;
-use Illuminate\Support\Facades\Gate;
 
 Select::make('author_id')
     ->relationship(name: 'author', titleAttribute: 'name')
-    ->authorizeOptionUsing(static fn (User $record): bool => Gate::allows('assign', $record))
     ->searchable()
     ->preload()
     ->optionsLimit(20);
@@ -476,13 +464,10 @@ For [custom search results](#returning-custom-search-results), use `options()` t
 Pass `ignoreRecord: true` to exclude the record being edited from its own parent choices:
 
 ```php
-use App\Models\Category;
 use Filament\Forms\Components\Select;
-use Illuminate\Support\Facades\Gate;
 
 Select::make('parent_id')
-    ->relationship(name: 'parent', titleAttribute: 'name', ignoreRecord: true)
-    ->authorizeOptionUsing(static fn (Category $record): bool => Gate::allows('useAsParent', $record));
+    ->relationship(name: 'parent', titleAttribute: 'name', ignoreRecord: true);
 ```
 
 ### Customizing the relationship query
@@ -490,21 +475,34 @@ Select::make('parent_id')
 Use `modifyQueryUsing` to filter or order the options. It receives the query and, during a search, the search text as `$search`:
 
 ```php
-use App\Models\User;
 use Filament\Forms\Components\Select;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Support\Facades\Gate;
 
 Select::make('author_id')
     ->relationship(
         name: 'author',
         titleAttribute: 'name',
         modifyQueryUsing: static fn (Builder $query) => $query->where('active', true)->orderBy('email'),
-    )
-    ->authorizeOptionUsing(static fn (User $record): bool => Gate::allows('assign', $record));
+    );
 ```
 
 If your query uses `offset()` or `limit()`, Filament pages and searches only within those rows, in the query's order. Use `optionsLimit()` instead to set the page size without restricting which records you can select.
+
+### Restricting which records users may choose
+
+Use `authorizeOptionUsing()` to decide which related records each user may choose. Return `true` or an allowed authorization response for the `$record`. Filament leaves out other records when listing options and checks the selected records again when saving:
+
+```php
+use App\Models\User;
+use Filament\Forms\Components\Select;
+use Illuminate\Support\Facades\Gate;
+
+Select::make('author_id')
+    ->relationship(name: 'author', titleAttribute: 'name')
+    ->authorizeOptionUsing(static fn (User $record): bool => Gate::allows('assign', $record));
+```
+
+The callback may also receive the form's subject as `$ownerRecord`. Pass `null` to remove the restriction.
 
 ### Customizing the relationship option labels
 
@@ -513,11 +511,9 @@ Use `getOptionLabelFromRecordUsing()` to build each label from the related recor
 ```php
 use App\Models\User;
 use Filament\Forms\Components\Select;
-use Illuminate\Support\Facades\Gate;
 
 Select::make('author_id')
     ->relationship(name: 'author')
-    ->authorizeOptionUsing(static fn (User $record): bool => Gate::allows('assign', $record))
     ->getOptionLabelFromRecordUsing(static fn (User $record): string => "{$record->name} ({$record->email})")
     ->searchable(['name', 'email']);
 ```
@@ -527,13 +523,10 @@ Select::make('author_id')
 Use `pivotData()` to set extra columns on each selected link, including existing links:
 
 ```php
-use App\Models\User;
 use Filament\Forms\Components\Select;
-use Illuminate\Support\Facades\Gate;
 
 Select::make('members')
     ->relationship(titleAttribute: 'name')
-    ->authorizeOptionUsing(static fn (User $record): bool => Gate::allows('invite', $record))
     ->pivotData(['role' => 'editor']);
 ```
 
@@ -549,16 +542,14 @@ Use `ModalTableSelect` when you need more than a label to choose a record. Pass 
 use App\Filament\Tables\UsersTable;
 use App\Models\User;
 use Filament\Forms\Components\ModalTableSelect;
-use Illuminate\Support\Facades\Gate;
 
 ModalTableSelect::make('author_id')
     ->relationship('author', 'name')
-    ->authorizeOptionUsing(static fn (User $record): bool => Gate::allows('assign', $record))
     ->tableConfiguration(UsersTable::class)
     ->getOptionLabelFromRecordUsing(static fn (User $record): string => "{$record->name} ({$record->email})");
 ```
 
-The table uses the related model's primary key. Table restrictions only affect browsing. On save, Filament checks every submitted value against the field's [relationship query](#customizing-the-relationship-query) (`modifyQueryUsing`) and `authorizeOptionUsing()`.
+The table uses the related model's primary key. Table restrictions only affect browsing. On save, Filament checks every submitted value against the field's [relationship query](#customizing-the-relationship-query) (`modifyQueryUsing`) and [`authorizeOptionUsing()`](#restricting-which-records-users-may-choose).
 
 Define the columns, filters, sorting and pagination in the configuration class:
 
@@ -601,13 +592,10 @@ You may pass a registered resource's table directly. The modal keeps the resourc
 
 ```php
 use App\Filament\Resources\Projects\ProjectResource;
-use App\Models\Project;
 use Filament\Forms\Components\ModalTableSelect;
-use Illuminate\Support\Facades\Gate;
 
 ModalTableSelect::make('project_id')
     ->relationship('project', 'name')
-    ->authorizeOptionUsing(static fn (Project $record): bool => Gate::allows('assign', $record))
     ->tableConfiguration(ProjectResource::make()->getTable());
 ```
 
@@ -617,13 +605,10 @@ A `BelongsToMany` relationship allows multiple choices. Users can review and rem
 
 ```php
 use App\Filament\Tables\UsersTable;
-use App\Models\User;
 use Filament\Forms\Components\ModalTableSelect;
-use Illuminate\Support\Facades\Gate;
 
 ModalTableSelect::make('members')
     ->relationship(titleAttribute: 'name')
-    ->authorizeOptionUsing(static fn (User $record): bool => Gate::allows('invite', $record))
     ->tableConfiguration(UsersTable::class)
     ->maxItems(5)
     ->badgeColor('success');
@@ -640,15 +625,12 @@ Use `selectAction()` to change the button label or customize the modal:
 
 ```php
 use App\Filament\Tables\UsersTable;
-use App\Models\User;
 use Filament\Actions\Action;
 use Filament\Forms\Components\ModalTableSelect;
 use Filament\Schemas\Components\Modal;
-use Illuminate\Support\Facades\Gate;
 
 ModalTableSelect::make('author_id')
     ->relationship('author', 'name')
-    ->authorizeOptionUsing(static fn (User $record): bool => Gate::allows('assign', $record))
     ->tableConfiguration(UsersTable::class)
     ->selectAction(static fn (Action $action) => $action
         ->label('Choose author')
@@ -662,14 +644,11 @@ ModalTableSelect::make('author_id')
 Use `createOptionForm()` to add a button beside the select that opens a modal. With `relationship()`, Filament creates the related record and selects it without submitting the parent form. Use `manageOptionForm()` to also fill and save edits on a single select using the same fields:
 
 ```php
-use App\Models\Category;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
-use Illuminate\Support\Facades\Gate;
 
 Select::make('category_id')
     ->relationship('category', 'name')
-    ->authorizeOptionUsing(static fn (Category $record) => Gate::allows('assign', $record))
     ->manageOptionForm([
         TextInput::make('name')
             ->required(),

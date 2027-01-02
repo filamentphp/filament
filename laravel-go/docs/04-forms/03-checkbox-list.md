@@ -324,23 +324,18 @@ Use `Relationship()` to load and save the options of a `belongs_to_many` relatio
 
 ```go
 import (
-	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/forms"
-	"go.laravel.com/auth"
 
 	"app/models"
 )
 
 forms.NewCheckboxList("roles").
-	Relationship[models.User, models.Role]("Roles", "name").
-	AuthorizeOptionUsing(func(ctx *filament.Context, record *models.Role) error {
-		return auth.Allow(record.Assignable)
-	})
+	Relationship[models.User, models.Role]("Roles", "name")
 ```
 
 Declare `Roles` as a `[]Role` with the `model:"belongs_to_many"` tag. If you pass an empty name, Filament uses the field name. To choose the title column dynamically, pass a `func(ctx *filament.Context) (string, error)` callback instead of `"name"`.
 
-`AuthorizeOptionUsing()` is required: return `nil` to allow a record or an `*auth.Denial` to exclude it. Filament lists only the records the user may choose and checks them again when saving.
+Users may choose any record in the relationship query unless you [restrict the options](#restricting-which-records-users-may-choose).
 
 With [model persistence](persistence), Filament loads the checked records and saves the links when creating or updating the parent. Filament only changes links within the query that the user may manage, so links the user can't see stay unchanged. Use `Submitted(false)` to leave the relationship unchanged.
 
@@ -354,7 +349,6 @@ Use `RelationshipModifyQueryUsing()` to filter or order the options:
 import (
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/forms"
-	"go.laravel.com/auth"
 	"go.laravel.com/model"
 
 	"app/models"
@@ -364,13 +358,32 @@ forms.NewCheckboxList("roles").
 	Relationship[models.User, models.Role]("Roles", "name").
 	RelationshipModifyQueryUsing(func(ctx *filament.Context, query *model.Builder[models.Role]) *model.Builder[models.Role] {
 		return query.WhereEq("active", true)
-	}).
+	})
+```
+
+Filament then orders the options by the title column.
+
+### Restricting which records users may choose
+
+Use `AuthorizeOptionUsing()` to decide which related records each user may choose. Return `nil` to allow the `record` or an `*auth.Denial` to exclude it. Filament lists only those records and checks the checked records again when saving:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"go.laravel.com/auth"
+
+	"app/models"
+)
+
+forms.NewCheckboxList("roles").
+	Relationship[models.User, models.Role]("Roles", "name").
 	AuthorizeOptionUsing(func(ctx *filament.Context, record *models.Role) error {
 		return auth.Allow(record.Assignable)
 	})
 ```
 
-Filament then orders the options by the title column.
+Use `ctx.Subject[models.User]()` to read the form's subject in the callback. Use `WithoutAuthorizeOptionUsing()` to remove the restriction.
 
 ### Customizing the relationship option labels
 
@@ -380,7 +393,6 @@ Use `GetOptionLabelFromRecordUsing()` to build each label from the related recor
 import (
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/forms"
-	"go.laravel.com/auth"
 	"go.laravel.com/str"
 
 	"app/models"
@@ -388,9 +400,6 @@ import (
 
 forms.NewCheckboxList("roles").
 	RelationshipWithoutTitle[models.User, models.Role]("Roles").
-	AuthorizeOptionUsing(func(ctx *filament.Context, record *models.Role) error {
-		return auth.Allow(record.Assignable)
-	}).
 	GetOptionLabelFromRecordUsing(func(ctx *filament.Context, record *models.Role) (string, error) {
 		return str.UpperFirst(record.Name), nil
 	})
@@ -406,16 +415,12 @@ Use `GetOptionDescriptionFromRecordUsing()` to show a description from each rela
 import (
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/forms"
-	"go.laravel.com/auth"
 
 	"app/models"
 )
 
 forms.NewCheckboxList("roles").
 	Relationship[models.User, models.Role]("Roles", "name").
-	AuthorizeOptionUsing(func(ctx *filament.Context, record *models.Role) error {
-		return auth.Allow(record.Assignable)
-	}).
 	GetOptionDescriptionFromRecordUsing(func(ctx *filament.Context, record *models.Role) (string, error) {
 		return record.Summary, nil
 	})
@@ -429,9 +434,7 @@ Use `PivotData()` to set extra columns on each checked link, including existing 
 
 ```go
 import (
-	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/forms"
-	"go.laravel.com/auth"
 	"go.laravel.com/db"
 
 	"app/models"
@@ -439,9 +442,6 @@ import (
 
 forms.NewCheckboxList("roles").
 	Relationship[models.User, models.Role]("Roles", "name").
-	AuthorizeOptionUsing(func(ctx *filament.Context, record *models.Role) error {
-		return auth.Allow(record.Assignable)
-	}).
 	PivotData(db.Values{"source": "admin"})
 ```
 

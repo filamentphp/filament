@@ -208,8 +208,7 @@ impl<A> SelectColumn<A> {
     }
 
     /// Chooses a related record of a belongs-to relationship, as [`Select::relationship`] does,
-    /// with `title` as each option's label. Requires
-    /// [`authorize_option_using()`](Self::authorize_option_using).
+    /// with `title` as each option's label.
     #[cfg(feature = "database")]
     #[must_use]
     pub fn options_relationship<M: Model, N: Model, R>(
@@ -262,6 +261,14 @@ impl<A> SelectColumn<A> {
         D: Into<Access>,
     {
         self.edit.field = self.edit.field.authorize_option_using(authorize);
+        self
+    }
+
+    /// Removes the `authorize_option_using()` restriction.
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn without_authorize_option_using(mut self) -> Self {
+        self.edit.field = self.edit.field.without_authorize_option_using();
         self
     }
 

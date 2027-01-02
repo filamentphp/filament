@@ -18,8 +18,20 @@ func (r registeredAction) inspectionFacts(run *inspectionRun, resource ResourceR
 	action := r.template
 	facts := map[string]any{"handler": r.inspectHandler()}
 	var policy map[string]any
-	if resource != nil && action.resourceAction != nil {
+	switch {
+	case resource == nil || action.resourceAction == nil:
+	case action.resourceAction.ability != abilityRelationship:
 		policy = resource.inspectPolicy(run, action.resourceAction.ability)
+	default:
+		// A relationship action checks the parent's update policy and any option restriction.
+		policy = resource.inspectPolicy(run, abilityEdit)
+		if action.resourceAction.picker.AuthorizesOptions {
+			sources := []string{"AuthorizeOptionUsing() callback"}
+			if source, ok := policy["source"].(string); ok {
+				sources = append([]string{source}, sources...)
+			}
+			policy = run.dynamic(strings.Join(sources, " and "), nil)
+		}
 	}
 	retries := noneFact()
 	if action.retryable {

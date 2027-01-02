@@ -125,8 +125,6 @@ pub fn panel() -> Panel<User, Organization> {
                     .columns([TextColumn::new(Project::name).sortable(true)])
                     .filters([SelectFilter::new("templates")
                         .relationship(Project::templates, ProjectTemplate::name)
-                        // Templates are shared across all workspaces, so every member may filter by any of them.
-                        .authorize_option_using(|_, _: ProjectTemplate| async { Ok(true) })
                         .empty_relationship_option(true)
                         .empty_relationship_option_label(|_: Context| async {
                             Ok(lang::get!("No template"))

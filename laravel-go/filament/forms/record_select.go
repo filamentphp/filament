@@ -14,7 +14,10 @@ import (
 
 func init() {
 	fields.ConfigureRecordSelect = func(picker *fields.RecordSelect) {
-		picker.Field.(*Select).relationship.picker = picker
+		relationship := &picker.Field.(*Select).relationship
+		relationship.picker = picker
+		// A restriction set through RecordSelect applies unless the action sets its own.
+		picker.AuthorizesOptions = picker.AuthorizesOptions || relationship.authorize != nil
 	}
 }
 

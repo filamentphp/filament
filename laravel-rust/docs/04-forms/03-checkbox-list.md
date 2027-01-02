@@ -335,10 +335,9 @@ use filament::forms::CheckboxList;
 
 CheckboxList::new("roles")
     .relationship(User::roles, Role::name)
-    .authorize_option_using(|_, record: Role| async move { Ok(record.assignable) })
 ```
 
-`authorize_option_using()` is required. Return `Ok(true)` or an allowed `Access` for each record the user may choose. Filament lists only the records the user may choose and checks them again when saving.
+Users may choose any record in the relationship query unless you [restrict the options](#restricting-which-records-users-may-choose).
 
 With [model persistence](persistence), Filament loads the checked records and saves the links when creating or updating the parent. Filament only changes links within the query that the user may manage, so links the user can't see stay unchanged. Use `submitted(false)` to leave the relationship unchanged.
 
@@ -358,14 +357,28 @@ CheckboxList::new("roles")
     .relationship_modify_query_using(|_, query: Builder<Role>| async move {
         Ok(query.filter(Role::active.eq(true)))
     })
-    .authorize_option_using(|_, record: Role| async move { Ok(record.assignable) })
 ```
 
 Options are ordered by the title column unless your query orders them.
 
+### Restricting which records users may choose
+
+Use `authorize_option_using()` to decide which related records each user may choose. Return `Ok(true)` or an allowed `Access` for the record. Filament lists only those records and checks the checked records again when saving:
+
+```rust
+use crate::models::{Role, User};
+use filament::forms::CheckboxList;
+
+CheckboxList::new("roles")
+    .relationship(User::roles, Role::name)
+    .authorize_option_using(|_, record: Role| async move { Ok(record.assignable) })
+```
+
+The callback's `Context` also gives you the form's subject, such as `context.subject::<User>()`. Use `without_authorize_option_using()` to remove the restriction.
+
 ### Customizing the relationship option labels
 
-Use `get_option_label_from_record_using()` to build each label from the authorized record. `relationship_without_title()` requires this callback and orders the options by the related key:
+Use `get_option_label_from_record_using()` to build each label from the related record. `relationship_without_title()` requires this callback and orders the options by the related key:
 
 ```rust
 use crate::models::{Role, User};
@@ -373,7 +386,6 @@ use filament::forms::CheckboxList;
 
 CheckboxList::new("roles")
     .relationship_without_title(User::roles)
-    .authorize_option_using(|_, record: Role| async move { Ok(record.assignable) })
     .get_option_label_from_record_using(|_, record: Role| async move {
         Ok(record.name.to_uppercase())
     })
@@ -391,7 +403,6 @@ use filament::forms::CheckboxList;
 
 CheckboxList::new("roles")
     .relationship(User::roles, Role::name)
-    .authorize_option_using(|_, record: Role| async move { Ok(record.assignable) })
     .get_option_description_from_record_using(|_, record: Role| async move { Ok(record.summary) })
 ```
 
@@ -408,7 +419,6 @@ use serde_json::json;
 
 CheckboxList::new("roles")
     .relationship(User::roles, Role::name)
-    .authorize_option_using(|_, record: Role| async move { Ok(record.assignable) })
     .pivot_data(json!({ "source": "admin" }))
 ```
 

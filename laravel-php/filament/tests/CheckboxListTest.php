@@ -299,13 +299,11 @@ it('disables values chosen in sibling repeater items', function (): void {
         ->and($options[1])->toBe([['value' => 'lead', 'label' => 'Lead', 'disabled' => true], ['value' => 'reviewer', 'label' => 'Reviewer']]);
 });
 
-it('rejects relationship settings without a relationship, a missing authorization and a `BelongsTo` relationship', function (): void {
+it('rejects relationship settings without a relationship and a `BelongsTo` relationship', function (): void {
     expect(static fn () => registerMemberForm([CheckboxList::make('roles')->options(['a' => 'A'])->pivotData(['source' => 'form'])]))
-        ->toThrow(LogicException::class, 'Relationship option settings require relationship().')
-        ->and(static fn () => registerMemberForm([CheckboxList::make('roles')->relationship(titleAttribute: 'name')]))
-        ->toThrow(LogicException::class, 'authorizeOptionUsing');
+        ->toThrow(LogicException::class, 'Relationship option settings require relationship().');
 
-    registerMemberForm([CheckboxList::make('team')->relationship(titleAttribute: 'name')->authorizeOptionUsing(static fn (): bool => true)]);
+    registerMemberForm([CheckboxList::make('team')->relationship(titleAttribute: 'name')]);
     expect(fn () => $this->withoutExceptionHandling()->get('/admin/member', ['X-Inertia' => 'true']))
         ->toThrow(LogicException::class, 'BelongsToMany');
 });

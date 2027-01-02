@@ -95,8 +95,6 @@ func projectFields() *filament.Schema {
 		forms.NewCheckboxList("templates").
 			Label(func(ctx *filament.Context) (string, error) { return lang.Get(ctx, "Templates"), nil }).
 			Relationship[models.Project, models.ProjectTemplate]("Templates", "name").
-			// Every template is shared across workspaces.
-			AuthorizeOptionUsing(func(*filament.Context, *models.ProjectTemplate) error { return nil }).
 			Columns(filament.Columns{"md": 3}),
 	)
 }

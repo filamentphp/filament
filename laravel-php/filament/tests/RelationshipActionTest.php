@@ -293,8 +293,8 @@ it('returns the stale membership error if a link disappears after API validation
     expect(DB::table('member_team')->count())->toBe(1);
 });
 
-it('authorizes the parent before validating API input that could reveal membership', function (): void {
-    $this->teams->authorizeRecordUsing(static fn (): bool => false);
+it('requires permission to edit the parent before validating API input that could reveal membership', function (string $method): void {
+    $this->teams->{$method}(static fn (): bool => false);
     $detach = $this->teams->actions([
         DetachAction::make()->relationship('members', 'name')->authorizeOptionUsing($this->canLink)->api(),
     ])->getAction('detach');
@@ -304,7 +304,9 @@ it('authorizes the parent before validating API input that could reveal membersh
     foreach (['4', '1'] as $key) {
         expect(static fn () => $detach->runForApi($context, 1, ['recordId' => $key], null))->toThrow(AuthorizationException::class);
     }
-});
+
+    expect($detach->isAuthorized($context->withSubjectScope(new SubjectScope(Team::class, Team::findOrFail(1)))))->toBeFalse();
+})->with(['authorizeRecordUsing', 'authorizeEditUsing']);
 
 it('checks the parent resource scope before opening a relationship picker on a query table', function (): void {
     $this->teams->modifyQueryUsing(static fn (Builder $query) => $query->whereKey(2))->actions([
@@ -395,7 +397,7 @@ it('rolls back a vetoed batch, moves a report and rejects dissociation from its 
     Member::saving(static fn (Member $record): bool => $record->id !== 5);
     $this->teams->actions([
         AssociateAction::make()->relationship('reports', 'name')->authorizeOptionUsing($this->canLink)->multiple(),
-        DissociateAction::make()->relationship('reports', 'name')->authorizeOptionUsing(static fn (): bool => true),
+        DissociateAction::make()->relationship('reports', 'name'),
     ]);
     $associate = $this->teams->getAction('associate');
     $dissociate = $this->teams->getAction('dissociate');
@@ -406,4 +408,24 @@ it('rolls back a vetoed batch, moves a report and rejects dissociation from its 
         ->and(Member::findOrFail(4)->team_id)->toBe(1)
         ->and($dissociate->run(1, ['recordId' => '4']))->toBeTrue()
         ->and(Member::findOrFail(4)->team_id)->toBeNull();
+});
+
+it('keeps a restriction set through `recordSelect()` and reports the parent edit policy', function (): void {
+    $this->teams->actions([
+        AttachAction::make()->relationship('members', 'name')
+            ->recordSelect(fn (Select $select): Select => $select->authorizeOptionUsing($this->canLink))->api(),
+        DetachAction::make()->relationship('members', 'name')->api(),
+    ])->authorizeEditUsing(static fn (Team $record): bool => $record->id === 1)->api();
+    $panel = Panel::make('admin')->resources([$this->teams]);
+    $panel->register();
+    $attach = $this->teams->getAction('attach');
+
+    expect(fn () => $attach->run(1, ['recordId' => (string) $this->case['visibleButForbidden']]))->toThrow(ValidationException::class);
+    $attach->run(1, ['recordId' => '4']);
+    $this->teams->getAction('detach')->run(1, ['recordId' => (string) $this->case['linked']]);
+    expect(Team::findOrFail(1)->members()->pluck('members.id')->all())->toBe([4]);
+
+    $actions = $panel->inspect()->toArray()['resources']['teams']['actions'];
+    expect($actions['attach']['api']['policy'])->toBe(['state' => 'dynamic', 'source' => 'authorizeEditUsing() callback and authorizeOptionUsing() callback'])
+        ->and($actions['detach']['api']['policy'])->toBe(['state' => 'dynamic', 'source' => 'authorizeEditUsing() callback']);
 });

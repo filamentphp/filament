@@ -535,10 +535,6 @@ class Select extends Field implements Association
             throw new LogicException('Relationship option settings require relationship().');
         }
 
-        if ($this->hasRelationship() && $this->authorizeOptionUsing === null) {
-            throw new LogicException('A relationship select requires authorizeOptionUsing().');
-        }
-
         if ($this->hasRelationship() && $this->relationshipTitleAttribute === null && ! $this->hasOptionLabelFromRecordUsingCallback()) {
             throw new LogicException('Provide a relationship title attribute or getOptionLabelFromRecordUsing().');
         }

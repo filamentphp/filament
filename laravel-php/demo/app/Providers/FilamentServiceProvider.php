@@ -315,8 +315,6 @@ class FilamentServiceProvider extends ServiceProvider
                 CheckboxList::make('templates')
                     ->label(static fn (): string => Lang::string('Templates'))
                     ->relationship(titleAttribute: 'name')
-                    // Every template is shared across workspaces.
-                    ->authorizeOptionUsing(static fn (): bool => true)
                     ->columns(['md' => 3]),
             ]))
             ->actions([
@@ -367,10 +365,8 @@ class FilamentServiceProvider extends ServiceProvider
                             SpatieTagsColumn::make('topics')->type('topic'),
                         ])
                         ->filters([
-                            // Templates are shared across all workspaces, so every member may filter by any of them.
                             SelectFilter::make('templates')
                                 ->relationship('templates', 'name', hasEmptyOption: true)
-                                ->authorizeOptionUsing(static fn (): bool => true)
                                 ->emptyRelationshipOptionLabel(static fn (): string => Lang::string('No template'))
                                 ->multiple()
                                 ->searchable()

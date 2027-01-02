@@ -507,8 +507,16 @@ impl<M: Model, A: 'static> Resource<M, A> {
             ResourceAbility::Edit => {
                 decided("authorize_edit_using() callback", self.edit.is_some(), None).await
             }
-            ResourceAbility::Relationship => {
-                unknown("The parent view policy and authorize_option_using() check each selection.")
+            ResourceAbility::Relationship { restricted } => {
+                let edit = self.edit.is_some();
+                match (edit, restricted) {
+                    (true, true) => dynamic(
+                        "authorize_edit_using() callback and authorize_option_using() callback",
+                        None,
+                    ),
+                    (false, true) => dynamic("authorize_option_using() callback", None),
+                    _ => decided("authorize_edit_using() callback", edit, None).await,
+                }
             }
             ResourceAbility::Delete => {
                 decided(

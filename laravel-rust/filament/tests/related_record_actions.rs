@@ -746,8 +746,7 @@ async fn page_retries_follow_the_child_and_parent_and_inverse_sync_preserves_the
                 TextInput::new(Member::name),
                 Select::new("teams")
                     .multiple(true)
-                    .relationship(Member::teams, Team::name)
-                    .authorize_option_using(|_, _: Team| async { Ok(true) }),
+                    .relationship(Member::teams, Team::name),
             ));
         let members = if registered {
             members.actions([&create])
@@ -1589,8 +1588,7 @@ async fn a_role_field_needs_a_related_action_that_allows_the_role_on_a_many_to_m
     let role = || Select::from_pivot_attribute(MembershipAttribute::Role);
     let create = CreateAction::new().schema((TextInput::new(Member::name), role()));
     let attach = AttachAction::<Team, Member>::new()
-        .relationship(Team::members, Member::name)
-        .authorize_option_using(|_, _| async { Ok(true) });
+        .relationship(Team::members, Member::name);
     let picker = attach.get_record_select();
     let attach = attach.schema([picker, role()]);
     let teams = Arc::new(Resource::<_, Editor>::new(Team::query).actions([&attach]));

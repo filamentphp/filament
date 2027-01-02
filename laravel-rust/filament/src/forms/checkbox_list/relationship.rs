@@ -14,7 +14,7 @@ use crate::resources::AttributeName;
 impl CheckboxList {
     /// Lists the records of a belongs-to-many relationship, such as `User::roles`, labelled by
     /// their `title` column, and links the records the user checks. It lists up to 100
-    /// authorized records at once and disables itself when more match.
+    /// related records at once and disables itself when more match.
     #[must_use]
     pub fn relationship<M: Model, N: Model, R>(
         self,
@@ -49,8 +49,7 @@ impl CheckboxList {
         self
     }
 
-    /// Decides whether the related record may be listed, checked or unchecked. A relationship
-    /// checkbox list requires it.
+    /// Decides whether the related record may be listed, checked or unchecked.
     #[must_use]
     pub fn authorize_option_using<N: Model, F, Fut, A>(mut self, authorize: F) -> Self
     where
@@ -62,7 +61,14 @@ impl CheckboxList {
         self
     }
 
-    /// Builds the label from an authorized record instead of the title column.
+    /// Removes the `authorize_option_using()` restriction.
+    #[must_use]
+    pub fn without_authorize_option_using(mut self) -> Self {
+        self.relationship.without_authorize();
+        self
+    }
+
+    /// Builds the label from a related record instead of the title column.
     #[must_use]
     pub fn get_option_label_from_record_using<N: Model, F, Fut, L>(mut self, label: F) -> Self
     where
@@ -81,7 +87,7 @@ impl CheckboxList {
         self
     }
 
-    /// Shows text or an [`HtmlString`](crate::HtmlString) from an authorized record below its
+    /// Shows text or an [`HtmlString`](crate::HtmlString) from a related record below its
     /// label. Blank text shows none.
     #[must_use]
     pub fn get_option_description_from_record_using<N: Model, F, Fut, L>(

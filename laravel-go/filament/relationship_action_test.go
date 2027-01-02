@@ -692,15 +692,6 @@ func TestRelationshipActionRollsBackAVetoedBatchAndRejectsStaleDissociation(t *t
 	client.AssertDatabaseHas("link_members", db.Values{"id": 4, "team_id": nil})
 }
 
-func TestRelationshipActionRequiresAnExplicitUnlinkPolicy(t *testing.T) {
-	defer func() {
-		if err, ok := recover().(error); !ok || !strings.Contains(err.Error(), "AuthorizeOptionUsing") {
-			t.Fatalf("got %v, want a missing policy error", err)
-		}
-	}()
-	filament.NewResource[linkTeam]().Actions(actions.NewDetachAction().Relationship[linkTeam, linkMember]("Members", "name"))
-}
-
 func TestRelationshipActionKeepsTheTenantScopeWhenThePickerQueryIsReplaced(t *testing.T) {
 	var observed []int64
 	attach := actions.NewAttachAction().Relationship[linkTeam, linkMember]("Members", "name").AuthorizeOptionUsing(canLinkMember).
@@ -761,8 +752,7 @@ func TestRelationshipActionKeepsTheTenantScopeWhenThePickerQueryIsReplaced(t *te
 func TestRelationshipActionRollsBackWhenEitherEndpointLosesTenantOwnership(t *testing.T) {
 	dissociate := actions.NewDissociateAction().Relationship[linkTeam, linkMember]("Reports", "name").AuthorizeOptionUsing(canLinkMember)
 	teams := filament.NewResource[linkTeam]().ScopeToTenant(false).Actions(dissociate)
-	detach := actions.NewDetachAction().Relationship[tenantProject, organization]("Organizations", "slug").
-		AuthorizeOptionUsing(func(*filament.Context, *organization) error { return nil })
+	detach := actions.NewDetachAction().Relationship[tenantProject, organization]("Organizations", "slug")
 	projects := filament.NewResource[tenantProject]().TenantOwnershipRelationshipName("Organizations").Actions(detach)
 	page := filament.NewPage("links").Content([]filament.Component{
 		actions.NewAction("removeChild").Action(filament.NewMethod(func(ctx *filament.Context, _ struct{}) (any, error) {
@@ -817,4 +807,38 @@ func TestRelationshipActionValidatesTheCustomizedPickerBeforeCallingUsing(t *tes
 	}
 	assertJSONEqual(t, called, []string{"4"})
 	client.AssertDatabaseCount("team_links", 1)
+}
+
+func TestRelationshipActionKeepsARecordSelectRestrictionAndRequiresEditingTheParent(t *testing.T) {
+	example := relationshipActionExample(t)
+	attach := actions.NewAttachAction().Relationship[linkTeam, linkMember]("Members", "name").API(true).
+		RecordSelect(func(field *forms.Select) { field.AuthorizeOptionUsing(canLinkMember) })
+	detach := actions.NewDetachAction().Relationship[linkTeam, linkMember]("Members", "name").API(true)
+	teams := filament.NewResource[linkTeam]().Slug("teams").Actions(attach, detach).Attributes([]filament.ResourceAttribute{}).API(true).
+		AuthorizeEditUsing(func(_ context.Context, team *linkTeam) error { return auth.Allow(team.ID == 1) })
+	panel := filament.NewPanel("admin").Resources(teams)
+	client := newClient(t, panel).ActingAs(&projectUser{ID: 1})
+	example.seed(t, client)
+	ctx := client.Context()
+	if _, err := attach.RunRelationship(ctx, teams, 1, map[string]any{"recordId": strconv.Itoa(example.VisibleButForbidden)}); web.StatusOf(err) != 422 {
+		t.Fatalf("got %v, want the record select's restriction to reject the member", err)
+	}
+	if _, err := attach.RunRelationship(ctx, teams, 2, map[string]any{"recordId": "4"}); web.StatusOf(err) != 403 {
+		t.Fatalf("got %v, want a caller who can't edit the team to be forbidden", err)
+	}
+	if _, err := attach.RunRelationship(ctx, teams, 1, map[string]any{"recordId": "4"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := detach.RunRelationship(ctx, teams, 1, map[string]any{"recordId": strconv.Itoa(example.Linked)}); err != nil {
+		t.Fatal(err)
+	}
+	client.AssertDatabaseCount("team_links", 1).AssertDatabaseHas("team_links", db.Values{"team_id": 1, "member_id": 4})
+	facts, err := panel.Inspect().Facts(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertFacts(t, map[string]any{
+		"resources.teams.actions.attach.api.policy": map[string]any{"state": "dynamic", "source": "AuthorizeEditUsing() callback and AuthorizeOptionUsing() callback"},
+		"resources.teams.actions.detach.api.policy": map[string]any{"state": "dynamic", "source": "AuthorizeEditUsing() callback"},
+	}, facts)
 }

@@ -68,10 +68,8 @@ func Panel() *filament.Panel {
 	projectList.Table(tables.NewTable().
 		Columns(tables.NewTextColumn("name").Sortable(true)).
 		Filters([]filament.ListFilter{
-			// Templates are shared across all workspaces, so every member may filter by any of them.
 			filters.NewSelectFilter("templates").
 				Relationship[models.Project, models.ProjectTemplate]("Templates", "name").
-				AuthorizeOptionUsing(func(*filament.Context, *models.ProjectTemplate) error { return nil }).
 				EmptyRelationshipOption(true).
 				EmptyRelationshipOptionLabel(func(ctx context.Context) (string, error) { return lang.Get(ctx, "No template"), nil }).
 				Multiple(true).

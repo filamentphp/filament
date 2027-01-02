@@ -219,7 +219,7 @@ it('excludes association foreign keys using their form paths', function (): void
     $client = Client::forceCreate(['name' => 'Client']);
     $this->project->forceFill(['client_id' => $client->getKey()])->save();
     registerTable(ReplicateAction::make()->excludeAttributes(['slug', 'client_id'])->schema([
-        Select::make('customer')->relationship('client', 'name')->authorizeOptionUsing(static fn (): bool => true),
+        Select::make('customer')->relationship('client', 'name'),
     ]));
     $row = rows()[0];
     $state = $this->postJson('/studio/projects', openReplicate($row))->assertOk()->json('result.schema.0.props.state');

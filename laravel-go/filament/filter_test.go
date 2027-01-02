@@ -566,8 +566,7 @@ func TestSelectFilterRelationshipMatchesAuthorizedRelatedRecordsAndRecordsWithou
 		Relationship[choicePost, choiceUser]("author", "name").
 		AuthorizeOptionUsing(func(_ *filament.Context, record *choiceUser) error { return auth.Allow(record.Allowed) }).
 		EmptyRelationshipOption(true)
-	tags := filters.NewSelectFilter("tags").Relationship[choicePost, choiceTag]("tags", "name").
-		AuthorizeOptionUsing(func(*filament.Context, *choiceTag) error { return nil })
+	tags := filters.NewSelectFilter("tags").Relationship[choicePost, choiceTag]("tags", "name")
 	posts := filament.NewResource[choicePost]().Slug("posts").
 		Attributes([]filament.ResourceAttribute{filament.NewAttribute("title")}).
 		Table(tables.NewTable().Columns(tables.NewTextColumn("title"))).

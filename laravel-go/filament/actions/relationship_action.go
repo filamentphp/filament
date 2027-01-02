@@ -111,9 +111,17 @@ func (a *RelationshipAction[Parent, Related]) WithoutUsing() *RelationshipAction
 	return a
 }
 
-// AuthorizeOptionUsing is required separately for each operation.
+// AuthorizeOptionUsing restricts the related records the caller may choose
+// for this operation. Without it, any record in the relationship query is
+// allowed.
 func (a *RelationshipAction[Parent, Related]) AuthorizeOptionUsing(authorize func(*filament.Context, *Related) error) *RelationshipAction[Parent, Related] {
 	a.authorize = authorize
+	return a
+}
+
+// WithoutAuthorizeOptionUsing removes the AuthorizeOptionUsing restriction.
+func (a *RelationshipAction[Parent, Related]) WithoutAuthorizeOptionUsing() *RelationshipAction[Parent, Related] {
+	a.authorize = nil
 	return a
 }
 
@@ -292,9 +300,12 @@ func (a *RelationshipAction[Parent, Related]) picker() *fields.RecordSelect {
 	if a.configure != nil {
 		field = cmp.Or(a.configure(field), field)
 	}
-	settings := &fields.RecordSelect{Verb: a.verb, Field: field, Columns: a.columns, Duplicates: a.duplicates, Another: a.another, PivotAttributes: a.pivotAttributes}
+	settings := &fields.RecordSelect{Verb: a.verb, Field: field, Columns: a.columns, Duplicates: a.duplicates, Another: a.another, PivotAttributes: a.pivotAttributes, AuthorizesOptions: a.authorize != nil}
 	fields.ConfigureRecordSelect(settings)
-	field.Relationship[Parent, Related](a.name, a.attribute.Resolve).AuthorizeOptionUsing(a.authorize)
+	field.Relationship[Parent, Related](a.name, a.attribute.Resolve)
+	if a.authorize != nil {
+		field.AuthorizeOptionUsing(a.authorize)
+	}
 	if a.modify != nil {
 		field.RelationshipModifyQueryUsing(a.modify)
 	}

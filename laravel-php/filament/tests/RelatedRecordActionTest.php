@@ -483,7 +483,7 @@ it('keeps a single parent link when the form also selects the parent', function 
     $create = $this->members->parentResource($this->teams)->actions([
         CreateAction::make()->schema([
             TextInput::make('name'),
-            Select::make('teams')->multiple()->relationship('teams', 'id')->authorizeOptionUsing(static fn (): bool => true),
+            Select::make('teams')->multiple()->relationship('teams', 'id'),
         ]),
     ])->getAction('create');
 
@@ -1011,7 +1011,6 @@ it('only writes pivot values that the action allows on a many-to-many relationsh
     $member = Member::forceCreate(['name' => 'Ada']);
     Team::findOrFail(7)->members()->attach($member, ['role' => 'manager']);
     $attach = AttachAction::make()->relationship('members', 'name')
-        ->authorizeOptionUsing(static fn (): bool => true)
         ->allowPivotAttributes([MembershipAttribute::Role]);
     $attach->schema([$attach->getRecordSelect(), Select::fromPivotAttribute(MembershipAttribute::Role)]);
     $this->teams->pages(['view' => Page::route('/{record}')->headerActions([$attach])]);

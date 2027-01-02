@@ -57,7 +57,20 @@ Pass several values to the API by repeating the parameter, as in `?filter[status
 
 ## Relationship select filters
 
-Use `relationship()` to load the options from a `BelongsTo` or `BelongsToMany` relationship of the table's model. The second argument names the attribute that labels each option. `authorizeOptionUsing()` is required: return `true` or an allowed authorization response for each related `$record` the user may choose:
+Use `relationship()` to load the options from a `BelongsTo` or `BelongsToMany` relationship of the table's model. The second argument names the attribute that labels each option:
+
+```php
+use Filament\Resources\Filters\SelectFilter;
+
+SelectFilter::make('author')
+    ->relationship('author', 'name');
+```
+
+A relationship filter isn't one attribute, so register it only for users who may filter by the relationship. Users may choose any record in the relationship query unless you [restrict the options](#restricting-which-records-users-may-choose). Filament loads the options a page at a time as the user scrolls.
+
+### Restricting which records users may choose
+
+Use `authorizeOptionUsing()` to decide which related records each user may filter by. Return `true` or an allowed authorization response for the `$record`. Filament checks each option when listing it and checks every chosen record again before filtering:
 
 ```php
 use App\Models\User;
@@ -69,8 +82,6 @@ SelectFilter::make('author')
     ->authorizeOptionUsing(static fn (User $record): bool => Gate::allows('view', $record));
 ```
 
-Filament checks each option when listing it and checks every chosen record again before filtering. A relationship filter isn't one attribute, so register it only for users who may filter by the relationship. Filament loads the options a page at a time as the user scrolls.
-
 ### Searching select filter options
 
 Use `searchable()` to let users search the options. To search other attributes of the related model, pass their names:
@@ -80,7 +91,6 @@ use Filament\Resources\Filters\SelectFilter;
 
 SelectFilter::make('author')
     ->relationship('author', 'name')
-    ->authorizeOptionUsing(static fn (): bool => true)
     ->searchable(['name', 'email']);
 ```
 
@@ -95,7 +105,6 @@ use Filament\Resources\Filters\SelectFilter;
 
 SelectFilter::make('author')
     ->relationship('author', 'name')
-    ->authorizeOptionUsing(static fn (): bool => true)
     ->searchable()
     ->preload();
 ```
@@ -110,8 +119,7 @@ By default, a chosen option only matches records with a related record. Pass `ha
 use Filament\Resources\Filters\SelectFilter;
 
 SelectFilter::make('author')
-    ->relationship('author', 'name', hasEmptyOption: true)
-    ->authorizeOptionUsing(static fn (): bool => true);
+    ->relationship('author', 'name', hasEmptyOption: true);
 ```
 
 Use `emptyRelationshipOptionLabel()` to rename the option:
@@ -121,7 +129,6 @@ use Filament\Resources\Filters\SelectFilter;
 
 SelectFilter::make('author')
     ->relationship('author', 'name', hasEmptyOption: true)
-    ->authorizeOptionUsing(static fn (): bool => true)
     ->emptyRelationshipOptionLabel('No author');
 ```
 
@@ -139,7 +146,6 @@ use Filament\Resources\Filters\SelectFilter;
 
 SelectFilter::make('author')
     ->relationship('author')
-    ->authorizeOptionUsing(static fn (): bool => true)
     ->getOptionLabelFromRecordUsing(static fn (User $record): string => "{$record->name} ({$record->email})");
 ```
 
@@ -152,8 +158,7 @@ use Filament\Resources\Filters\SelectFilter;
 use Illuminate\Database\Eloquent\Builder;
 
 SelectFilter::make('author')
-    ->relationship('author', 'name', static fn (Builder $query) => $query->whereNotNull('email_verified_at'))
-    ->authorizeOptionUsing(static fn (): bool => true);
+    ->relationship('author', 'name', static fn (Builder $query) => $query->whereNotNull('email_verified_at'));
 ```
 
 Group any `orWhere()` conditions inside a `where()` callback so the query's other conditions still apply.
@@ -202,7 +207,6 @@ use Filament\Resources\Filters\SelectFilter;
 
 SelectFilter::make('author')
     ->relationship('author', 'name')
-    ->authorizeOptionUsing(static fn (): bool => true)
     ->searchable()
     ->optionsLimit(20);
 ```

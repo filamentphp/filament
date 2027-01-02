@@ -101,7 +101,18 @@ func (r *modelRecords[T]) bindRelationshipAction(template *Action, parent reflec
 	}
 	action := template.resourceAction
 	action.picker = picker
-	registered := r.bindResourceAction(template, r.authorizeView, Method{writes: true, call: func(ctx *Context, data map[string]any) (any, error) {
+	// Changing a relationship edits the parent record.
+	authorize := func(ctx context.Context, record *T) error {
+		if r.host == nil {
+			return nil
+		}
+		if err := r.host.AuthorizeView(ctx, record); err != nil {
+			return err
+		}
+
+		return r.host.AuthorizeEdit(ctx, record)
+	}
+	registered := r.bindResourceAction(template, authorize, Method{writes: true, call: func(ctx *Context, data map[string]any) (any, error) {
 		if ctx.mount["another"] == true {
 			allowed, err := picker.Another.(Prop[bool]).Resolve(ctx)
 			if err != nil {

@@ -11,10 +11,12 @@ use Filament\Inspection;
 use Filament\Localization;
 use Filament\Models\TenantOwnership;
 use Filament\Panel;
+use Filament\Resources\Record;
 use Filament\Resources\Resource;
 use Filament\Schema;
 use Filament\Schemas\Components\Modal;
 use Filament\Width;
+use Illuminate\Auth\Access\Response;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\QueryException;
@@ -104,7 +106,23 @@ abstract class RelationshipAction extends RecordAction
 
     protected function inspectPolicy(Inspection $inspection): ?array
     {
-        return $inspection->dynamic('authorizeOptionUsing() callback');
+        $policy = $this->resource?->inspectAuthorization($inspection, 'update');
+
+        if (! $this->getRecordSelect()->hasAuthorizeOptionUsingCallback()) {
+            return $policy;
+        }
+
+        $source = $policy['source'] ?? null;
+
+        return $inspection->dynamic((is_string($source) ? "{$source} and " : '') . 'authorizeOptionUsing() callback');
+    }
+
+    // Changing a relationship edits the parent record.
+    protected function recordAccess(Model | Record | null $record): Response
+    {
+        $access = parent::recordAccess($record);
+
+        return $access->denied() ? $access : $this->records()->authorization('update', $record);
     }
 
     public function bindRegistration(Closure $ensureRegistered, ?Resource $resource): static
@@ -134,7 +152,6 @@ abstract class RelationshipAction extends RecordAction
     public function getRecordSelect(): Select
     {
         $name = $this->relationshipName ?? throw new LogicException('A relationship action requires relationship().');
-        $authorize = $this->authorizeOptionUsing ?? throw new LogicException('A relationship action requires authorizeOptionUsing().');
         $columns = $this->recordSelectSearchColumns;
         $verb = static::getDefaultName();
         $select = RecordSelect::make('recordId')
@@ -171,8 +188,12 @@ abstract class RelationshipAction extends RecordAction
         $select->allowsDuplicates = $this->allowsDuplicates;
         $select->searchColumnsUsing = $columns instanceof Closure ? $columns : null;
 
-        return $select->relationship($name, $this->recordTitleAttribute, $this->modifyRecordSelectOptionsQueryUsing)
-            ->authorizeOptionUsing($authorize);
+        // A restriction set through `recordSelect()` applies unless the action sets its own.
+        if ($this->authorizeOptionUsing !== null) {
+            $select->authorizeOptionUsing($this->authorizeOptionUsing);
+        }
+
+        return $select->relationship($name, $this->recordTitleAttribute, $this->modifyRecordSelectOptionsQueryUsing);
     }
 
     protected function configuredModal(bool $forConfiguration = false): Modal

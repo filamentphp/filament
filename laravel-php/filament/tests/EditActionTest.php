@@ -668,7 +668,7 @@ it('checks the underlying foreign key of an aliased relationship field', functio
     $this->projects->attributes([Attribute::make('name')])
         ->actions([EditAction::make()->schema([
             TextInput::make('name'),
-            Select::make('highlight')->relationship('featured', 'summary')->authorizeOptionUsing(static fn (): bool => true),
+            Select::make('highlight')->relationship('featured', 'summary'),
         ])]);
     Panel::make('studio')->resources([$this->projects])->pages([
         Page::make('projects')->content([$this->projects->getAction('edit')->subject($this->project)]),

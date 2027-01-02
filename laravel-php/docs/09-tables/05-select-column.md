@@ -116,17 +116,30 @@ SelectColumn::make('assignee_id')
 Use `optionsRelationship()` to get options from a `BelongsTo` relationship on each record. The `titleAttribute` supplies each option's label:
 
 ```php
+use Filament\Tables\Columns\SelectColumn;
+
+SelectColumn::make('assignee_id')
+    ->optionsRelationship(name: 'assignee', titleAttribute: 'name')
+    ->searchableOptions();
+```
+
+The model method must declare its relationship return type. Users may choose any record in the relationship query unless you [restrict the options](#restricting-which-records-users-may-choose). Filament loads the options a page at a time when the user opens the select, and looks up the chosen record again when saving.
+
+### Restricting which records users may choose
+
+Use `authorizeOptionUsing()` to decide which related records each user may choose. Return `true` or an allowed authorization response for the `$record`. Filament leaves out other records when listing options and rejects them when saving:
+
+```php
 use App\Models\User;
 use Filament\Tables\Columns\SelectColumn;
 use Illuminate\Support\Facades\Gate;
 
 SelectColumn::make('assignee_id')
     ->optionsRelationship(name: 'assignee', titleAttribute: 'name')
-    ->authorizeOptionUsing(static fn (User $record): bool => Gate::allows('assign', $record))
-    ->searchableOptions();
+    ->authorizeOptionUsing(static fn (User $record): bool => Gate::allows('assign', $record));
 ```
 
-The model method must declare its relationship return type. `authorizeOptionUsing()` is required. Return `true` or an allowed authorization response for each record the user may choose. Filament loads the options a page at a time when the user opens the select, and looks up the chosen record again when saving.
+The callback may also receive the row's record as `$ownerRecord`. Pass `null` to remove the restriction.
 
 ### Searching relationship options across multiple columns
 

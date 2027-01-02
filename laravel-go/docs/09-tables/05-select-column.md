@@ -145,6 +145,34 @@ Use `OptionsRelationship()` to get options from a `belongs_to` relationship on e
 
 ```go
 import (
+	"github.com/filamentphp/filament-laravel-go/tables"
+)
+
+type Agent struct {
+	ID        int64
+	Name      string
+	Available bool
+}
+
+type Ticket struct {
+	ID         int64
+	AssigneeID *int64
+	Assignee   *Agent `model:"belongs_to"`
+}
+
+tables.NewSelectColumn("assignee_id").
+	OptionsRelationship[Ticket, Agent]("Assignee", "name").
+	SearchableOptions(true)
+```
+
+Users may choose any record in the relationship query unless you [restrict the options](#restricting-which-records-users-may-choose). Filament loads the options a page at a time when the user opens the select, and looks up the chosen record again when saving.
+
+### Restricting which records users may choose
+
+Use `AuthorizeOptionUsing()` to decide which related records each user may choose. Return `nil` to allow the `record` or an `*auth.Denial` to exclude it. Filament leaves out other records when listing options and rejects them when saving:
+
+```go
+import (
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/tables"
 	"go.laravel.com/auth"
@@ -166,11 +194,10 @@ tables.NewSelectColumn("assignee_id").
 	OptionsRelationship[Ticket, Agent]("Assignee", "name").
 	AuthorizeOptionUsing(func(ctx *filament.Context, record *Agent) error {
 		return auth.Allow(record.Available)
-	}).
-	SearchableOptions(true)
+	})
 ```
 
-`AuthorizeOptionUsing()` is required: return `nil` to allow a record or an `*auth.Denial` to exclude it. Filament loads the options a page at a time when the user opens the select, and looks up the chosen record again when saving.
+Use `ctx.Subject[Ticket]()` to read the row's record in the callback. Use `WithoutAuthorizeOptionUsing()` to remove the restriction.
 
 ### Searching relationship options across multiple columns
 
@@ -178,18 +205,13 @@ Pass a slice of columns to `SearchableOptions()` to search them instead of the t
 
 ```go
 import (
-	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/tables"
-	"go.laravel.com/auth"
 
 	"app/models"
 )
 
 tables.NewSelectColumn("author_id").
 	OptionsRelationship[models.Post, models.User]("Author", "name").
-	AuthorizeOptionUsing(func(ctx *filament.Context, record *models.User) error {
-		return auth.Allow(record.EmailVerifiedAt != nil)
-	}).
 	SearchableOptions([]string{"name", "email"})
 ```
 
@@ -201,18 +223,13 @@ A searchable relationship select waits for the user to type. Use `PreloadOptions
 
 ```go
 import (
-	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/tables"
-	"go.laravel.com/auth"
 
 	"app/models"
 )
 
 tables.NewSelectColumn("author_id").
 	OptionsRelationship[models.Post, models.User]("Author", "name").
-	AuthorizeOptionUsing(func(ctx *filament.Context, record *models.User) error {
-		return auth.Allow(record.EmailVerifiedAt != nil)
-	}).
 	SearchableOptions(true).
 	PreloadOptions(true)
 ```
@@ -225,7 +242,6 @@ Use `OptionsRelationshipModifyQueryUsing()` to filter or order the options. It r
 import (
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/tables"
-	"go.laravel.com/auth"
 	"go.laravel.com/model"
 
 	"app/models"
@@ -235,9 +251,6 @@ tables.NewSelectColumn("author_id").
 	OptionsRelationship[models.Post, models.User]("Author", "name").
 	OptionsRelationshipModifyQueryUsing(func(ctx *filament.Context, query *model.Builder[models.User], search *string) *model.Builder[models.User] {
 		return query.WhereNotNull("email_verified_at")
-	}).
-	AuthorizeOptionUsing(func(ctx *filament.Context, record *models.User) error {
-		return auth.Allow(record.IsAdmin)
 	})
 ```
 
@@ -251,16 +264,12 @@ import (
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/tables"
-	"go.laravel.com/auth"
 
 	"app/models"
 )
 
 tables.NewSelectColumn("author_id").
 	OptionsRelationshipWithoutTitle[models.Post, models.User]("Author").
-	AuthorizeOptionUsing(func(ctx *filament.Context, record *models.User) error {
-		return auth.Allow(record.IsAdmin)
-	}).
 	GetOptionLabelFromRecordUsing(func(ctx *filament.Context, record *models.User) (string, error) {
 		return fmt.Sprintf("%s (%s)", record.Name, record.Email), nil
 	}).

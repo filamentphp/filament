@@ -575,7 +575,10 @@ pub(crate) enum ResourceAbility {
     Edit,
     View,
     Delete,
-    Relationship,
+    /// Whether `authorize_option_using()` restricts the records a relationship action links.
+    Relationship {
+        restricted: bool,
+    },
     Replicate,
 }
 

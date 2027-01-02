@@ -61,7 +61,24 @@ Pass several values to the API by repeating the parameter, as in `?filter[status
 
 ## Relationship select filters
 
-Use `relationship()` to load the options from a belongs-to or belongs-to-many relationship of the table's model. The second argument is the column that labels each option. `authorize_option_using()` is required: return `Ok(true)` or an allowed `Access` for each related record the user may choose:
+Use `relationship()` to load the options from a belongs-to or belongs-to-many relationship of the table's model. The second argument is the column that labels each option:
+
+```rust
+use filament::resources::filters::SelectFilter;
+use filament::tables::Table;
+
+use crate::models::{Post, User};
+
+Table::new()
+    .filters([SelectFilter::new("author")
+        .relationship(Post::author, User::name)])
+```
+
+A relationship filter isn't one attribute, so register it only for users who may filter by the relationship. Users may choose any record in the relationship query unless you [restrict the options](#restricting-which-records-users-may-choose). Filament loads the options a page at a time as the user scrolls.
+
+### Restricting which records users may choose
+
+Use `authorize_option_using()` to decide which related records each user may filter by. Return `Ok(true)` or an allowed `Access` for the record. Filament checks each option when listing it and checks every chosen record again before filtering:
 
 ```rust
 use filament::resources::filters::SelectFilter;
@@ -74,8 +91,6 @@ Table::new()
         .relationship(Post::author, User::name)
         .authorize_option_using(|_, record: User| async move { Ok(record.editor) })])
 ```
-
-Filament checks each option when listing it and checks every chosen record again before filtering. A relationship filter isn't one attribute, so register it only for users who may filter by the relationship. Filament loads the options a page at a time as the user scrolls.
 
 ### Searching select filter options
 
@@ -90,7 +105,6 @@ use crate::models::{Post, User};
 Table::new()
     .filters([SelectFilter::new("author")
         .relationship(Post::author, User::name)
-        .authorize_option_using(|_, record: User| async move { Ok(record.editor) })
         .searchable([User::name, User::email])])
 ```
 
@@ -109,7 +123,6 @@ use crate::models::{Post, User};
 Table::new()
     .filters([SelectFilter::new("author")
         .relationship(Post::author, User::name)
-        .authorize_option_using(|_, record: User| async move { Ok(record.editor) })
         .searchable(true)
         .preload(true)])
 ```
@@ -129,7 +142,6 @@ use crate::models::{Post, User};
 Table::new()
     .filters([SelectFilter::new("author")
         .relationship(Post::author, User::name)
-        .authorize_option_using(|_, record: User| async move { Ok(record.editor) })
         .empty_relationship_option(true)])
 ```
 
@@ -144,7 +156,6 @@ use crate::models::{Post, User};
 Table::new()
     .filters([SelectFilter::new("author")
         .relationship(Post::author, User::name)
-        .authorize_option_using(|_, record: User| async move { Ok(record.editor) })
         .empty_relationship_option(true)
         .empty_relationship_option_label("No author")])
 ```
@@ -166,7 +177,6 @@ use crate::models::{Post, User};
 Table::new()
     .filters([SelectFilter::new("author")
         .relationship_without_title(Post::author)
-        .authorize_option_using(|_, record: User| async move { Ok(record.editor) })
         .get_option_label_from_record_using(|_, record: User| async move {
             Ok(format!("{} ({})", record.name, record.email))
         })])
@@ -188,8 +198,7 @@ Table::new()
         .relationship(Post::author, User::name)
         .relationship_modify_query_using(|_, query: Builder<User>, _| async move {
             Ok(query.filter(User::editor.eq(true)))
-        })
-        .authorize_option_using(|_, record: User| async move { Ok(record.editor) })])
+        })])
 ```
 
 Call it after `relationship()`, which replaces an earlier query modifier.
@@ -246,7 +255,6 @@ use crate::models::{Post, User};
 Table::new()
     .filters([SelectFilter::new("author")
         .relationship(Post::author, User::name)
-        .authorize_option_using(|_, record: User| async move { Ok(record.editor) })
         .searchable(true)
         .options_limit(20)])
 ```

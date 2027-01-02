@@ -114,8 +114,6 @@ pub(super) fn schema() -> Schema {
         CheckboxList::new("templates")
             .label(|_: Context| async { Ok(lang::get!("Templates")) })
             .relationship(Project::templates, ProjectTemplate::name)
-            // Every template is shared across workspaces.
-            .authorize_option_using(|_, _: ProjectTemplate| async { Ok(true) })
             .columns([(Breakpoint::Md, 3)]),
     ))
 }

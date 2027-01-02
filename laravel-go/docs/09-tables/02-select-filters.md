@@ -57,7 +57,24 @@ Pass several values to the API by repeating the parameter, as in `?filter[status
 
 ## Relationship select filters
 
-Use `Relationship()` to load the options from a `belongs_to` or `belongs_to_many` relationship of the table's model. Pass the model and related model types, the relationship field name and the column that labels each option. `AuthorizeOptionUsing()` is required: return `nil` for each related `record` the user may choose, or an `auth.Denial` to omit it:
+Use `Relationship()` to load the options from a `belongs_to` or `belongs_to_many` relationship of the table's model. Pass the model and related model types, the relationship field name and the column that labels each option:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go/filters"
+
+	"app/models"
+)
+
+filters.NewSelectFilter("author").
+	Relationship[models.Post, models.User]("Author", "name")
+```
+
+A relationship filter isn't one attribute, so register it only for users who may filter by the relationship. Users may choose any record in the relationship query unless you [restrict the options](#restricting-which-records-users-may-choose). Filament loads the options a page at a time as the user scrolls.
+
+### Restricting which records users may choose
+
+Use `AuthorizeOptionUsing()` to decide which related records each user may filter by. Return `nil` to allow the `record` or an `*auth.Denial` to omit it. Filament checks each option when listing it and checks every chosen record again before filtering:
 
 ```go
 import (
@@ -75,15 +92,12 @@ filters.NewSelectFilter("author").
 	})
 ```
 
-Filament checks each option when listing it and checks every chosen record again before filtering. A relationship filter isn't one attribute, so register it only for users who may filter by the relationship. Filament loads the options a page at a time as the user scrolls.
-
 ### Searching select filter options
 
 Use `Searchable(true)` to let users search the options. To search other columns of the related model, pass their names:
 
 ```go
 import (
-	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/filters"
 
 	"app/models"
@@ -91,7 +105,6 @@ import (
 
 filters.NewSelectFilter("author").
 	Relationship[models.Post, models.User]("Author", "name").
-	AuthorizeOptionUsing(func(*filament.Context, *models.User) error { return nil }).
 	Searchable([]string{"name", "email"})
 ```
 
@@ -103,7 +116,6 @@ A searchable relationship filter starts without options. Use `Preload(true)` to 
 
 ```go
 import (
-	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/filters"
 
 	"app/models"
@@ -111,7 +123,6 @@ import (
 
 filters.NewSelectFilter("author").
 	Relationship[models.Post, models.User]("Author", "name").
-	AuthorizeOptionUsing(func(*filament.Context, *models.User) error { return nil }).
 	Searchable(true).
 	Preload(true)
 ```
@@ -124,7 +135,6 @@ By default, a chosen option only matches records with a related record. Use `Emp
 
 ```go
 import (
-	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/filters"
 
 	"app/models"
@@ -132,7 +142,6 @@ import (
 
 filters.NewSelectFilter("author").
 	Relationship[models.Post, models.User]("Author", "name").
-	AuthorizeOptionUsing(func(*filament.Context, *models.User) error { return nil }).
 	EmptyRelationshipOption(true)
 ```
 
@@ -140,7 +149,6 @@ Use `EmptyRelationshipOptionLabel()` to rename the option:
 
 ```go
 import (
-	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/filters"
 
 	"app/models"
@@ -148,7 +156,6 @@ import (
 
 filters.NewSelectFilter("author").
 	Relationship[models.Post, models.User]("Author", "name").
-	AuthorizeOptionUsing(func(*filament.Context, *models.User) error { return nil }).
 	EmptyRelationshipOption(true).
 	EmptyRelationshipOptionLabel("No author")
 ```
@@ -171,7 +178,6 @@ import (
 
 filters.NewSelectFilter("author").
 	RelationshipWithoutTitle[models.Post, models.User]("Author").
-	AuthorizeOptionUsing(func(*filament.Context, *models.User) error { return nil }).
 	GetOptionLabelFromRecordUsing(func(ctx *filament.Context, record *models.User) (string, error) {
 		return record.Name + " (" + record.Email + ")", nil
 	})
@@ -194,8 +200,7 @@ filters.NewSelectFilter("author").
 	Relationship[models.Post, models.User]("Author", "name").
 	RelationshipModifyQueryUsing(func(ctx *filament.Context, query *model.Builder[models.User], search *string) *model.Builder[models.User] {
 		return query.WhereNotNull("email_verified_at")
-	}).
-	AuthorizeOptionUsing(func(*filament.Context, *models.User) error { return nil })
+	})
 ```
 
 ## Disabling placeholder selection
@@ -239,7 +244,6 @@ Use `OptionsLimit()` to change how many options a searchable filter displays, or
 
 ```go
 import (
-	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/filters"
 
 	"app/models"
@@ -247,7 +251,6 @@ import (
 
 filters.NewSelectFilter("author").
 	Relationship[models.Post, models.User]("Author", "name").
-	AuthorizeOptionUsing(func(*filament.Context, *models.User) error { return nil }).
 	Searchable(true).
 	OptionsLimit(20)
 ```

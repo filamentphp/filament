@@ -224,7 +224,14 @@ impl ModalTableSelect {
         self
     }
 
-    /// Builds each label from the authorized related record.
+    /// Removes the `authorize_option_using()` restriction.
+    #[must_use]
+    pub fn without_authorize_option_using(mut self) -> Self {
+        self.select = self.select.without_authorize_option_using();
+        self
+    }
+
+    /// Builds each label from the related record.
     #[must_use]
     pub fn get_option_label_from_record_using<N: Model, F, Fut, L>(mut self, label: F) -> Self
     where

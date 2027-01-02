@@ -81,7 +81,7 @@ where
     }
 }
 
-/// A fixed title or a callback that labels an authorized record.
+/// A fixed title or a callback that labels a related record.
 pub struct RecordTitle<N>(
     Arc<dyn Fn(Context, N) -> CallbackFuture<SelectOptionLabel> + Send + Sync>,
 );
@@ -278,7 +278,10 @@ impl<M: Model, N: Model, const LINK: bool, const PIVOT: bool>
                 "filament-actions::{verb}.single.notifications.{success}.title"
             )))
             .resource_action(true)
-            .with_handler_kind(HandlerKind::BuiltIn(name, ResourceAbility::Relationship));
+            .with_handler_kind(HandlerKind::BuiltIn(
+                name,
+                ResourceAbility::Relationship { restricted: false },
+            ));
         if !LINK {
             action = action.icon(Heroicon::XMark);
         }
@@ -404,6 +407,13 @@ impl<M: Model, N: Model, const LINK: bool, const PIVOT: bool>
         self.changed()
     }
 
+    /// Removes the `authorize_option_using()` restriction.
+    #[must_use]
+    pub fn without_authorize_option_using(mut self) -> Self {
+        self.authorize = None;
+        self.changed()
+    }
+
     /// Supplies the complete form, including `get_record_select()`.
     #[must_use]
     pub fn schema(mut self, schema: impl Into<Schema>) -> Self {
@@ -423,10 +433,6 @@ impl<M: Model, N: Model, const LINK: bool, const PIVOT: bool>
             .bind
             .as_ref()
             .expect("a relationship action requires relationship()");
-        let authorize = self
-            .authorize
-            .as_ref()
-            .expect("a relationship action requires authorize_option_using()");
         let mut field = self.field.clone();
         if let Some(insensitive) = &self.insensitive {
             field = field.force_search_case_insensitive(insensitive.clone());
@@ -437,8 +443,11 @@ impl<M: Model, N: Model, const LINK: bool, const PIVOT: bool>
         if let Some(modify) = &self.modify {
             field = modify(field);
         }
+        if let Some(authorize) = &self.authorize {
+            field = authorize(field);
+        }
         bind(
-            authorize(field),
+            field,
             self.title.clone().expect("title column"),
             self.duplicates.clone(),
             self.columns.clone(),
@@ -448,7 +457,7 @@ impl<M: Model, N: Model, const LINK: bool, const PIVOT: bool>
     /// Builds the picker for a custom schema.
     ///
     /// # Panics
-    /// Panics unless the relationship and option policy are configured.
+    /// Panics unless the relationship is configured.
     #[must_use]
     pub fn get_record_select(&self) -> Select {
         self.picker().field
@@ -541,6 +550,10 @@ impl<M: Model, N: Model, const LINK: bool, const PIVOT: bool>
     fn prepare(&self) -> Prepared<M, N> {
         let select = self.picker();
         select.check_pivot_attributes(&self.pivot_attributes);
+        // A restriction set through `record_select()` applies unless the action sets its own.
+        let ability = ResourceAbility::Relationship {
+            restricted: select.field.restricts_options(),
+        };
         let schema = self
             .schema
             .clone()
@@ -555,7 +568,9 @@ impl<M: Model, N: Model, const LINK: bool, const PIVOT: bool>
         });
         let mut action = self.action.clone().schema(schema.clone());
         if self.using.is_some() {
-            action.handler_kind = Some(HandlerKind::Using(ResourceAbility::Relationship));
+            action.handler_kind = Some(HandlerKind::Using(ability));
+        } else if let Some(HandlerKind::BuiltIn(_, built_in)) = &mut action.handler_kind {
+            *built_in = ability;
         }
         Prepared {
             action: Arc::new(action),
@@ -671,6 +686,7 @@ impl<M: Model, N: Model, const LINK: bool, const PIVOT: bool>
                 async |parent, _| {
                     if let Some(resource) = records.resource {
                         resource.authorize_view(records.access, &parent).await?;
+                        resource.authorize_edit(records.access, &parent).await?;
                     }
                     let context = records.context.for_record(Some(parent));
                     if !prepared.action.is_authorized(&context).await? {
@@ -799,11 +815,15 @@ impl<M: Model> RelationshipPlacement<M> {
             definition,
             resource,
             method,
+            // Changing a relationship edits the parent record.
             |owner, user, parent| {
                 Box::pin(async move {
-                    owner
-                        .view_authorization_response(user, parent.or_abort(404)?)
-                        .await
+                    let parent = parent.or_abort(404)?;
+                    let view = owner.view_authorization_response(user, parent).await?;
+                    if !view.allowed() {
+                        return Ok(view);
+                    }
+                    owner.edit_authorization_response(user, parent).await
                 })
             },
             self.failure,

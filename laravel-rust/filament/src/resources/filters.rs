@@ -780,9 +780,8 @@ impl<A> SelectFilter<A> {
 
 #[cfg(feature = "database")]
 impl<A> SelectFilter<A> {
-    /// Offers the authorized records of a belongs-to or belongs-to-many relationship of the
-    /// list's model, labelled by `title`, and matches records related to any chosen record.
-    /// Requires [`SelectFilter::authorize_option_using()`].
+    /// Offers the records of a belongs-to or belongs-to-many relationship of the list's model,
+    /// labelled by `title`, and matches records related to any chosen record.
     #[must_use]
     pub fn relationship<M: Model, N: Model, R>(
         self,

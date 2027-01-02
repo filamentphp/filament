@@ -458,14 +458,13 @@ use filament::forms::Select;
 
 Select::new(Post::author_id)
     .relationship(Post::author, User::name)
-    .authorize_option_using(|_, record: User| async move { Ok(record.editor) })
 ```
 
-`authorize_option_using()` is required. Return `Ok(true)` or an allowed `Access` for each record the user may choose. Filament checks access when displaying choices and again when saving. Filament loads the options a page at a time as the user scrolls, using the JavaScript select. [`options_limit()`](#limiting-the-number-of-options) sets the page size.
+Users may choose any record in the relationship query unless you [restrict the options](#restricting-which-records-users-may-choose). Filament loads the options a page at a time as the user scrolls, using the JavaScript select. [`options_limit()`](#limiting-the-number-of-options) sets the page size.
 
 With [model persistence](persistence), pass the typed foreign key to `Select::new()` or `attribute()`. The relationship must reference the related model's primary key. Use a nullable foreign key to allow clearing the selection without deleting the record.
 
-If the current record is outside the options query or access is denied, the field appears empty and cannot clear or replace that link. Use `submitted(false)` to leave a relationship unchanged.
+If the current record is outside the options query or `authorize_option_using()` rejects it, the field appears empty and cannot clear or replace that link. Use `submitted(false)` to leave a relationship unchanged.
 
 A `BelongsToMany` relationship makes the select multiple:
 
@@ -475,7 +474,6 @@ use filament::forms::Select;
 
 Select::new("tags")
     .relationship(Post::tags, Tag::name)
-    .authorize_option_using(|_, record: Tag| async move { Ok(record.active) })
 ```
 
 Filament only changes links within the query that the user may manage. To clear those links, submit `[]`. When editing an existing record, `null` leaves the links unchanged.
@@ -492,7 +490,6 @@ use filament::forms::Select;
 
 Select::new(Post::author_id)
     .relationship(Post::author, User::name)
-    .authorize_option_using(|_, record: User| async move { Ok(record.editor) })
     .searchable([User::name, User::email])
 ```
 
@@ -507,12 +504,11 @@ For relationship selects, Filament evaluates `searchable()` expressions on the s
 A searchable relationship select starts without options. Use `preload(true)` to list them before the user searches and when they clear the search:
 
 ```rust
-use crate::models::{Post, User};
+use crate::models::Post;
 use filament::forms::Select;
 
 Select::new(Post::author_id)
     .relationship(Post::author, "name")
-    .authorize_option_using(|_, record: User| async move { Ok(record.editor) })
     .searchable(true)
     .preload(true)
 ```
@@ -539,14 +535,28 @@ Select::new(Post::author_id)
     .relationship_modify_query_using(|_, query: Builder<User>, _| async move {
         Ok(query.order_by(User::name.desc()))
     })
-    .authorize_option_using(|_, record: User| async move { Ok(record.editor) })
 ```
 
 If your query uses `offset()` or `limit()`, Filament pages and searches only within those rows, in the query's order. Use `options_limit()` instead to set the page size without restricting which records you can select.
 
+### Restricting which records users may choose
+
+Use `authorize_option_using()` to decide which related records each user may choose. Return `Ok(true)` or an allowed `Access` for the record. Filament leaves out other records when listing options and checks the selected records again when saving:
+
+```rust
+use crate::models::{Post, User};
+use filament::forms::Select;
+
+Select::new(Post::author_id)
+    .relationship(Post::author, User::name)
+    .authorize_option_using(|_, record: User| async move { Ok(record.editor) })
+```
+
+The callback's `Context` also gives you the form's subject, such as `context.subject::<Post>()`. Use `without_authorize_option_using()` to remove the restriction.
+
 ### Customizing the relationship option labels
 
-Use `get_option_label_from_record_using()` to build a label from the authorized record. `relationship_without_title()` requires this callback and uses the related key for ordering and searching:
+Use `get_option_label_from_record_using()` to build a label from the related record. `relationship_without_title()` requires this callback and uses the related key for ordering and searching:
 
 ```rust
 use crate::models::{Post, User};
@@ -554,7 +564,6 @@ use filament::forms::Select;
 
 Select::new(Post::author_id)
     .relationship_without_title(Post::author)
-    .authorize_option_using(|_, record: User| async move { Ok(record.editor) })
     .get_option_label_from_record_using(|_, record: User| async move {
         Ok(format!("{} ({})", record.name, record.email))
     })
@@ -573,7 +582,6 @@ use serde_json::json;
 
 Select::new("tags")
     .relationship(Post::tags, Tag::name)
-    .authorize_option_using(|_, record: Tag| async move { Ok(record.active) })
     .pivot_data(json!({ "role": "editor" }))
 ```
 
@@ -604,14 +612,13 @@ fn users_table() -> Table {
 
 ModalTableSelect::new(Post::author_id)
     .relationship(Post::author, User::name)
-    .authorize_option_using(|_, record: User| async move { Ok(record.editor) })
     .table_configuration(users_table())
     .get_option_label_from_record_using(|_, record: User| async move {
         Ok(format!("{} ({})", record.name, record.email))
     })
 ```
 
-The table uses the related model's primary key. Table restrictions only affect browsing. On save, Filament checks every submitted value against the field's [relationship query](#customizing-the-relationship-query) (`relationship_modify_query_using()`) and `authorize_option_using()`.
+The table uses the related model's primary key. Table restrictions only affect browsing. On save, Filament checks every submitted value against the field's [relationship query](#customizing-the-relationship-query) (`relationship_modify_query_using()`) and [`authorize_option_using()`](#restricting-which-records-users-may-choose).
 
 <DynamicSetting language="rust" methods="table_configuration()" expressions="none" />
 
@@ -638,7 +645,6 @@ let users = Resource::<User, User>::new(User::query)
 
 ModalTableSelect::new(Post::author_id)
     .relationship(Post::author, User::name)
-    .authorize_option_using(|_, record: User| async move { Ok(record.editor) })
     .table_configuration(users.get_table())
 ```
 
@@ -654,7 +660,6 @@ use filament::tables::{Table, TextColumn};
 
 ModalTableSelect::new("tags")
     .relationship(Post::tags, Tag::name)
-    .authorize_option_using(|_, record: Tag| async move { Ok(record.active) })
     .table_configuration(Table::new().columns([TextColumn::new(Tag::name)]))
     .max_items(5)
     .badge_color(Color::Success)
@@ -677,7 +682,6 @@ use filament::tables::{Table, TextColumn};
 
 ModalTableSelect::new(Post::author_id)
     .relationship(Post::author, User::name)
-    .authorize_option_using(|_, record: User| async move { Ok(record.editor) })
     .table_configuration(Table::new().columns([TextColumn::new(User::name)]))
     .select_action(|action: Action| {
         action
@@ -702,7 +706,6 @@ use filament::forms::{Select, TextInput};
 
 Select::new("tags")
     .relationship(Post::tags, Tag::name)
-    .authorize_option_using(|_, record: Tag| async move { Ok(record.active) })
     .create_option_form([TextInput::new(Tag::name)
         .required(true)])
     .create_option_action(|action: Action| action
@@ -713,7 +716,7 @@ Select::new("tags")
 
 [Authorize](../actions/overview#authorizing-and-controlling-execution) creation and updates on the actions separately from permission to select a record. Filament rolls back an automatic save if the record is no longer an eligible option in the scoped relationship or an edit changes its key.
 
-For non-nullable columns omitted from the form, set a database default and mark the model field with `#[default]`. For example, new tags here need to be active by default.
+For non-nullable columns omitted from the form, set a database default and mark the model field with `#[default]`. For example, new tags here need a default for `active`.
 
 ### Customizing option creation
 
@@ -776,7 +779,6 @@ use filament::forms::{Select, TextInput};
 
 Select::new(Post::author_id)
     .relationship(Post::author, User::name)
-    .authorize_option_using(|_, record: User| async move { Ok(record.editor) })
     .edit_option_form([TextInput::new(User::name)
         .required(true)])
     .edit_option_action(|context: Context, action: Action, value: String| async move {

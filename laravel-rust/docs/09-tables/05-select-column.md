@@ -164,12 +164,29 @@ use crate::models::{Post, User};
 fn author<A>() -> SelectColumn<A> {
     SelectColumn::new(Post::author_id)
         .options_relationship(Post::author, User::name)
-        .authorize_option_using(|_, record: User| async move { Ok(record.editor) })
         .searchable_options(true)
 }
 ```
 
-`authorize_option_using()` is required. Return `Ok(true)` or an allowed `Access` for each record the user may choose. Filament loads the options a page at a time when the user opens the select, and looks up the chosen record again when saving. A cell holds one value, so a `BelongsToMany` relationship isn't supported.
+Users may choose any record in the relationship query unless you [restrict the options](#restricting-which-records-users-may-choose). Filament loads the options a page at a time when the user opens the select, and looks up the chosen record again when saving. A cell holds one value, so a `BelongsToMany` relationship isn't supported.
+
+### Restricting which records users may choose
+
+Use `authorize_option_using()` to decide which related records each user may choose. Return `Ok(true)` or an allowed `Access` for the record. Filament leaves out other records when listing options and rejects them when saving:
+
+```rust
+use filament::tables::SelectColumn;
+
+use crate::models::{Post, User};
+
+fn author<A>() -> SelectColumn<A> {
+    SelectColumn::new(Post::author_id)
+        .options_relationship(Post::author, User::name)
+        .authorize_option_using(|_, record: User| async move { Ok(record.editor) })
+}
+```
+
+The callback's `Context` also gives you the row's record, such as `context.subject::<Post>()`. Use `without_authorize_option_using()` to remove the restriction.
 
 ### Searching relationship options across multiple columns
 
@@ -183,7 +200,6 @@ use crate::models::{Post, User};
 fn author<A>() -> SelectColumn<A> {
     SelectColumn::new(Post::author_id)
         .options_relationship(Post::author, User::name)
-        .authorize_option_using(|_, record: User| async move { Ok(record.editor) })
         .searchable_options([User::name, User::email])
 }
 ```
@@ -202,7 +218,6 @@ use crate::models::{Post, User};
 fn author<A>() -> SelectColumn<A> {
     SelectColumn::new(Post::author_id)
         .options_relationship(Post::author, User::name)
-        .authorize_option_using(|_, record: User| async move { Ok(record.editor) })
         .searchable_options(true)
         .preload_options(true)
 }
@@ -226,7 +241,6 @@ fn author<A>() -> SelectColumn<A> {
         .options_relationship_modify_query_using(|_, query: Builder<User>, _| async move {
             Ok(query.filter(User::editor.eq(true)))
         })
-        .authorize_option_using(|_, record: User| async move { Ok(record.editor) })
 }
 ```
 
@@ -242,7 +256,6 @@ use crate::models::{Post, User};
 fn author<A>() -> SelectColumn<A> {
     SelectColumn::new(Post::author_id)
         .options_relationship_without_title(Post::author)
-        .authorize_option_using(|_, record: User| async move { Ok(record.editor) })
         .get_option_label_from_record_using(|_, record: User| async move {
             Ok(format!("{} ({})", record.name, record.email))
         })

@@ -233,8 +233,7 @@ use filament::forms::{Field, Select};
 
 fn configure_author(field: &mut impl Field) {
     let source = Select::new("author")
-        .relationship(Post::author, User::name)
-        .authorize_option_using(|_, record: User| async move { Ok(record.editor) });
+        .relationship(Post::author, User::name);
 
     field.base_mut().attribute(Post::author_id);
     field.base_mut().association = source.association();

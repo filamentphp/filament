@@ -1263,9 +1263,7 @@ async fn the_modal_pages_authorized_choices_and_rechecks_every_selection_before_
 
 #[laravel::test]
 async fn only_a_fixed_gray_link_trigger_defaults_the_submit_button_to_primary() {
-    let associate = AssociateAction::new()
-        .relationship(Team::tasks, Task::title)
-        .authorize_option_using(|_, _| async { Ok(true) });
+    let associate = AssociateAction::new().relationship(Team::tasks, Task::title);
     let teams = teams().actions([&associate]);
     let button = teams.action("associate").unwrap();
     let buttons = [
@@ -1889,7 +1887,6 @@ async fn filtered_links_with_identical_keys_are_independent() {
 async fn an_association_veto_rolls_back_the_move_and_dissociation_preserves_the_task() {
     let associate = AssociateAction::new()
         .relationship(Team::tasks, Task::title)
-        .authorize_option_using(|_, _| async { Ok(true) })
         .multiple(true)
         .associate_another(false);
     let dissociate = DissociateAction::new()
@@ -1929,14 +1926,11 @@ async fn an_association_veto_rolls_back_the_move_and_dissociation_preserves_the_
 
 #[laravel::test]
 async fn writes_cannot_remove_tenant_ownership_of_the_parent_or_any_selected_record() {
-    let dissociate = DissociateAction::new()
-        .relationship(Team::tasks, Task::title)
-        .authorize_option_using(|_, _| async { Ok(true) });
+    let dissociate = DissociateAction::new().relationship(Team::tasks, Task::title);
     let teams = teams().actions([&dissociate]);
     let team = Page::route("/{record}").content([teams.action("dissociate").unwrap()]);
     let associate = AssociateAction::new()
         .relationship(Task::subtasks, Task::title)
-        .authorize_option_using(|_, _| async { Ok(true) })
         .record_select_options_query(|_, _, _| async { Ok(Task::query()) })
         .after(|context| async move {
             let mut parent = (*context.subject::<Task>()?.unwrap()).clone();
@@ -2009,4 +2003,63 @@ async fn writes_cannot_remove_tenant_ownership_of_the_parent_or_any_selected_rec
         assert_eq!(Task::find_or_fail(13).await?.parent_id, None);
         Ok::<_, laravel::Error>(())
     }).await.unwrap();
+}
+
+#[laravel::test]
+async fn record_select_restrictions_apply_and_only_parent_editors_link_records() {
+    let attach = AttachAction::new()
+        .relationship(Team::members, User::name)
+        .record_select(|select| select.authorize_option_using(can_attach))
+        .api(true);
+    let detach = DetachAction::new()
+        .relationship(Team::members, User::name)
+        .api(true);
+    let teams = Arc::new(
+        teams()
+            .authorize_edit_using(|_: &Editor, team: &Team| team.id == 1)
+            .api(true)
+            .actions([&attach, &detach]),
+    );
+    let panel = Panel::new("admin").resources([Arc::clone(&teams)]);
+    let app = app(panel.clone());
+    app.scope(async || {
+        seed().await?;
+        let case = fixture();
+        let data = |key: &Value| Map::from_iter([("recordId".to_owned(), json!(key.to_string()))]);
+        let forbidden = attach
+            .run(&teams, &editor(), 1, data(&case["visibleButForbidden"]))
+            .await;
+        assert_eq!(forbidden.unwrap_err().status(), 422);
+        let read_only = attach.run(&teams, &editor(), 2, data(&json!(4))).await;
+        assert_eq!(read_only.unwrap_err().status(), 403);
+        let read_only = detach.run(&teams, &editor(), 2, data(&case["linked"])).await;
+        assert_eq!(read_only.unwrap_err().status(), 403);
+        app.post("/api/admin/teams/2/actions/detach")
+            .acting_as(&editor())
+            .header("Content-Type", "application/vnd.api+json")
+            .body(json!({"meta":{"input":{"recordId":case["linked"].to_string()}}}).to_string())
+            .await
+            .assert_forbidden();
+        assert!(attach.run(&teams, &editor(), 1, data(&json!(4))).await?);
+        assert!(
+            detach
+                .run(&teams, &editor(), 1, data(&case["linked"]))
+                .await?
+        );
+        let linked = Team::find_or_fail(1).await?.members().query().get().await?;
+        assert_eq!(linked.iter().map(|user| user.id).collect::<Vec<_>>(), [4]);
+        let inspection = panel.inspect().await?;
+        let actions = &inspection.facts()["resources"]["teams"]["actions"];
+        assert_eq!(
+            actions["attach"]["api"]["policy"],
+            json!({"state":"dynamic","source":"authorize_edit_using() callback and authorize_option_using() callback"})
+        );
+        assert_eq!(
+            actions["detach"]["api"]["policy"],
+            json!({"state":"dynamic","source":"authorize_edit_using() callback"})
+        );
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
 }

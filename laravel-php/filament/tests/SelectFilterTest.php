@@ -104,7 +104,7 @@ it('accepts several cases of an enum in a `multiple()` filter', function (): voi
 it('filters by authorized related records and records without one', function (): void {
     registerProjects([
         client()->multiple(),
-        SelectFilter::make('tags')->relationship('tags', 'name')->authorizeOptionUsing(static fn (): bool => true),
+        SelectFilter::make('tags')->relationship('tags', 'name'),
     ]);
 
     readProjects($this, ['client' => ['2', '__empty']])->assertOk()

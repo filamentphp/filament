@@ -4608,12 +4608,10 @@ async fn relationship_options_scope_the_modifier_and_its_replacement_query() {
         };
         let field = Select::new(Task::project_id)
             .relationship(Task::project, Project::name)
-            .relationship_modify_query_using(modify.clone())
-            .authorize_option_using(|_, _: Project| async { Ok(true) });
+            .relationship_modify_query_using(modify.clone());
         let picker = ModalTableSelect::new("project")
             .relationship(Task::project, Project::name)
             .relationship_modify_query_using(modify)
-            .authorize_option_using(|_, _: Project| async { Ok(true) })
             .table_configuration(Table::new().columns([TextColumn::new(Project::name)]));
         Page::new("projects").content([Form::new("settings")
             .subject(Subject::of::<Task>())
@@ -4672,7 +4670,6 @@ async fn relationship_options_scope_the_modifier_and_its_replacement_query() {
 async fn automatic_option_forms_create_in_the_current_tenant_and_reject_other_tenants_keys() {
     let field = Select::new(Task::project_id)
         .relationship(Task::project, Project::name)
-        .authorize_option_using(|_, _: Project| async { Ok(true) })
         .manage_option_form([TextInput::new(Project::name)])
         .manage_option_actions(|action: Action| action.authorize(true));
     let form = Form::new("settings")
@@ -4752,8 +4749,7 @@ async fn relationship_checkbox_list_options_and_submissions_stay_in_the_current_
             .relationship_modify_query_using(move |_, _: Builder<Organization>| {
                 counter.fetch_add(1, Ordering::Relaxed);
                 async { Ok(Organization::query()) }
-            })
-            .authorize_option_using(|_, _: Organization| async { Ok(true) });
+            });
         Page::new("projects").content([Form::new("form")
             .subject(Subject::of::<SponsoredProject>())
             .persistence(
@@ -8027,7 +8023,6 @@ async fn a_relationship_filter_matches_only_the_tenants_related_records() -> lar
         .columns([TextColumn::new(ProjectTask::project_id)])
         .filters([SelectFilter::new("project")
             .relationship(ProjectTask::project, Project::name)
-            .authorize_option_using(|_, _: Project| async { Ok(true) })
             .empty_relationship_option(true)
             .multiple(true)]);
     let app = app([panel()

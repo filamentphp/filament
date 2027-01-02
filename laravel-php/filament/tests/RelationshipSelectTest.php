@@ -336,7 +336,7 @@ it('rechecks a standalone table query on confirmation even when the relationship
     $table = Table::make()->columns([TextColumn::make('name')])
         ->list(RecordList::make()->modifyQueryUsing(static fn (Builder $query) => $query->where('active', true)));
     registerPostForm([
-        ModalTableSelect::make('tags')->relationship(titleAttribute: 'name')->authorizeOptionUsing(static fn (): bool => true)->tableConfiguration($table),
+        ModalTableSelect::make('tags')->relationship(titleAttribute: 'name')->tableConfiguration($table),
     ]);
     $read = fn (array $arguments) => $this->postJson('/admin/post', [
         'component' => 'form.tags', 'method' => 'getRecords', 'form' => 'form', 'arguments' => $arguments,
@@ -390,7 +390,7 @@ it('creates, fills and updates an option without submitting its parent and respe
 });
 
 it('saves the validated attribute even when the modal drops its helper field', function (): void {
-    registerPostForm([$this->author->authorizeOptionUsing(static fn (): bool => true)->createOptionForm([
+    registerPostForm([$this->author->authorizeOptionUsing(null)->createOptionForm([
         TextInput::make('mode')->submitted(false),
         Section::make('Details')->schema(static fn (Get $get): array => [
             TextInput::make('name')->attribute($get('mode') === 'display' ? 'name' : 'email'),
@@ -446,7 +446,7 @@ it('does not insert on the default connection when the relationship inherits ano
 
 it('rolls back automatic writes that leave the option outside the allowed query', function (): void {
     registerPostForm([$this->author->relationship('author', 'name', static fn (Builder $query) => $query->where('name', '!=', 'Excluded'))
-        ->authorizeOptionUsing(static fn (): bool => true)
+        ->authorizeOptionUsing(null)
         ->manageOptionForm([TextInput::make('name')])]);
 
     optionForm(null, 'Excluded')->assertOk()->assertJsonStructure(['result' => ['errors' => ['author_id']]]);
@@ -611,7 +611,7 @@ it('rejects relationship settings without a relationship before resolving callba
     $field = Select::make('author_id')->preload(static fn (): never => throw new LogicException('Unexpected callback'));
     expect(fn () => $field->validate())->toThrow(LogicException::class, 'require relationship()');
     $field->preload(false)->forceSearchCaseInsensitive(false)->validate();
-    $field->relationship('author')->authorizeOptionUsing(static fn (): bool => true);
+    $field->relationship('author');
     expect(fn () => $field->validate())->toThrow(LogicException::class, 'title attribute');
     $field->getOptionLabelFromRecordUsing(static fn (User $record): string => $record->name)->validate();
 });
@@ -628,7 +628,7 @@ it('infers `multiple()` from a `BelongsToMany` relationship ', function (): void
 });
 
 it('rejects a `multiple()` setting that contradicts the relationship', function (Select $select): void {
-    registerPostForm([$select->preload()->authorizeOptionUsing(static fn (): bool => true)]);
+    registerPostForm([$select->preload()]);
     $this->withoutExceptionHandling();
     expect(fn (): TestResponse => optionsPage('form.' . $select->getName()))->toThrow(LogicException::class, 'must declare');
 })->with([
@@ -636,10 +636,17 @@ it('rejects a `multiple()` setting that contradicts the relationship', function 
     'multiple `BelongsTo`' => fn (): Select => Select::make('author_id')->multiple()->relationship('author', 'name'),
 ]);
 
-it('requires explicit authorization even when the options query is restricted', function (): void {
-    expect(static fn () => registerPostForm([
-        Select::make('author_id')->relationship('author', 'name', modifyQueryUsing: static fn (Builder $query): Builder => $query->where('allowed', true)),
-    ]))->toThrow(LogicException::class, 'authorizeOptionUsing');
+it('offers and saves every related record without `authorizeOptionUsing()`', function (): void {
+    registerPostForm([Select::make('author_id')->relationship('author', 'name')]);
+
+    optionsPage('form.author_id')->assertOk()->assertJsonPath('result.options', [
+        ['value' => '1', 'label' => 'Ada'],
+        ['value' => '3', 'label' => 'Eve'],
+        ['value' => '2', 'label' => 'Grace'],
+    ]);
+    submitPost(['author_id' => '4'])->assertOk()->assertJsonStructure(['errors' => ['author_id']]);
+    submitPost(['author_id' => '3'])->assertOk()->assertJsonStructure(['submitted']);
+    expect(Post::sole()->author_id)->toBe(3);
 });
 
 it('does not accept forged, denied or disabled options or partially save a valid sibling', function (): void {
@@ -698,7 +705,7 @@ it('withholds oversized selections from the browser and the saver even with `sub
     $tags = $picker ? ModalTableSelect::make('tags')->tableConfiguration(TagsTable::class) : Select::make('tags');
     registerPostForm([
         TextInput::make('title'),
-        $tags->relationship(titleAttribute: 'name')->authorizeOptionUsing(static fn (): bool => true)
+        $tags->relationship(titleAttribute: 'name')
             ->searchable(false)->required()->disabled($locked)->submittedWhenDisabled()
             ->fillUsing(static fn (array $state): array => $state ?: ['1'])
             ->helperText(Expression::when($locked, 'Locked', 'Choose tags'))
@@ -730,7 +737,7 @@ it('saves other attributes when a relationship built with `fromAttribute()` exce
     linkTags(Post::sole(), 100);
     registerPostForm([
         TextInput::make('title'),
-        Select::fromAttribute(PostAttribute::Tags)->multiple()->relationship(titleAttribute: 'name')->authorizeOptionUsing(static fn (): bool => true),
+        Select::fromAttribute(PostAttribute::Tags)->multiple()->relationship(titleAttribute: 'name'),
     ]);
     $draft = $this->get('/admin/post', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props.state');
     expect($draft['tags'])->toHaveCount(100);
@@ -947,7 +954,7 @@ it('preserves distinct string keys when adding to an existing selection', functi
     DB::table('codes')->insert([['id' => '1', 'name' => 'One'], ['id' => '01', 'name' => 'Zero one']]);
     DB::table('posts')->insert(['id' => 1]);
     Post::sole()->codes()->attach('1');
-    registerPostForm([Select::make('codes')->multiple()->relationship(titleAttribute: 'name')->authorizeOptionUsing(static fn (): bool => true)]);
+    registerPostForm([Select::make('codes')->multiple()->relationship(titleAttribute: 'name')]);
     submitPost(['codes' => ['1', '01']])->assertOk()->assertJsonStructure(['submitted']);
     expect(DB::table('code_post')->orderBy('code_id')->pluck('code_id')->all())->toBe(['01', '1']);
 });
@@ -980,7 +987,7 @@ it('rolls back the parent and earlier pivot writes if a later attachment fails',
 it('excludes the current record from both choices and submitted values with `ignoreRecord`', function (): void {
     DB::table('posts')->insert([['title' => 'Child'], ['title' => 'Parent']]);
     registerPostForm([
-        Select::make('parent_id')->relationship('parent', 'title', ignoreRecord: true)->authorizeOptionUsing(static fn (): bool => true),
+        Select::make('parent_id')->relationship('parent', 'title', ignoreRecord: true),
     ]);
 
     optionsPage('form.parent_id')->assertOk()->assertJsonPath('result.options', [['value' => '2', 'label' => 'Parent']]);

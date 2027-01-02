@@ -94,8 +94,9 @@ type optionLookup struct {
 }
 
 // Relationship uses the parent's belongs_to or belongs_to_many relationship
-// for options, selected labels and persistence. Set AuthorizeOptionUsing even
-// when the relationship has a scope. The title column can vary by context.
+// for options, selected labels and persistence. Users may choose any record in
+// the relationship query unless AuthorizeOptionUsing restricts them. The title
+// column can vary by context.
 func (s *selectField[Self]) Relationship[Parent, Related any, V string | func(*filament.Context) (string, error)](name string, title V) Self {
 	name = db.ColumnName(cmp.Or(name, s.stateName))
 	fields.DefaultLabelFrom(s.self, name)
@@ -112,8 +113,10 @@ func (s *selectField[Self]) Relationship[Parent, Related any, V string | func(*f
 		if setupError != nil {
 			return setupError
 		}
-		if authorize, ok := r.authorize.(func(*filament.Context, *Related) error); !ok || authorize == nil {
-			return fmt.Errorf("filament: a relationship select requires AuthorizeOptionUsing for %s", reflect.TypeFor[Related]())
+		if r.authorize != nil {
+			if authorize, ok := r.authorize.(func(*filament.Context, *Related) error); !ok || authorize == nil {
+				return errors.New("filament: AuthorizeOptionUsing must use the related model")
+			}
 		}
 		if column, fixed := r.title.Value(); fixed && column == "" && r.label == nil {
 			return errMissingRelationshipLabel
@@ -304,6 +307,13 @@ func (f *relationshipField[Self]) Association() *filament.Association {
 // omit the option. Other errors abort the request.
 func (f *relationshipField[Self]) AuthorizeOptionUsing[T any](authorize func(ctx *filament.Context, record *T) error) Self {
 	f.relationship.authorize = authorize
+
+	return f.self
+}
+
+// WithoutAuthorizeOptionUsing removes the AuthorizeOptionUsing restriction.
+func (f *relationshipField[Self]) WithoutAuthorizeOptionUsing() Self {
+	f.relationship.authorize = nil
 
 	return f.self
 }
@@ -814,7 +824,7 @@ func relationshipChoices[Parent, Related any](ctx *filament.Context, settings *r
 	}
 	options := []SelectOption{}
 	seen := map[string]bool{}
-	authorize := settings.authorize.(func(*filament.Context, *Related) error)
+	authorize, _ := settings.authorize.(func(*filament.Context, *Related) error)
 	for records, err := range query.Chunk(ctx, cmp.Or(lookup.limit, maxLabels+1)) {
 		if err != nil {
 			return nil, err
@@ -861,12 +871,14 @@ func relationshipChoices[Parent, Related any](ctx *filament.Context, settings *r
 				*lookup.record.(*Related) = record
 			}
 			seen[text] = true
-			if err := authorize(ctx.Clone(), &record); err != nil {
-				if _, denied := errors.AsType[*auth.Denial](err); denied {
-					continue
-				}
+			if authorize != nil {
+				if err := authorize(ctx.Clone(), &record); err != nil {
+					if _, denied := errors.AsType[*auth.Denial](err); denied {
+						continue
+					}
 
-				return nil, err
+					return nil, err
+				}
 			}
 			count := 1
 			if pivots != nil {
