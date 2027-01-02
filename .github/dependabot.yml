@@ -149,6 +149,7 @@ updates:
     directories:
       - /laravel-php/filament
       - /laravel-php/spatie-laravel-tags-plugin
+      - /laravel-php/spatie-laravel-media-library-plugin
     schedule:
       interval: weekly
     open-pull-requests-limit: 5

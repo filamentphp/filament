@@ -114,7 +114,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.composer/cache/files
-          key: neo-composer-${{ steps.php.outputs.version }}-${{ hashFiles('laravel-php/filament/composer.lock', 'laravel-php/spatie-laravel-tags-plugin/composer.lock') }}
+          key: neo-composer-${{ steps.php.outputs.version }}-${{ hashFiles('laravel-php/filament/composer.lock', 'laravel-php/spatie-laravel-tags-plugin/composer.lock', 'laravel-php/spatie-laravel-media-library-plugin/composer.lock') }}
           restore-keys: neo-composer-${{ steps.php.outputs.version }}-
       - name: Check Laravel PHP
         run: bin/check laravel-php --install ${{ needs.changes.outputs.examples_only == 'true' && '--examples-only' || '' }}

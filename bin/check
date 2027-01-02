@@ -73,6 +73,10 @@ check_php() {
     step laravel-php/spatie-laravel-tags-plugin composer audit --locked
     step laravel-php/spatie-laravel-tags-plugin composer test
     step laravel-php/spatie-laravel-tags-plugin composer analyse
+    step laravel-php/spatie-laravel-media-library-plugin composer validate --strict
+    step laravel-php/spatie-laravel-media-library-plugin composer audit --locked
+    step laravel-php/spatie-laravel-media-library-plugin composer test
+    step laravel-php/spatie-laravel-media-library-plugin composer analyse
 }
 
 # Cargo builds only the test binaries `Cargo.toml` lists, so every other test file must be a suite's module.
@@ -286,7 +290,10 @@ if [[ "$stack" == ui ]]; then
     fi
 elif $install && [[ "$stack" == laravel-php ]]; then
     step laravel-php/filament composer install --prefer-dist --no-interaction
-    if ! $examples_only; then step laravel-php/spatie-laravel-tags-plugin composer install --prefer-dist --no-interaction; fi
+    if ! $examples_only; then
+        step laravel-php/spatie-laravel-tags-plugin composer install --prefer-dist --no-interaction
+        step laravel-php/spatie-laravel-media-library-plugin composer install --prefer-dist --no-interaction
+    fi
 fi
 
 if ! $install; then
@@ -295,7 +302,7 @@ if ! $install; then
         ui) dependencies=(ui/node_modules ui/tests/app/node_modules)
             if ! $examples_only; then dependencies+=(ui/storybook/node_modules); fi ;;
         laravel-php) dependencies=(laravel-php/filament/vendor)
-            if ! $examples_only; then dependencies+=(laravel-php/spatie-laravel-tags-plugin/vendor); fi ;;
+            if ! $examples_only; then dependencies+=(laravel-php/spatie-laravel-tags-plugin/vendor laravel-php/spatie-laravel-media-library-plugin/vendor); fi ;;
     esac
     # Bash before 4.4 treats an empty array as unset.
     for dependency in ${dependencies[@]+"${dependencies[@]}"}; do

@@ -117,6 +117,9 @@ jobs:
           cd ../spatie-laravel-tags-plugin
           composer install --no-interaction --prefer-dist
           composer cs
+          cd ../spatie-laravel-media-library-plugin
+          composer install --no-interaction --prefer-dist
+          composer cs
       - name: Format Neo Laravel Rust
         working-directory: laravel-rust/filament
         run: cargo fmt

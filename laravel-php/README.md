@@ -47,6 +47,7 @@ Follow the [installation guide](docs/01-introduction/02-installation.md) to add 
 - [Database notifications](docs/10-notifications/02-database-notifications.md) with an unread count and optional pop-ups
 - [Broadcast notifications](docs/10-notifications/03-broadcast-notifications.md) for live pop-ups and updates to the unread count and open list
 - An optional [Spatie tags plugin](spatie-laravel-tags-plugin/README.md) with a tags input, table column and infolist entry for [`spatie/laravel-tags`](https://spatie.be/docs/laravel-tags)
+- An optional [Spatie media library plugin](spatie-laravel-media-library-plugin/README.md) with a file upload, rich editor attachments, image column and image entry for [`spatie/laravel-medialibrary`](https://spatie.be/docs/laravel-medialibrary)
 - Testing [pages and forms](docs/11-testing/01-overview.md), [tables](docs/11-testing/03-testing-tables.md) and [actions](docs/11-testing/05-testing-actions.md) with Laravel HTTP tests
 
 See [notifications](docs/10-notifications/01-overview.md) for popup messages and action feedback.

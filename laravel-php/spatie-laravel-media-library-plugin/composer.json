@@ -1,0 +1,56 @@
+{
+    "name": "filament/laravel-spatie-media-library-plugin",
+    "description": "Filament support for `spatie/laravel-medialibrary` on Laravel PHP.",
+    "type": "library",
+    "license": "MIT",
+    "require": {
+        "php": "^8.4",
+        "filament/laravel": "dev-main",
+        "spatie/laravel-medialibrary": "^11.0"
+    },
+    "require-dev": {
+        "laravel/pint": "^1.27",
+        "orchestra/testbench": "^11.0",
+        "pestphp/pest": "^4.0",
+        "phpstan/phpstan": "^2.1",
+        "rector/rector": "^2.0"
+    },
+    "repositories": [
+        {
+            "type": "path",
+            "url": "../filament",
+            "options": {
+                "symlink": true,
+                "versions": {
+                    "filament/laravel": "dev-main"
+                }
+            }
+        }
+    ],
+    "autoload": {
+        "psr-4": {
+            "Filament\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Filament\\SpatieLaravelMediaLibraryPlugin\\Tests\\": "tests/"
+        }
+    },
+    "config": {
+        "allow-plugins": {
+            "pestphp/pest-plugin": true
+        },
+        "sort-packages": true
+    },
+    "scripts": {
+        "test": "pest",
+        "analyse": "phpstan analyse --memory-limit=512M",
+        "cs": [
+            "@rector",
+            "@pint"
+        ],
+        "rector": "rector process src tests --config=../rector.php",
+        "pint": "pint --config=../../pint.json"
+    }
+}
