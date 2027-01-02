@@ -230,11 +230,11 @@ class IconColumn extends Column
                     return null;
                 }
 
-                $icon = EnumPresentation::icon($booleanIcon, null);
+                $icon = EnumPresentation::icon($booleanIcon, case: null);
                 $icon = filled($icon) ? $icon : null;
             }
 
-            $color ??= EnumPresentation::color($this->evaluate($isTrue ? $this->trueColor : $this->falseColor, $context, $parameters), null, 'icon column');
+            $color ??= EnumPresentation::color($this->evaluate($isTrue ? $this->trueColor : $this->falseColor, $context, $parameters), case: null, component: 'icon column');
         } elseif ($icon === null) {
             return null;
         }

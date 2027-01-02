@@ -398,7 +398,7 @@ class RecordList
     {
         $options = $this->isSourceList ? $this->sourcePageOptions() : $this->validatePageOptions($this->getPaginationPageOptions());
 
-        return $this->resolvePageSize($options, null);
+        return $this->resolvePageSize($options, perPage: null);
     }
 
     protected function getConfiguredDefaultPaginationPageOption(): ?int

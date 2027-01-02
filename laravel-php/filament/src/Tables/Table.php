@@ -331,7 +331,7 @@ class Table extends Component
             return null;
         }
 
-        [, , , , $query] = $this->prepareTableQuery($context, $source, null);
+        [, , , , $query] = $this->prepareTableQuery($context, $source, tab: null);
 
         return app(ActionRecords::class, ['model' => $source->getModel(), 'query' => $query]);
     }
@@ -1029,7 +1029,7 @@ class Table extends Component
         // Select methods take named arguments.
         $input = array_filter($input, is_string(...), ARRAY_FILTER_USE_KEY);
 
-        [, $selection] = $this->resolveQuery($context, [], null, 'asc', 1, null, ['filters' => []], null);
+        [, $selection] = $this->resolveQuery($context, [], sort: null, direction: 'asc', page: 1, perPage: null, arguments: ['filters' => []], tab: null);
         $filter = $selection->filters[$name] ?? null;
 
         if (! $filter instanceof SelectFilter || ! $filter->hasRelationship()) {
@@ -1168,7 +1168,7 @@ class Table extends Component
 
                 if (($cursor !== null) || ($page > $lastPage)) {
                     $cursor = null;
-                    [$rows, $pagination, $selection, $models, $resource, $query, $manager] = $this->loadRecords($context, $filters, $sort, $direction, $lastPage, $perPage, $opening, null, $activeTab, $withSubjects, $arguments, $rendering, reordering: $reordering);
+                    [$rows, $pagination, $selection, $models, $resource, $query, $manager] = $this->loadRecords($context, $filters, $sort, $direction, $lastPage, $perPage, $opening, cursor: null, activeTab: $activeTab, withSubjects: $withSubjects, arguments: $arguments, rendering: $rendering, reordering: $reordering);
                 }
             }
         } catch (InvalidSelection $exception) {
@@ -1195,7 +1195,7 @@ class Table extends Component
                     } elseif (! $resource->canView($record)) {
                         continue;
                     }
-                } elseif ($this->tableRelationship !== null && ! $reordering?->saving && ModelAuthorization::inspect('view', $record, null)->denied()) {
+                } elseif ($this->tableRelationship !== null && ! $reordering?->saving && ModelAuthorization::inspect('view', $record, callback: null)->denied()) {
                     continue;
                 }
 
@@ -1603,7 +1603,7 @@ class Table extends Component
         $listName = $tab === null ? $this->listName : $tab->getList();
 
         try {
-            [$query, $selection, $source, $list, $registeredTable] = $this->resolveQuery($context, $filters, $sort, $direction, 1, null, $state, $tab);
+            [$query, $selection, $source, $list, $registeredTable] = $this->resolveQuery($context, $filters, $sort, $direction, 1, perPage: null, arguments: $state, tab: $tab);
 
             if ($query === null || $source !== $resource) {
                 abort(404);
@@ -1668,7 +1668,7 @@ class Table extends Component
         [$filters, , , , , , $activeTab] = $this->selectionInput($context, $state);
 
         try {
-            [$query, $selection] = $this->resolveQuery($context, $filters, null, 'asc', 1, null, $state, $this->tabs[$activeTab] ?? null);
+            [$query, $selection] = $this->resolveQuery($context, $filters, sort: null, direction: 'asc', page: 1, perPage: null, arguments: $state, tab: $this->tabs[$activeTab] ?? null);
 
             if ($query === null) {
                 throw new LogicException('Page table queries require a model-backed table.');

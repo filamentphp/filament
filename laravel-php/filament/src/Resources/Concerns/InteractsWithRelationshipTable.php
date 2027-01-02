@@ -79,7 +79,7 @@ trait InteractsWithRelationshipTable
     protected function getRelationshipAuthorizationResponse(): Response
     {
         return $this->getRelatedResource()?->getViewAnyAuthorizationResponse()
-            ?? ModelAuthorization::inspect('viewAny', $this->getRelationship()->getRelated()::class, null);
+            ?? ModelAuthorization::inspect('viewAny', $this->getRelationship()->getRelated()::class, callback: null);
     }
 
     public function getRelationshipTitle(): string

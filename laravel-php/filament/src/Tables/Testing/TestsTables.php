@@ -281,7 +281,7 @@ trait TestsTables
 
     public function assertTableColumnExists(string $name, ?Closure $checkColumnUsing = null): static
     {
-        $columns = array_column($this->currentTable()['props']['columns'], null, 'name');
+        $columns = array_column($this->currentTable()['props']['columns'], column_key: null, index_key: 'name');
         Assert::assertArrayHasKey($name, $columns, "Table column [{$name}] not found.");
 
         if ($checkColumnUsing !== null) {
@@ -532,7 +532,7 @@ trait TestsTables
     public function searchTableColumns(array $searches): static
     {
         $table = $this->currentTable();
-        $columns = array_column($table['props']['columns'], null, 'name');
+        $columns = array_column($table['props']['columns'], column_key: null, index_key: 'name');
         $terms = [];
 
         foreach ($searches as $name => $search) {

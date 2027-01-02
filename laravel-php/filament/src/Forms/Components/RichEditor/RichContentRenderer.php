@@ -258,7 +258,7 @@ class RichContentRenderer implements Htmlable
     /** @internal */
     public function toStorageHtml(): string
     {
-        return $this->renderHtml(null, forStorage: true);
+        return $this->renderHtml(context: null, forStorage: true);
     }
 
     private function renderHtml(?Context $context, bool $forStorage): string

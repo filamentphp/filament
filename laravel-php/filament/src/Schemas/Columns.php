@@ -109,7 +109,7 @@ class Columns
      */
     private static function part(array $map): array
     {
-        return in_array(null, $map, true) ? ['value' => (object) $map] : $map;
+        return in_array(needle: null, haystack: $map, strict: true) ? ['value' => (object) $map] : $map;
     }
 
     /**

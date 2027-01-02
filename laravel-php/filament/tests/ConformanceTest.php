@@ -763,7 +763,7 @@ class ConformanceFixture
                         ->description('32k increase')->descriptionIcon('heroicon-m-arrow-trending-up', IconPosition::Before)
                         ->color('success')->chart([7, 2, 10])->extraAttributes(['data-stat' => 'revenue']),
                     Stat::make('Bounce rate', 21)->suffix('%')->chart(['Mon' => 3, 'Tue' => null, 'Wed' => 1])->chartColor('danger')->url('/admin/reports', shouldOpenInNewTab: true),
-                    Stat::make('Visits', null),
+                    Stat::make('Visits', value: null),
                     Stat::make('Orders', static fn (): int => 5)->numeric()->placeholder('None')->lazyLoaded()->poll('10s'),
                 ]),
             ]),

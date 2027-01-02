@@ -77,7 +77,7 @@ class AgentSource
         }
 
         foreach ($agent->getTools($context) as $name => $tool) {
-            $choice = $this->add('tool', (string) $name, null);
+            $choice = $this->add('tool', (string) $name, value: null);
             $this->tools[$choice] = $tool;
 
             if ($tool instanceof ResourceTool) {
@@ -128,7 +128,7 @@ class AgentSource
 
             if ($table?->component instanceof Table && ! $table->isHidden($context, $context->state) && ! $table->isDisabled($context, $context->state)) {
                 $component = $table->component;
-                $choice = $this->add('table', $key, null, $key, default: $settings->isTableDefault());
+                $choice = $this->add('table', $key, value: null, component: $key, default: $settings->isTableDefault());
                 $this->targets[$choice] = fn (): array => $this->tableTargets($key, $component->getControls($table->context($context, $context->state)));
             }
         }
@@ -174,9 +174,9 @@ class AgentSource
                 $choice = $this->add(
                     'draft',
                     $entry->path,
-                    null,
-                    $key,
-                    $identity,
+                    value: null,
+                    component: $key,
+                    identity: $identity,
                     default: in_array($entry->path, $defaultDrafts[$key] ?? [], true),
                     editable: $text && in_array($entry->path, $editableDrafts[$key] ?? [], true),
                 );

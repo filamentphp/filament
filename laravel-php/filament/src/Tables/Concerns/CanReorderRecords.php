@@ -167,7 +167,7 @@ trait CanReorderRecords
         $model = $source instanceof Resource ? app($source->getModel()) : $source?->getModel();
 
         if ($model !== null) {
-            $decision = $source instanceof Resource ? $source->getReorderAuthorizationResponse() : ModelAuthorization::inspect('reorder', $model::class, null);
+            $decision = $source instanceof Resource ? $source->getReorderAuthorizationResponse() : ModelAuthorization::inspect('reorder', $model::class, callback: null);
 
             if ($saving) {
                 $decision->authorize();
@@ -268,8 +268,8 @@ trait CanReorderRecords
                     if ($resource !== null) {
                         $resource->authorizeEdit($record);
                     } else {
-                        ModelAuthorization::inspect('view', $record, null)->authorize();
-                        ModelAuthorization::inspect('update', $record, null)->authorize();
+                        ModelAuthorization::inspect('view', $record, callback: null)->authorize();
+                        ModelAuthorization::inspect('update', $record, callback: null)->authorize();
                     }
                 }
 

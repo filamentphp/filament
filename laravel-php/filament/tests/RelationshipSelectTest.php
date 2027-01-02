@@ -378,8 +378,8 @@ it('creates, fills and updates an option without submitting its parent and respe
     Gate::policy(User::class, UserPolicy::class);
     registerPostForm([$this->author->authorizeOptionUsing(static fn (User $record): bool => $record->getKey() !== 3)->manageOptionForm([TextInput::make('name')->required()])]);
     $names = $this->case['optionForm'];
-    optionForm(null, $names['create'])->assertOk()->assertJsonPath('state.author_id', '4');
-    optionForm('4', null)->assertOk()->assertJsonPath('result.schema.0.props.state.name', $names['create']);
+    optionForm(value: null, name: $names['create'])->assertOk()->assertJsonPath('state.author_id', '4');
+    optionForm('4', name: null)->assertOk()->assertJsonPath('result.schema.0.props.state.name', $names['create']);
     optionForm('4', $names['edit'])->assertOk();
     optionForm('1', 'Denied')->assertNotFound();
     optionForm('3', 'Denied')->assertNotFound();
@@ -397,7 +397,7 @@ it('saves the validated attribute even when the modal drops its helper field', f
         ]),
     ])]);
 
-    optionForm(null, 'Lin', ['mode' => 'display'])->assertOk()->assertJsonPath('state.author_id', '4');
+    optionForm(value: null, name: 'Lin', state: ['mode' => 'display'])->assertOk()->assertJsonPath('state.author_id', '4');
     expect(User::findOrFail(4)->name)->toBe('Lin')->and(User::findOrFail(4)->email)->toBeNull();
 });
 
@@ -407,7 +407,7 @@ it('uses the customized modal schema and keeps computed ordering columns during 
         ->manageOptionForm([TextInput::make('email')])
         ->manageOptionActions(static fn (Action $action): Action => $action->schema([TextInput::make('name')]))]);
 
-    optionForm('2', null)->assertOk()->assertJsonPath('result.schema.0.props.state.name', 'Grace');
+    optionForm('2', name: null)->assertOk()->assertJsonPath('result.schema.0.props.state.name', 'Grace');
     optionForm('2', 'Grace Hopper')->assertOk();
     expect(User::findOrFail(2)->name)->toBe('Grace Hopper')->and(User::findOrFail(2)->email)->toBe('navy@example.test');
 });
@@ -425,7 +425,7 @@ it('passes the final action schema to both option write overrides', function ():
             $fields[] = $form->getComponents()[0]->getName();
         })]);
 
-    optionForm(null, 'Lin')->assertOk()->assertJsonPath('state.author_id', '2');
+    optionForm(value: null, name: 'Lin')->assertOk()->assertJsonPath('state.author_id', '2');
     optionForm('2', 'Lina')->assertOk();
     expect($fields)->toBe(['name', 'name']);
 });
@@ -439,7 +439,7 @@ it('does not insert on the default connection when the relationship inherits ano
     ])])->register();
 
     $this->withoutExceptionHandling();
-    expect(fn (): TestResponse => optionForm(null, 'Lin'))->toThrow(LogicException::class, 'Automatic option writes require')
+    expect(fn (): TestResponse => optionForm(value: null, name: 'Lin'))->toThrow(LogicException::class, 'Automatic option writes require')
         ->and(User::count())->toBe(3)
         ->and(DB::connection('other')->table('users')->count())->toBe(0);
 });
@@ -449,7 +449,7 @@ it('rolls back automatic writes that leave the option outside the allowed query'
         ->authorizeOptionUsing(static fn (): bool => true)
         ->manageOptionForm([TextInput::make('name')])]);
 
-    optionForm(null, 'Excluded')->assertOk()->assertJsonStructure(['result' => ['errors' => ['author_id']]]);
+    optionForm(value: null, name: 'Excluded')->assertOk()->assertJsonStructure(['result' => ['errors' => ['author_id']]]);
     optionForm('2', 'Excluded')->assertOk()->assertJsonStructure(['result' => ['errors' => ['author_id']]]);
     expect(User::count())->toBe(3)->and(User::findOrFail(2)->name)->toBe('Grace');
 });
@@ -459,7 +459,7 @@ it('honors a gate denial even with a custom option creator', function (): void {
     registerPostForm([$this->author->createOptionForm([TextInput::make('name')])
         ->createOptionUsing(static fn (): never => throw new LogicException('Denied creator ran.'))]);
 
-    optionForm(null, 'Denied')->assertNotFound();
+    optionForm(value: null, name: 'Denied')->assertNotFound();
 });
 
 /** @return array<int, ?string> */

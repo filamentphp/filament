@@ -2205,7 +2205,7 @@ class Form extends Component
 
             // Convert a removed step's answers too, without overwriting protected values on surviving fields.
             if ($scope !== null && $tree->find($scope) === null && ($owner = $methodTree?->find($scope)) !== null) {
-                $surviving = array_column($fields, null, 'path');
+                $surviving = array_column($fields, column_key: null, index_key: 'path');
 
                 foreach ($methodTree->fields() as $field) {
                     if (! isset($surviving[$field->path]) && in_array($owner, $field->ancestors, true) && $written->has($field->path)) {

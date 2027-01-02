@@ -93,7 +93,7 @@ class Realtime
                 }
 
                 if ($column === null) {
-                    $channels[] = $this->listChannel($subject, null, null);
+                    $channels[] = $this->listChannel($subject, column: null, owner: null);
 
                     continue;
                 }

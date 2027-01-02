@@ -796,7 +796,7 @@ class EditSnapshot
                 throw new EditConflict;
             }
 
-            if (isset($seen[$entry->path]) || self::definition($entry, null) !== $this->original['definitions'][$entry->path]) {
+            if (isset($seen[$entry->path]) || self::definition($entry, previous: null) !== $this->original['definitions'][$entry->path]) {
                 throw new EditConflict;
             }
 
@@ -955,7 +955,7 @@ class EditSnapshot
             foreach ($tree->fieldsForComparison() as $entry) {
                 $path = $entry->path;
 
-                if (! isset($adopted[$path]) || ! array_key_exists($path, $visible) || self::definition($entry, null) !== $this->definitions[$path]) {
+                if (! isset($adopted[$path]) || ! array_key_exists($path, $visible) || self::definition($entry, previous: null) !== $this->definitions[$path]) {
                     continue;
                 }
 
@@ -1048,7 +1048,7 @@ class EditSnapshot
                     continue;
                 }
 
-                if (isset($this->items[$path]) || self::definition($entry, null) !== ($this->definitions[$path] ?? null) || $entry->isServerHidden($context, $draft)) {
+                if (isset($this->items[$path]) || self::definition($entry, previous: null) !== ($this->definitions[$path] ?? null) || $entry->isServerHidden($context, $draft)) {
                     continue;
                 }
 

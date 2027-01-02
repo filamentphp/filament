@@ -299,7 +299,7 @@ it('rejects rich content in an inactive `Text` expression branch', function (): 
 it('clears `Text` content without evaluating a replaced callback', function (): void {
     Panel::make('admin')->pages([
         Page::make('dashboard')->content([
-            Text::make(null)->content('Plain'),
+            Text::make(content: null)->content('Plain'),
             Text::make(static fn (): never => throw new RuntimeException('Replaced content evaluated'))->content(null),
         ]),
     ])->register();
@@ -708,7 +708,7 @@ it('replaces only the implicit `Grid` defaults and unsets individual breakpoints
     expect(Grid::make()->getSchema()->getColumns())->toBe(['lg' => 2])
         ->and(Grid::make()->columns($columns)->getSchema()->getColumns())->toBe($columns)
         ->and(Grid::make()->schema(Schema::make()->columns($columns))->getSchema()->getColumns())->toBe($columns)
-        ->and(Grid::make(null)->getSchema()->getLayoutProps())->toBe([])
+        ->and(Grid::make(columns: null)->getSchema()->getLayoutProps())->toBe([])
         ->and($grid->getSchema()->getColumns())->toBe(['lg' => 2, ...$columns])
         ->and($grid->columns(null)->getSchema()->getColumns())->toBe($columns)
         ->and($grid->getColumnSpan())->toBe(['default' => 1, 'lg' => 'full'])

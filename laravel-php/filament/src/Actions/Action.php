@@ -1035,7 +1035,7 @@ class Action extends ActionTrigger
             $result = match (true) {
                 $this->approval !== null => $this->runApproved($key, $approved ?? $input, $identifier, $approvalId, $run, $map),
                 $key === null => $execute(clone $this, null),
-                default => $this->withCurrentRecord($key, null, $identifier, $execute),
+                default => $this->withCurrentRecord($key, context: null, identifier: $identifier, run: $execute),
             };
         } catch (Throwable $exception) {
             if ($receipt === null) {

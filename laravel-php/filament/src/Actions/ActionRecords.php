@@ -71,7 +71,7 @@ class ActionRecords
     public function authorization(string $ability, Model | Record | null $record = null): Response
     {
         if ($this->resource === null) {
-            return ModelAuthorization::inspect($ability, $record ?? $this->getModel(), null);
+            return ModelAuthorization::inspect($ability, $record ?? $this->getModel(), callback: null);
         }
 
         return match ($ability) {
