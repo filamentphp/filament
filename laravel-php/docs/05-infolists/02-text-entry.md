@@ -133,7 +133,7 @@ The locale translates month, weekday and AM/PM names without changing your forma
 
 #### Date formatting using Carbon macro formats
 
-You may use the `isoDate()`, `isoDateTime()` and `isoTime()` methods to format the state using [Carbon's macro formats](https://carbon.nesbot.com/docs/#available-macro-formats), which depend on the app's locale:
+You may use the `isoDate()`, `isoDateTime()` and `isoTime()` methods to format the state using [Carbon's macro formats](https://carbon.nesbot.com/guide/date-time-manipulation/common-formats.html), which depend on the app's locale:
 
 ```php
 use Filament\Infolists\Components\TextEntry;
@@ -144,7 +144,7 @@ TextEntry::make('created_at')
 
 #### Relative date formatting
 
-You may use `since()` to format the state relative to now, using [Carbon's `diffForHumans()`](https://carbon.nesbot.com/docs/#api-humandiff):
+You may use `since()` to format the state relative to now, using [Carbon's `diffForHumans()`](https://carbon.nesbot.com/guide/date-time-manipulation/difference-for-humans.html):
 
 ```php
 use Filament\Infolists\Components\TextEntry;
