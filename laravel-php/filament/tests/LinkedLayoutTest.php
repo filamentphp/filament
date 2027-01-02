@@ -162,7 +162,6 @@ it('edits only existing buyers without a `relatedModel` and rejects a changed mo
 });
 
 it('uses the same linked layout on a resource create page and edit action', function (): void {
-    (require __DIR__ . '/../database/migrations/2026_12_21_000000_create_filament_action_receipts_table.php')->up();
     $this->actingAs(new GenericUser(['id' => 7]));
     $orders = Resource::make(Order::class)->form(Schema::make()->components([
         TextInput::make('title'),

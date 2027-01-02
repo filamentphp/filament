@@ -1424,6 +1424,8 @@ impl Action {
     fn navigate(&mut self, url: Prop<String>) {
         // Retain the subject and policy but never mount or execute the form behind a link.
         self.operation = Some(Operation::Navigate(url));
+        // The linked page's form claims any receipt.
+        self.retryable = false;
         self.component.surfaces.take_modal();
         self.cancel_parent_actions = ParentActions::All(false);
         self.submit_form = None;
@@ -1467,9 +1469,8 @@ impl Action {
     }
 
     #[cfg(feature = "database")]
-    pub(crate) fn into_create_page_form<M: Model + Serialize, A: Authenticatable>(
+    pub(crate) fn into_create_page_form(
         mut self,
-        identity: Arc<()>,
         index: Prop<String>,
         redirect: Prop<String>,
     ) -> Form {
@@ -1484,7 +1485,7 @@ impl Action {
         self.fill_action_form(&mut form);
         self.settings.success_redirect_url.get_or_insert(redirect);
         self.apply_save_settings(&mut form);
-        ActionForm::on_create_page::<M, A>(form.key(self.name()), another, identity, index)
+        ActionForm::on_create_page(form.key(self.name()), another, index)
     }
 
     #[cfg(feature = "database")]

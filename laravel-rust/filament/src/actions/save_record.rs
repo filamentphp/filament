@@ -78,6 +78,7 @@ pub(super) enum Preserve {
 #[derive(Clone)]
 pub(crate) struct ActionForm {
     claim: Option<ClaimSubmission>,
+    pub(crate) uses_fresh_defaults: bool,
     pub(crate) parent: Option<Arc<dyn Fn(Context) -> CallbackFuture<Context> + Send + Sync>>,
     pub(crate) columns: Option<Columns>,
     pub(super) mutate_record: Option<Transform>,
@@ -103,6 +104,7 @@ impl ActionForm {
     pub(super) fn new(title: &'static str, failure: &'static str, another: bool) -> Self {
         Self {
             claim: None,
+            uses_fresh_defaults: false,
             parent: None,
             columns: None,
             mutate_record: None,
@@ -119,22 +121,12 @@ impl ActionForm {
         }
     }
 
-    pub(super) fn on_create_page<M: Model + Serialize, A: Authenticatable>(
+    pub(super) fn on_create_page(
         mut form: Form,
         another: Option<Action>,
-        identity: Arc<()>,
         index: Prop<String>,
     ) -> Form {
-        let action = Arc::make_mut(form.action.as_mut().expect("bound create form"));
-        action.claim = Some(Arc::new(move |context, id, data| {
-            // tenantquery:allow create: Claim the scoped action receipt before saving the form.
-            Box::pin(Attempt::<A, M>::create(
-                context,
-                Arc::clone(&identity),
-                id,
-                data,
-            ))
-        }));
+        Arc::make_mut(form.action.as_mut().expect("bound create form")).uses_fresh_defaults = true;
         let cancel = Self::cancel(
             index,
             "filament-panels::resources/pages/create-record.form.actions.cancel.label",
@@ -162,6 +154,23 @@ impl ActionForm {
             form = form.footer(Schema::start(actions));
         }
         form
+    }
+
+    /// Claims a retryable create action's receipt before the form saves.
+    pub(super) fn claim_create<M: Model + Serialize, A: Authenticatable>(
+        form: &mut Form,
+        identity: Arc<()>,
+        definition: Arc<Action>,
+    ) {
+        let action = Arc::make_mut(form.action.as_mut().expect("bound create form"));
+        action.claim = Some(Arc::new(move |context, id, data| {
+            let identity = Arc::clone(&identity);
+            let definition = Arc::clone(&definition);
+            Box::pin(async move {
+                // tenantquery:allow create: Claim the scoped action receipt before saving the form.
+                Attempt::<A, M>::create(context, &identity, &definition, id, Some(data)).await
+            })
+        }));
     }
 
     pub(crate) fn requires_request_id(&self) -> bool {

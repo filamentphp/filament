@@ -118,12 +118,12 @@ it('prefills existing repeater fields before choosing the first step without rep
     expect($dialog['fill']['form']['members.1.name'])->toBe(['state' => 'manager']);
 });
 
-it('validates a create page step without claiming the final submission', function (): void {
+it('validates a retryable create page step without claiming the final submission', function (): void {
     (require __DIR__ . '/../database/migrations/2026_12_21_000000_create_filament_action_receipts_table.php')->up();
     DB::statement('create table projects (id integer primary key, name text, owner text)');
     $this->actingAs(new GenericUser(['id' => 7]));
     $projects = Resource::make(Project::class)
-        ->actions([CreateAction::make()->steps([
+        ->actions([CreateAction::make()->retryable()->authorizeResultUsing(static fn (): bool => true)->steps([
             Step::make('Project')->key('project')->schema([TextInput::make('name')->required()]),
             Step::make('Owner')->schema([TextInput::make('owner')->required()]),
         ])])

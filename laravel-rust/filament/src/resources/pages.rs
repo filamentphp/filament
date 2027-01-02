@@ -466,7 +466,7 @@ impl<M: Model, A: 'static> Resource<M, A> {
         };
         action
             .expect("register CreateAction::new() on the resource to use a create page")
-            .into_create_page_form::<M, A>(Arc::clone(&self.identity), self.cancel_url(), redirect)
+            .into_create_page_form(self.cancel_url(), redirect)
     }
 
     /// Builds the edit form for a custom edit page layout.

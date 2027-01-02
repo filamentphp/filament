@@ -109,8 +109,7 @@ it('omits the link to a create index for a guest', function (): void {
         ->assertJsonPath('props.page.breadcrumbs.0', ['label' => 'Project Categories']);
 });
 
-it('creates once and edits through page forms without registering shared actions', function (): void {
-    (require __DIR__ . '/../database/migrations/2026_12_21_000000_create_filament_action_receipts_table.php')->up();
+it('creates and edits through page forms without registering shared actions or storing receipts', function (): void {
     DB::statement('create table project_categories (id integer primary key, name text)');
     $this->actingAs(new GenericUser(['id' => 1]));
     $resource = Resource::make(ProjectCategory::class)
@@ -124,11 +123,9 @@ it('creates once and edits through page forms without registering shared actions
 
     $create = '/admin/project-categories/new';
     $edit = '/admin/project-categories/1/edit';
-    $submission = ['component' => 'create', 'method' => 'submit', 'state' => ['name' => 'Planning'], 'arguments' => ['requestId' => 'new-category']];
-    $this->postJson($create, [...$submission, 'arguments' => (object) []])->assertUnprocessable();
-    $this->postJson($create, $submission)->assertOk()->assertJsonPath('actionSuccess.redirectUrl', url($edit));
-    $this->postJson($create, $submission)->assertOk();
-    $this->postJson($create, [...$submission, 'state' => ['name' => 'Another']])->assertConflict();
+    $submission = ['component' => 'create', 'method' => 'submit', 'state' => ['name' => 'Planning'], 'arguments' => (object) []];
+    $this->postJson($create, [...$submission, 'arguments' => ['requestId' => 'new-category']])->assertConflict();
+    DB::transaction(fn () => $this->postJson($create, $submission)->assertOk()->assertJsonPath('actionSuccess.redirectUrl', url($edit)));
     expect(ProjectCategory::sole()->name)->toBe('Planning');
 
     $baseline = $this->get($edit, ['X-Inertia' => 'true'])->assertOk()

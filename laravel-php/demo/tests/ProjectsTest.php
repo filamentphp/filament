@@ -124,7 +124,7 @@ it('keeps the brief open in each organization while sharing the template catalog
 
         $page = $this->get(data_get($list, 'headerActions.0.props.url'))->assertOk()->viewData('page')['props']['page'];
         $response = $this->postJson($page['methodsUrl'], [
-            'component' => 'create', 'method' => 'submit', 'arguments' => ['requestId' => 'new-project'],
+            'component' => 'create', 'method' => 'submit',
             'state' => ['name' => 'New project', 'brief.summary' => $name, 'owner' => 'forged', 'organization_id' => 99],
         ])->assertOk()->assertJsonPath('notifications.0.title', 'Created');
 

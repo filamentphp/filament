@@ -1109,11 +1109,34 @@ it('links a record’s accessible pages in its sub-navigation on each request', 
         ->assertJsonMissingPath('props.page.subNavigationPosition');
 });
 
-it('creates once per submission on the current tenant’s create page and rechecks access', function (): void {
+it('creates on the current tenant’s create page without receipts unless the action is retryable, and rechecks access', function (bool $retryable): void {
     $cases = json_decode(file_get_contents(__DIR__ . '/../../../conformance/create-page.json'), true, flags: JSON_THROW_ON_ERROR);
-    (require __DIR__ . '/../database/migrations/2026_12_21_000000_create_filament_action_receipts_table.php')->up();
+
+    if ($retryable) {
+        (require __DIR__ . '/../database/migrations/2026_12_21_000000_create_filament_action_receipts_table.php')->up();
+    }
     DB::statement('create table projects (id integer primary key, organization_id integer, name text, status text)');
     $transformed = [];
+    $create = CreateAction::make()
+        ->before(static function (CreateAction $action, array $data): void {
+            if ($data['name'] === 'Paused') {
+                $action->failure('Check your plan.');
+                $action->halt();
+            }
+        })
+        ->after(static function (Project $record): void {
+            if ($record->name === 'Rollback') {
+                throw new ActionFailed('Choose another name.');
+            }
+        })
+        ->successNotificationTitle(static fn (Project $record): string => "Created {$record->name}")
+        ->preserveFormDataWhenCreatingAnother(['status']);
+
+    if ($retryable) {
+        $create->retryable()
+            ->authorizeResultUsing(static fn (?string $key): bool => $key === null)
+            ->resultDataUsing(static fn (Project $result): array => ['id' => $result->getKey()]);
+    }
     $projects = Resource::make(Project::class)
         ->authorizeCreateUsing(static fn (): bool => ! request()->headers->has('Blocked'))
         ->form(Schema::make()->components([
@@ -1124,26 +1147,13 @@ it('creates once per submission on the current tenant’s create page and rechec
             }),
             TextInput::make('status')->default('draft'),
         ]))
-        ->actions([CreateAction::make()
-            ->before(static function (CreateAction $action, array $data): void {
-                if ($data['name'] === 'Paused') {
-                    $action->failure('Check your plan.');
-                    $action->halt();
-                }
-            })
-            ->after(static function (Project $record): void {
-                if ($record->name === 'Rollback') {
-                    throw new ActionFailed('Choose another name.');
-                }
-            })
-            ->resultDataUsing(static fn (Project $result): array => ['id' => $result->getKey()])
-            ->successNotificationTitle(static fn (Project $record): string => "Created {$record->name}")
-            ->preserveFormDataWhenCreatingAnother(['status'])]);
+        ->actions([$create]);
     $projects->pages([
         'index' => ListRecords::route('/')->content([Text::make('Projects')])->headerActions([$projects->getAction('create')]),
         'create' => CreateRecord::route('/new')->headerActions([Action::make('help')->action(static fn (): string => 'Help')]),
     ]);
     Panel::make('app')->tenant(Organization::class, 'slug')->resources([$projects])->register();
+    $submissions = $retryable ? $cases['retryable']['submissions'] : $cases['submissions'];
 
     foreach ($cases['visits'] as $visit) {
         $link = $this->get($visit['list'], ['X-Inertia' => 'true'])->assertOk()
@@ -1151,22 +1161,29 @@ it('creates once per submission on the current tenant’s create page and rechec
             ->assertJsonMissingPath('props.page.headerActions.0.surfaces')
             ->json('props.page.headerActions.0.props.url');
         expect($link)->toBe(url($visit['create']));
-        $url = $this->get($link, ['X-Inertia' => 'true'])->assertOk()
+        $page = $this->get($link, ['X-Inertia' => 'true'])->assertOk()
             ->assertJsonPath('props.page.title', $cases['title'])
-            ->assertJsonPath('props.page.schema.0.props.requiresRequestId', true)
-            ->assertJsonPath('props.page.schema.0.props.state.status', 'draft')
-            ->json('props.page.methodsUrl');
+            ->assertJsonPath('props.page.schema.0.props.requiresRequestId', $retryable ?: null)
+            ->assertJsonPath('props.page.schema.0.props.usesFreshDefaults', true)
+            ->assertJsonPath('props.page.schema.0.props.state.status', 'draft');
+        $url = $page->json('props.page.methodsUrl');
         $request = ['component' => 'create', 'method' => 'submit', 'state' => ['name' => 'Atlas', 'status' => 'active', 'organization_id' => 3]];
-        $this->postJson($url, $request)->assertStatus($cases['missingRequestId']);
-        $this->postJson($url, $request + ['arguments' => ['requestId' => 'first', 'approvalId' => 'stale']])->assertStatus($cases['unexpectedApproval']);
-        $request['state']['name'] = 'Rollback';
-        $this->postJson($url, $request + ['arguments' => ['requestId' => 'rollback']])->assertOk()
-            ->assertJsonPath('outcome', 'failure')->assertJsonPath('message', 'Choose another name.');
-        $this->postJson($url, $request + ['arguments' => ['requestId' => 'rollback']])->assertOk()->assertJsonPath('outcome', 'failure');
 
-        foreach ($cases['submissions'] as $case) {
+        if ($retryable) {
+            $this->postJson($url, $request)->assertStatus($cases['retryable']['missingRequestId']);
+            $this->postJson($url, $request + ['arguments' => ['requestId' => 'first', 'approvalId' => 'stale']])->assertStatus($cases['retryable']['unexpectedApproval']);
+        } else {
+            $this->postJson($url, ['state' => ['name' => 'Unexpected'], 'arguments' => ['requestId' => 'first']] + $request)->assertStatus($cases['unexpectedRequestId']);
+        }
+        $request['state']['name'] = 'Rollback';
+        $rollback = $retryable ? ['arguments' => ['requestId' => 'rollback']] : [];
+        $this->postJson($url, $request + $rollback)->assertOk()
+            ->assertJsonPath('outcome', 'failure')->assertJsonPath('message', 'Choose another name.');
+        $this->postJson($url, $request + $rollback)->assertOk()->assertJsonPath('outcome', 'failure');
+
+        foreach ($submissions as $case) {
             $request['state']['name'] = $case['name'];
-            $request['arguments'] = ['requestId' => $case['requestId'], 'another' => $case['another'] ?? false];
+            $request['arguments'] = [...(isset($case['requestId']) ? ['requestId' => $case['requestId']] : []), 'another' => $case['another'] ?? false];
             $response = $this->postJson($url, $request)->assertOk();
             match ($case['outcome']) {
                 'validation' => $response->assertJsonStructure(['errors' => ['name']]),
@@ -1174,17 +1191,20 @@ it('creates once per submission on the current tenant’s create page and rechec
                 'replay' => $response->assertJsonStructure(['submitted' => ['state', 'schema']])
                     ->assertJsonMissingPath('notifications')->assertJsonMissingPath('actionSuccess'),
                 'success' => $response->assertJsonPath('notifications.0.title', $case['notification'])
+                    ->assertJsonPath('submitted.state.status', 'draft')
                     ->assertJsonPath('actionSuccess.redirectUrl', ($case['another'] ?? false) ? null : url($visit['list']))
                     ->assertJsonPath('actionSuccess.preserve', ($case['another'] ?? false) ? ['status' => 'active'] : null),
             };
             expect(DB::table('projects')->where('organization_id', $visit['tenant'])->count())->toBe($case['count']);
         }
 
-        $request['arguments']['another'] = true;
-        $this->postJson($url, $request)->assertStatus($cases['changedInput']);
-        $request['arguments']['another'] = false;
-        $request['state']['name'] = 'Changed';
-        $this->postJson($url, $request)->assertStatus($cases['changedInput']);
+        if ($retryable) {
+            $request['arguments']['another'] = true;
+            $this->postJson($url, $request)->assertStatus($cases['retryable']['changedInput']);
+            $request['arguments']['another'] = false;
+            $request['state']['name'] = 'Changed';
+            $this->postJson($url, $request)->assertStatus($cases['retryable']['changedInput']);
+        }
         expect(array_count_values($transformed)['Atlas'])->toBe(1);
         $transformed = [];
         $blocked = ['Blocked' => 'true'];
@@ -1193,8 +1213,9 @@ it('creates once per submission on the current tenant’s create page and rechec
         $this->postJson($url, ['component' => 'headerActions.help', 'method' => 'action'], $blocked)->assertStatus($cases['denied']);
         $this->postJson($url, $request, $blocked)->assertStatus($cases['denied']);
     }
-    expect(DB::table('projects')->count())->toBe(4);
-});
+    expect(DB::table('projects')->count())->toBe(4)
+        ->and(DB::getSchemaBuilder()->hasTable('filament_action_receipts'))->toBe($retryable);
+})->with(['default' => false, 'retryable' => true]);
 
 it('scopes the view page and header actions to the current tenant unless the resource is shared', function (): void {
     DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer)');

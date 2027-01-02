@@ -414,6 +414,6 @@ func Projects() *filament.Resource[models.Project] {
 }
 ```
 
-Set up [action receipts](../actions/overview#retrying-an-action-safely) so retrying a submission creates only one record.
+To create only one record when the same submission arrives twice, make the create action [retryable](../resources/creating-records#retrying-a-submission-safely).
 
 You may also use `Steps()` on an [edit action](../actions/edit). The modal and [full-page edit form](../actions/edit#displaying-the-form-on-a-page) both load the record into the wizard.

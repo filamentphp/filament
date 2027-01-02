@@ -404,6 +404,10 @@ func (r *modelRecords[T]) bindResourceAction(template *Action, policy func(conte
 			})
 		}
 		registered.receipts = &receiptMethods{read: binding.apiResult, prepareWrite: binding.prepare}
+		if template.create != nil && template.approval == nil {
+			registered.receipts.prepare = claimCreateForm(binding)
+			registered.receipts.result = binding.methods(nil).result
+		}
 	}
 	if template.requiresRecordLock {
 		registered.binding = &recordBinding{required: template.requiresReadIdentifier}

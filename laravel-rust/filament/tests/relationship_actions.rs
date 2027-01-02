@@ -8,8 +8,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use filament::actions::{
-    Action, ActionApi, ActionFailed, ActionReceipts, AssociateAction, AttachAction, CreateAction,
-    DeleteAction, DetachAction, DissociateAction, EditAction, ViewAction,
+    Action, ActionApi, ActionFailed, AssociateAction, AttachAction, CreateAction, DeleteAction,
+    DetachAction, DissociateAction, EditAction, ViewAction,
 };
 use filament::forms::{Select, SelectOption, TextInput};
 use filament::resources::pages::{CreateRecord, EditRecord, ListRecords};
@@ -642,9 +642,6 @@ async fn resource_pages_and_tables_supply_inline_action_defaults_without_registr
         .create();
     app.scope(async || {
         db::migrate().await?;
-        db::default_connection()?
-            .transaction(ActionReceipts::migrate)
-            .await?;
         seed().await?;
         let index = app
             .get("/admin/teams")
@@ -684,15 +681,8 @@ async fn resource_pages_and_tables_supply_inline_action_defaults_without_registr
         .assert_ok()
         .json();
         assert_eq!(embedded["result"]["records"], records["result"]["records"]);
-        let create = common::call(
-            "create",
-            "submit",
-            json!({"requestId":"new-team"}),
-            json!({"name":"Gamma"}),
-        );
-        for _ in 0..2 {
-            post("/admin/teams/new", create.clone()).await.assert_ok();
-        }
+        let create = common::call("create", "submit", json!({}), json!({"name":"Gamma"}));
+        post("/admin/teams/new", create).await.assert_ok();
         assert_eq!(Team::query().count().await?, 3);
         let page = app
             .get("/admin/teams/3/edit")

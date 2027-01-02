@@ -31,10 +31,6 @@ func Projects() *filament.Resource[models.Project] {
 }
 ```
 
-Add [`filament.ActionReceiptsMigration()`](../actions/overview#retrying-an-action-safely) to your application's `[]db.Migration` and run `go run . migrate` so receiving the same submission twice creates only one record.
-
-The receipt must commit before the save, so don't wrap the request in a database transaction. You may use `laraveltest.RefreshDatabase` in tests.
-
 ## Authorizing access
 
 Filament checks the signed-in user's [resource access](overview#authorizing-resource-access), `AuthorizeCreateUsing()` and the page's `AuthorizeAccess()` before showing the default link, opening the page or handling any component request, including submission. For [tenant-scoped resources](../panels/tenancy), Filament associates the new record with the current tenant.
@@ -44,6 +40,29 @@ Filament checks the signed-in user's [resource access](overview#authorizing-reso
 The page uses the resource form by default. Register `actions.NewCreateAction()` in `Actions()` to [change validated data](../actions/create#customizing-data-before-saving), [replace the write](../actions/create#customizing-the-creation-process) or [run code after saving](../actions/create#lifecycle-hooks). To keep the draft open, [halt the action with a message](../actions/create#halting-the-creation-process).
 
 Create pages don't support actions that require [approval](../actions/approvals).
+
+## Retrying a submission safely
+
+**Create** is disabled while a submission is in progress, so clicking it twice creates one record. To also create only one record when the same submission reaches the server twice, such as after a lost response, make the registered action `Retryable(true)` and authorize reading its result:
+
+```go
+import (
+	"context"
+
+	"app/models"
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"go.laravel.com/auth"
+)
+
+actions.NewCreateAction().
+	Retryable(true).
+	AuthorizeResultUsing(func(ctx context.Context, _ *models.Project, _ filament.ActionRequest[map[string]any]) error {
+		return auth.Allow(auth.User[models.User](ctx).IsAdmin)
+	})
+```
+
+Add [`filament.ActionReceiptsMigration()`](../actions/overview#retrying-an-action-safely) to your application's `[]db.Migration` and run `go run . migrate` first. The receipt must commit before the save, so don't wrap the request in a database transaction. You may use `laraveltest.RefreshDatabase` in tests. Resources that [write through a data source](data-sources#writing-through-a-source) can't use receipts.
 
 ## Redirecting after creation
 
@@ -98,7 +117,7 @@ filament.NewCreateRecord("/create").
 
 ## Customizing the page content
 
-Use `GetCreateFormContentComponent()` to place the create form alongside other components in `Content()`. The form requires a request ID, so it doesn't support `SubmitDirectly()`:
+Use `GetCreateFormContentComponent()` to place the create form alongside other components in `Content()`. A [retryable](#retrying-a-submission-safely) form requires a request ID, so it doesn't support `SubmitDirectly()`:
 
 ```go
 import (

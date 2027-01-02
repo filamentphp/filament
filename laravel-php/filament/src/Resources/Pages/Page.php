@@ -226,7 +226,7 @@ class Page extends BasePage
         $name = $class::getDefaultName();
 
         if (! in_array($name, $resource->getRegisteredActionNames(), true)) {
-            // Bind the page's own handler for receipts without registering it on the resource.
+            // Bind the page's own action to the resource without registering it.
             return $class::make()->bindRegistration(function () use ($resource, $name): void {
                 abort_if(request()->route('filamentPage') !== $this->getSlug() || in_array($name, $resource->getRegisteredActionNames(), true), 404);
             }, $resource);

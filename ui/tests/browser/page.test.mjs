@@ -1380,7 +1380,6 @@ test('leaving after a successful save does not warn', async (context) => {
                 key: 'create',
                 props: {
                     state: { name: '' },
-                    requiresRequestId: true,
                     submitActionLabel: 'Create',
                 },
                 schema: [

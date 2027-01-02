@@ -908,8 +908,8 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 				form = here.editForm()
 				form.protectAgainstConflicts = true
 			}
-			if form.submitDirectly && form.saveAction != nil && form.saveAction.retryable {
-				return errors.New("filament: a create page form requires a request ID and cannot use SubmitDirectly")
+			if form.submitDirectly && form.requiresRequestID {
+				return errors.New("filament: a retryable create page form requires a request ID and cannot use SubmitDirectly")
 			}
 			if !form.protectAgainstConflicts && (form.realtime.dynamic() || form.realtime.value) {
 				return errors.New("filament: real-time forms require ProtectAgainstConflicts")

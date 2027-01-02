@@ -126,8 +126,8 @@ func (registered registeredAction) placement() *Action {
 		action.isRegistered = registered.isRegistered
 		action.recordBinding = registered.binding
 		action.receipts = registered.receipts
-		if action.receipts != nil && action.receipts.prepareWrite != nil {
-			// API writes claim raw attributes. Create pages claim their own form state.
+		if action.receipts != nil && action.receipts.prepareWrite != nil && action.receipts.prepare.call == nil {
+			// API writes claim raw attributes. Only create forms claim their own state.
 			action.receipts = nil
 			action.retryable = false
 		}

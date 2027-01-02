@@ -415,7 +415,8 @@ func TestRelatedRecordActionsKeepOneLinkAndScopeApprovalsToTheParent(t *testing.
 
 func TestRelatedRecordActionsScopeCreateRetriesToParentAndTenant(t *testing.T) {
 	teams := filament.NewResource[linkTeam]().Slug("teams").ScopeToTenant(false)
-	members := filament.NewResource[linkMember]().ParentResource(teams.AsParent().Relationship("Members")).ScopeToTenant(false).Form(filament.NewSchema(forms.NewTextInput("name"))).Actions(actions.NewCreateAction(), actions.NewEditAction(), actions.NewDeleteAction())
+	members := filament.NewResource[linkMember]().ParentResource(teams.AsParent().Relationship("Members")).ScopeToTenant(false).Form(filament.NewSchema(forms.NewTextInput("name"))).
+		Actions(actions.NewCreateAction().Retryable(true).AuthorizeResultUsing(func(context.Context, *linkMember, filament.ActionRequest[map[string]any]) error { return nil }), actions.NewEditAction(), actions.NewDeleteAction())
 	form, err := members.GetCreateFormContentComponent()
 	if err != nil {
 		t.Fatal(err)

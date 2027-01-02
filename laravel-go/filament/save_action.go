@@ -77,6 +77,9 @@ func (a *Action) GetForm() *Form {
 
 		return button.saveForm(a.GetKey(), nil, button.getActionSchema()).SubmitActionLabel(translated("filament-actions::edit.single.modal.actions.save.label"))
 	}
+	if a.retryable {
+		panic("filament: retryable create actions require a modal, slide-over or create page")
+	}
 
 	return a.inlineForm(nil).SubmitActionLabel(translated("filament-actions::create.single.modal.actions.create.label"))
 }

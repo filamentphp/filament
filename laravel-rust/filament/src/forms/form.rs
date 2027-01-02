@@ -436,7 +436,7 @@ impl Form {
         #[cfg(feature = "database")]
         if self.submits_directly && self.requires_request_id() {
             return Err(laravel::Error::msg(
-                "a create page form requires a request ID and cannot use submit_directly()",
+                "a retryable create page form requires a request ID and cannot use submit_directly()",
             ));
         }
         if self.protects_against_conflicts && self.submits_directly {
@@ -984,6 +984,10 @@ impl Form {
     }
 
     /// The form as the frontend receives it, with its initial values.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the form's props are assembled in one place, in contract order"
+    )]
     pub(crate) async fn render(&self, context: &Context, key: &str) -> laravel::Result<Node> {
         let mut bound = boxed(|| self.bind(context, key, true)).await?;
         let (state, tree, mut displayed, proof) =
@@ -1021,6 +1025,14 @@ impl Form {
         #[cfg(feature = "database")]
         if self.requires_request_id() {
             props.insert("requiresRequestId".to_owned(), Value::Bool(true));
+        }
+        #[cfg(feature = "database")]
+        if self
+            .action
+            .as_deref()
+            .is_some_and(|action| action.uses_fresh_defaults)
+        {
+            props.insert("usesFreshDefaults".to_owned(), Value::Bool(true));
         }
         #[cfg(feature = "database")]
         if self.edit_page_redirect.is_some() {
@@ -1539,14 +1551,29 @@ impl Form {
 
         // The submitted input is stable across retries; stored uploads and transformed values aren't.
         #[cfg(feature = "database")]
-        let pending = if let Some(Submit::Method { arguments, .. }) = &submit
+        let pending = if let Some(Submit::Method {
+            arguments,
+            dispatch,
+            ..
+        }) = &submit
             && let Some(action) = &self.action
-            && action.requires_request_id()
         {
-            let Some(pending) = action.claim(context, arguments, input).await? else {
-                return Ok(Submission::Replayed);
+            // A dialog sends its request ID with the arguments it opened with.
+            let arguments = match dispatch {
+                Dispatch::Mounted { owner, .. } => owner.arguments(),
+                _ => arguments,
             };
-            Some(pending)
+            if action.requires_request_id() {
+                let Some(pending) = action.claim(context, arguments, input).await? else {
+                    return Ok(Submission::Replayed);
+                };
+                Some(pending)
+            } else if arguments.contains_key("requestId") {
+                // A delayed retry must not fall through to an ordinary write.
+                return Err(laravel::abort(409));
+            } else {
+                None
+            }
         } else {
             None
         };

@@ -8,6 +8,7 @@ import (
 
 	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"go.laravel.com/auth"
+	"go.laravel.com/db"
 )
 
 type createSettings struct {
@@ -125,10 +126,6 @@ func (r *Resource[T]) GetCreateFormContentComponent() (*Form, error) {
 	if action.approval != nil {
 		return nil, errors.New("filament: a create page cannot run an action that requires approval")
 	}
-	action.retryable = true
-	action.receipts = &receiptMethods{prepare: Method{call: func(ctx *Context, state map[string]any) (any, error) {
-		return r.prepareCreateAttempt(ctx, registered.template, state)
-	}}}
 	if action.options["successRedirectUrl"] == nil {
 		action.SuccessRedirectURL(func(ctx *Context) (string, error) {
 			if edit := r.pages["edit"]; edit != nil && edit.editRecord {
@@ -156,7 +153,11 @@ func (r *Resource[T]) GetCreateFormContentComponent() (*Form, error) {
 		cancel.Visible(canReturn).URL(returnURL)
 	}
 
-	return action.inlineForm(cancel).SubmitActionLabel(translated("filament-panels::resources/pages/create-record.form.actions.create.label")), nil
+	form := action.inlineForm(cancel).SubmitActionLabel(translated("filament-panels::resources/pages/create-record.form.actions.create.label"))
+	form.usesFreshDefaults = true
+	form.requiresRequestID = action.retryable
+
+	return form, nil
 }
 
 func (a *Action) inlineForm(cancel *Action) *Form {
@@ -203,26 +204,30 @@ func (r *modelRecords[T]) bindCreate(template *Action) registeredAction {
 	return r.bindSave(template)
 }
 
-func (r *Resource[T]) prepareCreateAttempt(ctx *Context, template *Action, state map[string]any) (any, error) {
-	if current := r.action("create").template; current != template && (current != nil || !template.resourceAction.local) {
-		return nil, errors.New("filament: the create action changed after the page was registered")
-	}
-	identity, err := actionReceiptIdentity(ctx, r, template)
-	if err != nil {
-		return nil, err
-	}
-	id, _ := ctx.mount["requestId"].(string)
-	key, err := receiptKey(ctx, identity.Scope, id)
-	if err != nil {
-		return nil, err
-	}
-	row, fresh, err := claimReceipt(ctx, key, identity, []any{state, ctx.mount}, "unknown", false)
-	if err != nil {
-		return nil, err
-	}
-	if !fresh {
-		return &actionAttempt{previous: ActionReceipt{ID: id, Outcome: row.Outcome}}, nil
-	}
+// claimCreateForm claims a retryable create form's submission by its state
+// and arguments before any upload is stored. API writes claim raw attributes.
+func claimCreateForm(binding receiptBinding[map[string]any, any]) Method {
+	return Method{call: func(ctx *Context, state map[string]any) (any, error) {
+		identity, err := binding.identity(ctx)
+		if err != nil {
+			return nil, err
+		}
+		id, _ := ctx.mount["requestId"].(string)
+		key, err := receiptKey(ctx, identity.Scope, id)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := binding.guard(db.Writer(ctx), ActionRequest[map[string]any]{ID: id, Input: &state}); err != nil {
+			return nil, err
+		}
+		row, fresh, err := claimReceipt(ctx, key, identity, []any{state, ctx.mount}, "unknown", false)
+		if err != nil {
+			return nil, err
+		}
+		if !fresh {
+			return &actionAttempt{previous: ActionReceipt{ID: id, Outcome: row.Outcome}}, nil
+		}
 
-	return &actionAttempt{id: row.ID}, nil
+		return &actionAttempt{id: row.ID}, nil
+	}}
 }

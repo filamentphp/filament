@@ -37,10 +37,6 @@ fn projects() -> laravel::Result<Resource<Project, User>> {
 
 `CreateRecord` uses the resource form without a separate action registration. If you register a [create action](../actions/create) named `create`, the page reuses its schema, hooks and settings. Use `pages()` because the form requires a signed-in user.
 
-Add the [action receipt migration](../actions/overview#retrying-an-action-safely) and run `laravel migrate` so receiving the same submission twice creates only one record.
-
-The receipt must commit before the save, so don't wrap the request in a database transaction. In tests, use `db::migrate().await?` on a fresh database instead of `refresh_database()`.
-
 ## Authorizing access
 
 Filament checks the signed-in user's [resource access](overview#authorizing-resource-access) and `authorize_create_using()` before showing the link, opening the page or handling any component request, including submission. For [tenant-scoped resources](../panels/tenancy), Filament associates the new record with the current tenant.
@@ -50,6 +46,22 @@ Filament checks the signed-in user's [resource access](overview#authorizing-reso
 Configure the action in `actions()` to [change validated data](../actions/create#customizing-data-before-saving), [replace the write](../actions/create#customizing-the-creation-process) or [run code after saving](../actions/create#lifecycle-hooks). To keep the draft open, [halt the action with a message](../actions/create#halting-the-creation-process).
 
 Create pages don't support actions that require [approval](../actions/approvals).
+
+## Retrying a submission safely
+
+**Create** is disabled while a submission is in progress, so clicking it twice creates one record. To also create only one record when the same submission reaches the server twice, such as after a lost response, make the registered action `retryable(true)` and authorize reading its result:
+
+```rust
+use filament::actions::{CreateAction, ResultContext};
+
+use crate::models::{Project, User};
+
+CreateAction::<Project>::new()
+    .retryable(true)
+    .authorize_result_using(|user: &User, _: ResultContext<'_, ()>| user.editor)
+```
+
+Add the [action receipt migration](../actions/overview#retrying-an-action-safely) and run `laravel migrate` first. The receipt must commit before the save, so don't wrap the request in a database transaction. In tests, use `db::migrate().await?` on a fresh database instead of `refresh_database()`. Resources that [write through a data source](data-sources#writing-through-a-source) can't use receipts.
 
 ## Redirecting after creation
 
@@ -101,7 +113,7 @@ CreateRecord::route("/create")
 
 ## Customizing the page content
 
-Use `get_create_form_content_component()` to place the create form alongside other components in `content()`. The form requires a request ID, so it doesn't support `submit_directly()`:
+Use `get_create_form_content_component()` to place the create form alongside other components in `content()`. A [retryable](#retrying-a-submission-safely) form requires a request ID, so it doesn't support `submit_directly()`:
 
 ```rust
 use filament::resources::Resource;

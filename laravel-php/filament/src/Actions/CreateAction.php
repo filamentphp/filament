@@ -154,7 +154,7 @@ class CreateAction extends RecordAction
     public function getForm(): Form
     {
         if ($this->isRetryable()) {
-            throw new LogicException('Retryable create actions require a modal or slide-over.');
+            throw new LogicException('Retryable create actions require a modal, slide-over or create page.');
         }
 
         return $this->inlineForm('filament-actions::create.single.modal.actions.create.label');
@@ -168,11 +168,9 @@ class CreateAction extends RecordAction
         }
 
         $action = clone $this;
-        $action->isRetryable = $this->resource()->getSource() === null;
-        $action->authorizeResultUsing ??= $this->resource()->getCreateAuthorizationResponse(...);
         $action->redirect ??= $redirect;
 
-        $form = $action->inlineForm('filament-panels::resources/pages/create-record.form.actions.create.label', $cancel);
+        $form = $action->inlineForm('filament-panels::resources/pages/create-record.form.actions.create.label', $cancel)->useFreshDefaults();
 
         if (! $action->isRetryable()) {
             return $form;

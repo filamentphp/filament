@@ -11,14 +11,16 @@ use laravel::model::Model;
 use serde::Serialize;
 
 use super::handle::RecordBinding;
+use super::receipts::BoundReceipts;
 use super::relationship_action::{RelationshipAction, RelationshipPlacement};
+use super::save_record::ActionForm;
 use super::view_action::ViewForm;
 use super::{
-    Action, ActionFailed, ActionGroupItem, CreateAction, DeleteAction, EditAction,
-    ReplicateAction, ResourceAbility, ViewAction,
+    Action, ActionFailed, ActionGroupItem, CreateAction, DeleteAction, EditAction, ReplicateAction,
+    ResourceAbility, ViewAction,
 };
 use crate::context::ActionStop;
-use crate::forms::BoxFuture;
+use crate::forms::{BoxFuture, Form};
 use crate::props::Prop;
 use crate::resources::{Record, Resource, ResourceRecord};
 use crate::schemas::{Component, CustomComponent, Method, Modal};
@@ -307,11 +309,33 @@ impl Action {
 // leave the typed user available to application policies through the context.
 pub(crate) trait ActionAccess: Clone + Send + Sync + 'static {
     fn caller(context: &Context) -> BoxFuture<'_, Option<Self>>;
+
+    /// Makes a registered create dialog and its form claim and read receipts.
+    fn retryable_create<M: Model + Serialize>(
+        action: Action,
+        form: &mut Form,
+        identity: Arc<()>,
+        definition: &Arc<Action>,
+    ) -> laravel::Result<Action>;
 }
 
 impl<A: Authenticatable> ActionAccess for A {
     fn caller(context: &Context) -> BoxFuture<'_, Option<Self>> {
         Box::pin(context.request().user::<A>())
+    }
+
+    fn retryable_create<M: Model + Serialize>(
+        mut action: Action,
+        form: &mut Form,
+        identity: Arc<()>,
+        definition: &Arc<Action>,
+    ) -> laravel::Result<Action> {
+        ActionForm::claim_create::<M, A>(form, Arc::clone(&identity), Arc::clone(definition));
+        action.retryable = true;
+        Ok(action.with_receipts(BoundReceipts::for_create::<A, M>(
+            identity,
+            Arc::clone(definition),
+        )))
     }
 }
 
@@ -324,6 +348,17 @@ impl ActionAccess for Context {
                 .await?
                 .then(|| context.clone()))
         })
+    }
+
+    fn retryable_create<M: Model + Serialize>(
+        _: Action,
+        _: &mut Form,
+        _: Arc<()>,
+        _: &Arc<Action>,
+    ) -> laravel::Result<Action> {
+        Err(laravel::Error::msg(
+            "retryable create actions require a registered resource",
+        ))
     }
 }
 
@@ -475,7 +510,8 @@ impl Prebuilt {
             Some(method) => definition.bind(method, |_| true),
             None => definition.registered_placement(),
         };
-        // Prebuilt API receipts don't change how a page or modal submits its form.
+        // API receipts don't change how a page or modal submits its form. Only a retryable
+        // create opts its dialog and create page form in.
         action.retryable = false;
         let subject = existing.then(|| {
             let source = resolve.clone();

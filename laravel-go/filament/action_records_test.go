@@ -283,7 +283,8 @@ func TestIndependentPageFormsReuseNoRegistryAndLinkToOtherPages(t *testing.T) {
 	root := page.Request.Root()
 	page.AssertProp("page.headerActions.0.props.url", root+create).AssertPropMissing("page.headerActions.0.props.surface").
 		AssertProp("page.headerActions.1.props.surface", "modal")
-	request := call("create", "submit", map[string]any{"requestId": "new-project"}, map[string]any{"name": "Atlas"})
+	request := call("create", "submit", nil, map[string]any{"name": "Atlas"})
+	client.PostJSON(create, call("create", "submit", map[string]any{"requestId": "new-project"}, map[string]any{"name": "Atlas"})).AssertStatus(409)
 	created := client.PostJSON(create, request).AssertOK()
 	// Other databases don't reset their key sequences between tests.
 	record, err := model.Query[project]().First(client.Context())
@@ -293,7 +294,6 @@ func TestIndependentPageFormsReuseNoRegistryAndLinkToOtherPages(t *testing.T) {
 	view := fmt.Sprintf("%s/%d", index, record.ID)
 	edit := view + "/edit"
 	created.AssertJSONPath("actionSuccess.redirectUrl", root+edit)
-	client.PostJSON(create, request).AssertOK()
 	client.AssertDatabaseCount("projects", 1)
 	client.PostJSON(index, call("projects", "getRecords", nil, nil)).AssertOK().AssertJSONPath("result.records.0.recordActions.0.props.url", root+edit)
 	client.Get(view).AssertOK().AssertProp("page.headerActions.0.props.url", root+edit).

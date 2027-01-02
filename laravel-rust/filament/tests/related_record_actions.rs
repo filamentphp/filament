@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use filament::actions::{
     Action, ActionFailed, ActionReceipts, Approval, ApprovalContext, ApprovalRounds, AttachAction,
-    CreateAction, DeleteAction, EditAction, ViewAction,
+    CreateAction, DeleteAction, EditAction, ResultContext, ViewAction,
 };
 use filament::forms::{CheckboxList, Select, TextInput};
 use filament::resources::pages::EditRecord;
@@ -733,13 +733,16 @@ async fn a_failed_hook_rolls_back_the_child_and_its_link_and_a_custom_create_can
 async fn page_retries_follow_the_child_and_parent_and_inverse_sync_preserves_the_link() {
     for registered in [true, false] {
         let teams = Resource::<_, Editor>::new(Team::query);
-        let create = CreateAction::<Member>::new().after(|context, member| async move {
-            let parent = context.parent_subject::<Team>()?.unwrap();
-            let linked = member.teams().query().get().await?;
-            assert!(linked.iter().any(|team| team.id == parent.id));
-            assert!(linked.iter().any(|team| team.id == 12));
-            Ok(())
-        });
+        let create = CreateAction::<Member>::new()
+            .retryable(true)
+            .authorize_result_using(|_: &Editor, _: ResultContext<'_, ()>| true)
+            .after(|context, member| async move {
+                let parent = context.parent_subject::<Team>()?.unwrap();
+                let linked = member.teams().query().get().await?;
+                assert!(linked.iter().any(|team| team.id == parent.id));
+                assert!(linked.iter().any(|team| team.id == 12));
+                Ok(())
+            });
         let members = members()
             .parent_resource(teams.as_parent().relationship(Team::members))
             .form((
@@ -772,20 +775,27 @@ async fn page_retries_follow_the_child_and_parent_and_inverse_sync_preserves_the
             seed().await?;
             let mut input = fixture()["create"].clone();
             input["teams"] = json!(["12"]);
+            // Only the registered retryable action replays a request ID, and only under the same parent.
+            let arguments = if registered {
+                json!({"requestId":"new-member"})
+            } else {
+                json!({})
+            };
             for team in [7, 7, 12] {
                 app.post(format!("/admin/teams/{team}"))
                     .acting_as(&editor(1))
                     .json(common::call(
                         "create",
                         "submit",
-                        json!({"requestId":"new-member"}),
+                        arguments.clone(),
                         input.clone(),
                     ))
                     .await
                     .assert_ok();
             }
-            assert_eq!(Member::query().count().await?, 2);
-            assert_eq!(db::table("member_team").count().await?, 3);
+            let (members, links) = if registered { (2, 3) } else { (3, 5) };
+            assert_eq!(Member::query().count().await?, members);
+            assert_eq!(db::table("member_team").count().await?, links);
             Ok::<_, laravel::Error>(())
         })
         .await

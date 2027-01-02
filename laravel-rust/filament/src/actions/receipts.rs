@@ -819,7 +819,6 @@ impl<F, S: Signature> ActionHandle<F, S> {
 pub(super) enum Target<A, M> {
     Record(Guard<A, M>),
     Resource(Guard<A, ()>),
-    Create(fn(&A, &str) -> laravel::Result<Value>),
 }
 
 impl<A, M: Model> Target<A, M> {
@@ -834,11 +833,6 @@ impl<A, M: Model> Target<A, M> {
 
     fn request_scope(&self, resource: &Resource<M, A>, user: &A) -> laravel::Result<Value> {
         match self {
-            Self::Create(scope) => {
-                resource.tenant_ownership()?;
-                // The panel authenticates one user type, which need not be a database model.
-                scope(user, "panel-user")
-            }
             Self::Resource(guard) => {
                 // A recordless action never reaches the scoped model lookup that checks ownership.
                 resource.tenant_ownership()?;
@@ -884,22 +878,25 @@ pub(super) fn valid_id(request_id: &str) -> bool {
 }
 
 impl<'a, A: Sync + 'static, M: Model + Serialize> Attempt<'a, A, M> {
+    /// Claims a retryable create action's receipt for a page or dialog submission, or reads it
+    /// when `data` is absent.
     pub(super) async fn create(
         context: &Context,
-        identity: Arc<()>,
+        identity: &Arc<()>,
+        definition: &Action,
         request_id: &str,
-        data: Value,
+        data: Option<Value>,
     ) -> laravel::Result<Claim>
     where
         A: Authenticatable,
     {
         let user = context.request().user::<A>().await?.or_abort(401)?;
-        let resource = context.resource_by_identity::<M, A>(&identity)?;
+        let resource = context.resource_by_identity::<M, A>(identity)?;
         let attempt = Attempt::new(
             &resource,
             &user,
-            Target::Create(request_scope),
-            "create",
+            Target::Resource(definition.guard()?),
+            definition.name(),
             request_id,
         )?;
         let parent = resource
@@ -909,7 +906,11 @@ impl<'a, A: Sync + 'static, M: Model + Serialize> Attempt<'a, A, M> {
         if let Some(parent) = &parent {
             (parent.resolve)(&user, false).await?;
         }
-        attempt.with_parent(parent)?.claim(None, data).await
+        let attempt = attempt.with_parent(parent)?;
+        match data {
+            Some(data) => attempt.claim(None, data).await,
+            None => Ok(Claim::Replay(attempt.read(None).await?)),
+        }
     }
 
     pub(super) fn new(
@@ -990,10 +991,6 @@ impl<'a, A: Sync + 'static, M: Model + Serialize> Attempt<'a, A, M> {
     async fn authorize(&self, target: &Value, data: Option<&Value>) -> laravel::Result<Option<M>> {
         self.resource.authorize_view_any(self.user).await?;
         let guard = match &self.guard {
-            Target::Create(_) if target.is_null() => {
-                self.resource.authorize_create(self.user).await?;
-                return Ok(None);
-            }
             Target::Resource(guard) if target.is_null() => {
                 (guard.authorize)(
                     self.user,
@@ -1826,6 +1823,37 @@ impl BoundReceipts {
         });
         Self {
             begin,
+            result,
+            record_resource: None,
+            approval: false,
+        }
+    }
+
+    /// A retryable create dialog's receipts. Its form claims the receipt before saving, so the
+    /// dialog only reads results.
+    pub(super) fn for_create<A: Authenticatable, M: Model + Serialize>(
+        identity: Arc<()>,
+        definition: Arc<Action>,
+    ) -> Self {
+        let result = Method::new(move |context, arguments: Data| {
+            let identity = Arc::clone(&identity);
+            let definition = Arc::clone(&definition);
+            async move {
+                let id = arguments
+                    .get("requestId")
+                    .and_then(Value::as_str)
+                    .or_abort(422)?;
+                // tenantquery:allow create: Read the scoped action receipt without saving.
+                match Attempt::<A, M>::create(&context, &identity, &definition, id, None).await? {
+                    Claim::Replay(receipt) => Ok(receipt),
+                    Claim::New(_) => unreachable!("reading a receipt never claims one"),
+                }
+            }
+        });
+        Self {
+            begin: Arc::new(|_, _, _| {
+                Box::pin(async { Err(laravel::Error::msg("a create form claims its own receipt")) })
+            }),
             result,
             record_resource: None,
             approval: false,

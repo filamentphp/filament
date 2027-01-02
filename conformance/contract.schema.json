@@ -16404,6 +16404,11 @@
                     "const": true,
                     "description": "Send a fresh `arguments.requestId` for each intentional submission."
                 },
+                "usesFreshDefaults": {
+                    "type": "boolean",
+                    "const": true,
+                    "description": "Start the next draft after a resetting submission from the returned `submitted` values, not the opening ones."
+                },
                 "localItems": {
                     "$ref": "#/definitions/LocalItems",
                     "description": "Absent when structural edits need a server render."

@@ -69,6 +69,8 @@ class Form extends Component
 
     protected ?Closure $claimSubmissionUsing = null;
 
+    protected bool $shouldUseFreshDefaults = false;
+
     protected ?Closure $formHook = null;
 
     /** @var list<string> */
@@ -221,7 +223,7 @@ class Form extends Component
         }
 
         if ($this->shouldSubmitDirectly() && $this->claimSubmissionUsing !== null) {
-            throw new LogicException('A create page form requires a request ID and cannot use `submitDirectly()`.');
+            throw new LogicException('A retryable create page form requires a request ID and cannot use `submitDirectly()`.');
         }
 
         if (isset($this->methods['submit']) || isset($this->methods['afterStateUpdated'])) {
@@ -418,6 +420,14 @@ class Form extends Component
         return $this;
     }
 
+    /** @internal Start the next draft from the defaults the submission returns, not the opening values. */
+    public function useFreshDefaults(bool $condition = true): static
+    {
+        $this->shouldUseFreshDefaults = $condition;
+
+        return $this;
+    }
+
     /**
      * Submit without refreshing the draft.
      *
@@ -592,6 +602,10 @@ class Form extends Component
 
         if ($this->claimSubmissionUsing !== null) {
             $props['requiresRequestId'] = true;
+        }
+
+        if ($this->shouldUseFreshDefaults) {
+            $props['usesFreshDefaults'] = true;
         }
 
         $notifications = [
@@ -2401,6 +2415,7 @@ class Form extends Component
     private function save(Context $context, FormState $state, string $key, array $request, mixed &$result, ?Closure $afterSubmit, ?FormState &$initial, ?string $scope = null, ?PendingUploadMoves $moves = null): array
     {
         $moves ??= new PendingUploadMoves;
+        $mayHaveSaved = false;
 
         try {
             $persistence = $this->getPersistence($context);
@@ -2452,6 +2467,9 @@ class Form extends Component
 
             return $errors;
         } catch (ActionInterrupted $interruption) {
+            // The record may exist, so keep the files it could reference.
+            $mayHaveSaved = $interruption->outcome === 'unknown';
+
             return $interruption->response($context->request);
         } catch (AfterSaveException $exception) {
             $context->request->attributes->set('filament.savedForm', $key);
@@ -2459,7 +2477,7 @@ class Form extends Component
             throw $exception;
         } finally {
             if ($scope === null) {
-                $moves->finish($context->request->attributes->get('filament.savedForm') === $key);
+                $moves->finish($mayHaveSaved || $context->request->attributes->get('filament.savedForm') === $key);
             }
         }
     }

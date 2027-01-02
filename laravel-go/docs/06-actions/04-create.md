@@ -289,9 +289,11 @@ actions.NewCreateAction().
 
 ## Displaying the form on a page
 
-Register a [create page](../resources/creating-records) and run the action receipt migration to open the form from the list page instead of in a modal. The page uses the resource form by default. Register a create action to customize the page's form, hooks, notification or redirect.
+Register a [create page](../resources/creating-records) to open the form from the list page instead of in a modal. The page uses the resource form by default. Register a create action to customize the page's form, hooks, notification or redirect.
 
-To display the form directly on another page, add `button.GetForm()` to the page's content. Supply `Model[models.Project]()` and `Schema()` on the action or use a shared action from `actions.Lookup()`.
+To create only one record when the same submission reaches the server twice, in the modal or on the page, make the registered action [`Retryable(true)`](../resources/creating-records#retrying-a-submission-safely). A modal that [requires approval](approvals) doesn't retry, but API calls to the action still do.
+
+To display the form directly on another page, add `button.GetForm()` to the page's content. Supply `Model[models.Project]()` and `Schema()` on the action or use a shared action from `actions.Lookup()`. An embedded form doesn't support `Retryable(true)`.
 
 ## Running the action without a page
 

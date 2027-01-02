@@ -249,7 +249,9 @@ CreateAction::make()
 
 ## Displaying the form on a page
 
-Register a [create page](../resources/creating-records) and run the action receipt migration to open the form from the list page instead of in a modal. The page supplies its own `CreateAction` unless you register one as `create` on the resource.
+Register a [create page](../resources/creating-records) to open the form from the list page instead of in a modal. The page supplies its own `CreateAction` unless you register one as `create` on the resource.
+
+To create only one record when the same submission reaches the server twice, in the modal or on the page, make the registered action [`retryable()`](../resources/creating-records#retrying-a-submission-safely).
 
 To embed the registered action's form in a custom page, add `$projects->getAction('create')->getForm()` to the page's content. An embedded form doesn't support `retryable()`.
 

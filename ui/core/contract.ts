@@ -2239,6 +2239,8 @@ export interface FormProps {
     submitDirectly?: true
     /** Send a fresh `arguments.requestId` for each intentional submission. */
     requiresRequestId?: true
+    /** Start the next draft after a resetting submission from the returned `submitted` values, not the opening ones. */
+    usesFreshDefaults?: true
     /** Absent when structural edits need a server render. */
     localItems?: LocalItems
 }

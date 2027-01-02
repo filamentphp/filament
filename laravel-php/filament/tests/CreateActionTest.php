@@ -103,7 +103,6 @@ it('runs mutation, replacement write and after hook once and rolls back a reject
 });
 
 it('uses the registered action on a custom list and create page', function (): void {
-    (require __DIR__ . '/../database/migrations/2026_12_21_000000_create_filament_action_receipts_table.php')->up();
     $list = new class extends ListRecords
     {
         public function getHeaderActions(): array
@@ -135,7 +134,6 @@ it('uses the registered action on a custom list and create page', function (): v
 });
 
 it('redirects to the edit page only when the new record is editable and within the resource query', function (): void {
-    (require __DIR__ . '/../database/migrations/2026_12_21_000000_create_filament_action_receipts_table.php')->up();
     $this->projects->actions([CreateAction::make(), EditAction::make()->authorize(static fn (Project $record): Response => $record->name === 'Locked' ? Response::denyAsNotFound() : Response::allow())])
         ->modifyQueryUsing(static fn ($query) => $query->where('name', '!=', 'Hidden'))
         ->pages([
@@ -185,7 +183,8 @@ it('asks before leaving create and edit pages with unsaved changes when the pane
     }
 });
 
-it('rejects `submitDirectly()` on the create page form', function (): void {
+it('rejects `submitDirectly()` on a retryable create page form', function (): void {
+    $this->projects->actions([CreateAction::make()->retryable()->authorizeResultUsing(static fn (): bool => true)]);
     $page = new class extends CreateRecord
     {
         public function configureContent(Schema $schema): Schema
@@ -198,7 +197,6 @@ it('rejects `submitDirectly()` on the create page form', function (): void {
 });
 
 it('keeps the moved file if the create page fails after commit', function (string $failure): void {
-    (require __DIR__ . '/../database/migrations/2026_12_21_000000_create_filament_action_receipts_table.php')->up();
     $disk = Storage::fake('local');
     $upload = Upload::make('documents')->scopeUsing(static fn (): string => 'member')->acceptedFileTypes(['text/plain'])->directory('uploads');
     $create = CreateAction::make()->schema([FileUpload::make('name')->upload($upload)->moveFiles()]);
@@ -207,7 +205,8 @@ it('keeps the moved file if the create page fails after commit', function (strin
     if ($failure === 'callback') {
         $create->after(static fn () => DB::afterCommit($fail));
     } else {
-        $create->resultDataUsing($fail);
+        (require __DIR__ . '/../database/migrations/2026_12_21_000000_create_filament_action_receipts_table.php')->up();
+        $create->retryable()->authorizeResultUsing(static fn (): bool => true)->resultDataUsing($fail);
     }
     $this->projects->actions([$create])
         ->pages(['create' => CreateRecord::route('/new')]);
@@ -217,8 +216,8 @@ it('keeps the moved file if the create page fails after commit', function (strin
         'component' => 'create.name', 'file' => UploadedFile::fake()->createWithContent('notes.txt', 'Meeting notes'),
     ], ['Accept' => 'application/json', 'Content-Type' => 'multipart/form-data; boundary=files', 'X-Filament-Upload' => 'upload'])->assertCreated()->json('reference');
     $this->postJson('/studio/projects/new', [
-        'component' => 'create', 'method' => 'submit', 'state' => ['name' => $reference], 'arguments' => ['requestId' => 'upload'],
-    ])->assertOk()->assertJsonPath('savedWithoutReload', true);
+        'component' => 'create', 'method' => 'submit', 'state' => ['name' => $reference], 'arguments' => $failure === 'receipt' ? ['requestId' => 'upload'] : (object) [],
+    ])->assertOk()->assertJsonPath($failure === 'receipt' ? 'savedWithoutReload' : 'outcome', $failure === 'receipt' ?: 'unknown');
     expect($disk->get(Project::sole()->name))->toBe('Meeting notes');
 })->with(['callback', 'receipt']);
 
@@ -362,7 +361,7 @@ it('fills a create modal from the surrounding draft', function (bool $callback):
 it('recovers a retryable create without writing the project twice', function (): void {
     (require __DIR__ . '/../database/migrations/2026_12_21_000000_create_filament_action_receipts_table.php')->up();
     $this->projects->actions([CreateAction::make()->retryable()->authorizeResultUsing(static fn (?string $key): bool => $key === null)]);
-    expect(fn () => $this->projects->getAction('create')->getForm())->toThrow(LogicException::class, 'Retryable create actions require a modal or slide-over.');
+    expect(fn () => $this->projects->getAction('create')->getForm())->toThrow(LogicException::class, 'Retryable create actions require a modal, slide-over or create page.');
     Panel::make('studio')->resources([$this->projects])->pages([
         Page::make('projects')->content([$this->projects->getAction('create')]),
     ])->register();

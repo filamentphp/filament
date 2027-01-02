@@ -269,7 +269,7 @@ async fn the_project_list_creates_a_private_project_and_its_brief() -> laravel::
         let create = app.get(link).acting_as(&user).await.assert_ok().assert_inertia();
         let url = create.prop("page.methodsUrl").unwrap().as_str().unwrap();
         let request = json!({
-            "component":"create", "method":"submit", "arguments":{"requestId":"new-project"},
+            "component":"create", "method":"submit",
             "state":{
                 "name":"Harbour", "brief.summary":"Build a pier", "organization_id":2, "owner":"other"
             }

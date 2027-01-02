@@ -6,6 +6,7 @@ use laravel::OrAbort;
 use laravel::auth::{Ability, Authenticatable};
 use laravel::model::{CreateBuilder, Model};
 use laravel::str::Str;
+use serde::Serialize;
 use serde::de::IgnoredAny;
 
 use super::action::{Feedback, HandlerKind, ResourceAbility};
@@ -80,14 +81,15 @@ impl<M: Model> CreateAction<M> {
         self
     }
 
-    /// Requires a request ID and stores a receipt for API creates.
+    /// Requires a request ID and stores a receipt for each create from a dialog, the create page
+    /// or the API, so receiving the same submission twice creates one record.
     #[must_use]
     pub fn retryable(mut self, enabled: bool) -> Self {
         Arc::make_mut(&mut self.action).retryable = enabled;
         self
     }
 
-    /// Authorizes each retryable API create and result lookup.
+    /// Authorizes each retryable create and result lookup.
     #[must_use]
     pub fn authorize_result_using<A: Model + Authenticatable, Marker: 'static>(
         mut self,
@@ -173,7 +175,7 @@ impl<M: Model> CreateAction<M> {
     /// Returns the same form for a full page, including its submit buttons.
     ///
     /// # Errors
-    /// Returns an error if this definition isn't registered on the resource.
+    /// Returns an error if this definition isn't registered on the resource or is retryable.
     pub fn get_form<A: Authenticatable>(&self, resource: &Resource<M, A>) -> laravel::Result<Form> {
         self.page_form(Some(resource))
     }
@@ -191,6 +193,11 @@ impl<M: Model> CreateAction<M> {
         &self,
         resource: Option<&Resource<M, A>>,
     ) -> laravel::Result<Form> {
+        if self.action.retryable {
+            return Err(laravel::Error::msg(
+                "retryable create actions require a modal, slide-over or create page",
+            ));
+        }
         let mut form = self
             .make_form(resource, self.action.name())?
             .submit_action_label(Prop::translated(
@@ -305,7 +312,10 @@ impl<M: Model> CreateAction<M> {
     pub(crate) fn place<A: ActionAccess>(
         &self,
         resource: Option<&Resource<M, A>>,
-    ) -> laravel::Result<Action> {
+    ) -> laravel::Result<Action>
+    where
+        M: Serialize,
+    {
         // The form owns the write. Its handoff must not write the submitted values again.
         let (mut action, mut defaults) = Prebuilt::bind_form(
             &self.action,
@@ -334,10 +344,20 @@ impl<M: Model> CreateAction<M> {
                 )],
             )
         });
-        Ok(action.label(label).with_submit_form(
-            self.make_form(resource, "form")?,
-            self.get_create_another_action(),
-        ))
+        let mut form = self.make_form(resource, "form")?;
+        if self.action.retryable
+            && let Some(resource) = resource
+        {
+            action = A::retryable_create::<M>(
+                action,
+                &mut form,
+                Arc::clone(&resource.identity),
+                &self.action,
+            )?;
+        }
+        Ok(action
+            .label(label)
+            .with_submit_form(form, self.get_create_another_action()))
     }
 }
 
@@ -347,7 +367,9 @@ impl<M: ResourceRecord> Default for CreateAction<M> {
     }
 }
 
-impl<M: Model, A: Authenticatable> RegisteredAction<Resource<M, A>> for CreateAction<M> {
+impl<M: Model + Serialize, A: Authenticatable> RegisteredAction<Resource<M, A>>
+    for CreateAction<M>
+{
     fn definition(&self) -> Arc<Action> {
         assert!(
             self.parent_key.is_none(),

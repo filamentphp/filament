@@ -155,7 +155,6 @@ beforeEach(function (): void {
     DB::statement('create table exercises (id integer primary key, lesson_id integer, prompt text)');
     DB::statement('create table instructors (id integer primary key, name text)');
     DB::statement('create table course_instructor (course_id integer, instructor_id integer)');
-    (require __DIR__ . '/../database/migrations/2026_12_21_000000_create_filament_action_receipts_table.php')->up();
 
     $this->cases = json_decode(file_get_contents(__DIR__ . '/../../../conformance/nested-resources.json'), true, flags: JSON_THROW_ON_ERROR);
     DB::table('courses')->insert(array_map(static fn (array $course): array => [...$course, 'locked' => (int) $course['locked']], $this->cases['courses']));

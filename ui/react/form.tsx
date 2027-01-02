@@ -607,6 +607,7 @@ export function Form({
     componentKey,
     submitDirectly: direct,
     requiresRequestId,
+    usesFreshDefaults,
     refreshPage,
     extraAttributes,
     state,
@@ -668,8 +669,11 @@ export function Form({
         () =>
             inheritedTransport ??
             (async (request, signal, _, repeat, unsavedDraft) => {
+                // A saved draft stays locked until its redirect leaves the page.
                 const deferNotifications =
-                    (!!requiresRequestId || !!refreshPage) &&
+                    (!!requiresRequestId ||
+                        !!usesFreshDefaults ||
+                        !!refreshPage) &&
                     request.method === 'submit' &&
                     !repeat
                 const response = await callMethod(
@@ -725,6 +729,7 @@ export function Form({
             methodsUrl,
             componentKey,
             requiresRequestId,
+            usesFreshDefaults,
             refreshPage,
             reloadPage,
         ],
@@ -1738,7 +1743,7 @@ export function Form({
                                     : submitter?.arguments,
                                 retained && {
                                     retain: retained,
-                                    useFreshDefaults: requiresRequestId,
+                                    useFreshDefaults: usesFreshDefaults,
                                     state,
                                     schema: initialSchema,
                                     schemaLayout: layout ?? null,

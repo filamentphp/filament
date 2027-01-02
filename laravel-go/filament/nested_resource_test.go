@@ -403,7 +403,7 @@ func TestNestedResourcesConformToTheSharedCases(t *testing.T) {
 	for _, test := range cases.Creates {
 		if !strings.HasPrefix(test.Path, "/api/") {
 			page := client.Get(test.Path).AssertOK()
-			client.PostJSON(page.Prop[string]("page.methodsUrl"), call("create", "submit", map[string]any{"requestId": test.Name}, map[string]any{"title": test.Title})).
+			client.PostJSON(page.Prop[string]("page.methodsUrl"), call("create", "submit", nil, map[string]any{"title": test.Title})).
 				AssertOK().AssertJSONPath("actionSuccess.redirectUrl", page.Request.Root()+test.Redirect)
 		} else {
 			attributes := map[string]any{"title": test.Title}
@@ -996,7 +996,7 @@ func TestNestedResourceScopesAManyToManyResourceToTheCurrentPivotMembership(t *t
 	client.GetJSON(test.Other).AssertNotFound()
 
 	page := client.Get(test.Create.Path).AssertOK()
-	client.PostJSON(page.Prop[string]("page.methodsUrl"), call("create", "submit", map[string]any{"requestId": "create"}, map[string]any{"name": test.Create.Name})).
+	client.PostJSON(page.Prop[string]("page.methodsUrl"), call("create", "submit", nil, map[string]any{"name": test.Create.Name})).
 		AssertOK().AssertJSONPath("notifications.0.title", "Created")
 	linked, err := db.Table("course_instructor").Join("instructors", "instructors.id", "=", "course_instructor.instructor_id").
 		WhereEq("instructors.name", test.Create.Name).Pluck[int64](client.Context(), "course_instructor.course_id")

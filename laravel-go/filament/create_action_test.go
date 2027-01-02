@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/filamentphp/filament-laravel-go"
@@ -189,6 +190,40 @@ func TestCreateActionRunsOnceWithoutAPageAndRollsBackAfterTheCustomInsert(t *tes
 	}
 	client.AssertDatabaseCount("projects", 2)
 	assertJSONEqual(t, calls, []string{"using First!", "after First!", "using Reject!", "after Reject!", "using Second?", "after Second?"})
+}
+
+func TestRetryableCreateActionRecoversAModalSubmissionWithoutWritingTheProjectTwice(t *testing.T) {
+	create := actions.NewCreateAction().Retryable(true).AuthorizeResultUsing(func(_ context.Context, record *project, _ filament.ActionRequest[map[string]any]) error {
+		return auth.Allow(record == nil)
+	})
+	projects := filament.NewResource[project]().Form(filament.NewSchema(forms.NewTextInput("name").Required(true))).Actions(create)
+	button, err := actions.Lookup(projects, "create")
+	if err != nil {
+		t.Fatal(err)
+	}
+	func() {
+		defer func() {
+			if recovered := recover(); recovered == nil || !strings.Contains(fmt.Sprint(recovered), "require a modal, slide-over or create page") {
+				t.Fatalf("got %v, want an embedded form rejection", recovered)
+			}
+		}()
+		button.GetForm()
+	}()
+	projects.Pages(map[string]*filament.Page{"index": filament.NewListRecords("/").Content(filament.NewSchema()).HeaderActions(button)})
+	client := newClient(t, filament.NewPanel("admin").Resources(projects)).ActingAs(&projectUser{ID: 7})
+	const path = "/admin/projects"
+	const key = "headerActions.create"
+	client.Get(path).AssertOK().AssertProp("page.headerActions.0.props.retryable", true)
+	client.PostJSON(path, call(key, "prepareSurface", map[string]any{"surface": "modal"}, nil)).AssertOK().
+		AssertJSONMissingPath("result.schema.0.props.requiresRequestId").AssertJSONMissingPath("result.schema.0.props.usesFreshDefaults")
+	mount := map[string]any{"requestId": "create-project-1"}
+	submit := call(key, "applySurface", map[string]any{"surface": "modal", "key": "modal", "mount": mount, "request": call("form", "submit", map[string]any{}, map[string]any{"name": "Atlas"})}, nil)
+	client.PostJSON(path, call(key, "applySurface", map[string]any{"surface": "modal", "key": "modal", "request": call("form", "submit", map[string]any{}, map[string]any{"name": "Atlas"})}, nil)).
+		AssertUnprocessable()
+	client.PostJSON(path, submit).AssertOK().AssertJSONPath("notifications.0.title", "Created")
+	client.PostJSON(path, submit).AssertOK().AssertJSONMissingPath("notifications").AssertJSONMissingPath("result.actionSuccess")
+	client.PostJSON(path, call(key, "actionResult", mount, nil)).AssertOK().AssertJSONPath("result.outcome", "success")
+	client.AssertDatabaseCount("projects", 1)
 }
 
 func TestCreateActionFillsTheMountedFormFromItsOpeningOwner(t *testing.T) {

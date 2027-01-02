@@ -350,6 +350,6 @@ fn projects() -> Resource<Project, User> {
 }
 ```
 
-Set up [action receipts](../actions/overview#retrying-an-action-safely) so retrying a submission creates only one record.
+To create only one record when the same submission arrives twice, make the create action [retryable](../resources/creating-records#retrying-a-submission-safely).
 
 You may also use `steps()` on an [edit action](../actions/edit). Use `without_schema()` on either action to restore the resource's form.

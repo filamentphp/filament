@@ -2,9 +2,7 @@
     "title": "Create Project",
     "link": "New project",
     "denied": 403,
-    "missingRequestId": 422,
-    "unexpectedApproval": 409,
-    "changedInput": 409,
+    "unexpectedRequestId": 409,
     "visits": [
         {
             "list": "/app/north/projects",
@@ -19,20 +17,17 @@
     ],
     "submissions": [
         {
-            "requestId": "blank",
             "name": "",
             "outcome": "validation",
             "count": 0
         },
         {
-            "requestId": "paused",
             "name": "Paused",
             "outcome": "halt",
             "message": "Check your plan.",
             "count": 0
         },
         {
-            "requestId": "first",
             "name": "Atlas",
             "another": true,
             "outcome": "success",
@@ -40,18 +35,52 @@
             "count": 1
         },
         {
-            "requestId": "first",
-            "name": "Atlas",
-            "another": true,
-            "outcome": "replay",
-            "count": 1
-        },
-        {
-            "requestId": "second",
             "name": "Beacon",
             "outcome": "success",
             "notification": "Created Beacon",
             "count": 2
         }
-    ]
+    ],
+    "retryable": {
+        "missingRequestId": 422,
+        "unexpectedApproval": 409,
+        "changedInput": 409,
+        "submissions": [
+            {
+                "requestId": "blank",
+                "name": "",
+                "outcome": "validation",
+                "count": 0
+            },
+            {
+                "requestId": "paused",
+                "name": "Paused",
+                "outcome": "halt",
+                "message": "Check your plan.",
+                "count": 0
+            },
+            {
+                "requestId": "first",
+                "name": "Atlas",
+                "another": true,
+                "outcome": "success",
+                "notification": "Created Atlas",
+                "count": 1
+            },
+            {
+                "requestId": "first",
+                "name": "Atlas",
+                "another": true,
+                "outcome": "replay",
+                "count": 1
+            },
+            {
+                "requestId": "second",
+                "name": "Beacon",
+                "outcome": "success",
+                "notification": "Created Beacon",
+                "count": 2
+            }
+        ]
+    }
 }

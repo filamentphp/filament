@@ -200,6 +200,7 @@ export const SectionSave: Story = {
 const projectFields = [
     textInput('name', 'Project name', { required: true }),
     textInput('team', 'Team'),
+    textInput('code', 'Project code'),
     {
         ...slot('footer', [
             button('Create & create another', {
@@ -213,18 +214,26 @@ const projectFields = [
     },
 ]
 
-/** Create another project for the same team. */
+let createdProjects = 0
+
+/** Create another project for the same team. Each draft starts from the next project code. */
 export const CreateAnother: Story = {
     parameters: {
         server: ((request) => {
             if (request.method !== 'submit' || !request.state.name)
                 return server(request)
 
+            createdProjects++
+
             return {
                 result: null,
                 notifications: [{ title: 'Created', status: 'success' }],
                 submitted: {
-                    state: { name: '', team: '' },
+                    state: {
+                        name: '',
+                        team: '',
+                        code: `PRJ-${createdProjects + 1}`,
+                    },
                     schema: projectFields,
                 },
                 actionSuccess: {
@@ -241,9 +250,9 @@ export const CreateAnother: Story = {
                 component(
                     'form',
                     {
-                        state: { name: '', team: '' },
+                        state: { name: '', team: '', code: 'PRJ-1' },
                         submitActionLabel: 'Create',
-                        requiresRequestId: true,
+                        usesFreshDefaults: true,
                     },
                     { key: 'project', schema: projectFields },
                 ),

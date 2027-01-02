@@ -251,7 +251,7 @@ func TestWorkspaceSharesTemplatesButKeepsProjectsAndBriefsPrivate(t *testing.T) 
 			AssertProp("page.headerActions.0.props.url", view+"/edit")
 		page := client.Get(list.Prop[string]("page.headerActions.0.props.url")).AssertOK()
 		response := client.PostJSON(page.Prop[string]("page.methodsUrl"), map[string]any{
-			"component": "create", "method": "submit", "arguments": map[string]any{"requestId": "new-project"},
+			"component": "create", "method": "submit", "arguments": map[string]any{},
 			"state": map[string]any{"name": "New " + slug, "brief.summary": "New brief", "owner": "forged", "organization_id": 99},
 		}).AssertOK().AssertJSONPath("notifications.0.title", "Created")
 		created, err := model.Query[models.Project]().WhereBelongsTo(&organization, "organization").WhereEq("name", "New "+slug).Sole(client.Context())

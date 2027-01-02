@@ -1,18 +1,21 @@
 use std::sync::Arc;
 
-use filament::actions::{Action, ActionFailed, CreateAction, EditAction, ViewAction};
+use filament::actions::{
+    Action, ActionFailed, ActionReceipts, CreateAction, EditAction, ResultContext, ViewAction,
+};
 use filament::expression::{state, value};
 use filament::forms::{Form, Repeater, RichEditor, TextInput};
 use filament::notifications::Notification;
 use filament::resources::Resource;
 use filament::schemas::{Method, Modal, Step};
 use filament::{Context, Page, Panel};
-use laravel::model::CreateBuilder;
+use laravel::db;
+use laravel::model::{CreateBuilder, Users};
 use laravel::rate_limit::Limit;
 use laravel::testing::prelude::*;
 use serde_json::{Map, Value};
 
-use super::{Project, User, common, editor, member, table_app};
+use super::{Project, User, common, editor, member, migrations, table_app};
 
 const LIST: &str = "/studio/projects";
 const PAGE: &str = "/studio/new";
@@ -108,6 +111,10 @@ fn assert_outcome(case: &Value, fixture: &Value, body: &Value) {
 }
 
 #[laravel::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "the shared case checks every dialog outcome in one app"
+)]
 async fn create_uses_the_shared_dialog_and_rolls_back_rejected_writes() {
     let fixture: Value =
         serde_json::from_str(include_str!("../../../../conformance/create-action.json")).unwrap();
@@ -193,11 +200,86 @@ async fn create_uses_the_shared_dialog_and_rolls_back_rejected_writes() {
             assert_outcome(case, &fixture, &body);
             assert_eq!(json!(Project::query().count().await?), case["count"]);
         }
+        // A delayed retry must not fall through to an ordinary write.
+        let count = Project::query().count().await?;
+        let mut retry = submit("Retried", false);
+        retry["arguments"]["mount"] = json!({"requestId":"create-project-1"});
+        app.post(LIST)
+            .acting_as(&user)
+            .json(retry)
+            .await
+            .assert_status(409);
+        assert_eq!(Project::query().count().await?, count);
         for record in Project::query().get().await? {
             assert_eq!(record.organization_id, 7);
             assert_eq!(record.budget, 10);
             assert_eq!(record.status, "saved");
         }
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+}
+
+#[laravel::test]
+async fn a_retryable_dialog_creates_once_per_request_id_and_reports_the_receipt() {
+    let create = CreateAction::new()
+        .retryable(true)
+        .authorize_result_using(|user: &User, _: ResultContext<'_, ()>| user.editor)
+        .using(insert);
+    let resource = projects().actions([&create]);
+    let error = create.get_form(&resource).unwrap_err().to_string();
+    assert_eq!(
+        error,
+        "retryable create actions require a modal, slide-over or create page"
+    );
+    let button = resource.action("create").unwrap();
+    let panel = Panel::new("studio")
+        .resources([resource])
+        .pages([Page::new("projects").content([button])]);
+    let app = common::without_test_transaction([panel])
+        .with_env("DATABASE_URL", "sqlite::memory:")
+        .with_auth(|auth, _| {
+            auth.session::<Users<User>>();
+        })
+        .with_migrations(migrations())
+        .create();
+    app.scope(async || {
+        db::migrate().await?;
+        db::default_connection()?
+            .transaction(ActionReceipts::migrate)
+            .await?;
+        let user = editor();
+        app.get(LIST)
+            .acting_as(&user)
+            .await
+            .assert_ok()
+            .assert_inertia()
+            .equals("page.schema.0.props.retryable", true);
+        let send = async |body: Value| app.post(LIST).acting_as(&user).json(body).await;
+        send(submit("Atlas", false)).await.assert_status(422);
+        let mut request = submit("Atlas", false);
+        request["arguments"]["mount"] = json!({"requestId":"create-project-1"});
+        send(request.clone())
+            .await
+            .assert_ok()
+            .assert_json_path("notifications.0.title", "Created");
+        let replay = send(request.clone()).await.assert_ok().json();
+        assert!(replay["result"]["submitted"].is_object(), "{replay}");
+        assert!(replay["result"].get("actionSuccess").is_none(), "{replay}");
+        assert!(replay.get("notifications").is_none(), "{replay}");
+        request["arguments"]["request"]["state"]["name"] = json!("Beacon");
+        send(request).await.assert_status(409);
+        send(common::call(
+            "create",
+            "actionResult",
+            json!({"requestId":"create-project-1"}),
+            json!({}),
+        ))
+        .await
+        .assert_ok()
+        .assert_json_path("result.outcome", "success");
+        assert_eq!(Project::query().count().await?, 1);
         Ok::<_, laravel::Error>(())
     })
     .await

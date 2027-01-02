@@ -643,7 +643,7 @@ func TestEditPageUsesThePersistedRouteKeyAndViewerHeadersAfterCreateAndEditHooks
 		})
 	client := newClient(t, filament.NewPanel("app").Resources(projects)).ActingAs(&projectUser{ID: 7}).WithHeader("X-Gateway", "verified")
 	page := client.Get("/app/projects/new?source=list").AssertOK()
-	create := call("create", "submit", map[string]any{"requestId": "first"}, map[string]any{"name": "Atlas"})
+	create := call("create", "submit", nil, map[string]any{"name": "Atlas"})
 	client.PostJSON(page.Prop[string]("page.methodsUrl"), create).AssertOK().AssertJSONPath("actionSuccess.redirectUrl", page.Request.Root()+"/app/projects/atlas/edit")
 	page = client.Get("/app/projects/atlas/edit").AssertOK()
 	save := call("edit", "submit", nil, map[string]any{"name": "Beacon"})

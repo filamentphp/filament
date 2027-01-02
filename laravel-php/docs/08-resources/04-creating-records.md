@@ -21,10 +21,6 @@ public function getPages(): array
 }
 ```
 
-For model-backed resources, publish and run the [action receipt migration](../actions/overview#retrying-an-action-safely) so receiving the same submission twice creates only one record. Create pages that [write through a data source](data-sources#writing-through-a-source) don't use receipts.
-
-The receipt must commit before the save, so don't wrap the request in a database transaction. In tests, use `DatabaseMigrations` or `DatabaseTruncation` instead of `RefreshDatabase`.
-
 ## Authorizing access
 
 Filament checks the signed-in user's [resource access](overview#authorizing-resource-access) and the model policy's `create()` method before showing the link, opening the page or handling any component request, including submission. For [tenant-scoped resources](../panels/tenancy), Filament associates the new record with the current tenant.
@@ -46,6 +42,27 @@ public function getActions(): array
 ```
 
 To keep the draft open, [halt the action with a message](../actions/create#halting-the-creation-process). Create pages don't support actions that require [approval](../actions/approvals).
+
+## Retrying a submission safely
+
+**Create** is disabled while a submission is in progress, so clicking it twice creates one record. To also create only one record when the same submission reaches the server twice, such as after a lost response, make the registered action `retryable()` and authorize reading its result:
+
+```php
+use App\Models\Project;
+use App\Models\User;
+use Filament\Actions\CreateAction;
+
+public function getActions(): array
+{
+    return [
+        CreateAction::make()
+            ->retryable()
+            ->authorizeResultUsing(static fn (User $user): bool => $user->can('create', Project::class)),
+    ];
+}
+```
+
+Publish and run the [action receipt migration](../actions/overview#retrying-an-action-safely) first. The receipt must commit before the save, so don't wrap the request in a database transaction. In tests, use `DatabaseMigrations` or `DatabaseTruncation` instead of `RefreshDatabase`. Resources that [write through a data source](data-sources#writing-through-a-source) can't use receipts.
 
 ## Redirecting after creation
 
@@ -89,7 +106,7 @@ CreateRecord::route('/create')
 
 ## Customizing the page content
 
-Extend `CreateRecord` and register `CreateProject::route('/create')` to place the form alongside other components. The form requires a request ID, so it doesn't support `submitDirectly()`:
+Extend `CreateRecord` and register `CreateProject::route('/create')` to place the form alongside other components. A [retryable](#retrying-a-submission-safely) form requires a request ID, so it doesn't support `submitDirectly()`:
 
 ```php
 use Filament\Resources\Pages\CreateRecord;

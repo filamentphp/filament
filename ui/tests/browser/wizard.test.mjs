@@ -132,7 +132,7 @@ test('a create page offers Cancel first and saves only on the last step', async 
                 key: 'create',
                 props: {
                     state,
-                    requiresRequestId: true,
+                    usesFreshDefaults: true,
                     submitActionLabel: 'Create',
                 },
                 schema,
@@ -164,10 +164,7 @@ test('a create page offers Cancel first and saves only on the last step', async 
     await expect(cancel).toBeVisible()
     await expect(page.getByLabel('Project name')).toHaveValue('')
     expect(requests.map(({ method }) => method)).toEqual(['action', 'submit'])
-    expect(requests[1].arguments).toEqual({
-        another: true,
-        requestId: expect.any(String),
-    })
+    expect(requests[1].arguments).toEqual({ another: true })
     expect(requests[1].state).toEqual({ name: 'Atlas', owner: 'Ada' })
 })
 

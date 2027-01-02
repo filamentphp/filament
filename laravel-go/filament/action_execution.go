@@ -344,7 +344,7 @@ func (a *ActionBase[Self]) executePrepared(ctx *Context, arguments map[string]an
 			request, _ := memoOf(ctx).method.innermost()
 			request.saved = false
 		}
-		if (err == nil || committed) && attempt != nil && a.create != nil {
+		if (err == nil || committed) && a.create != nil {
 			// A failed commit callback or receipt settlement cannot undo the insert or its moved uploads.
 			request, _ := memoOf(ctx).method.innermost()
 			request.saved = true

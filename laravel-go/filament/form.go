@@ -101,6 +101,9 @@ type formSettings struct {
 	openingArgument string
 	// A protected action form hands the reconciled values to its modal instead of saving them first.
 	submittedByAction bool
+	// A create page starts the next draft from the refilled defaults, and a
+	// retryable one sends a request ID with each submission.
+	usesFreshDefaults, requiresRequestID bool
 }
 
 // Key replaces the key that addresses the form and, after it, the components
@@ -650,6 +653,7 @@ type formProps struct {
 	SubmitDirectly      bool                  `json:"submitDirectly,omitzero"`
 	RefreshPage         bool                  `json:"refreshPage,omitzero"`
 	RequiresRequestID   bool                  `json:"requiresRequestId,omitzero"`
+	UsesFreshDefaults   bool                  `json:"usesFreshDefaults,omitzero"`
 	LocalItems          *localItems           `json:"localItems,omitempty"`
 }
 
@@ -871,7 +875,8 @@ func (f *formSettings) render(ctx context.Context, key string, fill map[string]a
 			ExtraAttributes: attributes, State: held, EditBaseline: baseline, BaselineState: baselineState, Realtime: updates,
 			SubmitActionLabel: wire.TextOrNull(submitActionLabel), SubmitDirectly: f.submitDirectly,
 			RefreshPage:         f.refreshPage != nil,
-			RequiresRequestID:   f.saveAction != nil && f.saveAction.retryable,
+			RequiresRequestID:   f.requiresRequestID,
+			UsesFreshDefaults:   f.usesFreshDefaults,
 			SuccessNotification: successNotification, FailureNotification: failureNotification,
 			LocalItems: f.localItems(ctx, resolved, children),
 		},
@@ -2723,7 +2728,7 @@ func (f *formSettings) refill(ctx *Context, key string, response *methodResponse
 		loaded, _ := ctx.Value(editFillKey{}).(map[relatedKey]any)
 		clear(loaded)
 	}
-	if f.saveAction != nil && f.saveAction.create != nil && f.saveAction.retryable && response.ActionSuccess != nil && response.ActionSuccess.RedirectURL == "" {
+	if f.usesFreshDefaults && response.ActionSuccess != nil && response.ActionSuccess.RedirectURL == "" {
 		return f.openingState(ctx, key, false)
 	}
 

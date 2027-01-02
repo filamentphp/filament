@@ -64,7 +64,7 @@ test('a create page submits once per draft, including while the redirect is pend
                 key: 'settings',
                 props: {
                     state,
-                    requiresRequestId: true,
+                    usesFreshDefaults: true,
                     submitActionLabel: 'Create',
                 },
                 schema,
@@ -140,8 +140,43 @@ test('a create page submits once per draft, including while the redirect is pend
         JSON.parse(sessionStorage.getItem('lastDraft')),
     )
     expect(pending).toEqual({ name: 'Beacon', disabled: true, notified: false })
+    expect(submissions).toEqual([{ another: true }, {}])
+})
+
+test('a retryable create page sends a fresh request ID with each submission', async (context) => {
+    const state = { name: '' }
+    const schema = [field('name', 'Project name')]
+    const submissions = []
+    const page = await schemaPage(
+        context,
+        [
+            {
+                type: 'form',
+                key: 'settings',
+                props: {
+                    state,
+                    requiresRequestId: true,
+                    usesFreshDefaults: true,
+                    submitActionLabel: 'Create',
+                },
+                schema,
+            },
+        ],
+        (request) => {
+            submissions.push(request.arguments)
+            return request.state.name
+                ? { result: null, submitted: { state, schema } }
+                : { result: null, errors: { name: 'Enter a name.' } }
+        },
+    )
+    const create = page.getByRole('button', { name: 'Create' })
+    await create.click()
+    await expect(page.getByText('Enter a name.')).toBeVisible()
+    await page.getByLabel('Project name').fill('Atlas')
+    await create.click()
+    await expect(page.getByLabel('Project name')).toHaveValue('')
     expect(submissions).toEqual([
-        { another: true, requestId: expect.any(String) },
+        { requestId: expect.any(String) },
         { requestId: expect.any(String) },
     ])
     expect(submissions[0].requestId).not.toBe(submissions[1].requestId)
@@ -158,7 +193,7 @@ test('a create page settles the saved draft when the redirect leaves the page op
                 key: 'settings',
                 props: {
                     state,
-                    requiresRequestId: true,
+                    usesFreshDefaults: true,
                     submitActionLabel: 'Create',
                 },
                 schema,
