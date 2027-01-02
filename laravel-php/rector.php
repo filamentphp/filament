@@ -1,5 +1,6 @@
 <?php
 
+use Rector\CodingStyle\Rector\Assign\SplitDoubleAssignRector;
 use Rector\CodingStyle\Rector\String_\SimplifyQuoteEscapeRector;
 use Rector\Config\RectorConfig;
 use Rector\Php71\Rector\FuncCall\RemoveExtraParametersRector;
@@ -13,6 +14,7 @@ return RectorConfig::configure()
     ])
     ->withRules([
         SimplifyQuoteEscapeRector::class,
+        SplitDoubleAssignRector::class,
     ])
     ->withSkip([
         // Laravel macros accept parameters on their returned closures.
