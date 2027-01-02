@@ -141,6 +141,7 @@ class ImageColumn extends Column
      */
     protected function evaluateAttributes(array $registrations, Context $context, array $parameters = []): array
     {
-        return Html::mergeAttributes(array_map(fn (array | Closure $registration): array => $this->evaluate($registration, $context, $parameters), $registrations));
+        // `Context::evaluate()` keeps each registration's array type, which `Column::evaluate()` doesn't declare.
+        return Html::mergeAttributes(array_map(fn (array | Closure $registration): array => $context->evaluate($registration, parameters: ['column' => $this, ...$parameters]), $registrations));
     }
 }
