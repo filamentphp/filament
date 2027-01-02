@@ -1,12 +1,16 @@
 <?php
 
 use Filament\Tables\Grouping\Group;
+use Filament\Tables\Table;
 use Filament\Tests\Fixtures\Enums\IntegerBackedEnum;
 use Filament\Tests\Fixtures\Enums\NavigationGroupEnum;
 use Filament\Tests\Fixtures\Enums\StringBackedEnum;
+use Filament\Tests\Fixtures\Livewire\PostsTable;
 use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\TestCase;
 use Illuminate\Support\HtmlString;
+
+use function Filament\Tests\livewire;
 
 uses(TestCase::class);
 
@@ -216,6 +220,39 @@ describe('title from record', function (): void {
         expect($group->getTitle(['priority' => IntegerBackedEnum::Zero]))->toBe('0')
             ->and($group->getTitle(['priority' => IntegerBackedEnum::One]))->toBe('1');
     });
+
+    it('gets title from a boolean value', function (): void {
+        $group = Group::make('is_published');
+
+        expect($group->getTitle(['is_published' => false]))->toBe('0')
+            ->and($group->getTitle(['is_published' => true]))->toBe('1')
+            ->and($group->getTitle(['is_published' => null]))->toBeNull();
+    });
+
+    it('renders a heading and a summary for each boolean group', function (string $direction, array $titles): void {
+        Post::factory()->create(['is_published' => false]);
+        Post::factory()->create(['is_published' => true]);
+
+        Table::configureUsing(
+            static fn (Table $table): Table => $table->defaultGroup('is_published'),
+            during: static function () use ($direction, $titles): void {
+                $html = livewire(PostsTable::class)
+                    ->set('tableGrouping', "is_published:{$direction}")
+                    ->assertSeeInOrder(array_map(static fn (string $title): string => "{$title} summary", $titles))
+                    ->html();
+
+                $headings = str($html)
+                    ->matchAll('/class="fi-ta-group-heading"\s*>(.*?)<\/h/s')
+                    ->map(static fn (string $heading): string => str(strip_tags($heading))->squish()->toString())
+                    ->all();
+
+                expect($headings)->toBe(array_map(static fn (string $title): string => "Is published: {$title}", $titles));
+            },
+        );
+    })->with([
+        'ascending' => ['asc', ['0', '1']],
+        'descending' => ['desc', ['1', '0']],
+    ]);
 
     it('prefers `HasLabel` over `BackedEnum` value when resolving title', function (): void {
         $group = Group::make('group');
