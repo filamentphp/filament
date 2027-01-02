@@ -108,7 +108,7 @@ Dates use Laravel's locale for the current request, as described for [text entri
 
 #### Date formatting using Carbon macro formats
 
-You may use the `isoDate()`, `isoDateTime()` and `isoTime()` methods to format the state using [Carbon's macro formats](https://carbon.nesbot.com/docs/#available-macro-formats), which depend on the app's locale:
+You may use the `isoDate()`, `isoDateTime()` and `isoTime()` methods to format the state using [Carbon's macro formats](https://carbon.nesbot.com/guide/date-time-manipulation/common-formats.html), which depend on the app's locale:
 
 ```php
 use Filament\Tables\Columns\TextColumn;
