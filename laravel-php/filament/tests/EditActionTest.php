@@ -233,30 +233,44 @@ it('loads a fresh scoped record and only confirms a committed update', function 
     $this->get('/studio/projects', ['X-Inertia' => 'true'])->assertOk()->assertJsonPath('props.page.schema.0.props.label', $fixture['label'])
         ->assertSee($fixture['heading'])->assertSee($fixture['submit']);
     $stored = $fixture['initial'];
+    DB::statement('create unique index projects_name on projects (name)');
+    $taken = Project::forceCreate(['name' => 'Taken']);
+    Project::saving(static function (Project $project): void {
+        if ($project->name === 'Broken') {
+            $project->setAttribute('missing', true);
+        }
+    });
+    Exceptions::fake();
 
     foreach ($fixture['cases'] as $case) {
+        config(['app.debug' => $case['debug'] ?? false]);
+        $reported = count(Exceptions::reported());
         $baseline = $this->postJson('/studio/projects', openProject())->assertOk()
             ->assertJsonPath('result.heading', "Edit {$stored}")
             ->assertJsonPath('result.schema.0.props.state.name', $stored)->json('result.schema.0.props.editBaseline');
 
         if (isset($case['concurrent'])) {
-            Project::query()->update(['name' => $case['concurrent']]);
+            Project::query()->whereKey($this->project)->update(['name' => $case['concurrent']]);
         }
-        $response = $this->postJson('/studio/projects', saveProject($baseline, $case['name']))->assertOk();
+        $response = $this->postJson('/studio/projects', saveProject($baseline, $case['name']));
+        $case['outcome'] === 'error' ? $response->assertServerError() : $response->assertOk();
+        expect(Exceptions::reported())->toHaveCount($reported + (int) ($case['reported'] ?? false));
         match ($case['outcome']) {
             'validation' => $response->assertJsonStructure(['result' => ['errors' => ['name']]]),
             'halt' => $response->assertJsonPath('result.outcome', 'halt')->assertJsonPath('result.message', $case['message']),
             'failure' => $response->assertJsonPath('result.outcome', 'failure')->assertJsonPath('result.message', $fixture['failure']),
             'success' => $response->assertJsonPath('notifications.0.title', $fixture['notification'])->assertJsonCount(1, 'notifications')->assertJsonPath('result.completion.close', true),
             'conflict' => $response->assertJsonPath('result.conflict.fields.0.saved', $case['concurrent']),
+            'error' => null,
         };
 
         if ($case['outcome'] !== 'success') {
             $response->assertJsonMissingPath('notifications')->assertJsonMissingPath('result.submitted');
         }
         $stored = $case['stored'];
-        expect(Project::sole()->name)->toBe($stored);
+        expect($this->project->refresh()->name)->toBe($stored);
     }
+    $taken->delete();
     $baseline = $this->postJson('/studio/projects', openProject())->assertOk()->json('result.schema.0.props.editBaseline');
     $this->projects->authorizeEditUsing(static fn (): bool => false);
     $this->postJson('/studio/projects', saveProject($baseline, 'Denied'))->assertStatus($fixture['denied']);

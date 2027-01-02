@@ -17,7 +17,9 @@ use Illuminate\Auth\Access\Response;
 use Illuminate\Auth\GenericUser;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\LazyCollection;
 use Illuminate\Testing\TestResponse;
@@ -214,6 +216,19 @@ it('stops only when an outcome is unknown', function (): void {
         ->assertJsonMissingPath('result.message');
 
     expect(Project::onlyTrashed()->pluck('id')->all())->toBe([3]);
+});
+
+it('marks a record whose delete fails as failed and continues in debug mode', function (): void {
+    config(['app.debug' => true]);
+    Exceptions::fake();
+    registerTable(Table::make()->query(Project::query())->columns([TextColumn::make('status')])->toolbarActions([
+        DeleteBulkAction::make()->using(static fn (Project $record): bool => $record->id === 1 ? DB::statement('delete from missing_projects') : (bool) $record->delete()),
+    ]));
+
+    runBulk('delete', selectAll())->assertOk()->assertJsonPath('result.bulkResults.0.status', 'failed')->assertJsonPath('result.bulkResults.2.status', 'completed');
+
+    Exceptions::assertReportedCount(1);
+    Exceptions::assertReported(QueryException::class);
 });
 
 it('requires a reason to write the selection with one query', function (): void {

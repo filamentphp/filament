@@ -16,6 +16,32 @@
             "stored": "Atlas"
         },
         { "name": "Rollback", "outcome": "failure", "stored": "Atlas" },
+        {
+            "name": "Taken",
+            "outcome": "failure",
+            "reported": true,
+            "stored": "Atlas"
+        },
+        {
+            "name": "Broken",
+            "outcome": "failure",
+            "reported": true,
+            "stored": "Atlas"
+        },
+        {
+            "name": "Taken",
+            "debug": true,
+            "outcome": "failure",
+            "reported": true,
+            "stored": "Atlas"
+        },
+        {
+            "name": "Broken",
+            "debug": true,
+            "outcome": "error",
+            "reported": true,
+            "stored": "Atlas"
+        },
         { "name": "Beacon", "outcome": "success", "stored": "Beacon" },
         {
             "name": "Draft",

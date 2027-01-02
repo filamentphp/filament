@@ -1,11 +1,14 @@
 package filament_test
 
 import (
+	"errors"
 	"fmt"
 	"runtime"
 	"strings"
 	"sync"
 	"testing"
+
+	gocmp "github.com/google/go-cmp/cmp"
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/filamenttest"
@@ -163,6 +166,26 @@ func TestPageHelpersLeaveRequestLimitsToTheServerAndStopAfterAFailure(t *testing
 	wg.Wait()
 	if len(failing.failures) != 1 || !strings.Contains(failing.failures[0], "HTTP 413") {
 		t.Fatalf("got failures %q, want one stop after HTTP 413", failing.failures)
+	}
+}
+
+func TestPageHelpersFailAtAServerErrorWithItsMessage(t *testing.T) {
+	for name, direct := range map[string]bool{"method": false, "direct": true} {
+		t.Run(name, func(t *testing.T) {
+			client := newPage(t, forms.NewForm("profile").SubmitDirectly(direct).Schema([]filament.Component{forms.NewTextInput("name")}).
+				SubmitUsing(func(*filament.Context, map[string]any) error { return errors.New("the mail server is offline") }))
+			failing := &stopping{TB: t}
+			var wg sync.WaitGroup
+			wg.Go(func() {
+				filamenttest.Page(failing, client, editPage).FillForm(map[string]any{"name": "Ada"}).SubmitForm()
+				failing.failures = append(failing.failures, "continued after the failed request")
+			})
+			wg.Wait()
+			want := []string{"the request failed with HTTP 500: the mail server is offline"}
+			if diff := gocmp.Diff(want, failing.failures); diff != "" {
+				t.Fatalf("failures (-want +got):\n%s", diff)
+			}
+		})
 	}
 }
 

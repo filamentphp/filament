@@ -376,6 +376,9 @@ impl<M: Model, A: 'static> DeleteAction<M, A> {
                 reason = "the resource query scoped and locked this model for the verified tenant before delete authorization"
             )]
             None => model::__delete(model).await.map_err(|error| {
+                if !api && ActionFailed::surfaces(&error) {
+                    return error;
+                }
                 let failure = (api || self.action.approval.is_some()).then_some(FAILURE);
                 ActionFailed::database_refusal(error, failure)
             })?,

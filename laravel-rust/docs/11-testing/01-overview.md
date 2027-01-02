@@ -41,6 +41,8 @@ async fn check_access(app: &Application, member: &User) {
 }
 ```
 
+If a request fails with a server error, the test fails at that step with the error's message.
+
 ## Filling a form
 
 Use field names, including dotted paths for nested fields. `fill_form()` runs live updates as you fill editable fields. You can't fill hidden, disabled or read-only fields, file uploads or entire repeaters directly.

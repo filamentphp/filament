@@ -18,7 +18,7 @@ use filament::schemas::{Method, Modal, Section};
 use filament::tables::{Table, TextColumn};
 use filament::{Attribute, Attributes, Color, Context, HasTenants, Page, Panel, Schema, Subject};
 use laravel::auth::Access;
-use laravel::db::{self, col, values};
+use laravel::db::{self, DatabaseError, col, values};
 use laravel::hash::PasswordHash;
 use laravel::http::{Next, Request, Response, middleware};
 use laravel::model::{BelongsTo, BelongsToMany, Changes, HasMany, Hooks, Users, join_row, model};
@@ -1145,6 +1145,37 @@ async fn shared_relationship_actions_resolve_translations_for_each_request() {
             stale["result"]["errors"]["recordId"],
             "لم يعد هذا السجل مرتبطًا."
         );
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+}
+
+#[laravel::test]
+async fn an_attach_the_database_refuses_shows_the_failure_in_debug_mode() {
+    let app = page(teams().actions([&attach()]), &["attach"]);
+    app.scope(async || {
+        seed().await?;
+        let connection = db::default_connection()?;
+        // A trigger's refusal has SQLite's own constraint code.
+        if connection.driver() != db::Driver::Sqlite {
+            return Ok(());
+        }
+        connection
+            .query("CREATE TRIGGER refuse_member BEFORE INSERT ON team_user WHEN NEW.user_id = 4 BEGIN SELECT RAISE(ABORT, 'refused'); END")
+            .statement()
+            .await?;
+        let response = app
+            .post(PAGE)
+            .acting_as(&editor())
+            .json(submit("attach", json!(["4"])))
+            .await;
+        response
+            .assert_ok()
+            .assert_json_path("result.outcome", "failure")
+            .assert_json_path("result.message", "The relationship could not be updated.")
+            .assert_reported::<DatabaseError>();
+        assert_eq!(db::table("team_user").count().await?, 1);
         Ok::<_, laravel::Error>(())
     })
     .await

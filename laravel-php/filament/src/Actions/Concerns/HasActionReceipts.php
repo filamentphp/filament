@@ -38,7 +38,7 @@ trait HasActionReceipts
     /** @var (Closure(): ActionReceipt) | null */
     private ?Closure $acceptWork = null;
 
-    private bool $isBulk = false;
+    protected bool $isBulk = false;
 
     public function accept(): ActionReceipt
     {

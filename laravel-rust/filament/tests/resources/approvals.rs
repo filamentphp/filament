@@ -13,7 +13,7 @@ use filament::tables::{Table, TextColumn};
 use filament::{Attributes, Color, Context, History, Page, Panel, Schema, Subject};
 use laravel::auth::Access;
 use laravel::config::database::ConnectionConfig;
-use laravel::db::{self, col, values};
+use laravel::db::{self, DatabaseError, col, values};
 use laravel::model::{HasMany, Users, model};
 use laravel::testing::prelude::*;
 use laravel::{Application, Enum, OrAbort};
@@ -2579,6 +2579,54 @@ async fn a_delete_refused_by_the_database_keeps_the_approved_decision_on_the_tim
         call(&requester, "approvals:run", json!({"id": id}))
             .await
             .assert_status(409);
+        Ok::<_, laravel::Error>(())
+    }))
+    .await
+    .unwrap();
+}
+
+#[laravel::test]
+async fn an_unexpected_database_error_in_an_approved_delete_fails_the_request_in_debug_mode() {
+    let delete = DeleteAction::new().requires_approval(review());
+    let orders = Arc::new(Resource::new(Order::query).actions([&delete]));
+    let order =
+        || Subject::of::<Order>().resolve_using(|_| async { Order::find_or_fail(42).await });
+    let button = delete.for_subject(&orders).unwrap().subject(order());
+    let timeline = Timeline::new()
+        .subject(order())
+        .sources([Approvals::for_record(&orders)]);
+    let app = panel_app(&orders, (button, timeline));
+    Box::pin(app.scope(async || {
+        seed().await?;
+        // The overflow is an engine error, not a data or constraint refusal.
+        db::query!(
+            "create trigger broken_delete before delete on orders begin select abs(-9223372036854775807 - 1); end"
+        )
+        .statement()
+        .await?;
+        let requester = editor();
+        let body = app
+            .post("/staff/support")
+            .acting_as(&requester)
+            .json(common::call("delete", "action", json!({}), json!({})))
+            .await
+            .assert_ok()
+            .json();
+        let id = requested(&body, &body["outcome"]).await?;
+        let call = async |user: &User, method: &str, arguments: Value| {
+            app.post("/staff/support")
+                .acting_as(user)
+                .json(common::call("timeline", method, arguments, json!({})))
+                .await
+        };
+        call(&reviewer(), "approvals:decide", json!({"id": id, "decision": "approve"}))
+            .await
+            .assert_ok();
+        call(&requester, "approvals:run", json!({"id": id}))
+            .await
+            .assert_status(500)
+            .assert_reported::<DatabaseError>();
+        assert!(Order::find(42).await?.is_some());
         Ok::<_, laravel::Error>(())
     }))
     .await

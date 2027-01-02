@@ -102,6 +102,7 @@ func (p *TestPage) SubmitForm() *TestPage {
 		WithHeader("X-Inertia", "true").
 		WithHeader("Accept", "text/html").
 		PostBody(p.methodsURL, "application/json", body)
+	p.failOnServerError()
 	if p.Response.Status >= 300 && p.Response.Status < 400 && p.Response.Request.HasSession() {
 		current.errors = maps.Collect(p.Response.Request.Session().Errors("").All())
 	}
@@ -263,6 +264,7 @@ func (p *TestPage) call(mounted *mountedAction, current *form, table map[string]
 			body["form"] = current.Key
 		}
 		p.Response = p.client.PostJSON(p.methodsURL, body)
+		p.failOnServerError()
 		if p.Response.Status != http.StatusOK {
 			p.failedStatus = p.Response.Status
 

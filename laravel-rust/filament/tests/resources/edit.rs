@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use filament::actions::{Action, ActionFailed, EditAction, ViewAction};
 use filament::expression::{state, when};
@@ -10,12 +11,15 @@ use filament::tables::{Table, TextColumn};
 use filament::{Attributes, Context, Page, Panel, Subject};
 use laravel::Enum;
 use laravel::auth::Access;
-use laravel::db::{self, values};
+use laravel::db::{self, DatabaseError, values};
+use laravel::foundation::ApplicationBuilder;
 use laravel::testing::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use super::{Project, User, common, editor, member, scoped_projects, table_app};
+use super::{
+    Project, User, common, editor, member, scoped_projects, table_app, table_app_builder,
+};
 
 const PAGE: &str = "/studio/projects/1";
 
@@ -46,9 +50,13 @@ fn projects() -> Resource<Project, User> {
 }
 
 fn app(resource: Resource<Project, User>, edit: &EditAction<Project>) -> Application {
+    app_builder(resource, edit).create()
+}
+
+fn app_builder(resource: Resource<Project, User>, edit: &EditAction<Project>) -> ApplicationBuilder {
     let resource = resource.actions([edit]);
     let page = Page::route("/{record}").content([resource.action("edit").unwrap()]);
-    table_app(Panel::new("studio").resources([resource.pages([("view", page)])]))
+    table_app_builder(Panel::new("studio").resources([resource.pages([("view", page)])]))
 }
 
 async fn project(id: u64, name: &str) -> laravel::Result<Project> {
@@ -187,6 +195,10 @@ async fn record_actions_check_the_resource_before_filling_a_query_row_modal() {
 }
 
 #[laravel::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "the conformance cases run in order on one project across the debug and production apps"
+)]
 async fn editing_the_page_record_rechecks_access_and_confirms_only_committed_saves() {
     let fixture: Value =
         serde_json::from_str(include_str!("../../../../conformance/edit-action.json")).unwrap();
@@ -204,11 +216,35 @@ async fn editing_the_page_record_rechecks_access_and_confirms_only_committed_sav
             }
             Ok(())
         });
-    let app = app(projects(), &edit);
+    let reports = Arc::new(AtomicUsize::new(0));
+    let counting = |debug: &str| {
+        let reports = Arc::clone(&reports);
+        app_builder(projects(), &edit)
+            .with_env("APP_DEBUG", debug)
+            .with_errors(move |errors, _| {
+                errors.report(move |_: &DatabaseError| {
+                    reports.fetch_add(1, Ordering::Relaxed);
+                });
+            })
+            .create()
+    };
+    let debug = counting("true");
+    let app = counting("false");
     let user = editor();
+    let mut stored = &fixture["initial"];
+    for app in [&app, &debug] {
+        app.scope(async || {
+            project(1, stored.as_str().unwrap()).await?;
+            project(2, "Taken").await?;
+            db::default_connection()?
+                .query("CREATE UNIQUE INDEX projects_name ON projects (name)")
+                .statement()
+                .await
+        })
+        .await
+        .unwrap();
+    }
     app.scope(async || {
-        let mut stored = &fixture["initial"];
-        project(1, stored.as_str().unwrap()).await?;
         let page = app
             .get(PAGE)
             .acting_as(&user)
@@ -221,38 +257,56 @@ async fn editing_the_page_record_rechecks_access_and_confirms_only_committed_sav
         assert_eq!(modal["props"]["heading"], fixture["heading"]);
         assert_eq!(modal["props"]["submitActionLabel"], fixture["submit"]);
         for case in fixture["cases"].as_array().unwrap() {
-            let content = prepare(&app, PAGE).await;
-            assert_eq!(
-                content["heading"],
-                format!("Edit {}", stored.as_str().unwrap())
-            );
-            let props = &content["schema"][0]["props"];
-            assert_eq!(&props["state"]["name"], stored);
-            assert!(props["editBaseline"].is_string());
-            assert!(props.get("successNotification").is_none());
-            let footer = content["schema"][1]["schema"].as_array().unwrap();
-            assert_eq!(footer.len(), 2);
-            assert_eq!(footer[0]["key"], "footer.submit");
-            assert_eq!(footer[0]["props"]["submit"], true);
-            assert_eq!(footer[1]["key"], "footer.cancel");
-            assert_eq!(footer[1]["props"]["close"], true);
-            if let Some(name) = case["concurrent"].as_str() {
-                Project::find_or_fail(1).await?.update().name(name).await?;
-            }
-            let request = save(&content, json!({"name":case["name"], "budget":900}));
-            let body = app
-                .post(PAGE)
-                .acting_as(&user)
-                .json(request)
-                .await
-                .assert_ok()
-                .json();
-            assert_outcome(case, &fixture, &body);
+            let app = if case["debug"] == true { &debug } else { &app };
+            app.scope(async || {
+                // The other app's database may be behind the cases it didn't run.
+                let mut saved = Project::find_or_fail(1).await?;
+                if saved.name != stored.as_str().unwrap() {
+                    saved.update().name(stored.as_str().unwrap()).await?;
+                }
+                let content = prepare(app, PAGE).await;
+                assert_eq!(
+                    content["heading"],
+                    format!("Edit {}", stored.as_str().unwrap())
+                );
+                let props = &content["schema"][0]["props"];
+                assert_eq!(&props["state"]["name"], stored);
+                assert!(props["editBaseline"].is_string());
+                assert!(props.get("successNotification").is_none());
+                let footer = content["schema"][1]["schema"].as_array().unwrap();
+                assert_eq!(footer.len(), 2);
+                assert_eq!(footer[0]["key"], "footer.submit");
+                assert_eq!(footer[0]["props"]["submit"], true);
+                assert_eq!(footer[1]["key"], "footer.cancel");
+                assert_eq!(footer[1]["props"]["close"], true);
+                if let Some(name) = case["concurrent"].as_str() {
+                    saved.update().name(name).await?;
+                }
+                let request = save(&content, json!({"name":case["name"], "budget":900}));
+                let before = reports.load(Ordering::Relaxed);
+                let response = app.post(PAGE).acting_as(&user).json(request).await;
+                if case["outcome"] == "error" {
+                    response
+                        .assert_server_error()
+                        .assert_error::<DatabaseError>();
+                } else {
+                    assert_outcome(case, &fixture, &response.assert_ok().json());
+                }
+                if case["reported"] == true {
+                    response.assert_reported::<DatabaseError>();
+                    assert_eq!(reports.load(Ordering::Relaxed) - before, 1, "{case}");
+                } else {
+                    response.assert_nothing_reported();
+                }
+                let saved = Project::find_or_fail(1).await?;
+                assert_eq!(&saved.name, &case["stored"]);
+                assert_eq!(saved.budget, 20);
+                Ok::<_, laravel::Error>(())
+            })
+            .await?;
             stored = &case["stored"];
-            let saved = Project::find_or_fail(1).await?;
-            assert_eq!(&saved.name, stored);
-            assert_eq!(saved.budget, 20);
         }
+        Project::find_or_fail(2).await?.delete().await?;
         let content = prepare(&app, PAGE).await;
         let denied = u16::try_from(fixture["denied"].as_u64().unwrap()).unwrap();
         let deleted = u16::try_from(fixture["deleted"].as_u64().unwrap()).unwrap();

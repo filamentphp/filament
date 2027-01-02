@@ -14,6 +14,7 @@ import (
 	"github.com/filamentphp/filament-laravel-go/schemas"
 	"github.com/filamentphp/filament-laravel-go/tables"
 	"go.laravel.com/auth"
+	"go.laravel.com/config"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"go.laravel.com/webtest"
@@ -89,6 +90,23 @@ func TestEditActionRejectsApprovalAtRegistration(t *testing.T) {
 	filament.NewResource[project]().Actions(edit)
 }
 
+// brokenProject runs a query the database rejects when its name changes to
+// Broken, so that update fails for a reason other than its data.
+type brokenProject project
+
+var _ model.UpdatingHook = (*brokenProject)(nil)
+
+func (brokenProject) TableName() string { return "projects" }
+
+func (p *brokenProject) Updating(ctx context.Context, values db.Values) error {
+	if values["name"] != "Broken" {
+		return nil
+	}
+	_, err := db.Exec(ctx, "update missing_projects set name = 'Broken'")
+
+	return err
+}
+
 func TestEditActionChecksAccessAndOnlyConfirmsCommittedChanges(t *testing.T) {
 	data, err := os.ReadFile("../../conformance/edit-action.json")
 	if err != nil {
@@ -97,7 +115,10 @@ func TestEditActionChecksAccessAndOnlyConfirmsCommittedChanges(t *testing.T) {
 	var example struct {
 		Label, Heading, Submit, Notification, Failure, Initial string
 		Denied, Deleted                                        int
-		Cases                                                  []struct{ Name, Outcome, Message, Concurrent, Stored string }
+		Cases                                                  []struct {
+			Name, Outcome, Message, Concurrent, Stored string
+			Debug, Reported                            bool
+		}
 	}
 	if err := json.Unmarshal(data, &example); err != nil {
 		t.Fatal(err)
@@ -109,7 +130,7 @@ func TestEditActionChecksAccessAndOnlyConfirmsCommittedChanges(t *testing.T) {
 
 		return nil
 	}).After(func(ctx *filament.Context) error {
-		record, err := ctx.Subject[project]()
+		record, err := ctx.Subject[brokenProject]()
 		if err != nil || record == nil || record.Name != ctx.String("name") || !db.InTransaction(ctx) {
 			t.Fatalf("got %+v, %v, want the updated project in a transaction", record, err)
 		}
@@ -119,18 +140,25 @@ func TestEditActionChecksAccessAndOnlyConfirmsCommittedChanges(t *testing.T) {
 
 		return nil
 	})
-	projects := filament.NewResource[project]().Actions(edit).RecordTitleAttribute("name").
+	projects := filament.NewResource[brokenProject]().Actions(edit).RecordTitleAttribute("name").
 		Form(filament.NewSchema(forms.NewTextInput("name").Required(true)))
 	button, err := actions.Lookup(projects, "edit")
 	if err != nil {
 		t.Fatal(err)
 	}
-	stale := project{ID: 1, Name: "Stale"}
-	button.Subject(filament.NewSubject[project]().ResolveUsing(func(*filament.Context) (*project, error) { return &stale, nil }))
+	stale := brokenProject{ID: 1, Name: "Stale"}
+	button.Subject(filament.NewSubject[brokenProject]().ResolveUsing(func(*filament.Context) (*brokenProject, error) { return &stale, nil }))
 	page := filament.NewPage("edit").Content(filament.NewSchema(button))
 	client := newClient(t, filament.NewPanel("admin").Resources(projects).Pages(page)).ActingAs(&projectUser{ID: 7})
 	stored := example.Initial
-	if err := model.Create(client.Context(), &project{ID: 1, Name: stored, Status: "Private"}); err != nil {
+	if err := model.Create(client.Context(), &brokenProject{ID: 1, Name: stored, Status: "Private"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(client.Context(), "create unique index projects_name on projects (name)"); err != nil {
+		t.Fatal(err)
+	}
+	taken := brokenProject{ID: 2, Name: "Taken", Status: "Private"}
+	if err := model.Create(client.Context(), &taken); err != nil {
 		t.Fatal(err)
 	}
 	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.label", example.Label).
@@ -141,6 +169,7 @@ func TestEditActionChecksAccessAndOnlyConfirmsCommittedChanges(t *testing.T) {
 	client.PostJSON(methodsURL, call("edit", "action", nil, nil)).AssertNotFound()
 	open := call("edit", "prepareSurface", map[string]any{"surface": "modal"}, nil)
 	for _, test := range example.Cases {
+		config.From(client.Context()).App.Debug = test.Debug
 		baseline := editActionBaseline(t, client.PostJSON(methodsURL, open).AssertOK().
 			AssertJSONPath("result.heading", "Edit "+stored).AssertJSONPath("result.schema.0.props.state.name", stored).
 			AssertJSONMissingPath("result.schema.0.props.state.status").AssertJSONCount("result.schema.1.schema", 2).
@@ -153,7 +182,15 @@ func TestEditActionChecksAccessAndOnlyConfirmsCommittedChanges(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		response := client.PostJSON(methodsURL, saveEditAction("edit", baseline, map[string]any{"name": test.Name, "status": "forged"})).AssertOK()
+		response := client.PostJSON(methodsURL, saveEditAction("edit", baseline, map[string]any{"name": test.Name, "status": "forged"}))
+		if test.Outcome == "error" {
+			response.AssertServerError()
+		} else {
+			response.AssertOK()
+		}
+		if want := map[bool]int{true: 1}[test.Reported]; len(response.Reported) != want {
+			t.Errorf("%s (debug %t): got %d reported errors, want %d: %v", test.Name, test.Debug, len(response.Reported), want, response.Reported)
+		}
 		switch test.Outcome {
 		case "validation":
 			response.AssertJSONPathWhere("result.errors.name", func(message string) bool { return message != "" })
@@ -167,23 +204,27 @@ func TestEditActionChecksAccessAndOnlyConfirmsCommittedChanges(t *testing.T) {
 				AssertJSONCount("result.submitted.state", 0).AssertJSONMissingPath("result.actionSuccess.redirectUrl")
 		case "conflict":
 			response.AssertJSONPath("result.conflict.fields.0.saved", test.Concurrent)
+		case "error":
 		default:
 			t.Fatalf("unexpected case %+v", test)
 		}
-		if test.Outcome != "success" {
+		if test.Outcome != "success" && test.Outcome != "error" {
 			response.AssertJSONMissingPath("result.actionSuccess").AssertJSONMissingPath("result.submitted").AssertJSONMissingPath("notifications")
 		}
 		stored = test.Stored
 		client.AssertDatabaseHas("projects", db.Values{"id": 1, "name": stored, "status": "Private"})
 	}
+	if err := model.Delete(client.Context(), &taken); err != nil {
+		t.Fatal(err)
+	}
 	baseline := editActionBaseline(t, client.PostJSON(methodsURL, open))
 	save := saveEditAction("edit", baseline, map[string]any{"name": "Denied"})
-	projects.AuthorizeEditUsing(func(context.Context, *project) error { return auth.Deny("Read only") })
+	projects.AuthorizeEditUsing(func(context.Context, *brokenProject) error { return auth.Deny("Read only") })
 	client.PostJSON(methodsURL, save).AssertStatus(example.Denied)
 	client.PostJSON(methodsURL, open).AssertStatus(example.Denied)
 	client.AssertDatabaseHas("projects", db.Values{"name": stored})
-	projects.AuthorizeEditUsing(func(context.Context, *project) error { return nil })
-	if err := model.Delete(client.Context(), &project{ID: 1}); err != nil {
+	projects.AuthorizeEditUsing(func(context.Context, *brokenProject) error { return nil })
+	if err := model.Delete(client.Context(), &brokenProject{ID: 1}); err != nil {
 		t.Fatal(err)
 	}
 	client.PostJSON(methodsURL, save).AssertStatus(example.Deleted)

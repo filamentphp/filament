@@ -95,7 +95,7 @@ abstract class DeleteOrRestoreAction extends RecordAction
                 throw $exception;
             }
 
-            throw new ActionFailed(Localization::get(static::TRANSLATION_KEY . '.failure'), previous: $exception);
+            $this->failWrite(Localization::get(static::TRANSLATION_KEY . '.failure'), $exception);
         }
 
         if (! $result) {

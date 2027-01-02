@@ -282,3 +282,32 @@ async fn a_failed_live_update_stops_later_steps_but_keeps_its_response() {
     page.response.assert_status(413);
     page.assert_schema_component_state_set("name", "Ada");
 }
+
+#[laravel::test]
+#[should_panic(expected = "the request failed with HTTP 500: the mail server is offline")]
+async fn a_server_error_fails_the_submission_with_its_message() {
+    submit_to_offline_mail_server(false).await;
+}
+
+#[laravel::test]
+#[should_panic(expected = "the request failed with HTTP 500: the mail server is offline")]
+async fn a_server_error_fails_the_direct_submission_with_its_message() {
+    submit_to_offline_mail_server(true).await;
+}
+
+async fn submit_to_offline_mail_server(direct: bool) {
+    let app = common::form_app(
+        Form::new("settings")
+            .submit_directly(direct)
+            .schema([TextInput::new("name")])
+            .submit_using(|_, _: Value| async {
+                Err::<(), _>(laravel::Error::msg("the mail server is offline"))
+            }),
+    );
+    page(&app, PAGE)
+        .await
+        .fill_form(json!({"name":"Ada"}))
+        .await
+        .submit_form()
+        .await;
+}

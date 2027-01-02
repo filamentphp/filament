@@ -3,7 +3,7 @@ use serde_json::{Map, Value, json};
 
 use super::form::validation_errors;
 use super::table::TableAction;
-use super::{Form, Scope, TestPage};
+use super::{Form, Scope, TestPage, fail_on_server_error};
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Mode {
@@ -39,6 +39,10 @@ fn request<'a>(
 }
 
 impl<C: MakesHttpRequests> TestPage<'_, C> {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one request wraps every mounted dialog layer, then applies each layer's result"
+    )]
     pub(super) async fn send(
         &mut self,
         depth: usize,
@@ -103,6 +107,7 @@ impl<C: MakesHttpRequests> TestPage<'_, C> {
             .from(&self.url)
             .json(body)
             .await;
+        fail_on_server_error(&response);
         if response.status() != 200 {
             self.response = response;
             self.failed_status = Some(self.response.status().as_u16());

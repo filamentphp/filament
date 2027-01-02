@@ -17,6 +17,7 @@ use filament::{Context, Page, Panel};
 use laravel::Application;
 use laravel::auth;
 use laravel::db::{self, values};
+use laravel::foundation::ApplicationBuilder;
 use laravel::hash::PasswordHash;
 use laravel::model::{
     BelongsTo, BelongsToMany, HasMany, MorphMany, MorphOne, MorphTo, MorphType, Users, model, morph,
@@ -141,12 +142,15 @@ fn projects() -> Resource<Project, Editor> {
 }
 
 fn app(resource: Resource<Project, Editor>) -> Application {
+    app_builder(resource).create()
+}
+
+fn app_builder(resource: Resource<Project, Editor>) -> ApplicationBuilder {
     common::configure([Panel::new("studio").resources([resource])])
         .with_auth(|auth, _| {
             auth.session::<Users<Editor>>();
         })
         .with_migrations(migrations())
-        .create()
 }
 
 /// An app whose project list has `replicate` on each row.
@@ -154,13 +158,22 @@ fn table_app(
     resource: Resource<Project, Editor>,
     replicate: ReplicateAction<Project>,
 ) -> Application {
-    app(resource
-        .table(move |table| {
-            table
-                .columns([TextColumn::new(Project::name)])
-                .record_actions([replicate.clone()])
-        })
-        .pages([("index", ListRecords::route("/"))]))
+    table_app_builder(resource, replicate).create()
+}
+
+fn table_app_builder(
+    resource: Resource<Project, Editor>,
+    replicate: ReplicateAction<Project>,
+) -> ApplicationBuilder {
+    app_builder(
+        resource
+            .table(move |table| {
+                table
+                    .columns([TextColumn::new(Project::name)])
+                    .record_actions([replicate.clone()])
+            })
+            .pages([("index", ListRecords::route("/"))]),
+    )
 }
 
 async fn seed() -> laravel::Result<()> {
@@ -634,7 +647,12 @@ async fn a_replicate_form_cannot_edit_a_linked_record() {
 
 #[laravel::test]
 async fn rejects_dynamic_linked_layouts_when_opening_and_before_saving() {
-    for (linked_on_open, linked_after_mutation) in [(true, false), (false, true), (false, false)] {
+    for (linked_on_open, linked_after_mutation, debug) in [
+        (true, false, true),
+        (false, true, true),
+        (false, false, true),
+        (false, false, false),
+    ] {
         let replicate = ReplicateAction::<Project>::new()
             .exclude_attributes([Project::slug])
             .schema((
@@ -661,7 +679,9 @@ async fn rejects_dynamic_linked_layouts_when_opening_and_before_saving() {
                 }
                 Ok(data)
             });
-        let app = table_app(projects(), replicate);
+        let app = table_app_builder(projects(), replicate)
+            .with_env("APP_DEBUG", if debug { "true" } else { "false" })
+            .create();
         app.scope(async || {
             seed().await?;
             db::table("clients").insert(values! {id: 1, name: "Acme"}).await?;
@@ -673,7 +693,7 @@ async fn rejects_dynamic_linked_layouts_when_opening_and_before_saving() {
                 submit(json!({"edit_client": "yes", "client.name": "Changed"})).await
             };
             let response = post(&app, LIST, request).await;
-            if linked_on_open || linked_after_mutation {
+            if debug || linked_on_open || linked_after_mutation {
                 response.assert_status(500).assert_json_path("message", "A replicate form cannot edit the linked [client] record. The copy keeps the same link.");
             } else {
                 response
@@ -693,7 +713,7 @@ async fn rejects_dynamic_linked_layouts_when_opening_and_before_saving() {
 
 #[laravel::test]
 async fn rejects_dynamic_morph_links_in_their_collection_item_context() {
-    for linked_on_open in [true, false] {
+    for (linked_on_open, debug) in [(true, true), (false, true), (false, false)] {
         let replicate = ReplicateAction::<Project>::new()
             .exclude_attributes([Project::slug])
             .schema([Repeater::new("contacts")
@@ -725,7 +745,9 @@ async fn rejects_dynamic_morph_links_in_their_collection_item_context() {
                         })
                     }),
                 ))]);
-        let app = table_app(projects(), replicate);
+        let app = table_app_builder(projects(), replicate)
+            .with_env("APP_DEBUG", if debug { "true" } else { "false" })
+            .create();
         app.scope(async || {
             seed().await?;
             let name = if linked_on_open { "Edit owner" } else { "Ada" };
@@ -743,7 +765,7 @@ async fn rejects_dynamic_morph_links_in_their_collection_item_context() {
                 submit(state).await
             };
             let response = post(&app, LIST, request).await;
-            if linked_on_open {
+            if debug || linked_on_open {
                 response.assert_status(500).assert_json_path("message", "A replicate form cannot edit the linked [contactable] record. The copy keeps the same link.");
             } else {
                 response

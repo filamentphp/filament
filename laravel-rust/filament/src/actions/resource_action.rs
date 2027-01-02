@@ -14,8 +14,8 @@ use super::handle::RecordBinding;
 use super::relationship_action::{RelationshipAction, RelationshipPlacement};
 use super::view_action::ViewForm;
 use super::{
-    Action, ActionGroupItem, CreateAction, DeleteAction, EditAction, ReplicateAction,
-    ResourceAbility, ViewAction,
+    Action, ActionFailed, ActionGroupItem, CreateAction, DeleteAction, EditAction,
+    ReplicateAction, ResourceAbility, ViewAction,
 };
 use crate::context::ActionStop;
 use crate::forms::BoxFuture;
@@ -655,8 +655,7 @@ impl Prebuilt {
                     Err(error)
                         if !error.status().is_client_error() && !error.is::<ActionStop>() =>
                     {
-                        laravel::report(error);
-                        Err(ActionStop::Failure(crate::localization::get(failure)).into())
+                        Err(ActionFailed::fail_write(error, failure))
                     }
                     result => result,
                 }

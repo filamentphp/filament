@@ -390,8 +390,8 @@ func (a *Approvals[T]) run(ctx *Context, arguments struct {
 	if err := action.run(ctx, target.key, request); errors.Is(err, ErrActionFailed) {
 		// The decision stays approved. The timeline shows the failed outcome.
 		message := localization.Get(ctx, "filament-actions::action.errors.failure")
-		if failure, ok := errors.AsType[resourceActionFailure](err); ok && failure.Error() != "" {
-			message = failure.Error()
+		if resource := action.template.resourceAction; resource != nil && resource.failure != "" {
+			message = localization.Get(ctx, resource.failure)
 		}
 
 		return nil, NewNotification().Title(message).Danger().Send(ctx.Request())

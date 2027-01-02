@@ -26,7 +26,7 @@ use super::{
 };
 use crate::actions::Action;
 #[cfg(feature = "database")]
-use crate::actions::ActionForm;
+use crate::actions::{ActionFailed, ActionForm};
 #[cfg(feature = "database")]
 use crate::context::UNCOMMITTED;
 use crate::context::{ActionStop, FilledState, PersistenceMode};
@@ -1795,11 +1795,7 @@ impl Form {
                                     && !error.is::<StructureConflict>()
                                     && !error.is::<InvalidInput>() =>
                             {
-                                laravel::report(error);
-                                return Err(ActionStop::Failure(crate::localization::get(
-                                    action.failure,
-                                ))
-                                .into());
+                                return Err(ActionFailed::fail_write(error, action.failure));
                             }
                             Err(error) => return Err(error),
                         }

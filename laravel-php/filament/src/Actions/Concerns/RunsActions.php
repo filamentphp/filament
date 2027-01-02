@@ -17,6 +17,7 @@ use Filament\Notifications\Notification;
 use Filament\Schemas\Method;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\DB;
@@ -369,6 +370,8 @@ trait RunsActions
             return $action->replacement === null ? $result : new ActionResult($result, $action->replacement);
         };
 
+        $finishing = false;
+
         try {
             try {
                 if ($action->approval !== null) {
@@ -390,6 +393,7 @@ trait RunsActions
                 }
 
                 if ($receipt !== null) {
+                    $finishing = true;
                     app(ActionReceipts::class)->settle($receipt->id, 'failure');
                     $receipt = null;
                 }
@@ -397,6 +401,7 @@ trait RunsActions
                 $result = new ActionInterrupted('failure', true, $exception->getMessage());
             } catch (ActionInterrupted $interruption) {
                 if ($interruption->outcome === 'unknown' && $handlerResult instanceof ActionReceipt && $handlerResult->outcome === 'accepted') {
+                    $finishing = true;
                     app(ActionReceipts::class)->unknown($handlerResult->id);
                 }
 
@@ -407,11 +412,14 @@ trait RunsActions
                 $result = new ActionInterrupted('unknown', false, Localization::get('filament-actions::action.errors.unknown'));
             }
 
+            $finishing = true;
+
             if ($receipt !== null && ! $action->finishReceipt($receipt, $handlerResult, $result instanceof ActionInterrupted ? $result->outcome : 'success')) {
                 throw new LogicException('The action receipt was already resolved.');
             }
         } catch (Throwable $exception) {
-            if ($receipt === null) {
+            // In debug mode, an error from the action that Laravel would report surfaces instead of the unknown outcome, and the receipt stays unknown.
+            if ($receipt === null || (! $finishing && app()->hasDebugModeEnabled() && app(ExceptionHandler::class)->shouldReport($exception))) {
                 throw $exception;
             }
 

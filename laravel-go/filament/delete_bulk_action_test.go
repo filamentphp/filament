@@ -14,6 +14,7 @@ import (
 	"github.com/filamentphp/filament-laravel-go/tables"
 	gocmp "github.com/google/go-cmp/cmp"
 	"go.laravel.com/auth"
+	"go.laravel.com/config"
 	"go.laravel.com/db"
 	"go.laravel.com/eventtest"
 	"go.laravel.com/lang"
@@ -283,6 +284,29 @@ func TestDeleteBulkActionStopsWhenARecordReportsPartialSuccess(t *testing.T) {
 				t.Errorf("remaining (-want +got): %s", diff)
 			}
 		})
+	}
+}
+
+func TestDeleteBulkActionMarksARecordWhoseDeleteFailsAsFailedInDebugMode(t *testing.T) {
+	remove := actions.NewDeleteAction().Using(func(ctx *filament.Context, record *project) error {
+		if record.ID == 1 {
+			_, err := db.Exec(ctx, "delete from missing_projects")
+
+			return err
+		}
+
+		return model.Delete(ctx, record)
+	})
+	projects := lockedProjects().Actions(remove)
+	projects.Table(tables.NewTable().Columns(tables.NewTextColumn("status")).ToolbarActions(actions.NewDeleteBulkAction()))
+	client := newClient(t, filament.NewPanel("admin").Resources(projects).Pages(filament.NewPage("edit").Content(filament.NewSchema(projects.GetTable())))).
+		ActingAs(&projectUser{ID: 1})
+	config.From(client.Context()).App.Debug = true
+	seedBulkProjects(t, client)
+	response := client.PostJSON(methodsURL, bulkRequest("projects", "delete", selectProjects(client, "projects", nil, []int64{1, 3}))).AssertOK().
+		AssertJSONPath("result.bulkResults", []filament.BulkActionResult{{Key: "1", Status: "failed"}, {Key: "3", Status: "completed"}})
+	if len(response.Reported) != 1 {
+		t.Errorf("reported %v, want one database error", response.Reported)
 	}
 }
 

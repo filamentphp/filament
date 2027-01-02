@@ -13,6 +13,7 @@ use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia;
 use Orchestra\Testbench\TestCase as Testbench;
 use Symfony\Component\HttpFoundation\Response;
+use Throwable;
 
 /**
  * @phpstan-type TableAction array{component:string, key?:string, selection?:?string, ...<string, mixed>}
@@ -59,6 +60,8 @@ class TestPage
         }
 
         if (! $this->response->isOk()) {
+            $this->failOnServerError();
+
             return;
         }
 
@@ -662,6 +665,7 @@ class TestPage
             'Accept' => 'text/html',
             'Referer' => $this->url,
         ]);
+        $this->failOnServerError();
 
         if (! $this->response->isRedirect()) {
             return $this;
@@ -721,6 +725,7 @@ class TestPage
             }
 
             $this->response = $this->test->postJson($this->methodsUrl, $request);
+            $this->failOnServerError();
             $result = $this->response->isOk() ? $this->response->json() : null;
         }
 
@@ -752,6 +757,17 @@ class TestPage
         }
 
         return $result;
+    }
+
+    protected function failOnServerError(): void
+    {
+        if (! $this->response->isServerError()) {
+            return;
+        }
+
+        $exception = $this->response->exception;
+
+        Assert::fail("The request failed with HTTP {$this->response->status()}" . ($exception instanceof Throwable ? ': ' . $exception::class . ': ' . $exception->getMessage() : '.'));
     }
 
     /** @param array<string, mixed> $result */

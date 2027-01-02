@@ -243,17 +243,10 @@ func (a resourceAPI) processWrite(ctx *Context, registered registeredAction, app
 	call := handler.call
 	handler.call = func(ctx *Context, arguments map[string]any) (any, error) {
 		*started = true
-		result, err := call(ctx, arguments)
-		if query, direct := err.(*db.QueryError); direct && action.resourceAction.using == nil { //nolint:errorlint // A hook or transaction failure can wrap a rejected query.
-			switch query.Failure {
-			case db.UniqueViolation, db.ForeignKeyViolation, db.CheckViolation, db.InvalidValue:
-				return nil, resourceActionFailure{cause: err}
-			}
-		}
 
-		return result, err
+		return call(ctx, arguments)
 	}
-	// `process()` also maps query errors from custom handlers and hooks to failures.
+	// `callWithHooks()` fails only a refused write. `process()` would also fail other query errors from custom handlers and hooks.
 	if _, err := action.callWithHooks(ctx, handler, nil); err != nil {
 		return nil, err
 	}

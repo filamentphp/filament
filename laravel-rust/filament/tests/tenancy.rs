@@ -43,6 +43,7 @@ use laravel::auth::Access;
 use laravel::cache::{self, MemoryStore};
 use laravel::config::broadcasting::Reverb;
 use laravel::db::{self, Builder, Direction, values};
+use laravel::foundation::ApplicationBuilder;
 use laravel::hash::PasswordHash;
 use laravel::http::client::Attachment;
 use laravel::http::{Next, Request, Response, middleware};
@@ -2518,13 +2519,16 @@ async fn custom_edit_pages_localize_the_form_without_exposing_hidden_titles() ->
 }
 
 fn create_page_app<M: Model>(projects: Resource<M, User>) -> Application {
+    create_page_app_builder(projects).create()
+}
+
+fn create_page_app_builder<M: Model>(projects: Resource<M, User>) -> ApplicationBuilder {
     common::without_test_transaction([])
         .with_env("DATABASE_URL", "sqlite::memory:")
         .with_providers(|providers| {
             providers.add(panel().resources([projects]).pages([]));
         })
         .with_migrations(migrations())
-        .create()
 }
 
 async fn seed_create_page() -> laravel::Result<()> {
@@ -3274,7 +3278,10 @@ async fn create_page_keeps_unconfirmed_writes_unknown_on_replay() -> laravel::Re
         .form([TextInput::new(Project::name)])
         .actions([&create])
         .pages([("create", CreateRecord::route("/create"))]);
-    let app = create_page_app(projects);
+    // Debug mode surfaces the error instead.
+    let app = create_page_app_builder(projects)
+        .with_env("APP_DEBUG", "false")
+        .create();
     app.scope(async || {
         seed_create_page().await?;
         let url = methods_url(&app, "/app/north/projects/create").await;

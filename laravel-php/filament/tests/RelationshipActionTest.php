@@ -29,7 +29,9 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\Pivot;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Validation\ValidationException;
 
 class Team extends Model
@@ -317,6 +319,18 @@ it('checks the parent resource scope before opening a relationship picker on a q
     $this->postJson('/admin/overview', [...$target, 'method' => 'readSurface', 'arguments' => ['surface' => 'modal', 'key' => 'modal', 'request' => [
         'component' => 'form.recordId', 'method' => 'optionsPage', 'state' => ['recordId' => null], 'arguments' => ['page' => 1, 'search' => 'Ada'],
     ]]])->assertNotFound();
+});
+
+it('shows the failure message for an attach the database refuses in debug mode', function (): void {
+    config(['app.debug' => true]);
+    Exceptions::fake();
+    DB::statement("create trigger refuse_member before insert on member_team when new.member_id = 5 begin select raise(abort, 'refused'); end");
+    $attach = $this->teams->actions([$this->attach])->getAction('attach');
+
+    expect(fn () => $attach->run(1, ['recordId' => $this->case['valid']]))->toThrow(ActionFailed::class)
+        ->and(DB::table('member_team')->count())->toBe(1);
+    Exceptions::assertReportedCount(1);
+    Exceptions::assertReported(QueryException::class);
 });
 
 it('rolls back an attach when the pivot defaults do not establish the scoped link', function (string $relationship): void {

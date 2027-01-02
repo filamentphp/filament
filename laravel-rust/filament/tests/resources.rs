@@ -62,9 +62,10 @@ use laravel::OrAbort;
 use laravel::auth;
 use laravel::config::database::ConnectionConfig;
 use laravel::db::{self, Builder, Decode, Direction, Row, values};
+use laravel::foundation::ApplicationBuilder;
 use laravel::hash::PasswordHash;
 use laravel::http::{Next, Request, Response, middleware};
-use laravel::model::{Users, model};
+use laravel::model::{Changes, Hooks, Users, model};
 use laravel::str::{Uuid, uuid};
 use laravel::testing::prelude::*;
 use laravel::validation::InvalidInput;
@@ -73,7 +74,7 @@ use serde_json::{Map, Value};
 
 db::migrations!(fn migrations = "tests/fixtures/resources");
 
-#[model]
+#[model(hooks)]
 struct Project {
     id: u64,
     #[serde(skip)]
@@ -82,6 +83,16 @@ struct Project {
     name: String,
     status: String,
     budget: i64,
+}
+
+impl Hooks for Project {
+    // The database rejects the update for a reason other than its data.
+    async fn updating(&mut self, _: &Changes<Self>) -> laravel::Result<()> {
+        if self.name == "Broken" {
+            db::table("projects").update(values! {missing: true}).await?;
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone)]
@@ -1802,12 +1813,15 @@ fn member(id: i64, organization_id: i64) -> User {
 }
 
 fn table_app(panel: Panel) -> Application {
+    table_app_builder(panel).create()
+}
+
+fn table_app_builder(panel: Panel) -> ApplicationBuilder {
     common::configure([panel])
         .with_auth(|auth, _| {
             auth.session::<Users<User>>();
         })
         .with_migrations(migrations())
-        .create()
 }
 
 #[middleware]

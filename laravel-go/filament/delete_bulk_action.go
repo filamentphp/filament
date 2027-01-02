@@ -337,7 +337,7 @@ func deleteEachRecord[T any](ctx *Context, registered registeredAction, selectio
 			if captured := selection.targets[key]; captured != "" {
 				identifier = &captured
 			}
-			_, reported, err := runCheckedResourceAction(ctx.Context, registered, key, identifier, nil, func(transaction context.Context) error {
+			_, reported, err := runCheckedResourceAction(context.WithValue(ctx.Context, bulkRecordKey{}, true), registered, key, identifier, nil, func(transaction context.Context) error {
 				return selection.checkTarget(transaction, query, key)
 			})
 			switch {

@@ -293,6 +293,8 @@ After a direct writing action succeeds, Filament reports an unknown outcome if a
 
 Users can correct a failure. After partial success, an unknown outcome or a lost response to a write, Filament blocks the action until the page reloads.
 
+When the database rejects a write by a built-in action, such as create, edit or attach, Filament reports the error with `laravel.Report()` and shows the action's failure message. In debug mode, the request fails instead, so you see the error. A unique, foreign key or check constraint violation or an invalid value in the action's own write, without `Using()`, still shows the message, and a bulk action still marks the record as failed.
+
 ### Associating errors with inputs
 
 Return a `*web.InputError` to let the user correct the action's modal form or, for a direct writing action, the surrounding form. In the action, map an application error to one or more field state paths:

@@ -22,7 +22,7 @@ use super::files::FileAction;
 use super::handle::{HasActions, Signature};
 use super::parent_relationship::Parent;
 use super::resource_action::ActionAccess;
-use super::{Action, ActionHandle, ActionRecords, Actions, StaleRecord};
+use super::{Action, ActionFailed, ActionHandle, ActionRecords, Actions, StaleRecord};
 use crate::Context;
 use crate::context::ActionStop;
 use crate::forms::BoxFuture;
@@ -1914,7 +1914,7 @@ impl BoundReceipts {
                 if outcome != "unknown"
                     && !settle(pending.id(), "unknown", outcome, &data, None)
                         .await
-                        .map_err(uncertain)?
+                        .map_err(reported_unknown)?
                 {
                     return Err(ActionStop::Unknown(crate::localization::get(
                         "filament-actions::action.errors.unknown",
@@ -2015,6 +2015,17 @@ impl fmt::Debug for BoundReceipts {
 }
 
 pub(super) fn uncertain(error: laravel::Error) -> laravel::Error {
+    // In debug mode, an unexpected error fails the request and leaves the receipt unknown, even
+    // where production would settle a rolled-back write as a failure.
+    if ActionFailed::surfaces(&error) {
+        return error;
+    }
+    reported_unknown(error)
+}
+
+/// Reports `error` and leaves the outcome unknown, even in debug mode, such as when settling the
+/// receipt fails after the write committed.
+fn reported_unknown(error: laravel::Error) -> laravel::Error {
     laravel::report(error);
     ActionStop::Unknown(crate::localization::get(
         "filament-actions::action.errors.unknown",

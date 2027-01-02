@@ -9,6 +9,7 @@ import (
 
 	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"go.laravel.com/auth"
+	"go.laravel.com/config"
 	"go.laravel.com/db"
 	"go.laravel.com/rate"
 	"go.laravel.com/web"
@@ -402,14 +403,20 @@ func (a *ActionBase[Self]) executePrepared(ctx *Context, arguments map[string]an
 	}
 
 	feedback, reported := result.(actionOutcome)
+	finishing := false
 	if attempt != nil && err == nil && feedback.outcome != "unknown" && feedback.outcome != "accepted" {
 		outcome := "success"
 		if reported {
 			outcome = feedback.outcome
 		}
+		finishing = true
 		err = attempt.finish(ctx, outcome)
 	}
 	if err != nil {
+		// In debug mode, an unexpected error from the action surfaces instead, and the receipt stays unknown.
+		if !finishing && config.From(ctx).App.Debug && web.StatusOf(err) >= http.StatusInternalServerError && !errors.Is(err, ErrHalt) && !errors.Is(err, ErrCancel) && !errors.Is(err, ErrActionFailed) {
+			return nil, err
+		}
 		// A correctable form error would let the browser submit a new request ID.
 		ctx.Request().Report(web.Errorf(http.StatusInternalServerError, "filament: could not confirm the action outcome: %w", err))
 
@@ -430,9 +437,9 @@ func (a *ActionBase[Self]) executePrepared(ctx *Context, arguments map[string]an
 
 func (a *ActionBase[Self]) process(ctx *Context, handler Method, arguments map[string]any) (any, error) {
 	result, err := a.callWithHooks(ctx, handler, arguments)
-	if a.resourceAction != nil {
-		if _, query := errors.AsType[*db.QueryError](err); query && !db.IsNotFound(err) {
-			err = resourceActionFailure{cause: err}
+	if a.resourceAction != nil && !errors.Is(err, ErrActionFailed) && !uncertainActionError(err) {
+		if _, query := errors.AsType[*db.QueryError](err); query && !db.IsNotFound(err) && !surfacesWriteErrors(ctx) {
+			err = failWrite(ctx, err)
 		}
 	}
 
@@ -469,6 +476,9 @@ func (a *ActionBase[Self]) callWithHooks(ctx *Context, handler Method, arguments
 		}
 	}
 	result, err := handler.call(ctx, arguments)
+	if a.resourceAction != nil && a.resourceAction.isWriteRefusal(err) {
+		return nil, failWrite(ctx, err)
+	}
 	if err != nil {
 		return nil, err
 	}

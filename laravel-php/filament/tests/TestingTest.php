@@ -93,6 +93,16 @@ it('stops after a failed request but keeps its response readable', function (): 
     expect(fn (): TestPage => $page->assertSchemaStateSet(['name' => 'Ada']))->toThrow(AssertionFailedError::class, 'HTTP 413');
 });
 
+it('fails at a server error with its exception message', function (bool $submitsDirectly): void {
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('profile')->submitDirectly($submitsDirectly)->schema([TextInput::make('name')])
+            ->submitUsing(static fn (): never => throw new RuntimeException('The mail server is offline.')),
+    ])])->register();
+
+    $page = page($this, '/admin/settings')->fillForm(['name' => 'Ada']);
+    expect(fn (): TestPage => $page->submitForm())->toThrow(AssertionFailedError::class, 'The request failed with HTTP 500: RuntimeException: The mail server is offline.');
+})->with(['method' => false, 'direct' => true]);
+
 it('finds repeater items after the repeater slots and checks whether each can be deleted', function (): void {
     Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('profile')->schema([

@@ -554,7 +554,7 @@ trait SavesRecords
                 throw $exception;
             }
 
-            throw new ActionFailed(Localization::get($this->requiresRecordLock ? 'filament-actions::edit.single.notifications.failed.title' : 'filament-actions::create.single.failure'), previous: $exception);
+            $this->failWrite(Localization::get($this->requiresRecordLock ? 'filament-actions::edit.single.notifications.failed.title' : 'filament-actions::create.single.failure'), $exception);
         }
 
         if ($result instanceof ActionInterrupted) {

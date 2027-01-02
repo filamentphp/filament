@@ -4,7 +4,7 @@ use std::marker::PhantomData;
 use std::sync::Arc;
 
 use laravel::auth::Authenticatable;
-use laravel::db::{AfterCommitError, DatabaseError};
+use laravel::db::{AfterCommitError, DatabaseError, ErrorKind};
 use laravel::model::Model;
 use laravel::validation::InvalidInput;
 use laravel_core::error::ErrorInternals;
@@ -20,6 +20,7 @@ use super::handle::UiHandler;
 use super::receipts::Pending;
 use super::{Action, ActionHandle, StaleRecord};
 use crate::Context;
+use crate::context::ActionStop;
 use crate::forms::BoxFuture;
 use crate::resources::{AttributeName, RecordSelection, Resource, selection_limit};
 
@@ -75,6 +76,29 @@ impl ActionFailed {
         }
         error
     }
+
+    /// Reports why a write failed and returns the `failure` message for the user. A deliberate
+    /// `ActionFailed` isn't reported. In debug mode, an error that isn't a write refusal returns
+    /// unchanged, so the request fails.
+    pub(crate) fn fail_write(error: laravel::Error, failure: &str) -> laravel::Error {
+        if Self::surfaces(&error) {
+            return error;
+        }
+        if !error.is::<Self>() {
+            laravel::report(error);
+        }
+        ActionStop::Failure(crate::localization::get(failure)).into()
+    }
+
+    /// Whether debug mode lets `error` fail the request: an unexpected server error, not a
+    /// deliberate stop or a write refusal.
+    pub(crate) fn surfaces(error: &laravel::Error) -> bool {
+        laravel::config().app.debug
+            && error.status().is_server_error()
+            && !error.is::<Self>()
+            && !error.is::<ActionStop>()
+            && !is_write_refusal(error)
+    }
 }
 
 impl fmt::Display for ActionFailed {
@@ -86,6 +110,25 @@ impl fmt::Display for ActionFailed {
 }
 
 impl std::error::Error for ActionFailed {}
+
+/// Whether the database refused the write because of its data, which the UI can explain.
+fn is_write_refusal(error: &laravel::Error) -> bool {
+    let Some(DatabaseError::Database(server)) = error.downcast_ref() else {
+        return false;
+    };
+    matches!(
+        server.kind,
+        ErrorKind::UniqueViolation
+            | ErrorKind::ForeignKeyViolation
+            | ErrorKind::CheckViolation
+            | ErrorKind::NotNullViolation
+    ) || server.code.as_deref().is_some_and(|code| match code.len() {
+        // SQLSTATE classes 22 and 23 are data and integrity constraint violations.
+        5 => code.starts_with("22") || code.starts_with("23"),
+        // SQLite's extended codes for `SQLITE_TOOBIG` and `SQLITE_CONSTRAINT`, such as a trigger's `RAISE()`.
+        _ => code.parse::<i32>().is_ok_and(|code| matches!(code & 0xff, 18 | 19)),
+    })
+}
 
 /// The outcome for one selected record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

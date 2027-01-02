@@ -67,6 +67,7 @@ func Page(t testing.TB, client *laraveltest.Client, url string) *TestPage {
 	t.Helper()
 	client = client.WithoutRedirects()
 	p := &TestPage{t: t, client: client, url: url, blocked: map[string]bool{}, Response: client.Get(url)}
+	p.failOnServerError()
 	if p.Response.Status != http.StatusOK {
 		return p
 	}
@@ -341,4 +342,22 @@ func (p *TestPage) component(key string, field bool) *node {
 func (p *TestPage) fail(format string, values ...any) {
 	p.t.Helper()
 	p.t.Fatalf(format, values...)
+}
+
+func (p *TestPage) failOnServerError() {
+	p.t.Helper()
+
+	if p.Response.Status < http.StatusInternalServerError {
+		return
+	}
+	cause := p.Response.Cause
+	if cause == nil && len(p.Response.Reported) != 0 {
+		cause = p.Response.Reported[0]
+	}
+	if cause == nil {
+		p.fail("the request failed with HTTP %d", p.Response.Status)
+
+		return
+	}
+	p.fail("the request failed with HTTP %d: %v", p.Response.Status, cause)
 }

@@ -1933,6 +1933,46 @@ func TestApprovalsHideRequestsForAPageSubjectOutsideTheResourceQuery(t *testing.
 	reviewer.PostJSON("/staff/support", getTimeline).AssertOK().AssertJSONCount("result.sources", 0)
 }
 
+func TestApprovalsShowTheActionFailureInsteadOfTheDatabaseErrorWhenAnApprovedRunFails(t *testing.T) {
+	var f *approvalFixture
+	remove := actions.NewDeleteAction().RequiresApproval(fixtureReview(func() *approvalFixture { return f })).
+		Using(func(ctx *filament.Context, _ *approvalOrder) error {
+			_, err := db.Exec(ctx, "delete from missing_orders")
+
+			return err
+		})
+	orders := filament.NewResource[approvalOrder]().Actions(remove)
+	button, err := actions.Lookup(orders, "delete")
+	if err != nil {
+		t.Fatal(err)
+	}
+	subject := filament.NewSubject[approvalOrder]().ResolveUsing(func(ctx *filament.Context) (*approvalOrder, error) {
+		record, err := model.Find[approvalOrder](ctx, f.Target)
+		return &record, err
+	})
+	timeline := schemas.NewTimeline().Subject(subject).Sources([]filament.TimelineSource{actions.ApprovalsForRecord(orders)})
+	decide := actions.NewAction("decide").Action(filament.NewMethod(func(ctx *filament.Context, arguments struct {
+		ID string `json:"id"`
+	},
+	) (any, error) {
+		return nil, remove.FindApproval(orders, arguments.ID).Approve(ctx)
+	}))
+	client := newClient(t, filament.NewPanel("staff").Resources(orders).Pages(filament.NewPage("support").Content([]filament.Component{button.Subject(subject), decide, timeline})))
+	config.From(client.Context()).App.Debug = false
+	f = newApprovalFixture(t, client)
+	requester, reviewer := client.ActingAs(&approvalUser{ID: requesterID}), client.ActingAs(&approvalUser{ID: reviewerID})
+	assertApprovalRequested(t, requester.PostJSON("/staff/support", call("delete", "action", map[string]any{}, nil)), "outcome")
+	id := f.pendingRound(t)
+	reviewer.PostJSON("/staff/support", call("decide", "action", map[string]any{"id": id}, nil)).AssertOK()
+
+	response := requester.PostJSON("/staff/support", call("timeline", "approvals:run", map[string]any{"id": id}, nil)).
+		AssertOK().AssertJSONPath("notifications.0.title", "The record could not be deleted.").
+		AssertReportedWhere(func(*db.QueryError) bool { return true })
+	if len(response.Reported) != 1 {
+		t.Errorf("reported %v, want one database error", response.Reported)
+	}
+}
+
 func TestApprovalsBindBuiltInActionsToAReadWithoutInput(t *testing.T) {
 	f := newApprovalFixture(t, newClient(t))
 	remove := actions.NewDeleteAction().RequiresReadIdentifier(true).RequiresApproval(f.review)

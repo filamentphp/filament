@@ -225,7 +225,7 @@ abstract class RelationshipAction extends RecordAction
                 }
             }
         } catch (QueryException $exception) {
-            throw new ActionFailed(Localization::get($failure), previous: $exception);
+            $this->failWrite(Localization::get($failure), $exception);
         }
 
         $this->evaluate($this->after, $context, [...$parameters, 'result' => true]);
@@ -248,5 +248,11 @@ abstract class RelationshipAction extends RecordAction
         }
 
         return true;
+    }
+
+    protected function isWriteRefusal(QueryException $exception): bool
+    {
+        // Linking writes through query builder statements, so any data or integrity constraint violation refuses the link.
+        return $this->using === null && in_array(substr((string) $exception->getCode(), 0, 2), ['22', '23'], true);
     }
 }

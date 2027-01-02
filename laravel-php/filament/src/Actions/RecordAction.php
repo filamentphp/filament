@@ -9,6 +9,7 @@ use Filament\Inspection;
 use Filament\Localization;
 use Filament\Panel;
 use Filament\Persistence\AfterSaveException;
+use Filament\Persistence\SaveRejectedException;
 use Filament\Resources\Api;
 use Filament\Resources\DataSource;
 use Filament\Resources\Record;
@@ -602,7 +603,7 @@ abstract class RecordAction extends Action
                 throw $exception;
             }
 
-            throw new ActionFailed(Localization::get('filament-actions::delete.single.failure'), previous: $exception);
+            $this->failWrite(Localization::get('filament-actions::delete.single.failure'), $exception);
         }
 
         $this->evaluate($this->after, $context, [...$parameters, 'result' => $result]);
@@ -629,6 +630,22 @@ abstract class RecordAction extends Action
         return ! in_array('fireModelEvent', $calls, true)
             && array_intersect($calls, ['performInsert', 'performUpdate', 'performDeleteOnModel']) !== []
             && count(array_filter($trace, static fn (array $call): bool => $call['function'] === 'run' && ($call['class'] ?? null) === Connection::class)) === 1;
+    }
+
+    /**
+     * Reports why the database rejected a write, then shows the user `$message`. In debug mode, an error that isn't a write refusal surfaces instead, except for one record of a bulk action.
+     */
+    protected function failWrite(string $message, QueryException | SaveRejectedException $exception): never
+    {
+        if ($exception instanceof QueryException) {
+            if (app()->hasDebugModeEnabled() && ! $this->isBulk && ! $this->isWriteRefusal($exception)) {
+                throw $exception;
+            }
+
+            report($exception);
+        }
+
+        throw new ActionFailed($message, previous: $exception);
     }
 
     private function checkWriteFeedback(): void

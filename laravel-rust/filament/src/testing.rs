@@ -49,7 +49,8 @@ pub async fn page<C: MakesHttpRequests>(client: &C, url: impl AsRef<str>) -> Tes
 ///
 /// # Panics
 /// Assertions panic on a mismatch. Interactions panic if the target is ambiguous,
-/// missing or cannot be edited, or if an action cannot safely be repeated.
+/// missing or cannot be edited, or if an action cannot safely be repeated. A request that fails
+/// with a server error panics with the error's message.
 #[derive(Debug)]
 pub struct TestPage<'a, C> {
     /// The latest GET or POST, including a redirect or refusal.
@@ -106,6 +107,7 @@ impl Scope {
 impl<'a, C: MakesHttpRequests> TestPage<'a, C> {
     async fn open(client: &'a C, url: &str, request: TestRequest) -> Self {
         let response = request.await;
+        fail_on_server_error(&response);
         let mut schema = Vec::new();
         let mut methods_url = String::new();
         let mut localization = Value::Null;
@@ -521,6 +523,7 @@ impl<'a, C: MakesHttpRequests> TestPage<'a, C> {
             .header("X-Inertia", "true")
             .header("Accept", "text/html")
             .await;
+        fail_on_server_error(&self.response);
         if self.response.status().is_redirection() {
             form.errors = Some(
                 self.response
@@ -644,5 +647,17 @@ impl<'a, C: MakesHttpRequests> TestPage<'a, C> {
                 );
             }
         }
+    }
+}
+
+// Later steps would only find the page the failed request left behind.
+fn fail_on_server_error(response: &TestResponse) {
+    let status = response.status();
+    if !status.is_server_error() {
+        return;
+    }
+    match response.error() {
+        Some(error) => panic!("the request failed with HTTP {}: {error}", status.as_u16()),
+        None => panic!("the request failed with HTTP {}", status.as_u16()),
     }
 }

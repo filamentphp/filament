@@ -9,7 +9,9 @@ import (
 	"github.com/filamentphp/filament-laravel-go/internal/fields"
 	"github.com/filamentphp/filament-laravel-go/internal/keys"
 	"github.com/filamentphp/filament-laravel-go/internal/localization"
+	laravel "go.laravel.com"
 	"go.laravel.com/auth"
+	"go.laravel.com/config"
 	"go.laravel.com/db"
 )
 
@@ -641,6 +643,39 @@ type resourceActionFailure struct{ cause error }
 func (e resourceActionFailure) Error() string        { return e.cause.Error() }
 func (e resourceActionFailure) Unwrap() error        { return e.cause }
 func (e resourceActionFailure) Is(target error) bool { return target == ErrActionFailed }
+
+// isWriteRefusal reports whether err is the database refusing the record's own
+// write because of its data, such as a taken unique value.
+func (a *resourceAction) isWriteRefusal(err error) bool {
+	query, direct := err.(*db.QueryError) //nolint:errorlint // A hook or transaction failure can wrap a rejected query.
+	if !direct || a.using != nil {
+		return false
+	}
+	switch query.Failure {
+	case db.UniqueViolation, db.ForeignKeyViolation, db.CheckViolation, db.InvalidValue:
+		return true
+	}
+
+	return false
+}
+
+// failWrite reports why the database rejected a write, then fails the action
+// with its failure message.
+func failWrite(ctx *Context, err error) error {
+	laravel.Report(ctx, err)
+
+	return resourceActionFailure{cause: err}
+}
+
+// bulkRecordKey marks a context running one record of a bulk action.
+type bulkRecordKey struct{}
+
+// surfacesWriteErrors reports whether debug mode lets a write error that
+// isn't a refusal fail the request. A bulk action marks the record as failed
+// instead.
+func surfacesWriteErrors(ctx *Context) bool {
+	return config.From(ctx).App.Debug && ctx.Value(bulkRecordKey{}) == nil
+}
 
 func (r *Resource[T]) resourceApprovalMethods(template *Action, handler Method) *approvalMethods {
 	approval := bindApproval(template, r)

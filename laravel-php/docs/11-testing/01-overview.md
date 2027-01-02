@@ -35,6 +35,8 @@ $member = User::query()->where('email', 'member@example.com')->sole();
 page($this->actingAs($member), '/workspace/south/projects')->response->assertNotFound();
 ```
 
+If a request fails with a server error, the test fails at that step with the exception's message.
+
 ## Filling a form
 
 The remaining examples run inside a test where you've already signed in with `$this->actingAs($member)`. Use dotted paths for nested fields. `fillForm()` runs live updates as you fill editable fields. You can't fill hidden, disabled or read-only fields, file uploads or entire repeaters directly.
