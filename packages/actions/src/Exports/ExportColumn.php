@@ -126,6 +126,12 @@ class ExportColumn extends Component
             : $label;
     }
 
+    /**
+     * @template TModel of Model
+     *
+     * @param  EloquentBuilder<TModel>  $query
+     * @return EloquentBuilder<TModel>
+     */
     public function applyRelationshipAggregates(EloquentBuilder $query): EloquentBuilder
     {
         return $query->when(
