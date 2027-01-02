@@ -319,6 +319,10 @@ class Group extends Component
             );
         } else {
             $title = Arr::get($record, $column);
+
+            if (is_bool($title)) {
+                $title = (string) (int) $title;
+            }
         }
 
         if ($title instanceof LabelInterface) {
