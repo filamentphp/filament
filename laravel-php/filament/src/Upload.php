@@ -23,7 +23,10 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Storage;
+use League\Flysystem\CorruptedPathDetected;
 use League\Flysystem\FilesystemException;
+use League\Flysystem\PathTraversalDetected;
+use League\Flysystem\WhitespacePathNormalizer;
 use LogicException;
 use Psr\Http\Message\StreamInterface;
 use ReflectionFunction;
@@ -435,13 +438,14 @@ class Upload
         return $disk;
     }
 
-    protected function permanentDisk(Context $context): string
+    /** @param array<string, mixed> $parameters */
+    protected function permanentDisk(Context $context, array $parameters = []): string
     {
         if (! $this->diskName instanceof Closure) {
             return $this->getDefaultDiskName();
         }
 
-        $disk = $this->evaluate($context, $this->diskName) ?? config('filesystems.default');
+        $disk = $this->evaluate($context, $this->diskName, $parameters) ?? config('filesystems.default');
 
         if (! is_string($disk)) {
             throw new LogicException('The upload disk must be a string.');
@@ -948,6 +952,37 @@ class Upload
 
         $this->validateDestination($directory, $visibility);
 
+        $path = (filled($directory) ? $directory . '/' : '') . $this->storageFileName($context, $reference, $file);
+        $this->write($disk, $path, $stream, $visibility, $file['mimeType']);
+
+        if ($move instanceof PendingUploadMoves) {
+            $move->add($file['disk'], $file['path'], $disk, $path);
+        } elseif ($move) {
+            try {
+                if (! Storage::disk($file['disk'])->delete($file['path'])) {
+                    $this->fail(500);
+                }
+            } catch (FilesystemException) {
+                $this->fail(500);
+            }
+        }
+
+        return $path;
+    }
+
+    /**
+     * The file name, with the extension detected from its contents, that storing a checked temporary upload uses.
+     *
+     * @param  CheckedFile  $file
+     */
+    public function getUploadedFileNameForStorage(string $reference, array $file): string
+    {
+        return $this->storageFileName($this->context(), $reference, $file);
+    }
+
+    /** @param CheckedFile $file */
+    protected function storageFileName(Context $context, string $reference, array $file): string
+    {
         $name = $this->getUploadedFileNameForStorageUsing === null ? bin2hex(random_bytes(32)) : $this->evaluate($context, $this->getUploadedFileNameForStorageUsing, [
             'reference' => $reference,
             'mimeType' => $file['mimeType'],
@@ -972,22 +1007,8 @@ class Upload
             'text/plain' => '.txt',
             default => '',
         };
-        $path = (filled($directory) ? $directory . '/' : '') . $name . $extension;
-        $this->write($disk, $path, $stream, $visibility, $file['mimeType']);
 
-        if ($move instanceof PendingUploadMoves) {
-            $move->add($file['disk'], $file['path'], $disk, $path);
-        } elseif ($move) {
-            try {
-                if (! Storage::disk($file['disk'])->delete($file['path'])) {
-                    $this->fail(500);
-                }
-            } catch (FilesystemException) {
-                $this->fail(500);
-            }
-        }
-
-        return $path;
+        return $name . $extension;
     }
 
     protected function scope(Context $context): string
@@ -1135,6 +1156,18 @@ class Upload
         return $this->entry->component instanceof FileUpload && $this->entry->component->savesUploadedFilesWithCallback();
     }
 
+    protected function isResolvedPath(string $path): bool
+    {
+        try {
+            // Check the path the disk will read, since Flysystem normalizes slashes and `.` segments.
+            $path = new WhitespacePathNormalizer()->normalizePath($path);
+        } catch (CorruptedPathDetected | PathTraversalDetected) {
+            return false;
+        }
+
+        return ($path !== '') && ! str_starts_with(strtolower($path) . '/', self::TEMPORARY_PREFIX);
+    }
+
     protected function isPermanentPath(string $path): bool
     {
         return ! str_starts_with(strtolower($path) . '/', self::TEMPORARY_PREFIX)
@@ -1171,6 +1204,10 @@ class Upload
 
             // A filled value is a disk path, unless the field saves files itself and stores their IDs.
             if ($filled !== null && ! $this->savesFileIds()) {
+                if (! $this->isPermanentPath($reference)) {
+                    $this->fail(404);
+                }
+
                 $path = $reference;
                 $context = $filled;
             } else {
@@ -1179,13 +1216,14 @@ class Upload
                 }
 
                 $path = $this->evaluate($context, $this->resolveExistingUsing, ['reference' => $reference, 'scope' => $scope]);
+
+                // The application chose this path, so it may use any name its storage allows.
+                if (! is_string($path) || ! $this->isResolvedPath($path)) {
+                    $this->fail(404);
+                }
             }
 
-            if (! is_string($path) || ! $this->isPermanentPath($path)) {
-                $this->fail(404);
-            }
-
-            $disk = $this->permanentDisk($context);
+            $disk = $this->permanentDisk($context, ['reference' => $reference]);
         }
 
         return $this->inspect($context, $this->readStream($disk, $path), 404, static fn ($stream, int $size, string $mimeType) => $using([

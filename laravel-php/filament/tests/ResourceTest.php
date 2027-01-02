@@ -49,6 +49,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Database\Eloquent\Relations\MorphToMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Database\Query\Grammars\SqlServerGrammar;
@@ -108,6 +109,11 @@ class Project extends Model
         return $this->morphToMany(Label::class, 'labelable');
     }
 
+    public function attachments(): MorphMany
+    {
+        return $this->morphMany(Attachment::class, 'attachable')->orderBy('position');
+    }
+
     public function getOrganizationNameAttribute(): string
     {
         return $this->organization->name;
@@ -134,6 +140,8 @@ class Organization extends Model
 class Task extends Model {}
 
 class Label extends Model {}
+
+class Attachment extends Model {}
 
 enum ProjectSummary: string implements HasAttribute
 {
@@ -2520,6 +2528,25 @@ it('lists one value per morph-to-many link of the project, blank ones included, 
 
     page($this, '/admin/overview')->searchTable('Blue')->assertCountTableRecords(1)->assertCanSeeTableRecords([1])
         ->searchTable('Green')->assertCountTableRecords(0);
+});
+
+it('lists one value per morph-many row of the project in the relationship order, without rows of other models', function (): void {
+    DB::statement('create table attachments (id integer primary key, attachable_id integer, attachable_type text, name text, position integer)');
+    DB::table('attachments')->insert([
+        ['attachable_id' => 1, 'attachable_type' => Project::class, 'name' => 'Brief', 'position' => 2],
+        ['attachable_id' => 1, 'attachable_type' => Project::class, 'name' => null, 'position' => 1],
+        // An organization with the same key as project 1.
+        ['attachable_id' => 1, 'attachable_type' => Organization::class, 'name' => 'Invoice', 'position' => 0],
+    ]);
+    $projects = Resource::make(Project::class)->relationships(['attachments'])->table(Table::make()->columns([
+        TextColumn::make('files')
+            ->requires(['attachments.name', 'attachments.position'])
+            ->state(static fn (Record $record): array => array_map(strval(...), [...$record->attributes['attachments.position'] ?? [], ...array_filter($record->attributes['attachments.name'] ?? [])])),
+    ]));
+    Panel::make('admin')->resources([$projects])->pages([Page::make('overview')->content([$projects->getTable()])])->register();
+
+    $this->get('/admin/overview', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.records.0.cells.0.props.items', [['state' => '1'], ['state' => '2'], ['state' => 'Brief']]);
 });
 
 it('respects existing eager load restrictions and hidden relationships even for counts', function (bool $hidden): void {

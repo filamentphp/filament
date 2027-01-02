@@ -493,6 +493,25 @@ When it deletes a repeater item, Filament works out the item's schema from its s
 
 If Filament can't check a nested record's relationships without running a hidden schema callback, it refuses to delete the parent item. Use a fixed schema for the nested record if users need to delete the parent while that relationship is hidden.
 
+## Saving a field's relationships with custom code
+
+You may save a field's state with your own code using the `saveRelationshipsUsing()` method. Filament runs it in the save transaction, after the record, its attributes and its linked records save, and before `afterCreate()` or `afterUpdate()`. The callback can request the saved `$record` and the field's `$state`:
+
+```php
+use App\Models\Project;
+use Filament\Forms\Components\TextInput;
+
+TextInput::make('kickoff_task')
+    ->loadStateFromRelationshipsUsing(static fn (Project $record): ?string => $record->tasks()->where('is_kickoff', true)->value('name'))
+    ->saveRelationshipsUsing(static function (Project $record, ?string $state): void {
+        $record->tasks()->updateOrCreate(['is_kickoff' => true], ['name' => $state]);
+    });
+```
+
+`loadStateFromRelationshipsUsing()` fills the field from the record instead of an attribute, and the field is then saved only through `saveRelationshipsUsing()`. Without it, Filament also writes the field's attribute before running the callback. The callback doesn't run when the field isn't submitted, or when a [concurrent edit](#refreshing-untouched-fields) keeps the record's value.
+
+Check ownership in your own queries, since the callbacks receive the state from the browser after validation. These hooks can't be used inside a repeater or builder stored as an attribute.
+
 ## Continuing after a save
 
 After a save, an ordinary form fills from the saved record. A [direct submission](../panels/pages#submitting-a-form-directly) redirects instead.

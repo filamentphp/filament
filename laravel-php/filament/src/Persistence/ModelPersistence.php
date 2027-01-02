@@ -55,6 +55,7 @@ use Throwable;
  *
  * @phpstan-type LoadedAssociation array{name: string, keys: mixed, value: int|string|list<int|string>|null}
  * @phpstan-type Associations array<string, array{field: Association, context: Context, loaded?: LoadedAssociation}>
+ * @phpstan-type RelationshipFields array<string, array{field: Field, context: Context, loaded?: array{value: mixed}}>
  * @phpstan-type OwnedRelationship HasOne<Model, Model> | HasMany<Model, Model> | MorphOne<Model, Model> | MorphMany<Model, Model>
  * @phpstan-type Relationships array<string, array{name: string, many: bool, mapping: self, component: Component, condition: Closure(): bool, relatedModel: Closure(): ?string}>
  */
@@ -566,6 +567,12 @@ class ModelPersistence
 
             return $loaded['value'] ?? null;
         }
+
+        if ($field->loadsStateFromRelationships()) {
+            $exists = true;
+
+            return $field->loadStateFromRelationships($context, $record);
+        }
         $configuration = $field->getRelationship($record::class);
 
         if ($configuration !== null && $field->getItemSchema() !== null) {
@@ -748,6 +755,12 @@ class ModelPersistence
                 $loaded = $association['loaded'];
                 $snapshot?->association($binding ?? $owner, $path, $loaded['name'], $loaded['keys']);
                 Arr::set($values, $path, $loaded['value']);
+            }
+        }
+
+        foreach ($mapping['relationshipFields'] as $path => $field) {
+            if (isset($field['loaded'])) {
+                Arr::set($values, $path, $field['loaded']['value']);
             }
         }
 
@@ -1179,6 +1192,12 @@ class ModelPersistence
             $ownership?->check($saved);
         }
 
+        foreach ($mapping['relationshipFields'] as $path => ['field' => $field, 'context' => $here]) {
+            if (Arr::has($data, $path) && ! $context->editSnapshot?->preserves(FormState::relative($source->getContainer(), $path))) {
+                $field->saveRelationships($here->withSubjectScope($context->getSubjectScope()), $saved, Arr::get($data, $path));
+            }
+        }
+
         if (($after = $record === null ? $this->afterCreate : $this->afterUpdate) !== null) {
             $context->evaluate($after, parameters: ['data' => $data]);
         }
@@ -1605,7 +1624,7 @@ class ModelPersistence
                 }
             }
 
-            if ($relationship !== null || $entry->component->getAssociation() !== null) {
+            if ($relationship !== null || $entry->component->getAssociation() !== null || $entry->component->loadsStateFromRelationships()) {
                 if (isset($relationships[$location][$entry->path])) {
                     throw new LogicException('Relationship components must have distinct state paths within their persistence scope.');
                 }
@@ -1623,12 +1642,13 @@ class ModelPersistence
 
     /**
      * @param  array<string, array<string, array<int, bool>>>  $submitted
-     * @return array{attributes: array<string, string>, associations: Associations, relationships: Relationships}
+     * @return array{attributes: array<string, string>, associations: Associations, relationshipFields: RelationshipFields, relationships: Relationships}
      */
     protected function resolvedMapping(Tree $tree, Context $source, array $submitted): array
     {
         $attributes = [];
         $associations = [];
+        $relationshipFields = [];
         $relationships = [];
         $prefix = $source->getContainer() === '' ? '' : $source->getContainer() . '.';
 
@@ -1658,6 +1678,8 @@ class ModelPersistence
                 ];
             } elseif ($component instanceof Field && ($association = $component->getAssociation()) !== null) {
                 $associations[$path] = ['field' => $association, 'context' => $entry->context($source, $source->state)];
+            } elseif ($component instanceof Field && $component->loadsStateFromRelationships()) {
+                $relationshipFields[$path] = ['field' => $component, 'context' => $entry->context($source, $source->state)];
             } elseif ($component instanceof Field && $component->isPivotAttribute()) {
                 // The related record action saves pivot values on the link.
                 continue;
@@ -1672,21 +1694,26 @@ class ModelPersistence
                     throw new LogicException('ModelPersistence requires native attribute names.');
                 }
                 $attributes[$path] = $column;
+
+                if ($component->savesRelationships()) {
+                    $relationshipFields[$path] = ['field' => $component, 'context' => $entry->context($source, $source->state)];
+                }
             }
         }
 
-        return ['attributes' => $attributes, 'associations' => $associations, 'relationships' => $relationships];
+        return ['attributes' => $attributes, 'associations' => $associations, 'relationshipFields' => $relationshipFields, 'relationships' => $relationships];
     }
 
     /**
      * @param  list<Component> | Schema | null  $schema
      * @param  list<Component>  $slots
-     * @return array{attributes: array<string, string>, associations: Associations, relationships: Relationships, dynamicSchema: bool, withheldSchema: bool}
+     * @return array{attributes: array<string, string>, associations: Associations, relationshipFields: RelationshipFields, relationships: Relationships, dynamicSchema: bool, withheldSchema: bool}
      */
     protected function mapping(?Context $context = null, ?Model $loading = null, array | Schema | null $schema = null, string $container = '', bool $insideAttributeCollection = false, bool $reconstruct = false, bool $hidden = false, bool $disabled = false, bool $schemasHidden = false, array $slots = [], ?SubjectScope $owner = null): array
     {
         $attributes = [];
         $associations = [];
+        $relationshipFields = [];
         $relationships = [];
         $dynamicSchema = false;
         $withheldSchema = false;
@@ -1728,7 +1755,7 @@ class ModelPersistence
 
         // Slots inherit the owner's scope, independently of its body schema.
         if ($slots !== []) {
-            ['attributes' => $attributes, 'associations' => $associations, 'relationships' => $relationships, 'dynamicSchema' => $dynamicSlots] = $this->mapping($context?->withoutItem(), $loading, $slots, $container, $insideAttributeCollection, $reconstruct, $hidden, $disabled, $schemasHidden, owner: $owner);
+            ['attributes' => $attributes, 'associations' => $associations, 'relationshipFields' => $relationshipFields, 'relationships' => $relationships, 'dynamicSchema' => $dynamicSlots] = $this->mapping($context?->withoutItem(), $loading, $slots, $container, $insideAttributeCollection, $reconstruct, $hidden, $disabled, $schemasHidden, owner: $owner);
             $dynamicSchema = $dynamicSchema || $dynamicSlots;
         }
 
@@ -1787,7 +1814,7 @@ class ModelPersistence
                     );
                     $children = $mapping->mapping($child->at($child->state, FormState::relative($context->getContainer(), $path)));
 
-                    if ($children['attributes'] === [] && $children['associations'] === [] && $children['relationships'] === []) {
+                    if ($children['attributes'] === [] && $children['associations'] === [] && $children['relationshipFields'] === [] && $children['relationships'] === []) {
                         continue;
                     }
                 }
@@ -1829,10 +1856,32 @@ class ModelPersistence
                         }
                     }
                 }
+            } elseif ($component instanceof Field && $component->loadsStateFromRelationships()) {
+                if ($insideAttributeCollection) {
+                    throw new LogicException('A relationship cannot be nested inside a collection stored as an attribute.');
+                }
+
+                if ($here !== null) {
+                    $relationshipFields[$path] = ['field' => $component, 'context' => $here];
+
+                    if ($loading !== null) {
+                        $value = $component->loadStateFromRelationships($here, $loading);
+                        $relationshipFields[$path]['loaded'] = ['value' => $value];
+                        $absolute = FormState::relative($here->getContainer(), $component->getName());
+
+                        if (! $here->state->has($absolute)) {
+                            $here->state->set($absolute, $reconstruct ? $component->fillValue($here, $value) : $value);
+                        }
+                    }
+                }
             } elseif ($component instanceof Field && $component->isPivotAttribute()) {
                 // The related record action loads and saves pivot values on the link.
                 continue;
             } elseif ($component instanceof Field) {
+                if ($insideAttributeCollection && $component->savesRelationships()) {
+                    throw new LogicException('A field that saves relationships cannot be nested inside a collection stored as an attribute.');
+                }
+
                 if (($items = $component->getItemSchema()) !== null) {
                     $this->mapping(schema: $items, insideAttributeCollection: true);
                 }
@@ -1846,6 +1895,10 @@ class ModelPersistence
                     throw new LogicException('ModelPersistence requires native attribute names.');
                 }
                 $attributes[$path] = $column;
+
+                if ($here !== null && $component->savesRelationships()) {
+                    $relationshipFields[$path] = ['field' => $component, 'context' => $here];
+                }
 
                 if ($context !== null) {
                     $absolute = FormState::relative($context->getContainer(), $path);
@@ -1900,6 +1953,7 @@ class ModelPersistence
             $children = $this->mapping($childContext, $loading, $childSchema, $component instanceof Field ? $container : $path, $insideAttributeCollection, $reconstruct, $childHidden, $childDisabled, $childSchemasHidden, $childSlots, $owner);
             $attributes = array_replace($attributes, $children['attributes']);
             $associations = array_replace($associations, $children['associations']);
+            $relationshipFields = array_replace($relationshipFields, $children['relationshipFields']);
             $dynamicSchema = $dynamicSchema || $children['dynamicSchema'] || ($childSchema instanceof Schema && $component->hasDynamicSchema());
 
             if (array_intersect_key($relationships, $children['relationships']) !== []) {
@@ -1911,6 +1965,7 @@ class ModelPersistence
         return [
             'attributes' => $attributes,
             'associations' => $associations,
+            'relationshipFields' => $relationshipFields,
             'relationships' => $relationships,
             'dynamicSchema' => $dynamicSchema,
             'withheldSchema' => $withheldSchema || ($root && $schemasHidden && $dynamicSchema),

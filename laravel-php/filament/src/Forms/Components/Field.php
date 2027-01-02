@@ -20,6 +20,7 @@ use Filament\Schemas\Contracts\RendersDisabledState;
 use Filament\Schemas\Slot;
 use Filament\Schemas\TableColumn;
 use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
 use LogicException;
@@ -37,6 +38,10 @@ abstract class Field extends Component implements RendersDisabledState
     public const DEFAULT_MAX_ITEMS_FOR_PROCESSING = 100;
 
     protected ?string $attribute = null;
+
+    protected ?Closure $loadStateFromRelationshipsUsing = null;
+
+    protected ?Closure $saveRelationshipsUsing = null;
 
     public function getAssociation(): ?Association
     {
@@ -640,6 +645,48 @@ abstract class Field extends Component implements RendersDisabledState
     public function isSubmittedWhenDisabled(Context $context): bool
     {
         return $this->evaluateBoolean($this->isSubmittedWhenDisabled, $context);
+    }
+
+    /** Loads the field's state from the record with `ModelPersistence`, and saves it only through `saveRelationshipsUsing()`, instead of using an attribute. */
+    public function loadStateFromRelationshipsUsing(?Closure $callback): static
+    {
+        $this->loadStateFromRelationshipsUsing = $callback;
+
+        return $this;
+    }
+
+    /** Runs with `ModelPersistence` in the save transaction, after the record and its attributes save. */
+    public function saveRelationshipsUsing(?Closure $callback): static
+    {
+        $this->saveRelationshipsUsing = $callback;
+
+        return $this;
+    }
+
+    public function loadsStateFromRelationships(): bool
+    {
+        return $this->loadStateFromRelationshipsUsing !== null;
+    }
+
+    public function savesRelationships(): bool
+    {
+        return $this->saveRelationshipsUsing !== null;
+    }
+
+    /**
+     * @internal Never call or override this method. It is not part of the public API and may change in minor and patch releases.
+     */
+    public function loadStateFromRelationships(Context $context, Model $record): mixed
+    {
+        return $this->evaluate($this->loadStateFromRelationshipsUsing, $context, ['record' => $record]);
+    }
+
+    /**
+     * @internal Never call or override this method. It is not part of the public API and may change in minor and patch releases.
+     */
+    public function saveRelationships(Context $context, Model $record, mixed $state): void
+    {
+        $this->evaluate($this->saveRelationshipsUsing, $context, ['record' => $record, 'state' => $state]);
     }
 
     public function deriveUsing(?Closure $callback): static

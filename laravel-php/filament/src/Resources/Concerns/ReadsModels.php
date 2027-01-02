@@ -24,6 +24,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Illuminate\Database\Eloquent\Relations\MorphToMany;
 use Illuminate\Database\Eloquent\Relations\Relation;
@@ -745,8 +746,8 @@ trait ReadsModels
         $type = $method?->getReturnType();
 
         if (! $method?->isPublic() || $method->isStatic() || $method->getNumberOfRequiredParameters()
-            || ! $type instanceof ReflectionNamedType || ! in_array($type->getName(), [BelongsTo::class, HasOne::class, HasMany::class, BelongsToMany::class, MorphToMany::class], true)) {
-            throw new LogicException("Expected a public relationship [{$name}] returning BelongsTo, HasOne, HasMany, BelongsToMany or MorphToMany.");
+            || ! $type instanceof ReflectionNamedType || ! in_array($type->getName(), [BelongsTo::class, HasOne::class, HasMany::class, MorphMany::class, BelongsToMany::class, MorphToMany::class], true)) {
+            throw new LogicException("Expected a public relationship [{$name}] returning BelongsTo, HasOne, HasMany, MorphMany, BelongsToMany or MorphToMany.");
         }
     }
 
@@ -780,14 +781,14 @@ trait ReadsModels
             if ($relation instanceof BelongsTo && ! $relation instanceof MorphTo) {
                 $fields[] = $relation->getForeignKeyName();
                 $columns[] = $relation->getOwnerKeyName();
-            } elseif ($relation instanceof HasOne || $relation instanceof HasMany) {
+            } elseif ($relation instanceof HasOne || $relation instanceof HasMany || $relation instanceof MorphMany) {
                 $fields[] = $relation->getLocalKeyName();
                 $columns[] = $relation->getForeignKeyName();
             } elseif ($relation instanceof BelongsToMany) {
                 $fields[] = $relation->getParentKeyName();
                 $columns[] = $relation->getRelatedKeyName();
             } else {
-                throw new LogicException("Expected a BelongsTo, HasOne, HasMany or BelongsToMany relationship [{$name}].");
+                throw new LogicException("Expected a BelongsTo, HasOne, HasMany, MorphMany or BelongsToMany relationship [{$name}].");
             }
 
             $loads[$name] = function (Relation $relation) use ($columns): void {

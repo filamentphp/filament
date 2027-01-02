@@ -411,6 +411,13 @@ describe('direct uploads', function (): void {
         expect($path)->toMatch('~^filament-uploads/staging/[a-f0-9]{64}$~');
         $signed->assertExactJson(['ticket' => $ticket, 'url' => "https://bucket.example/{$path}", 'headers' => ['Content-Type' => 'application/octet-stream']]);
         $disk->put($path, $this->png);
+
+        // A resolved path can't reach temporary storage, however the disk would normalize it.
+        foreach (['/' . $path, './' . $path, str_replace('/', '\\', $path)] as $resolved) {
+            $upload->resolveExistingUsing(static fn (): string => $resolved);
+            $this->postJson($this->url, $this->target + ['reference' => 'saved'], [...$this->metadata, ...$headers])->assertNotFound();
+        }
+
         $upload->resolveExistingUsing(static fn (): string => $path);
 
         foreach ([$ticket, $path, 'saved', 'tmp:' . basename($path)] as $reference) {

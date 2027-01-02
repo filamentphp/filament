@@ -99,6 +99,8 @@ Upload::make('receipts')
 
 Existing values are submitted unchanged. The callback can also request `$scope`. Reserve references starting with `tmp:` and `stage:` for Filament.
 
+The returned path may use any file name your disk allows, but it can't leave the disk's root or point into Filament's temporary upload directory. If existing files are stored on different disks, a `disk()` callback can request the `$reference` it's reading. Declare it as `?string $reference = null`, since the callback receives none when storing a new file.
+
 ## Providing preview and thumbnail URLs
 
 Use `previewUrlUsing()` to supply the full-size URL that previews and the image editor load, and `thumbnailUrlUsing()` to supply a smaller image for display. The callbacks can request `$reference`, `$disk`, `$file`, `$size` and `$mimeType`:

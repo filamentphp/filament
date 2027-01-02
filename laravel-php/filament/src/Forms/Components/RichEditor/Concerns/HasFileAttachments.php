@@ -192,10 +192,12 @@ trait HasFileAttachments
     }
 
     /**
+     * The IDs of the images in an HTML or JSON document, by reference so callers can replace them.
+     *
      * @param  array<mixed> | string  $node
      * @return Generator<int, string>
      */
-    private function &fileAttachmentIds(array | string &$node): Generator
+    protected function &fileAttachmentIds(array | string &$node): Generator
     {
         if (is_string($node)) {
             // Only `ImageExtension` emits these prefixes in canonical storage HTML.

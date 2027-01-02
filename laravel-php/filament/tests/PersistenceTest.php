@@ -255,6 +255,46 @@ function persistenceTenantContext(int $organizationId): Context
     return new Context($request);
 }
 
+it('loads and saves fields through relationship hooks after the record saves, in the same transaction', function (bool $rejected): void {
+    $calls = new ArrayObject;
+    // The form creates a post, then edits it.
+    $form = Form::make('form')->subject(static fn (): string | PersistedPost => PersistedPost::first() ?? PersistedPost::class)
+        ->persistence(postMapping()->afterCreate(static fn () => $rejected ? throw ValidationException::withMessages(['headline' => 'Rejected.']) : null))
+        ->schema([
+            TextInput::make('headline')->attribute('title')->required(),
+            TextInput::make('subtitle')->saveRelationshipsUsing(static function (PersistedPost $record, ?string $state) use ($calls): void {
+                $calls[] = [$record->exists, $record->subtitle, $state];
+            }),
+            TextInput::make('summary')
+                ->loadStateFromRelationshipsUsing(static fn (PersistedPost $record): ?string => $record->metadata()->value('summary'))
+                ->saveRelationshipsUsing(static function (PersistedPost $record, ?string $state): void {
+                    $record->metadata()->updateOrCreate([], ['summary' => $state]);
+                }),
+        ]);
+    registerPersistenceForm($form);
+
+    $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => ['headline' => 'Launch', 'subtitle' => 'Soon', 'summary' => 'Plans']])->assertOk();
+
+    if ($rejected) {
+        expect(PersistedPost::count())->toBe(0)
+            ->and(DB::table('metadata')->count())->toBe(0);
+
+        return;
+    }
+
+    // A save-only hook runs after its attribute is written. A loading hook replaces the attribute.
+    $post = PersistedPost::sole();
+    expect($calls->getArrayCopy())->toBe([[true, 'Soon', 'Soon']])
+        ->and($post->subtitle)->toBe('Soon')
+        ->and(DB::table('metadata')->where('post_id', $post->id)->value('summary'))->toBe('Plans');
+
+    $loaded = loadPersistenceForm();
+    expect($loaded['state'])->toMatchArray(['headline' => 'Launch', 'subtitle' => 'Soon', 'summary' => 'Plans']);
+
+    $this->postJson('/admin/persistence', [...persistenceEdit($loaded), 'state' => ['headline' => 'Launch', 'subtitle' => 'Soon', 'summary' => 'Shipped']])->assertOk();
+    expect(DB::table('metadata')->where('post_id', $post->id)->value('summary'))->toBe('Shipped');
+})->with(['saved' => false, 'rejected' => true]);
+
 it('saves only the selected component and keeps concurrent edits elsewhere detectable', function (bool $existing): void {
     $post = PersistedPost::create(['title' => 'Initial', 'subtitle' => 'Original']);
 
@@ -3009,6 +3049,18 @@ it('rejects relationships nested inside collections stored as attributes', funct
         $this->withoutExceptionHandling()->get('/admin/persistence', ['X-Inertia' => 'true']);
     })->toThrow(LogicException::class, 'A relationship cannot be nested inside a collection stored as an attribute.');
 })->with([false, true]);
+
+it('rejects fields that save relationships inside collections stored as attributes', function (): void {
+    $form = Form::make('form')->subject(PersistedPost::class)->persistence(postMapping())->schema([
+        Repeater::make('groups')->fillUsing(static fn (): array => [[]])->schema([
+            TextInput::make('summary')->saveRelationshipsUsing(static function (): void {}),
+        ]),
+    ]);
+    expect(function () use ($form): void {
+        registerPersistenceForm($form);
+        $this->withoutExceptionHandling()->get('/admin/persistence', ['X-Inertia' => 'true']);
+    })->toThrow(LogicException::class, 'A field that saves relationships cannot be nested inside a collection stored as an attribute.');
+});
 
 it('creates and refills an independent native root using only mapped attributes and server values', function (): void {
     registerPersistenceForm(persistenceForm(postMapping()->value('owner', 'server')));
