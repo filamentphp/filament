@@ -18,7 +18,7 @@ Filament for Laravel Rust needs:
 - An Inertia 3 frontend with React 19 and TypeScript, using `@inertiajs/react` 3.8+
 - Node.js 22+
 
-Keep your application's Inertia middleware in the `web` middleware group.
+Keep your application's Inertia middleware in the `web` middleware group. Filament's components send the asset version too, so after you deploy new assets, a browser still running the old ones reloads the page the next time a component calls the server. If a form has unsaved changes, it asks first when [unsaved changes alerts](../panels/overview#warning-about-unsaved-changes) are on, and otherwise keeps them and asks the user to reload.
 
 ## Installing Filament
 

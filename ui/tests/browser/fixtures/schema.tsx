@@ -347,7 +347,20 @@ registerComponents({
     raw: (_props, { schema, layout }) => (
         <Schema schema={schema} layout={layout} />
     ),
+    broken: ({ fixed }: { fixed: boolean }) => <Broken fixed={fixed} />,
+    throwing: ({ items }: { items: string[] }) => (
+        <ul>
+            {items.map((item) => (
+                <li key={item}>{item}</li>
+            ))}
+        </ul>
+    ),
 })
+
+function Broken({ fixed }: { fixed: boolean }) {
+    if (!fixed) throw new Error('The broken component failed.')
+    return <p>Recovered</p>
+}
 
 const agent = window.exampleSchema.find(({ type }) => type === 'agent')
     ?.props as AgentProps | undefined

@@ -251,6 +251,26 @@ export const LazyLoading: Story = {
     ),
 }
 
+// The server sends a `type` the browser hasn't registered, such as after a deploy.
+export const UnavailableComponent: Story = {
+    render: () => (
+        <SchemaStory
+            schema={[
+                form(
+                    [
+                        section({ heading: 'Project' }, [
+                            textInput('name', 'Name'),
+                            { type: 'rating-v2', key: 'form.rating', props: {} },
+                            textInput('code', 'Code'),
+                        ]),
+                    ],
+                    { name: 'Atlas', code: 'ATL' },
+                ),
+            ]}
+        />
+    ),
+}
+
 const reports = {
     title: 'Reports',
     heading: 'Quarterly reports',

@@ -602,6 +602,8 @@ return [
     'filament-panels::auth/multi-factor/recovery-codes-modal-content.actions.download.label',
     'filament-panels::auth/pages/login.multi_factor.form.actions.authenticate.label',
     'filament-panels::auth/pages/login.multi_factor.form.provider.label',
+    'filament-panels::error-notifications.body',
+    'filament-panels::error-notifications.title',
     'filament-panels::global-search.failure_message',
     'filament-panels::global-search.field.label',
     'filament-panels::global-search.field.navigation_instructions',

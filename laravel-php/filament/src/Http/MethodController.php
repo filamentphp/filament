@@ -19,8 +19,11 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Session;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
+use Inertia\Inertia;
+use Inertia\Support\Header;
 use JsonException;
 use RuntimeException;
 use stdClass;
@@ -67,6 +70,18 @@ class MethodController
 
         abort_unless($request->isJson(), 415, Localization::get('filament-panels::requests.errors.json_required'));
         abort_if($request->headers->has('X-Inertia'), 400, Localization::get('filament-panels::requests.errors.inertia_method'));
+
+        // A browser running older assets reloads the page, as Inertia has it do after a stale visit.
+        $version = Inertia::getVersion();
+
+        if ($request->headers->has(Header::VERSION) && $request->headers->get(Header::VERSION) !== $version) {
+            if ($request->hasSession()) {
+                Session::reflash();
+            }
+
+            return response('', 409, [Header::LOCATION => $request->fullUrl(), Header::VERSION => $version]);
+        }
+
         // Laravel flashes nested credentials as old input on an HTML validation redirect.
         abort_if($page instanceof AuthPage && ! $request->expectsJson(), 406);
 

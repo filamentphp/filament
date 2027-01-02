@@ -2636,3 +2636,66 @@ test('a form element receives its extra attributes beside its own class', async 
     await expect(form).toHaveClass(/(^| )compact( |$)/)
     await expect(form.getByRole('textbox', { name: 'Name' })).toBeVisible()
 })
+
+test('an unknown type or a failing component shows a placeholder while the rest of the form keeps working', async (context) => {
+    const errors = []
+    const broken = (fixed) => ({
+        type: 'broken',
+        key: 'settings.broken',
+        props: { fixed },
+    })
+    const schema = [
+        field('name', 'Project name'),
+        { type: 'rating-v2', key: 'settings.rating', props: {} },
+        broken(false),
+        // The renderer itself throws on props it doesn't expect.
+        { type: 'throwing', key: 'settings.throwing', props: {} },
+    ]
+    let saves = 0
+    const page = await schemaPage(
+        context,
+        [
+            {
+                type: 'form',
+                key: 'settings',
+                props: { state: { name: '' }, submitActionLabel: 'Save' },
+                schema,
+            },
+        ],
+        (request) => ({
+            result: null,
+            submitted: {
+                state: request.state,
+                schema: [field('name', 'Project name'), broken(++saves > 1)],
+            },
+        }),
+        (page) =>
+            page.on('console', (message) => {
+                if (message.type() === 'error') errors.push(message.text())
+            }),
+    )
+    const placeholders = page
+        .getByRole('alert')
+        .filter({ hasText: 'Unable to load.' })
+    await expect(placeholders).toHaveCount(3)
+    await checkAccessibility(page)
+
+    const name = page.getByRole('textbox', { name: 'Project name' })
+    await name.fill('Atlas')
+    await expect(name).toHaveValue('Atlas')
+    expect(errors.filter((message) => message.includes('`rating-v2`'))).toEqual(
+        [
+            'Filament has no component for the schema type `rating-v2`. Register it with `registerComponents()`.',
+        ],
+    )
+
+    // A new node that still fails stays in its own item.
+    await page.getByRole('button', { name: 'Save' }).click()
+    await expect(placeholders).toHaveCount(1)
+    await expect(name).toHaveValue('Atlas')
+
+    await page.getByRole('button', { name: 'Save' }).click()
+    await expect(page.getByText('Recovered')).toBeVisible()
+    await expect(placeholders).toHaveCount(0)
+    await expect(name).toHaveValue('Atlas')
+})

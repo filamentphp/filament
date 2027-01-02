@@ -132,6 +132,31 @@ export function leavePage() {
     }, 1000)
 }
 
+// Every form's input, whether or not it asks before leaving.
+const inputs = new Set<() => boolean>()
+
+/** Tracks whether a form holds unsaved input. Returns a function that stops tracking it. */
+export function trackUnsavedInput(dirty: () => boolean) {
+    inputs.add(dirty)
+    return () => void inputs.delete(dirty)
+}
+
+/**
+ * Asks before a page load the app needs discards a draft, and refuses one
+ * that would discard a form's input without asking. Returns whether to go
+ * ahead without asking again.
+ */
+export function confirmLeavingPage() {
+    if (leaving === undefined) {
+        const draft = unsavedDraft()
+        if (draft) {
+            if (!window.confirm(draft.message())) return false
+        } else if ([...inputs].some((dirty) => dirty())) return false
+    }
+    leavePage()
+    return true
+}
+
 /**
  * Asks once before an Inertia visit or a page load discards any registered
  * draft. Returns a function that stops guarding this draft.

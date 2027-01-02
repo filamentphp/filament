@@ -22,6 +22,7 @@ async function renderPage(
     panelProps,
     pageProps,
     encryptHistory = false,
+    assets,
 ) {
     const browser = await chromium.launch()
     context.after(() => browser.close())
@@ -71,6 +72,15 @@ async function renderPage(
     })
     let visit = 0
     const server = createServer((request, response) => {
+        const sent = request.headers['x-inertia-version']
+        if (request.method === 'POST' && assets) assets.calls.push(sent)
+        if (request.method === 'POST' && sent && sent !== assets?.version)
+            return response
+                .writeHead(409, {
+                    'X-Inertia-Location': request.url,
+                    'X-Inertia-Version': assets.version,
+                })
+                .end()
         if (request.method === 'POST')
             return response
                 .writeHead(200, { 'Content-Type': 'application/json' })
@@ -86,7 +96,7 @@ async function renderPage(
         const data = {
             component: url === '?app' ? 'App' : 'filament/Page',
             url: `/edit${url}`,
-            version: null,
+            version: assets?.page ?? assets?.version ?? null,
             encryptHistory,
             flash:
                 visit === 0 && notifications
@@ -2113,4 +2123,242 @@ test('live page filters remember the newest selection when an earlier session wr
     await expect(page.locator('.fi-wi-stats-overview-stat-value')).toHaveText(
         'south',
     )
+})
+
+test('a page that fails to render keeps the panel layout and recovers on the next visit', async (context) => {
+    const { page } = await renderPage(
+        context,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        (url) => (url === '?broken' ? { headerActions: 5 } : {}),
+    )
+    await expect(page.getByRole('heading', { name: 'Ada 1' })).toBeVisible()
+
+    await page.evaluate(() => window.visit('/edit?broken'))
+    await expect(
+        page.getByRole('heading', { name: 'Error while loading page' }),
+    ).toBeVisible()
+    await expect(
+        page.getByText(
+            'There was an error while attempting to load this page. Please try again later.',
+        ),
+    ).toBeVisible()
+    await expect(page.getByText('Admin').first()).toBeVisible()
+
+    await page.evaluate(() => window.visit('/edit?id=2'))
+    await expect(page.getByRole('heading', { name: 'Grace 3' })).toBeVisible()
+})
+
+const profileForm = [
+    {
+        type: 'form',
+        key: 'profile',
+        props: { state: { name: 'Ada' } },
+        schema: [
+            {
+                type: 'text-input',
+                key: 'profile.name',
+                props: {
+                    name: 'name',
+                    label: 'Name',
+                    type: 'text',
+                    live: { onBlur: false, debounce: null },
+                },
+            },
+        ],
+    },
+]
+
+const settingsTabs = {
+    type: 'tabs',
+    props: { label: 'Settings' },
+    schema: [
+        {
+            type: 'tab',
+            key: 'settings.profile',
+            props: { label: 'Profile' },
+            schema: [],
+        },
+        {
+            type: 'tab',
+            key: 'settings.billing',
+            props: { label: 'Billing' },
+            schema: [],
+            lazyLoaded: { target: 'schema' },
+        },
+    ],
+}
+
+test('a method call from older assets reloads the page, as a stale Inertia visit does', async (context) => {
+    const assets = { version: 'v1', calls: [] }
+    const { page, bundle } = await renderPage(
+        context,
+        [...profileForm, settingsTabs],
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        false,
+        assets,
+    )
+    await expect(page.getByRole('heading', { name: 'Ada 1' })).toBeVisible()
+
+    assets.version = 'v2'
+    const reloaded = page.waitForEvent('load')
+    await page.getByRole('tab', { name: 'Billing' }).click()
+    await reloaded
+    expect(assets.calls).toEqual(['v1'])
+    await page.addScriptTag({ content: bundle.outputFiles[0].text })
+    await expect(page.getByRole('heading', { name: 'Ada 2' })).toBeVisible()
+
+    await page.getByRole('textbox', { name: 'Name' }).fill('Ada King')
+    await expect.poll(() => assets.calls).toEqual(['v1', 'v2'])
+    await expect(page.getByRole('heading', { name: 'Ada 2' })).toBeVisible()
+})
+
+test('unsaved input keeps the page from reloading for new assets without asking', async (context) => {
+    const assets = { version: 'v2', page: 'v1', calls: [] }
+    const { page } = await renderPage(
+        context,
+        profileForm,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        false,
+        assets,
+    )
+    const name = page.getByRole('textbox', { name: 'Name' })
+    await expect(page.getByRole('heading', { name: 'Ada 1' })).toBeVisible()
+    const dialogs = []
+    page.on('dialog', (dialog) => {
+        dialogs.push(dialog.type())
+        void dialog.dismiss()
+    })
+    let loads = 0
+    page.on('load', () => loads++)
+
+    await name.fill('Ada L')
+    await expect(
+        page.getByText('This page has expired. Reload it to continue.'),
+    ).toBeVisible()
+    await expect(name).toHaveValue('Ada L')
+    expect(assets.calls).toEqual(['v1'])
+    expect(dialogs).toEqual([])
+    expect(loads).toBe(0)
+})
+
+test('a page with unsaved changes asks before reloading for new assets', async (context) => {
+    const assets = { version: 'v2', page: 'v1', calls: [] }
+    const { page } = await renderPage(
+        context,
+        [
+            {
+                ...profileForm[0],
+                props: { ...profileForm[0].props, editBaseline: 'v1' },
+                schema: [
+                    ...profileForm[0].schema,
+                    {
+                        type: 'button',
+                        key: 'profile.refresh',
+                        props: {
+                            label: 'Refresh',
+                            refreshForm: { form: true },
+                        },
+                    },
+                ],
+            },
+        ],
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        () => ({ unsavedDataChangesAlert: true }),
+        false,
+        assets,
+    )
+    const name = page.getByRole('textbox', { name: 'Name' })
+    await expect(page.getByRole('heading', { name: 'Ada 1' })).toBeVisible()
+    const dialogs = []
+    let stay = true
+    page.on('dialog', (dialog) => {
+        dialogs.push(dialog.type())
+        void (stay ? dialog.dismiss() : dialog.accept())
+    })
+
+    await name.fill('Ada L')
+    await expect(
+        page.getByText('This page has expired. Reload it to continue.'),
+    ).toBeVisible()
+    expect(dialogs).toEqual(['confirm'])
+
+    // Having stayed, the user isn't asked again for the same assets.
+    const refused = page.waitForResponse(
+        (response) => response.status() === 409,
+    )
+    await name.fill('Ada Lovelace')
+    await refused
+    await page.evaluate(() => 0)
+    expect(dialogs).toEqual(['confirm'])
+    await expect(name).toHaveValue('Ada Lovelace')
+
+    // Refreshing the form for the same assets keeps the edits the user stayed for.
+    const refreshed = page.waitForResponse(
+        (response) => response.status() === 409,
+    )
+    await page.getByRole('button', { name: 'Refresh' }).click()
+    await refreshed
+    await page.evaluate(() => 0)
+    await expect(name).toHaveValue('Ada Lovelace')
+    await expect(page.getByText('Record unavailable')).toHaveCount(0)
+
+    // Newer assets ask again, and leaving doesn't ask a second time.
+    stay = false
+    assets.version = 'v3'
+    const reloaded = page.waitForEvent('load')
+    await name.fill('Ada King')
+    await reloaded
+    expect(dialogs).toEqual(['confirm', 'confirm'])
+    expect(assets.calls).toEqual(['v1', 'v1', 'v1', 'v1'])
+})
+
+test('a host that keeps answering with other assets reloads the page only once', async (context) => {
+    const assets = { version: 'v2', page: 'v1', calls: [] }
+    const { page, bundle } = await renderPage(
+        context,
+        [...profileForm, settingsTabs],
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        false,
+        assets,
+    )
+    const billing = page.getByRole('tab', { name: 'Billing' })
+    await expect(page.getByRole('heading', { name: 'Ada 1' })).toBeVisible()
+    const reloaded = page.waitForEvent('load')
+    await billing.click()
+    await reloaded
+    await page.addScriptTag({ content: bundle.outputFiles[0].text })
+    await expect(page.getByRole('heading', { name: 'Ada 2' })).toBeVisible()
+
+    // Content that fails to load for the same assets stays, offering to retry.
+    let loads = 0
+    page.on('load', () => loads++)
+    await billing.click()
+    const retry = page.getByRole('button', { name: /retry/i })
+    await expect(retry).toBeVisible()
+    expect(assets.calls).toEqual(['v1', 'v1'])
+    expect(loads).toBe(0)
+
+    assets.version = 'v3'
+    const reloadedAgain = page.waitForEvent('load')
+    await retry.click()
+    await reloadedAgain
 })

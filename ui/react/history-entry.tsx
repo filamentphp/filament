@@ -336,6 +336,7 @@ function Recovery({
                 error instanceof MethodError && error.status === 422
                     ? invalid
                     : error instanceof MethodError &&
+                        !error.staleAssets &&
                         [401, 403, 404, 409, 410, 419].includes(error.status)
                       ? unavailable
                       : unknownOutcome(t).message,

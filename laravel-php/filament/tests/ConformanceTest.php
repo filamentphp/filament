@@ -425,6 +425,10 @@ it('passes the shared HTTP contract', function (string $name): void {
         $expected = $step->response;
         $response->assertStatus($expected->status);
 
+        foreach ((array) ($expected->headers ?? []) as $header => $value) {
+            $value === '$any' ? $response->assertHeader($header) : $response->assertHeader($header, $value);
+        }
+
         if ($request->method === 'GET' && $request->path === '/admin/persistence') {
             $editBaseline = $response->json('props.page.schema.1.props.editBaseline');
             $detailsBaseline = $response->json('props.page.schema.2.props.editBaseline');

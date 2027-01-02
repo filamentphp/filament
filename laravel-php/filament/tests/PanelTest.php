@@ -64,6 +64,25 @@ it('carries popups from a controller across redirects without replaying them on 
     $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertJsonMissingPath('flash.filamentNotifications');
 });
 
+it('has a method call from older assets reload the page without losing flashed data', function (): void {
+    Panel::make('admin')->register();
+    Inertia::version('new');
+
+    Route::middleware('web')->get('/publish', static function () {
+        Inertia::flash('status', 'Published');
+
+        return redirect('/admin/dashboard');
+    });
+
+    $this->get('/publish');
+    $this->postJson('/admin/dashboard', ['component' => 'form', 'method' => 'submit'], ['X-Inertia-Version' => 'old'])
+        ->assertStatus(409)
+        ->assertHeader('X-Inertia-Location', 'http://localhost/admin/dashboard')
+        ->assertHeader('X-Inertia-Version', 'new');
+    $this->get('/admin/dashboard', ['X-Inertia' => 'true', 'X-Inertia-Version' => 'new'])
+        ->assertJsonPath('flash.status', 'Published');
+});
+
 it('registers the default dashboard and panel redirect', function (): void {
     Panel::make('admin')->register();
 

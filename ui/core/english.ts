@@ -644,6 +644,8 @@ export const english: Record<string, string> = {
     "filament-panels::auth/multi-factor/recovery-codes-modal-content.actions.download.label": "Download",
     "filament-panels::auth/pages/login.multi_factor.form.actions.authenticate.label": "Confirm sign in",
     "filament-panels::auth/pages/login.multi_factor.form.provider.label": "How would you like to verify?",
+    "filament-panels::error-notifications.body": "There was an error while attempting to load this page. Please try again later.",
+    "filament-panels::error-notifications.title": "Error while loading page",
     "filament-panels::global-search.failure_message": "Search has not completed. Reload the page to try again.",
     "filament-panels::global-search.field.label": "Global search",
     "filament-panels::global-search.field.navigation_instructions": "Use the Up and Down arrows to browse results. Press Enter to open a result or Escape to close results.",

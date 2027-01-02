@@ -9,6 +9,8 @@ export class MethodError extends Error {
     readonly operationRefused: boolean
     readonly recordUnavailable: boolean
     readonly redirected: boolean
+    /** The page's assets are out of date and it didn't reload, so its content is still there to show. */
+    readonly staleAssets: boolean
     readonly errors?: MethodResponse['errors']
     readonly displayMessage?: string
 
@@ -20,6 +22,7 @@ export class MethodError extends Error {
             operationRefused?: boolean
             recordUnavailable?: boolean
             redirected?: boolean
+            staleAssets?: boolean
             errors?: MethodResponse['errors']
             displayMessage?: string
         } = {},
@@ -31,6 +34,7 @@ export class MethodError extends Error {
         this.operationRefused = options.operationRefused ?? false
         this.recordUnavailable = options.recordUnavailable ?? false
         this.redirected = options.redirected ?? false
+        this.staleAssets = options.staleAssets ?? false
         this.errors = options.errors
         this.displayMessage = options.displayMessage
     }
@@ -74,6 +78,7 @@ export function unknownOutcome(t: Translate = translate) {
 export function needsRefresh(error: unknown) {
     return (
         error instanceof MethodError &&
+        !error.staleAssets &&
         (error.redirected ||
             [401, 403, 404, 409, 410, 419].includes(error.status))
     )

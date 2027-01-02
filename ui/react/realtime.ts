@@ -62,6 +62,7 @@ export function hasRealtime() {
 export function denied(error: unknown) {
     return (
         error instanceof MethodError &&
+        !error.staleAssets &&
         (error.redirected || [401, 403, 404, 410, 419].includes(error.status))
     )
 }

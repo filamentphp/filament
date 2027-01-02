@@ -1,0 +1,8 @@
+/* Stands in for a component the browser couldn't display. */
+.fi-async-component-error {
+    @apply gap-fi-control-gap text-fi-body text-fi-danger m-0 flex min-h-9 items-center;
+
+    & > .fi-icon {
+        @apply shrink-0;
+    }
+}

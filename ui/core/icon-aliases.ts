@@ -3,6 +3,7 @@ export const iconAliases = {
     'actions::action-group': 'heroicon-m-ellipsis-vertical',
     'actions::action-group.dropdown-indicator': 'heroicon-c-chevron-down',
     'actions::action-group.submenu-indicator': 'heroicon-c-chevron-right',
+    'async-component.error': 'heroicon-m-exclamation-circle',
     'badge.delete-button': 'heroicon-c-x-mark',
     'breadcrumbs.separator': 'heroicon-c-chevron-right',
     'breadcrumbs.separator.rtl': 'heroicon-c-chevron-left',

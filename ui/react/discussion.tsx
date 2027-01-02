@@ -23,6 +23,7 @@ import { closeNotification, sendNotification } from './notification-queue'
 import { Select } from './select'
 import type { TimelineEntryProps, TimelineSourceProps } from './timeline-source'
 import { useTranslations } from './translations'
+import { trackUnsavedInput } from './unsaved-changes'
 
 interface Mention {
     key: string
@@ -145,6 +146,12 @@ function Composer({
     const { agent } = source.props as DiscussionProps
     const [asking, setAsking] = useState(false)
     const [body, setBody] = useState('')
+    const latestBody = useRef(body)
+    latestBody.current = body
+    useEffect(
+        () => trackUnsavedInput(() => latestBody.current.trim() !== ''),
+        [],
+    )
     const [mentioning, setMentioning] = useState(false)
     const [selected, setSelected] = useState<string[]>([])
     const searches = useRef(new Map<string, string>())

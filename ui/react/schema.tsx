@@ -52,6 +52,7 @@ import {
 } from './components'
 import { DateTimePickerField } from './date-time-picker'
 import { EmptyState } from './empty-state'
+import { ErrorBoundary, LoadingError } from './error-boundary'
 import {
     ErrorNotificationsContext,
     notifyRequestFailure,
@@ -1360,6 +1361,24 @@ function refreshAnchor(
     )
 }
 
+// Both Vite and esbuild replace `process.env.NODE_ENV` without requiring Node types.
+declare const process: { env: { NODE_ENV: string } }
+
+const reportedTypes = new Set<string>()
+
+function reportUnknownType(type: string) {
+    if (process.env.NODE_ENV === 'production' || reportedTypes.has(type)) return
+    reportedTypes.add(type)
+    console.error(
+        `Filament has no component for the schema type \`${type}\`. Register it with \`registerComponents()\`.`,
+    )
+}
+
+// Renderers run while their schema renders, so only catching here keeps a throw to its own item.
+function reportRenderError(error: unknown) {
+    if (process.env.NODE_ENV !== 'production') console.error(error)
+}
+
 function SchemaContent({
     schema,
     children,
@@ -1402,13 +1421,6 @@ function SchemaContent({
                           (component as Node)[loading]!(context)
                     : getComponent(component.type, panel)
 
-            // The server may send a `type` that nothing registered.
-            if (!render) {
-                throw new Error(
-                    `Filament has no component for the schema type \`${component.type}\`. Register it with \`registerComponents()\`.`,
-                )
-            }
-
             // An omitted empty body still needs a visible ancestor from which to start polling.
             const marker = refreshAnchor(component, anchors, values, panel)
 
@@ -1427,7 +1439,7 @@ function SchemaContent({
 
                 const group =
                     form &&
-                    render.layoutOnly &&
+                    render?.layoutOnly &&
                     component.key?.startsWith(`${form.componentKey}.`)
                         ? component.key.slice(form.componentKey.length + 1)
                         : undefined
@@ -1470,7 +1482,7 @@ function SchemaContent({
                     </Item>
                 )
 
-                return render[ownsPlacement] ? (
+                return render?.[ownsPlacement] ? (
                     <LiveGridItem key={key} initial={component}>
                         {cell}
                     </LiveGridItem>
@@ -1485,6 +1497,12 @@ function SchemaContent({
                         {t('filament-schemas::refresh.unavailable')}
                     </p>,
                 )
+
+            // The server may send a `type` that nothing registered, such as after a deploy.
+            if (!render) {
+                reportUnknownType(component.type)
+                return wrap(<LoadingError />)
+            }
 
             const slots: Record<string, ReactNode> = Object.create(null)
             for (const { name, schema } of namedSlots) {
@@ -1511,10 +1529,16 @@ function SchemaContent({
                 slots,
                 surfaces: component.surfaces,
             }
-            const scopedProps = resolveProps(component)
-            const output = render(scopedProps, context)
-            const keep = (component as Node)[deferred]
-            const content = keep ? keep(context, scopedProps, output) : output
+            let content: ReactNode
+            try {
+                const scopedProps = resolveProps(component)
+                const output = render(scopedProps, context)
+                const keep = (component as Node)[deferred]
+                content = keep ? keep(context, scopedProps, output) : output
+            } catch (error) {
+                reportRenderError(error)
+                return wrap(<LoadingError />)
+            }
 
             if (list && (content == null || typeof content === 'boolean')) {
                 return null
@@ -1541,12 +1565,12 @@ function SchemaContent({
                 owned
             )
             return wrap(
-                <>
+                <ErrorBoundary fallback={<LoadingError />} resetKey={component}>
                     {retry && !render[retryRefresh] && (
                         <RefreshNotice retry={retry} />
                     )}
                     {scoped}
-                </>,
+                </ErrorBoundary>,
             )
         },
     )
@@ -1619,6 +1643,19 @@ function Registrations({
                     : 'disabled' in parent.props &&
                       parent.props.disabled === true,
             )
+        let output: ReactNode
+        try {
+            output = render?.(resolveProps(node), {
+                children: null,
+                schema: [],
+                key: node.key ?? '',
+                slots: {},
+                surfaces: node.surfaces,
+            })
+        } catch (error) {
+            reportRenderError(error)
+            return null
+        }
         return (
             <OperationScopeContext.Provider
                 key={node.key}
@@ -1629,13 +1666,9 @@ function Registrations({
                     definitions={node.surfaces ?? noSurfaces}
                     anchor={anchor}
                 >
-                    {render?.(resolveProps(node), {
-                        children: null,
-                        schema: [],
-                        key: node.key ?? '',
-                        slots: {},
-                        surfaces: node.surfaces,
-                    })}
+                    <ErrorBoundary fallback={null} resetKey={node}>
+                        {output}
+                    </ErrorBoundary>
                 </SurfaceOwner>
             </OperationScopeContext.Provider>
         )

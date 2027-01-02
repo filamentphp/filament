@@ -10,6 +10,8 @@ import type {
 import { AgentScope } from '../agent'
 import { MethodsUrlContext } from '../call-method'
 import { DisclosureScope } from '../disclosure'
+import { EmptyState } from '../empty-state'
+import { ErrorBoundary } from '../error-boundary'
 import {
     ErrorNotificationsContext,
     notifyRequestFailure,
@@ -30,7 +32,7 @@ import { Schema } from '../schema'
 import { SimpleLayout } from '../simple-layout'
 import { SubNavigation, SubNavigationMenu } from '../sub-navigation'
 import { bindTabPage } from '../tab-history'
-import { TranslationProvider } from '../translations'
+import { TranslationProvider, useTranslations } from '../translations'
 import { rememberShownPage, UnsavedChangesAlerts } from '../unsaved-changes'
 
 export interface PageProps {
@@ -127,7 +129,14 @@ export default function Page({ panel, page, localization }: PageProps) {
                                 pageUrl={page.methodsUrl}
                             >
                                 <LazyGroupsContext.Provider value={lazyGroups}>
-                                    <PageContent page={page} />
+                                    <ErrorBoundary
+                                        fallback={
+                                            <PageError simple={page.simple} />
+                                        }
+                                        resetKey={page}
+                                    >
+                                        <PageContent page={page} />
+                                    </ErrorBoundary>
                                 </LazyGroupsContext.Provider>
                             </DisclosureScope>
                         </MethodsUrlContext.Provider>
@@ -150,6 +159,21 @@ export default function Page({ panel, page, localization }: PageProps) {
                 </UnsavedChangesAlerts>
             </BrandingContext.Provider>
         </PanelIdContext.Provider>
+    )
+}
+
+/** Stands in for page content that failed to render, inside the panel's layout. */
+function PageError({ simple }: { simple?: boolean }) {
+    const t = useTranslations()
+
+    return (
+        <div className={simple ? 'fi-simple-page-content' : 'fi-page-content'}>
+            <EmptyState
+                headingLevel="h1"
+                heading={t('filament-panels::error-notifications.title')}
+                description={t('filament-panels::error-notifications.body')}
+            />
+        </div>
     )
 }
 

@@ -7028,6 +7028,18 @@ fn check(
         return problems;
     }
 
+    for (name, want) in expected
+        .get("headers")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+    {
+        let got = response.header(name);
+        if got.is_none() || (want != "$any" && got != want.as_str()) {
+            problems.push(format!("header {name} is {got:?}, expected {want}"));
+        }
+    }
+
     let want = expected.get("json");
     let upload = matches!(status, 200 | 201)
         && request["headers"].as_object().is_some_and(|headers| {

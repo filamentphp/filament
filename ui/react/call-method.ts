@@ -2,14 +2,36 @@ import { createContext } from 'react'
 
 import type { FormValue, MethodResponse, TableProps } from '../core/contract'
 import { xsrfToken } from '../core/xsrf'
+import { loadedAssetVersion } from './asset-version'
 import type { WriteRequest } from './form-updates'
 import { isMethodResponse, MethodError } from './method-error'
 import { sendNotification } from './notification-queue'
 import { getPageState } from './page-state'
+import { confirmLeavingPage } from './unsaved-changes'
 
 /** The page's `methodsUrl`, which runs its components' methods. */
 export const MethodsUrlContext = createContext<string | null>(null)
 export const EmbeddedSchemaContext = createContext<string | null>(null)
+
+const reloadedForAssets = 'filament:reloaded-for-assets'
+
+/**
+ * Reloads the page for the host's new assets, unless it would discard
+ * unsaved input the user doesn't agree to lose. It tries once per version,
+ * so neither a host that keeps answering with them nor a user who stayed
+ * loops or is asked again. Returns whether the page is reloading.
+ */
+function reloadForAssets(version: string) {
+    try {
+        if (sessionStorage.getItem(reloadedForAssets) === version) return false
+        sessionStorage.setItem(reloadedForAssets, version)
+    } catch {
+        // Without storage, reloading on every stale request is the only way to pick up the new assets.
+    }
+    if (!confirmLeavingPage()) return false
+    window.location.reload()
+    return true
+}
 
 /**
  * Runs a component's method on the server. It posts the values of the form
@@ -17,7 +39,8 @@ export const EmbeddedSchemaContext = createContext<string | null>(null)
  * keep them, along with the page's state, such as its applied filters.
  * `afterStateUpdated` sends the changed fields, whose hooks run, and renders
  * the form again. A response other than a success rejects with
- * a {@link MethodError}.
+ * a {@link MethodError}, except that a host with newer assets than the
+ * page's reloads it, unless the user keeps their unsaved changes.
  */
 export async function callMethod<Result>(
     methodsUrl: string | null,
@@ -81,6 +104,7 @@ export async function callMethod<Result>(
     // response cannot tell a writing caller whether the server committed.
     signal?.throwIfAborted()
     const token = xsrfToken()
+    const version = loadedAssetVersion()
     const response = await fetch(methodsUrl, {
         method: 'POST',
         keepalive,
@@ -90,11 +114,24 @@ export async function callMethod<Result>(
             Accept: 'application/json',
             'Content-Type': 'application/json',
             ...(token && { 'X-XSRF-TOKEN': token }),
+            ...(version && { 'X-Inertia-Version': version }),
         },
         body: JSON.stringify({ ...getPageState(methodsUrl), ...body }),
     }).catch(() => {
         throw new MethodError('The server did not respond.', 0)
     })
+
+    // The host deployed new assets, and answers as Inertia answers a stale visit.
+    if (response.status === 409 && response.headers.has('X-Inertia-Location')) {
+        if (reloadForAssets(response.headers.get('X-Inertia-Version') ?? ''))
+            return new Promise<never>(() => {})
+        // 419, Laravel's "page expired", asks the user to reload, while callers read 409 as a conflict.
+        throw new MethodError(
+            `Filament couldn't run the method \`${body.method}\`: the page's assets are out of date.`,
+            419,
+            { staleAssets: true },
+        )
+    }
 
     if (!response.ok) {
         const validation =

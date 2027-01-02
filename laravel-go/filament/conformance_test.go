@@ -4223,11 +4223,20 @@ func checkConformance(request, expected map[string]any, response *webtest.Respon
 		return []string{fmt.Sprintf("got status %d, want %v: %s", response.Status, expected["status"], response.Body)}
 	}
 
+	var problems []string
+	wantHeaders, _ := expected["headers"].(map[string]any)
+	for name, want := range wantHeaders {
+		got, present := response.Header[http.CanonicalHeaderKey(name)]
+		if !present || (want != "$any" && (len(got) != 1 || got[0] != want)) {
+			problems = append(problems, fmt.Sprintf("header %s is %q, want %v", name, got, want))
+		}
+	}
+
 	headers, _ := request["headers"].(map[string]any)
 	upload := headers["X-Filament-Upload"] != nil && (response.Status == http.StatusCreated || response.Status == http.StatusOK)
 	want, ok := expected["json"]
 	if !ok && response.Status != http.StatusOK && !upload {
-		return nil
+		return problems
 	}
 
 	var body any
@@ -4236,12 +4245,11 @@ func checkConformance(request, expected map[string]any, response *webtest.Respon
 	decoder.UseNumber()
 
 	if err := decoder.Decode(&body); err != nil {
-		return []string{"the body isn't JSON: " + response.Body}
+		return append(problems, "the body isn't JSON: "+response.Body)
 	}
 
-	var problems []string
 	if ok {
-		problems = matchConformance(want, body, "$", nil)
+		problems = matchConformance(want, body, "$", problems)
 	}
 
 	if upload {

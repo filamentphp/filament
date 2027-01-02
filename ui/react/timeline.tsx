@@ -191,6 +191,7 @@ export function Timeline({
             if (controller.signal.aborted) return
             if (
                 failure instanceof MethodError &&
+                !failure.staleAssets &&
                 (failure.redirected ||
                     [401, 403, 404, 410, 419].includes(failure.status))
             ) {

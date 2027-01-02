@@ -7,6 +7,7 @@
 @import './reset.css' layer(filament.base);
 @import './icon.css' layer(filament.components);
 @import './loading-indicator.css' layer(filament.components);
+@import './async-component.css' layer(filament.components);
 @import './notifications.css' layer(filament.components);
 @import './database-notifications.css' layer(filament.components);
 @import './agent.css' layer(filament.components);

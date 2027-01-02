@@ -14,6 +14,7 @@ import (
 	"go.laravel.com/inertia"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/middleware"
+	"go.laravel.com/routing"
 	"go.laravel.com/session"
 	"go.laravel.com/web"
 
@@ -38,6 +39,21 @@ func TestPopupsCrossARedirectWithoutReplayingOnReload(t *testing.T) {
 		AssertJSONPath("props.panel.notifications.duration", 8500).
 		AssertJSONPath("flash.filamentNotifications.0", map[string]any{"id": "post", "title": "Published", "persistent": true})
 	client.WithHeader("X-Inertia", "true").Get("/admin/dashboard").AssertOK().AssertJSONMissingPath("flash.filamentNotifications")
+}
+
+func TestAMethodCallFromOlderAssetsReloadsThePageWithoutLosingFlashData(t *testing.T) {
+	client := newClient(t, filament.NewPanel("admin"), webRoutes(func(route *routing.Router) {
+		route.Get("/publish", func(r *web.Request) *web.Response {
+			inertia.Flash(r, "status", "Published")
+
+			return web.Redirect("/admin/dashboard")
+		})
+	}))
+	client.WithoutRedirects().Get("/publish")
+	client.WithHeader("X-Inertia-Version", "old").PostJSON("/admin/dashboard", map[string]any{"component": "form", "method": "submit"}).
+		AssertStatus(http.StatusConflict).
+		AssertHeader("X-Inertia-Location", "http://example.com/admin/dashboard")
+	client.WithHeader("X-Inertia", "true").Get("/admin/dashboard").AssertOK().AssertJSONPath("flash.status", "Published")
 }
 
 func TestAPanelRedirectsToItsFirstPage(t *testing.T) {

@@ -10,6 +10,7 @@ import { Textarea } from '@ui-sdk/react/textarea'
 import {
     type ReactNode,
     useContext,
+    useEffect,
     useId,
     useLayoutEffect,
     useRef,
@@ -60,6 +61,7 @@ import {
     useTranslations,
     withDetails,
 } from './translations'
+import { trackUnsavedInput } from './unsaved-changes'
 
 export function AgentScope({
     agent,
@@ -680,6 +682,12 @@ function ConversationPanel({ workspace }: { workspace: AgentWorkspace }) {
         trackColors,
     )
     const [question, setQuestion] = useState('')
+    const latestQuestion = useRef(question)
+    latestQuestion.current = question
+    useEffect(
+        () => trackUnsavedInput(() => latestQuestion.current.trim() !== ''),
+        [],
+    )
     const [choices, setChoices] = useState<AgentConversation['attached']>([])
     const [expanded, setExpanded] = useState(false)
     const [busy, setBusy] = useState(false)

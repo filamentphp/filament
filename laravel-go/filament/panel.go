@@ -25,6 +25,7 @@ import (
 	"go.laravel.com/routing"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
+	"go.laravel.com/vite"
 	"go.laravel.com/web"
 )
 
@@ -1113,6 +1114,10 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 			return web.Fail(web.Errorf(http.StatusBadRequest, "%s", localization.Get(r.Context(), "filament-panels::requests.errors.inertia_method")))
 		}
 
+		if reload := staleAssets(r); reload != nil {
+			return reload
+		}
+
 		if size > maxMethodBody {
 			target, err := r.Bind[map[string]any]()
 			if err != nil {
@@ -1251,4 +1256,27 @@ func postSavePanic(caught any) error {
 	}
 
 	return &web.PanicError{Value: caught, Stack: debug.Stack()}
+}
+
+// staleAssets has a browser running older assets reload the page, as Inertia
+// has it do after a stale visit. Like Inertia's middleware by default, it
+// compares the version with a hash of Vite's build manifest.
+func staleAssets(r *web.Request) *web.Response {
+	sent, ok := r.Header[http.CanonicalHeaderKey("X-Inertia-Version")]
+	if !ok {
+		return nil
+	}
+
+	current, _ := vite.From(r).ManifestHash()
+	if len(sent) == 1 && sent[0] == current {
+		return nil
+	}
+
+	if r.HasSession() {
+		r.Session().Reflash()
+	}
+
+	return web.NoContent().WithStatus(http.StatusConflict).
+		WithHeader("X-Inertia-Location", r.FullURL()).
+		WithHeader("X-Inertia-Version", current)
 }

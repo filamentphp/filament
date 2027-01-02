@@ -216,6 +216,7 @@ The build fails if an alias is already defined. Components in your app pass icon
 | `actions::action-group` | `heroicon-m-ellipsis-vertical` | Trigger of an action group without its own icon |
 | `actions::action-group.dropdown-indicator` | `heroicon-c-chevron-down` | Indicator on the trigger button of an action group's dropdown |
 | `actions::action-group.submenu-indicator` | `heroicon-c-chevron-right` | Indicator on the trigger of a nested action group |
+| `async-component.error` | `heroicon-m-exclamation-circle` | A component the browser couldn't display |
 | `badge.delete-button` | `heroicon-c-x-mark` | Button to remove a badge, such as a chosen option of a multiple select |
 | `forms::components.builder.actions.clone` | `heroicon-m-square-2-stack` | Button to clone a block, rule or group of rules |
 | `forms::components.builder.actions.collapse` | `heroicon-m-chevron-up` | Button to collapse a block |

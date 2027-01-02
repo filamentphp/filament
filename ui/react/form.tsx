@@ -91,6 +91,7 @@ import { closeNotification, sendNotification } from './notification-queue'
 import { useTranslations } from './translations'
 import {
     guardUnsavedChanges,
+    trackUnsavedInput,
     UnsavedChangesAlertsContext,
 } from './unsaved-changes'
 import { SurfaceOwner } from './use-surface'
@@ -929,6 +930,8 @@ export function Form({
             activity?.dirty(baseline, null)
         }
     }, [activity, componentKey, dirty, unavailable])
+
+    useEffect(() => trackUnsavedInput(dirty), [dirty])
 
     const alerts = useContext(UnsavedChangesAlertsContext)
     const guarded = alerts.page && !activity && !detached

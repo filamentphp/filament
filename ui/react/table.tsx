@@ -3101,7 +3101,8 @@ export function Table({
                 !form &&
                 !rejected &&
                 (!refused(error) ||
-                    (error instanceof MethodError && error.status >= 500))
+                    (error instanceof MethodError &&
+                        (error.status >= 500 || error.staleAssets)))
             ) {
                 setStale(next)
                 return

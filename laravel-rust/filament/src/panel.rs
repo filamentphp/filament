@@ -41,7 +41,7 @@ use laravel::container::{Container, Registrar};
 use laravel::foundation::ServiceProvider;
 use laravel::http::middleware::{LimitBody, LimitUploads};
 use laravel::http::{
-    IntoMiddleware, IntoResponse, Json, MiddlewareGroup, Redirect, Request, Response,
+    IntoMiddleware, IntoResponse, Json, MiddlewareGroup, Redirect, Request, Response, StatusCode,
 };
 use laravel::inertia::{self, props};
 use laravel::routing::Router;
@@ -1712,6 +1712,9 @@ async fn dispatch(
     }
 
     require_method_request(request)?;
+    if let Some(reload) = stale_assets(request) {
+        return Ok(Some(reload));
+    }
 
     // Laravel accepts numeric-keyed objects as vectors. The wire format requires a JSON list.
     if input.get("loadedSchemas").is_some_and(Value::is_object) {
@@ -1867,6 +1870,18 @@ fn require_method_request(request: &Request) -> laravel::Result<()> {
         ));
     }
     Ok(())
+}
+
+/// A browser running older assets reloads the page, as Inertia has it do after a stale visit.
+fn stale_assets(request: &Request) -> Option<Response> {
+    let sent = request.header("x-inertia-version")?;
+    let current = request.inertia()?.config().current_version();
+    (sent != current).then(|| {
+        Response::default()
+            .with_status(StatusCode::CONFLICT)
+            .with_header("x-inertia-location", request.full_url())
+            .with_header("x-inertia-version", current)
+    })
 }
 
 #[derive(Serialize)]

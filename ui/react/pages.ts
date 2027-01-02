@@ -2,12 +2,14 @@
 import type { ResolvedComponent } from '@inertiajs/react'
 
 import type { Notification, Panel } from '../core/contract'
+import { rememberAssetVersion } from './asset-version'
 import type { ComponentRenderer } from './components'
 import { redirectWithNotifications } from './notification-queue'
 import type { Realtime } from './realtime'
 
 interface PageObject {
     url: string
+    version?: string | null
     props: Record<string, unknown>
     flash?: Record<string, unknown>
 }
@@ -29,7 +31,9 @@ function cssFor(name: string, page: PageObject): string {
  *
  * The root view loads the app's CSS on the app's pages and a panel's theme on
  * that panel's pages, so a visit that crosses between them loads the new
- * page in full instead of keeping the previous page's CSS. It registers the
+ * page in full instead of keeping the previous page's CSS. Component method
+ * calls send the first page's asset version, so the page reloads in full
+ * when the host has deployed new assets since. It registers the
  * schema components of the Filament packages that the Vite plugin's
  * `packages` option copies, from `virtual:filament/components`, then the
  * app's own `components`, which replace a package's of the same `type`.
@@ -57,6 +61,8 @@ export function createPageResolver(
         page?: PageObject,
     ): Promise<ResolvedComponent> => {
         if (typeof window !== 'undefined' && page) {
+            rememberAssetVersion(page.version)
+
             const css = cssFor(name, page)
 
             loadedCss ??= css

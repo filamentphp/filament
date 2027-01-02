@@ -1,0 +1,40 @@
+{
+    "description": "A method call from a browser running other assets gets the 409 with `X-Inertia-Location` that Inertia sends after a stale visit instead of the method's response. A call with the current version runs as usual.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance",
+                "headers": { "X-Inertia-Version": "stale" },
+                "json": {
+                    "component": "form",
+                    "method": "submit",
+                    "state": { "name": "Ada" }
+                }
+            },
+            "response": {
+                "status": 409,
+                "headers": {
+                    "X-Inertia-Location": "$any",
+                    "X-Inertia-Version": ""
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance",
+                "headers": { "X-Inertia-Version": "" },
+                "json": {
+                    "component": "form",
+                    "method": "submit",
+                    "state": { "name": "Ada" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "$etc": true, "result": "$any" }
+            }
+        }
+    ]
+}
