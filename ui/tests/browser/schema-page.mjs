@@ -4,7 +4,7 @@ import { resolve } from 'node:path'
 import { chromium } from 'playwright'
 import { expect } from 'playwright/test'
 
-import { addTheme } from './fixtures/accessibility.mjs'
+import { addTheme, finishTransitions } from './fixtures/accessibility.mjs'
 
 export const refreshResponse = (request, render) => ({
     result: request.arguments?.components
@@ -66,6 +66,7 @@ export async function schemaPage(context, schema, respond, setup) {
 
 export async function checkAccessibility(page) {
     await page.emulateMedia({ reducedMotion: 'reduce' })
+    await finishTransitions(page)
     await page.addScriptTag({ content: axe.source })
     for (const theme of ['light', 'dark']) {
         await page.evaluate((theme) => {

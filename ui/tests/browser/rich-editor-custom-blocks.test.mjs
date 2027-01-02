@@ -200,6 +200,7 @@ test('the block picker keeps the text selection through search and cancellation,
     await page.keyboard.press('Enter')
     await field.fill('Discard')
     await button('Cancel').click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(body).toBeFocused()
     await expect
         .poll(() => page.evaluate(() => getSelection().toString()))
@@ -209,6 +210,7 @@ test('the block picker keeps the text selection through search and cancellation,
     await button('Hero').click()
     await expect(field).toHaveValue('')
     await button('Apply').click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(hero.locator('section.story')).toHaveText('Story')
     await expect(hero.locator('[onclick]')).toHaveCount(0)
     await expect(body).toBeFocused()
@@ -216,6 +218,7 @@ test('the block picker keeps the text selection through search and cancellation,
     await button('Edit block').click()
     await field.fill('New')
     await button('Apply').click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(hero.locator('h2')).toHaveText('New')
     await expect(body).toBeFocused()
     await body.press('F2')

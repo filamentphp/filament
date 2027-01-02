@@ -16,6 +16,25 @@ export async function addTheme(page) {
     await page.addStyleTag({ content: compiler.build([]) })
 }
 
+// Reduced motion doesn't shorten a transition already running, such as a popover
+// fading in, and a scan during it measures the contrast of half-faded text.
+export async function finishTransitions(page) {
+    await page.evaluate(() =>
+        Promise.all(
+            document
+                .getAnimations()
+                .filter(
+                    (animation) =>
+                        animation.playState === 'running' &&
+                        Number.isFinite(
+                            animation.effect?.getComputedTiming().endTime,
+                        ),
+                )
+                .map((animation) => animation.finished.catch(() => {})),
+        ),
+    )
+}
+
 export async function assertAccessible(page) {
     if (!(await page.evaluate(() => Boolean(window.axe)))) {
         await page.addScriptTag({ content: axe.source })
@@ -23,6 +42,7 @@ export async function assertAccessible(page) {
     const failures = []
     for (const theme of ['light', 'dark']) {
         await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' })
+        await finishTransitions(page)
         const violations = await page.evaluate(async (theme) => {
             document.documentElement.classList.toggle('dark', theme === 'dark')
             await new Promise(requestAnimationFrame)
