@@ -161,6 +161,9 @@ trait HasGlobalSearch
         return static::$globalSearchResultsLimit;
     }
 
+    /**
+     * @param  Builder<TModel>  $query
+     */
     public static function modifyGlobalSearchQuery(Builder $query, string $search): void {}
 
     public static function getGlobalSearchResults(string $search): Collection
@@ -204,6 +207,9 @@ trait HasGlobalSearch
         return static::$shouldSplitGlobalSearchTerms ?? true;
     }
 
+    /**
+     * @param  Builder<TModel>  $query
+     */
     protected static function applyGlobalSearchAttributeConstraints(Builder $query, string $search): void
     {
         $shouldSplitSearchTerms = static::shouldSplitGlobalSearchTerms();
@@ -256,7 +262,9 @@ trait HasGlobalSearch
     }
 
     /**
+     * @param  Builder<TModel>  $query
      * @param  array<string>  $searchAttributes
+     * @return Builder<TModel>
      */
     protected static function applyGlobalSearchAttributeConstraint(Builder $query, string $search, array $searchAttributes, bool &$isFirst): Builder
     {
