@@ -18,6 +18,7 @@ use Filament\Size;
 use Illuminate\Contracts\Support\Arrayable;
 use Illuminate\Contracts\Support\Htmlable;
 use LogicException;
+use Traversable;
 use UnitEnum;
 
 /**
@@ -401,9 +402,14 @@ class ToggleButtons extends Field
             return $this->toBrowserValue(is_array($value) && array_is_list($value) ? ($value[0] ?? null) : $value);
         }
 
+        if ($value === null || $value === '') {
+            return [];
+        }
+
+        $values = $value instanceof Traversable || (is_array($value) && array_is_list($value)) ? $value : [$value];
         $result = [];
 
-        foreach (is_array($value) && array_is_list($value) ? $value : ($value === null || $value === '' ? [] : [$value]) as $item) {
+        foreach ($values as $item) {
             $item = $this->toBrowserValue($item) ?? $item;
 
             if (! in_array($item, $result, strict: true)) {

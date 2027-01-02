@@ -4,27 +4,41 @@ use Filament\Actions\Action;
 use Filament\Context;
 use Filament\Contracts\HasLabel;
 use Filament\Expression;
+use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\ToggleButtons;
 use Filament\Forms\Get;
 use Filament\Forms\SelectOption;
 use Filament\Forms\SelectOptionPage;
 use Filament\Page;
 use Filament\Panel;
+use Filament\Persistence\ModelPersistence;
 use Filament\Schema;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
+use Illuminate\Database\Eloquent\Casts\AsCollection;
+use Illuminate\Database\Eloquent\Casts\AsEnumCollection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\Paginator;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\HtmlString;
 use Illuminate\Validation\ValidationException;
 
-class SelectTestAuthor extends Model {}
+class SelectTestAuthor extends Model
+{
+    public $timestamps = false;
+
+    protected function casts(): array
+    {
+        return ['topics' => AsCollection::class, 'statuses' => AsEnumCollection::of(SelectTestStatus::class)];
+    }
+}
 
 enum SelectTestPriority
 {
@@ -67,6 +81,42 @@ it('fills selects in browser representation and labels the first enabled option 
         ->assertJsonPath('props.page.schema.0.schema.1.props.options.0', ['value' => '1', 'label' => 'One'])
         ->assertJsonPath('props.page.schema.0.schema.2.props.options.1.disabled', true);
 });
+
+it('fills and saves multiple choices with `AsCollection` and `AsEnumCollection` casts', function (Closure $makeField): void {
+    DB::statement('create table select_test_authors (id integer primary key, topics text, statuses text)');
+    DB::table('select_test_authors')->insert(['topics' => '["art",null,"music"]', 'statuses' => '["draft"]']);
+    $submitted = null;
+
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('form')->subject(static fn (): SelectTestAuthor => SelectTestAuthor::sole())
+            ->persistence(ModelPersistence::make()->authorizeUsing(static fn (): bool => true)
+                ->afterUpdate(static function (array $data) use (&$submitted): void {
+                    $submitted = $data['statuses'];
+                }))
+            ->schema([
+                $makeField('topics')->options(['art' => 'Art', 'music' => 'Music', 'travel' => 'Travel'])
+                    ->fillUsing(static fn (Collection $state): Collection => $state->filter()),
+                $makeField('statuses')->options(SelectTestStatus::class),
+            ]),
+    ])])->register();
+
+    $state = $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props.state');
+    expect($state)->toBe(['topics' => ['art', 'music'], 'statuses' => ['draft']]);
+
+    $state['topics'][] = 'travel';
+    $state['statuses'][] = 'published';
+    $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'submit', 'state' => $state])
+        ->assertOk()->assertJsonMissingPath('errors');
+
+    $author = SelectTestAuthor::sole();
+    expect($author->topics->all())->toBe(['art', 'music', 'travel'])
+        ->and($submitted)->toBe([SelectTestStatus::Draft, SelectTestStatus::Published])
+        ->and($author->statuses->all())->toBe($submitted);
+})->with([
+    'select' => [static fn (string $name): Select => Select::make($name)->multiple()],
+    'checkbox list' => [static fn (string $name): CheckboxList => CheckboxList::make($name)],
+    'toggle buttons' => [static fn (string $name): ToggleButtons => ToggleButtons::make($name)->multiple()],
+]);
 
 it('validates fixed option forms at registration without calling dynamic schemas or action customizers', function (): void {
     Schema::validate([Select::make('owner')->manageOptionForm(static fn (): never => throw new RuntimeException)->manageOptionActions(static fn (): never => throw new RuntimeException)]);
