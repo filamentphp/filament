@@ -2774,7 +2774,8 @@ async fn a_create_page_only_redirects_to_an_accessible_edit_page() -> laravel::R
             let mut request = app
                 .post(&url)
                 .acting_as(&member())
-                .header("x-inertia-version", "old")
+                // The app's current version, so the call runs; a leaked empty header still fails the check above.
+                .header("x-inertia-version", "")
                 .header("x-inertia-partial-data", "page")
                 .header("x-requested-with", "XMLHttpRequest");
             if *name == "Page denied" {
