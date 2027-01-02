@@ -149,6 +149,12 @@ class ExportColumn extends Component
         );
     }
 
+    /**
+     * @template TModel of Model
+     *
+     * @param  EloquentBuilder<TModel>  $query
+     * @return EloquentBuilder<TModel>
+     */
     public function applyEagerLoading(EloquentBuilder $query): EloquentBuilder
     {
         if (! $this->hasRelationship($query->getModel())) {
