@@ -108,6 +108,8 @@ func (p *brokenProject) Updating(ctx context.Context, values db.Values) error {
 }
 
 func TestEditActionChecksAccessAndOnlyConfirmsCommittedChanges(t *testing.T) {
+	// MySQL commits the test transaction at the unique index's DDL.
+	t.Setenv("DATABASE_URL", "sqlite::memory:")
 	data, err := os.ReadFile("../../conformance/edit-action.json")
 	if err != nil {
 		t.Fatal(err)

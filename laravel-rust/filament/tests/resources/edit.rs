@@ -220,6 +220,8 @@ async fn editing_the_page_record_rechecks_access_and_confirms_only_committed_sav
     let counting = |debug: &str| {
         let reports = Arc::clone(&reports);
         app_builder(projects(), &edit)
+            // MySQL commits the test transaction at the unique index's DDL.
+            .with_env("DATABASE_URL", "sqlite::memory:")
             .with_env("APP_DEBUG", debug)
             .with_errors(move |errors, _| {
                 errors.report(move |_: &DatabaseError| {
